@@ -7,18 +7,21 @@ const canvas = $('canvas');
 const ctx = canvas.getContext('2d');
 const stage = $('stage');
 
+// Overlay colours carry meaning; see the design brief.
 const COLORS = {
-  wedge: 'rgba(59, 130, 196, 0.16)',
-  axis: 'rgba(110, 170, 230, 0.95)',
-  pt: '#3b82c4',
-  bad: '#e5533f',
-  badWedge: 'rgba(229, 83, 63, 0.20)',
-  region: 'rgba(76, 200, 120, 0.30)',
-  regionEdge: 'rgba(76, 200, 120, 0.95)',
-  sel: '#f0b030',
-  horizon: '#f0d050',
+  wedge: 'rgba(82, 199, 255, 0.07)',
+  axis: '#52c7ff',
+  pt: '#52c7ff',
+  bad: '#ff5b4f',
+  badWedge: 'rgba(255, 91, 79, 0.11)',
+  region: 'rgba(63, 214, 143, 0.14)',
+  regionEdge: '#3fd68f',
+  sel: '#ffffff',
+  horizon: '#f2c14e',
+  ink: '#0d0e10',
 };
-const GROUP_COLORS = ['#a970ff', '#20b2aa', '#ff8c42', '#e05fa8', '#7ec850', '#5aa9ff'];
+const GROUP_COLORS = ['#b48cff', '#4fd1c5', '#f0a35e', '#e57aa8', '#a3cf6a', '#7cb4ff'];
+const MONO = '500 11px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
 const GROUP_NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 const state = {
@@ -42,7 +45,7 @@ const state = {
 };
 
 const REFL_DEG = 2;
-const REFL_COLOR = '#35c4e8';
+const REFL_COLOR = '#6fe3d8';
 
 // ---------- coordinates ----------
 
@@ -109,7 +112,7 @@ function reanalyze() {
   draw();
 }
 
-const label = (n) => `#${n + 1}`;
+const label = (n) => `S${n + 1}`;
 function joinList(a) {
   if (a.length <= 1) return a.join('');
   return `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
@@ -183,57 +186,74 @@ function verdictItems() {
 
 function renderVerdict() {
   const el = $('verdict');
-  el.className = 'card verdict';
-  const items = verdictItems();
-  let title;
-  let body = null;
-  if (!state.img) {
-    title = 'No photo yet';
-    body = 'Open a photo, then match shadows or draw lines.';
-  } else if (!items.length) {
-    title = { shadow: 'Add shadow matches', lines: 'Draw lines', reflect: 'Add reflection pairs' }[state.mode];
-    body = {
-      shadow: 'Click a point on a shadow, then the point on the object that casts it.',
-      lines: 'Click the two ends of an edge that is straight in the real world. Put edges that are parallel in the real world in the same group.',
-      reflect: 'Click a point on an object, then the same point in its reflection in a mirror, window or water.',
-    }[state.mode];
-  } else if (items.some((x) => x.status === 'bad')) {
-    el.classList.add('bad');
-    title = 'Inconsistent';
-  } else if (items.some((x) => x.status === 'ok')) {
-    el.classList.add('ok');
-    title = 'No inconsistency found';
-  } else {
-    title = 'Keep going';
-  }
   el.innerHTML = '';
-  const t = document.createElement('p');
-  t.className = 'v-title';
-  t.textContent = title;
-  el.append(t);
-  if (body) {
-    const b = document.createElement('p');
-    b.className = 'v-body';
-    b.textContent = body;
-    el.append(b);
+  const items = verdictItems();
+  const nBad = items.filter((x) => x.status === 'bad').length;
+  const summary = document.createElement('p');
+  summary.className = 'summary';
+  const sub = document.createElement('p');
+  sub.className = 'summary-sub';
+  if (!state.img) {
+    summary.textContent = 'No image';
+    sub.textContent = 'Open an image or load the sample case.';
+  } else if (!items.length) {
+    summary.textContent = 'Nothing marked yet';
+    sub.textContent = {
+      shadow: 'Pair points on shadows with the points that cast them.',
+      lines: 'Trace edges that are parallel in the real world.',
+      reflect: 'Pair points on objects with the same points in a reflection.',
+    }[state.mode];
+  } else if (nBad) {
+    summary.classList.add('bad');
+    summary.textContent = `${nBad} inconsistenc${nBad === 1 ? 'y' : 'ies'}`;
+    sub.textContent = 'These marks cannot all belong to one physical scene.';
+  } else if (items.some((x) => x.status === 'ok')) {
+    summary.classList.add('ok');
+    summary.textContent = 'No inconsistency found';
+    sub.textContent = 'Within the tolerances you set.';
+  } else {
+    summary.textContent = 'Not enough marks yet';
+    sub.textContent = 'Each check needs at least three marks to mean anything.';
   }
-  if (items.length) {
-    const ul = document.createElement('ul');
-    ul.className = 'v-list';
-    for (const it of items) {
-      const li = document.createElement('li');
-      li.className = it.status;
-      li.textContent = it.text;
-      ul.append(li);
-    }
-    el.append(ul);
-    const foot = document.createElement('p');
-    foot.className = 'v-foot';
-    foot.textContent = items.some((x) => x.status === 'bad')
-      ? 'If every match and line is right, something in the picture does not belong to the same scene, or there is more than one light. Check the marked items first.'
-      : 'This does not prove the photo is real: careful fakes and some generated images get light and perspective right.';
-    el.append(foot);
+  el.append(summary, sub);
+  if (!items.length) return;
+
+  const ul = document.createElement('ol');
+  ul.className = 'findings';
+  const rank = { bad: 0, ok: 1, info: 2 };
+  for (const it of [...items].sort((a, b) => rank[a.status] - rank[b.status])) {
+    const li = document.createElement('li');
+    const g = document.createElement('span');
+    g.className = `glyph ${it.status}`;
+    g.textContent = { bad: '×', ok: '✓', info: '–' }[it.status];
+    g.setAttribute('aria-label', { bad: 'Inconsistent', ok: 'Consistent', info: 'Note' }[it.status]);
+    const p = document.createElement('p');
+    appendWithIds(p, it.text);
+    li.append(g, p);
+    ul.append(li);
   }
+  el.append(ul);
+  const foot = document.createElement('p');
+  foot.className = 'foot';
+  foot.textContent = nBad
+    ? 'Check the marked items first. A wrong pairing, a second light, or a surface that is not flat can also cause this.'
+    : 'A clean result does not prove the image is genuine.';
+  el.append(foot);
+}
+
+// Render text with item IDs (S3, A2, R4) as mono chips, without innerHTML.
+function appendWithIds(el, text) {
+  const re = /\b([SR]\d+|[A-Z]\d+)\b/g;
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > last) el.append(document.createTextNode(text.slice(last, m.index)));
+    const s = document.createElement('span');
+    s.className = 'id';
+    s.textContent = m[0];
+    el.append(s);
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) el.append(document.createTextNode(text.slice(last)));
 }
 
 // ---------- side lists ----------
@@ -252,30 +272,28 @@ function renderReflList() {
   list.innerHTML = '';
   state.reflections.forEach((k, i) => {
     const li = document.createElement('li');
-    const num = document.createElement('span');
-    num.className = 'num refl';
-    num.textContent = `R${i + 1}`;
-    const deg = document.createElement('label');
-    deg.className = 'deg';
-    const span = document.createElement('span');
-    const caption = () => `Reflection ${i + 1}: \u00b1${k.deg.toFixed(1)}\u00b0 tolerance`;
-    span.textContent = caption();
+    const id = document.createElement('span');
+    id.className = 'tid';
+    id.textContent = `R${i + 1}`;
     const range = document.createElement('input');
     range.type = 'range';
     range.min = '0.5';
     range.max = '15';
     range.step = '0.5';
     range.value = String(k.deg);
-    range.setAttribute('aria-label', `Tolerance for reflection ${i + 1}, in degrees`);
+    range.setAttribute('aria-label', `Tolerance for R${i + 1}, in degrees`);
+    const val = document.createElement('span');
+    val.className = 'val';
+    const caption = () => `\u00b1${k.deg.toFixed(1)}\u00b0`;
+    val.textContent = caption();
     range.addEventListener('input', () => {
       k.deg = Number(range.value);
-      span.textContent = caption();
+      val.textContent = caption();
       reanalyze();
     });
     range.addEventListener('focus', () => select({ kind: 'refl', i }));
-    deg.append(span, range);
-    const del = deleteButton(`Remove reflection ${i + 1}`, () => removeSelected({ kind: 'refl', i }));
-    li.append(num, deg, del);
+    const del = deleteButton(`Remove R${i + 1}`, () => removeSelected({ kind: 'refl', i }));
+    li.append(id, range, val, del);
     li.addEventListener('mouseenter', () => select({ kind: 'refl', i }));
     list.append(li);
   });
@@ -288,30 +306,28 @@ function renderShadowList() {
   list.innerHTML = '';
   state.constraints.forEach((k, i) => {
     const li = document.createElement('li');
-    const num = document.createElement('span');
-    num.className = 'num';
-    num.textContent = i + 1;
-    const deg = document.createElement('label');
-    deg.className = 'deg';
-    const span = document.createElement('span');
-    const caption = () => `Shadow ${i + 1}: ±${k.deg.toFixed(1)}° uncertainty`;
-    span.textContent = caption();
+    const id = document.createElement('span');
+    id.className = 'tid';
+    id.textContent = `S${i + 1}`;
     const range = document.createElement('input');
     range.type = 'range';
-    range.min = String(MIN_DEG);
+    range.min = '0.5';
     range.max = '30';
     range.step = '0.5';
     range.value = String(k.deg);
-    range.setAttribute('aria-label', `Uncertainty for shadow ${i + 1}, in degrees`);
+    range.setAttribute('aria-label', `Tolerance for S${i + 1}, in degrees`);
+    const val = document.createElement('span');
+    val.className = 'val';
+    const caption = () => `\u00b1${k.deg.toFixed(1)}\u00b0`;
+    val.textContent = caption();
     range.addEventListener('input', () => {
       k.deg = clampDeg(range.value);
-      span.textContent = caption();
+      val.textContent = caption();
       reanalyze();
     });
     range.addEventListener('focus', () => select({ kind: 'shadow', i }));
-    deg.append(span, range);
-    const del = deleteButton(`Remove shadow ${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
-    li.append(num, deg, del);
+    const del = deleteButton(`Remove S${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
+    li.append(id, range, val, del);
     li.addEventListener('mouseenter', () => select({ kind: 'shadow', i }));
     list.append(li);
   });
@@ -325,20 +341,20 @@ function renderGroupList() {
   state.groups.forEach((g, gi) => {
     const li = document.createElement('li');
     li.className = 'group';
-    if (gi === state.activeGroup) li.classList.add('active');
     const pick = document.createElement('button');
     pick.type = 'button';
     pick.className = 'gpick';
     pick.style.setProperty('--g', g.color);
     pick.setAttribute('aria-pressed', String(gi === state.activeGroup));
-    pick.innerHTML = '';
-    const dot = document.createElement('span');
-    dot.className = 'gdot';
-    dot.textContent = g.name;
+    pick.setAttribute('aria-label', `Draw into group ${g.name}`);
+    const sw = document.createElement('span');
+    sw.className = 'gswatch';
+    const nm = document.createElement('span');
+    nm.className = 'gname';
+    nm.textContent = g.name;
     const txt = document.createElement('span');
     txt.className = 'gtxt';
-    txt.textContent = `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}`;
-    pick.append(dot, txt);
+    pick.append(sw, nm, txt);
     pick.addEventListener('click', () => { state.activeGroup = gi; state.pending = null; renderGroupList(); setLinesHint(); draw(); });
 
     const flat = document.createElement('label');
@@ -347,7 +363,7 @@ function renderGroupList() {
     cb.type = 'checkbox';
     cb.checked = g.flat;
     cb.addEventListener('change', () => { g.flat = cb.checked; analyze(); });
-    flat.append(cb, document.createTextNode(' flat on the ground'));
+    flat.append(cb, document.createTextNode('On ground'));
 
     const del = deleteButton(`Remove group ${g.name}`, () => {
       state.groups.splice(gi, 1);
@@ -392,6 +408,7 @@ function markLists() {
     const txt = li.querySelector('.gtxt');
     const g = state.groups[gi];
     if (txt && g) txt.textContent = `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}`;
+    li.classList.toggle('sel', gi === state.activeGroup);
   });
 }
 
@@ -503,16 +520,17 @@ function draw() {
   const r = stageRect();
   ctx.clearRect(0, 0, r.width, r.height);
   if (!state.img) return;
+  $('zoomPct').textContent = `${Math.round(state.view.scale * 100)}%`;
   const v = state.view;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(state.img, v.tx, v.ty, state.w * v.scale, state.h * v.scale);
 
   const dimShadows = state.mode !== 'shadow';
-  ctx.globalAlpha = dimShadows ? 0.35 : 1;
+  ctx.globalAlpha = dimShadows ? 0.3 : 1;
   drawShadows();
-  ctx.globalAlpha = state.mode !== 'lines' ? 0.35 : 1;
+  ctx.globalAlpha = state.mode !== 'lines' ? 0.3 : 1;
   drawLines();
-  ctx.globalAlpha = state.mode !== 'reflect' ? 0.35 : 1;
+  ctx.globalAlpha = state.mode !== 'reflect' ? 0.3 : 1;
   drawReflections();
   ctx.globalAlpha = 1;
   drawPending();
@@ -574,7 +592,7 @@ function drawShadows() {
     ctx.setLineDash([]);
     handle(s, 'square', bad ? COLORS.bad : COLORS.pt, sel, isHover('shadow', i, 's'));
     handle(o, 'circle', bad ? COLORS.bad : COLORS.pt, sel, isHover('shadow', i, 'o'));
-    tag(o, String(i + 1), bad ? COLORS.bad : 'rgba(20, 20, 18, 0.8)');
+    tag(o, `S${i + 1}`, bad ? COLORS.bad : COLORS.axis);
   });
 }
 
@@ -596,14 +614,17 @@ function drawLines() {
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
       ctx.setLineDash([]);
-      // Label near the left edge of the view.
+      // Label near the right edge of the view, clear of the arrows on the left.
       const r = stageRect();
-      const t = (12 - a.x) / ((b.x - a.x) || 1e-9);
+      const text = trusted ? 'horizon' : 'best-fit horizon (groups disagree)';
+      ctx.font = MONO;
+      const tw = ctx.measureText(text).width;
+      const lx = r.width - 56 - tw;
+      const t = (lx + tw / 2 - a.x) / ((b.x - a.x) || 1e-9);
       const ly = a.y + (b.y - a.y) * t;
       if (ly > 10 && ly < r.height - 10) {
-        ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
         ctx.fillStyle = trusted ? COLORS.horizon : COLORS.bad;
-        ctx.fillText(trusted ? 'horizon' : 'best-fit horizon (groups disagree)', 12, ly - 6);
+        ctx.fillText(text, lx, ly - 6);
       }
     }
   }
@@ -656,14 +677,14 @@ function drawLines() {
       const isBad = bad.has(i);
       const a = toScreen(sg.a);
       const b = toScreen(sg.b);
-      ctx.lineWidth = sel ? 4 : 3;
+      ctx.lineWidth = sel ? 3 : 2;
       ctx.strokeStyle = isBad ? COLORS.bad : g.color;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
-      handle(a, 'circle', isBad ? COLORS.bad : g.color, sel, isHover('line', gi, 'a', i), 5);
-      handle(b, 'circle', isBad ? COLORS.bad : g.color, sel, isHover('line', gi, 'b', i), 5);
+      handle(a, 'circle', isBad ? COLORS.bad : g.color, sel, isHover('line', gi, 'a', i), 4);
+      handle(b, 'circle', isBad ? COLORS.bad : g.color, sel, isHover('line', gi, 'b', i), 4);
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       tag(mid, `${g.name}${i + 1}`, isBad ? COLORS.bad : g.color);
     });
@@ -706,14 +727,14 @@ function drawReflections() {
     const a = toScreen(sg.a);
     const b = toScreen(sg.b);
     const color = isBad ? COLORS.bad : REFL_COLOR;
-    ctx.lineWidth = sel ? 4 : 3;
+    ctx.lineWidth = sel ? 3 : 2;
     ctx.strokeStyle = color;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
-    handle(a, 'circle', color, sel, isHover('refl', i, 'a'), 6);
-    handle(b, 'square', color, sel, isHover('refl', i, 'b'), 5);
+    handle(a, 'circle', color, sel, isHover('refl', i, 'a'), 5);
+    handle(b, 'square', color, sel, isHover('refl', i, 'b'), 4);
     tag({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, `R${i + 1}`, color);
   });
 }
@@ -743,11 +764,11 @@ function isHover(kind, gOrI, which, i) {
   return kind === 'line' ? h.g === gOrI && h.i === i : h.i === gOrI;
 }
 
-function handle(p, shape, fill, sel, hover, size = 6) {
-  const r = hover ? size + 2 : size;
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = '#ffffff';
-  ctx.fillStyle = sel ? COLORS.sel : fill;
+function handle(p, shape, fill, sel, hover, size = 5) {
+  const r = hover ? size + 1.5 : size;
+  ctx.lineWidth = sel ? 2 : 1.5;
+  ctx.strokeStyle = sel ? COLORS.sel : COLORS.ink;
+  ctx.fillStyle = fill;
   ctx.beginPath();
   if (shape === 'square') ctx.rect(p.x - r, p.y - r, r * 2, r * 2);
   else ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -755,17 +776,19 @@ function handle(p, shape, fill, sel, hover, size = 6) {
   ctx.stroke();
 }
 
-function tag(p, text, bg) {
-  ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  const w = ctx.measureText(text).width + 10;
-  const x = p.x + 10;
-  const y = p.y - 22;
-  ctx.fillStyle = bg;
+function tag(p, text, color) {
+  // Marks from the checks not in use are drawn faintly and without labels.
+  if (ctx.globalAlpha < 1) return;
+  ctx.font = MONO;
+  const w = ctx.measureText(text).width + 8;
+  const x = Math.round(p.x + 9);
+  const y = Math.round(p.y - 20);
+  ctx.fillStyle = 'rgba(13, 14, 16, 0.86)';
   ctx.beginPath();
-  ctx.roundRect(x, y, w, 18, 9);
+  ctx.roundRect(x, y, w, 15, 3);
   ctx.fill();
-  ctx.fillStyle = '#fff';
-  ctx.fillText(text, x + 5, y + 13);
+  ctx.fillStyle = color;
+  ctx.fillText(text, x + 4, y + 11);
 }
 
 function nearestTo(poly, c) {
@@ -814,7 +837,7 @@ function offscreenArrow(target, text, color) {
   ctx.closePath();
   ctx.fill();
   ctx.restore();
-  ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.font = MONO;
   const tw = ctx.measureText(text).width;
   const lx = Math.min(r.width - tw - 8, Math.max(8, ax - tw / 2 - Math.cos(ang) * 40));
   // Keep clear of the hint pill at the top.
@@ -902,6 +925,8 @@ canvas.addEventListener('pointermove', (e) => {
   const p = local(e);
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
   state.mouse = toImage(p.x, p.y);
+  const inside = state.mouse.x >= 0 && state.mouse.y >= 0 && state.mouse.x <= state.w && state.mouse.y <= state.h;
+  $('coords').textContent = inside ? `x ${Math.round(state.mouse.x)}  y ${Math.round(state.mouse.y)}` : '';
   if (drag?.kind === 'pinch' && pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
@@ -1005,10 +1030,17 @@ function addPoint(p) {
 }
 
 function setHint(text) {
-  const el = $('hint');
-  if (!text) { el.hidden = true; return; }
-  el.textContent = text;
-  el.hidden = false;
+  $('hint').textContent = text || defaultHint();
+}
+
+function defaultHint() {
+  if (!state.img) return 'Open an image to begin.';
+  if (state.mode === 'lines') {
+    const g = state.groups[state.activeGroup];
+    return g ? `Group ${g.name}: click both ends of a straight edge.` : 'Click both ends of a straight edge.';
+  }
+  if (state.mode === 'reflect') return 'Click a point on an object, then the same point in its reflection.';
+  return 'Click a sharp point on a shadow, then the point that casts it.';
 }
 
 window.addEventListener('keydown', (e) => {
@@ -1060,6 +1092,8 @@ function loadImage(url, name, preset = null) {
     state.selected = null;
     $('empty').hidden = true;
     document.title = `${name} – Photo Physics`;
+    $('fname').textContent = name;
+    $('dims').textContent = `${state.w} × ${state.h}`;
     fit();
     setMode(state.mode);
     if (preset) setHint('Demo: three things in this scene were faked. Try Shadows, Lines and Reflections to find them.');

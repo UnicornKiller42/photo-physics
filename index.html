@@ -5,114 +5,137 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Photo Physics</title>
   <meta name="description" content="Check whether a photo's shadows, perspective and reflections are physically consistent. Free, open, and private: your photo never leaves your device.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='24' cy='7' r='5' fill='%23e8a33d'/%3E%3Crect x='7' y='10' width='4' height='16' rx='1' fill='%23333'/%3E%3Cpath d='M11 26 L3 30 L1 29 L7 26Z' fill='%23999'/%3E%3C/svg%3E">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0d0e10">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d0e10'/%3E%3Cpath d='M6 24 L26 8' stroke='%2352c7ff' stroke-width='2'/%3E%3Cpath d='M6 24 L20 24' stroke='%23e7e7e4' stroke-width='2'/%3E%3Ccircle cx='26' cy='8' r='3' fill='%23f2c14e'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="bar">
+  <header class="topbar">
     <div class="brand">
-      <h1>Photo Physics</h1>
-      <p class="tag">Do the shadows, perspective and reflections in this photo add up?</p>
+      <span class="wordmark">Photo Physics</span>
+      <span class="fname" id="fname"></span>
     </div>
+
+    <nav class="tools" role="group" aria-label="Check">
+      <button type="button" data-mode="shadow" aria-pressed="true">Shadows <kbd>S</kbd></button>
+      <button type="button" data-mode="lines" aria-pressed="false">Lines <kbd>L</kbd></button>
+      <button type="button" data-mode="reflect" aria-pressed="false">Reflections <kbd>R</kbd></button>
+    </nav>
+
     <div class="actions">
-      <label class="btn primary" for="file">Open photo</label>
+      <button class="btn" id="demo" type="button">Sample case</button>
+      <button class="btn ghost" id="clear" type="button" disabled>Clear</button>
+      <label class="btn primary" for="file">Open image</label>
       <input id="file" type="file" accept="image/*" hidden>
-      <button class="btn" id="demo" type="button">Try the demo</button>
-      <button class="btn ghost" id="clear" type="button" disabled>Clear matches</button>
     </div>
   </header>
 
-  <main class="layout">
-    <section class="stage" id="stage" aria-label="Photo and shadow matches">
+  <main class="workspace">
+    <section class="stage" id="stage" aria-label="Image and markings">
       <canvas id="canvas"></canvas>
       <div class="empty" id="empty">
-        <p class="big">Drop a photo here, paste one, or open a file.</p>
-        <p>It stays on your device. Nothing is uploaded.</p>
-        <button class="btn" id="demo2" type="button">Or try the demo scene</button>
+        <div class="drop">
+          <p class="drop-title">Drop an image, paste it, or <label for="file" class="link">open a file</label></p>
+          <p class="drop-sub">Analysis runs on this device. Nothing is uploaded.</p>
+          <button class="link" id="demo2" type="button">Load the sample case</button>
+        </div>
       </div>
-      <div class="hint" id="hint" hidden></div>
       <div class="zoom" aria-label="Zoom">
-        <button class="btn icon" id="zin" type="button" aria-label="Zoom in">+</button>
-        <button class="btn icon" id="zout" type="button" aria-label="Zoom out">&minus;</button>
-        <button class="btn icon" id="zfit" type="button" aria-label="Fit photo to view">&#8689;</button>
+        <button class="icon" id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+        </button>
+        <button class="icon" id="zout" type="button" aria-label="Zoom out" title="Zoom out (&minus;)">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg>
+        </button>
+        <button class="icon" id="zfit" type="button" aria-label="Fit image to view" title="Fit (0)">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
+        </button>
       </div>
     </section>
 
-    <aside class="side">
-      <div class="seg" role="group" aria-label="What to check">
-        <button type="button" data-mode="shadow" aria-pressed="true">Shadows</button>
-        <button type="button" data-mode="lines" aria-pressed="false">Lines</button>
-        <button type="button" data-mode="reflect" aria-pressed="false">Reflections</button>
-      </div>
+    <aside class="inspector">
+      <section class="sect" aria-labelledby="h-findings">
+        <h2 class="label" id="h-findings">Findings</h2>
+        <div class="verdict" id="verdict" aria-live="polite"></div>
+      </section>
 
-      <div class="card verdict" id="verdict" aria-live="polite">
-        <p class="v-title">No photo yet</p>
-        <p class="v-body">Open a photo, then match shadows or draw lines.</p>
-      </div>
+      <section class="sect" id="listCard" hidden aria-labelledby="h-shadows">
+        <h2 class="label" id="h-shadows">Shadow matches <span class="hint">tolerance</span></h2>
+        <ul class="rows" id="list"></ul>
+      </section>
 
-      <div class="card" id="shadowHelp">
-        <h2>How to check shadows</h2>
+      <section class="sect" id="groupCard" hidden aria-labelledby="h-groups">
+        <h2 class="label" id="h-groups">Line groups</h2>
+        <ul class="rows" id="groups"></ul>
+        <button class="btn small" id="newGroup" type="button">New group</button>
+      </section>
+
+      <section class="sect" id="reflCard" hidden aria-labelledby="h-refl">
+        <h2 class="label" id="h-refl">Reflection pairs <span class="hint">tolerance</span></h2>
+        <ul class="rows" id="reflList"></ul>
+      </section>
+
+      <section class="sect" id="shadowHelp" aria-labelledby="h-sh">
+        <h2 class="label" id="h-sh">Method</h2>
         <ol class="steps">
           <li>Click a sharp point on a <strong>shadow</strong>, such as the tip of a post's shadow.</li>
-          <li>Click the point on the <strong>object</strong> that casts it, such as the tip of the post.</li>
-          <li>Repeat for at least three objects. Widen a match's angle if the shadow is soft or you are unsure.</li>
+          <li>Click the point on the <strong>object</strong> that casts it.</li>
+          <li>Repeat for three or more objects, spread across the image. Raise the tolerance for soft shadows.</li>
         </ol>
-        <p class="small">Drag points to adjust them. Drag empty space to pan, scroll or pinch to zoom. <kbd>Esc</kbd> cancels a half-made match, <kbd>Delete</kbd> removes the selected one.</p>
-      </div>
+        <p class="note">Every shadow point, its object point and the light lie on one line. If no single light fits every match, the shadows contradict each other.</p>
+      </section>
 
-      <div class="card" id="linesHelp" hidden>
-        <h2>How to check perspective</h2>
+      <section class="sect" id="linesHelp" hidden aria-labelledby="h-li">
+        <h2 class="label" id="h-li">Method</h2>
         <ol class="steps">
-          <li>Find edges that are <strong>parallel in the real world</strong>: the sides of a road, rows of tiles, window ledges, the top and bottom of a box.</li>
-          <li>Click both ends of each edge. Put edges that run the same way in one <strong>group</strong>; at least three per group.</li>
-          <li>Tick <strong>flat on the ground</strong> for groups that lie on the floor or ground. Their vanishing points must share one horizon.</li>
+          <li>Find edges that are <strong>parallel in the real world</strong>: road sides, tile joints, window ledges, box edges.</li>
+          <li>Click both ends of each edge. Edges running the same way share a <strong>group</strong>; three or more per group.</li>
+          <li>Mark groups that lie <strong>flat on the ground</strong>. Their vanishing points must share one horizon.</li>
         </ol>
-        <p class="small">Long, sharp, straight edges work best. Lens distortion bends lines near the edges of wide-angle photos.</p>
-      </div>
+        <p class="note">Long, sharp edges near the centre work best. Wide-angle lenses bend lines near the edges.</p>
+      </section>
 
-      <div class="card" id="reflectHelp" hidden>
-        <h2>How to check reflections</h2>
+      <section class="sect" id="reflectHelp" hidden aria-labelledby="h-re">
+        <h2 class="label" id="h-re">Method</h2>
         <ol class="steps">
-          <li>Pick one flat reflecting surface: a mirror, a shop window, or calm water.</li>
-          <li>Click a sharp point on an <strong>object</strong>, then the same point in its <strong>reflection</strong>.</li>
-          <li>Repeat for at least three objects reflected in that surface. In a flat mirror, all these lines meet at one point.</li>
+          <li>Choose one flat reflector: a mirror, a shop window, or still water.</li>
+          <li>Click a point on an <strong>object</strong>, then the same point in its <strong>reflection</strong>.</li>
+          <li>Repeat for three or more objects in that reflector.</li>
         </ol>
-        <p class="small">Curved mirrors, ripples and car bodies bend reflections, so this check only works for flat surfaces.</p>
-      </div>
+        <p class="note">In a flat mirror, all object-to-reflection lines meet at one point. Curved or rippled surfaces do not follow this rule.</p>
+      </section>
 
-      <div class="card" id="listCard" hidden>
-        <h2>Shadow matches</h2>
-        <ul class="list" id="list"></ul>
-      </div>
+      <section class="sect" aria-labelledby="h-limits">
+        <details>
+          <summary class="label" id="h-limits">Limits</summary>
+          <ul class="limits">
+            <li><strong>Several lights</strong> (lamps and daylight, flash and a window) cast honest shadows that disagree.</li>
+            <li><strong>Soft light</strong> leaves shadows without clear tips. Raise the tolerance or skip them.</li>
+            <li><strong>Wrong pairings</strong> make a genuine image look inconsistent. Mark only points you can identify with certainty.</li>
+            <li><strong>Uneven surfaces</strong> bend shadows; <strong>lens distortion</strong> bends lines; <strong>curved reflectors</strong> bend reflections.</li>
+            <li><strong>Not really parallel or flat</strong>: old buildings, sagging roofs and sloping streets break the rules honestly.</li>
+            <li><strong>A clean result proves nothing.</strong> Careful forgeries and some generated images pass.</li>
+          </ul>
+        </details>
+      </section>
 
-      <div class="card" id="reflCard" hidden>
-        <h2>Reflection pairs</h2>
-        <ul class="list" id="reflList"></ul>
-      </div>
-
-      <div class="card" id="groupCard" hidden>
-        <h2>Line groups</h2>
-        <ul class="list" id="groups"></ul>
-        <button class="btn small-btn" id="newGroup" type="button">+ New group</button>
-      </div>
-
-      <details class="card">
-        <summary>When the check can mislead</summary>
-        <ul class="small warn">
-          <li><strong>More than one light.</strong> Lamps plus daylight, or flash plus a window, give honest shadows that disagree.</li>
-          <li><strong>Overcast or soft light.</strong> Blurry shadows have no clear tip. Use wide angles or skip them.</li>
-          <li><strong>Wrong matches.</strong> If a shadow point is paired with the wrong object point, the check will flag a real photo.</li>
-          <li><strong>Curved surfaces.</strong> Shadows that fall across steps, walls or uneven ground bend.</li>
-          <li><strong>Lens distortion.</strong> Wide-angle and phone photos bend straight lines, which upsets the perspective check. Prefer edges near the centre.</li>
-          <li><strong>Curved or rippled reflectors.</strong> Only flat mirrors, windows and still water give straight reflection lines.</li>
-          <li><strong>Things that are not really parallel or flat.</strong> Old buildings, sagging roofs and sloping streets break the rules honestly.</li>
-          <li><strong>Passing proves nothing.</strong> Forgers and image generators can get shadows right. "No inconsistency found" never means "real".</li>
-        </ul>
-      </details>
-
-      <p class="foot small">Based on Kee, O'Brien &amp; Farid, <a href="https://farid.berkeley.edu/downloads/publications/tog13/tog13.pdf">Exposing Photo Manipulation with Inconsistent Shadows</a>, ACM TOG 2013. <a href="https://github.com/UnicornKiller42/photo-physics">Source code</a>.</p>
+      <footer class="sect colophon">
+        <p>Methods from Kee, O'Brien &amp; Farid, <a href="https://farid.berkeley.edu/downloads/publications/tog13/tog13.pdf">ACM TOG 2013</a>, and O'Brien &amp; Farid, <a href="https://farid.berkeley.edu/downloads/publications/tog12/tog12.pdf">ACM TOG 2012</a>.</p>
+        <p><a href="https://github.com/UnicornKiller42/photo-physics">Source code</a> &middot; MIT licence</p>
+      </footer>
     </aside>
   </main>
+
+  <footer class="statusbar">
+    <span class="msg" id="hint">Open an image to begin.</span>
+    <span class="meta">
+      <span id="coords" class="mono"></span>
+      <span id="zoomPct" class="mono"></span>
+      <span id="dims" class="mono"></span>
+      <span class="local">Processed locally</span>
+    </span>
+  </footer>
 
   <script type="module" src="src/app.js"></script>
 </body>
