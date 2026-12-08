@@ -1,0 +1,11 @@
+{
+  "name": "photo-physics",
+  "version": "0.1.0",
+  "description": "Check whether a photo's shadows can all come from one light source.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
