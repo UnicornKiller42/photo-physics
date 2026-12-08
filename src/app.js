@@ -28,6 +28,7 @@ const state = {
   mode: 'shadow', // 'shadow' | 'lines'
   constraints: [], // shadow matches: {s, o, deg}
   groups: [], // {name, color, flat, segments: [{a, b, deg}]}
+  reflections: [], // {a: object point, b: its reflection, deg}
   activeGroup: 0,
   pending: null, // first click of a new shadow match or line
   selected: null, // {kind:'shadow', i} | {kind:'line', g, i}
@@ -37,7 +38,11 @@ const state = {
   shadowResult: null,
   groupResults: [],
   horizonResult: null,
+  reflResult: null,
 };
+
+const REFL_DEG = 2;
+const REFL_COLOR = '#35c4e8';
 
 // ---------- coordinates ----------
 
@@ -71,6 +76,7 @@ function zoomAt(sx, sy, f) {
 function compute() {
   const center = { x: state.w / 2, y: state.h / 2 };
   state.shadowResult = state.constraints.length ? analyzeShadows(state.constraints, center) : null;
+  state.reflResult = state.reflections.length ? analyzeGroup(state.reflections, state.w, state.h) : null;
   state.groupResults = state.groups.map((g) => (g.segments.length ? analyzeGroup(g.segments, state.w, state.h) : null));
   const flat = state.groups
     .map((g, i) => ({ g, i, r: state.groupResults[i] }))
@@ -143,6 +149,21 @@ function verdictItems() {
     }
   });
 
+  const rr = state.reflResult;
+  if (rr) {
+    const k = state.reflections.length;
+    if (rr.status === 'need-more') {
+      items.push({ status: 'info', text: `Reflections: ${k} drawn. Add ${3 - k} more for a real test; two lines always meet.` });
+    } else if (rr.status === 'ok') {
+      items.push({ status: 'ok', text: `Reflections: all ${k} lines from objects to their reflections meet at one point, as one flat mirror or water surface requires.` });
+    } else {
+      const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
+      let t = `Reflections do not meet at one point: ${joinList(worst)}. A flat mirror or water surface cannot produce this.`;
+      if (rr.outliers.length) t += ` The likeliest odd one out is R${rr.outliers[0] + 1}.`;
+      items.push({ status: 'bad', text: t });
+    }
+  }
+
   const hr = state.horizonResult;
   if (hr) {
     const names = hr.groups.map((i) => state.groups[i].name);
@@ -170,10 +191,12 @@ function renderVerdict() {
     title = 'No photo yet';
     body = 'Open a photo, then match shadows or draw lines.';
   } else if (!items.length) {
-    title = state.mode === 'shadow' ? 'Add shadow matches' : 'Draw lines';
-    body = state.mode === 'shadow'
-      ? 'Click a point on a shadow, then the point on the object that casts it.'
-      : 'Click the two ends of an edge that is straight in the real world. Put edges that are parallel in the real world in the same group.';
+    title = { shadow: 'Add shadow matches', lines: 'Draw lines', reflect: 'Add reflection pairs' }[state.mode];
+    body = {
+      shadow: 'Click a point on a shadow, then the point on the object that casts it.',
+      lines: 'Click the two ends of an edge that is straight in the real world. Put edges that are parallel in the real world in the same group.',
+      reflect: 'Click a point on an object, then the same point in its reflection in a mirror, window or water.',
+    }[state.mode];
   } else if (items.some((x) => x.status === 'bad')) {
     el.classList.add('bad');
     title = 'Inconsistent';
@@ -218,7 +241,45 @@ function renderVerdict() {
 function renderLists() {
   renderShadowList();
   renderGroupList();
-  $('clear').disabled = !state.constraints.length && !state.groups.some((g) => g.segments.length) && !state.pending;
+  renderReflList();
+  $('clear').disabled = !state.constraints.length && !state.groups.some((g) => g.segments.length) &&
+    !state.reflections.length && !state.pending;
+}
+
+function renderReflList() {
+  const list = $('reflList');
+  $('reflCard').hidden = state.mode !== 'reflect' || state.reflections.length === 0;
+  list.innerHTML = '';
+  state.reflections.forEach((k, i) => {
+    const li = document.createElement('li');
+    const num = document.createElement('span');
+    num.className = 'num refl';
+    num.textContent = `R${i + 1}`;
+    const deg = document.createElement('label');
+    deg.className = 'deg';
+    const span = document.createElement('span');
+    const caption = () => `Reflection ${i + 1}: \u00b1${k.deg.toFixed(1)}\u00b0 tolerance`;
+    span.textContent = caption();
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.min = '0.5';
+    range.max = '15';
+    range.step = '0.5';
+    range.value = String(k.deg);
+    range.setAttribute('aria-label', `Tolerance for reflection ${i + 1}, in degrees`);
+    range.addEventListener('input', () => {
+      k.deg = Number(range.value);
+      span.textContent = caption();
+      reanalyze();
+    });
+    range.addEventListener('focus', () => select({ kind: 'refl', i }));
+    deg.append(span, range);
+    const del = deleteButton(`Remove reflection ${i + 1}`, () => removeSelected({ kind: 'refl', i }));
+    li.append(num, deg, del);
+    li.addEventListener('mouseenter', () => select({ kind: 'refl', i }));
+    list.append(li);
+  });
+  markLists();
 }
 
 function renderShadowList() {
@@ -312,6 +373,11 @@ function deleteButton(aria, onClick) {
 }
 
 function markLists() {
+  const rbad = new Set(state.reflResult?.bad || []);
+  [...$('reflList').children].forEach((li, i) => {
+    li.classList.toggle('conflict', rbad.has(i));
+    li.classList.toggle('sel', state.selected?.kind === 'refl' && state.selected.i === i);
+  });
   const conflict = new Set(state.shadowResult?.conflict || []);
   [...$('list').children].forEach((li, i) => {
     li.classList.toggle('conflict', conflict.has(i));
@@ -338,6 +404,7 @@ function select(sel) {
 function removeSelected(sel = state.selected) {
   if (!sel) return;
   if (sel.kind === 'shadow') state.constraints.splice(sel.i, 1);
+  else if (sel.kind === 'refl') state.reflections.splice(sel.i, 1);
   else state.groups[sel.g]?.segments.splice(sel.i, 1);
   state.selected = null;
   analyze();
@@ -364,9 +431,11 @@ function setMode(mode) {
   }
   $('shadowHelp').hidden = mode !== 'shadow';
   $('linesHelp').hidden = mode !== 'lines';
+  $('reflectHelp').hidden = mode !== 'reflect';
   if (mode === 'lines' && !state.groups.length) addGroup();
   if (state.img) {
     if (mode === 'lines') setLinesHint();
+    else if (mode === 'reflect') setHint('Click a point on an object, then the same point in its reflection.');
     else setHint('Click a sharp point on a shadow to start.');
   }
   analyze();
@@ -443,6 +512,8 @@ function draw() {
   drawShadows();
   ctx.globalAlpha = state.mode !== 'lines' ? 0.35 : 1;
   drawLines();
+  ctx.globalAlpha = state.mode !== 'reflect' ? 0.35 : 1;
+  drawReflections();
   ctx.globalAlpha = 1;
   drawPending();
 }
@@ -599,10 +670,59 @@ function drawLines() {
   });
 }
 
+function drawReflections() {
+  const r = state.reflResult;
+  if (!state.reflections.length) return;
+  const base = ctx.globalAlpha;
+  const bad = new Set(r?.bad || []);
+  if (r?.vp && state.reflections.length >= 2) {
+    ctx.setLineDash([4, 6]);
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = base * 0.6;
+    ctx.strokeStyle = REFL_COLOR;
+    state.reflections.forEach((sg) => {
+      const m = { x: (sg.a.x + sg.b.x) / 2, y: (sg.a.y + sg.b.y) / 2 };
+      const target = r.vp.infinite ? { x: m.x + r.vp.dx * state.w * 50, y: m.y + r.vp.dy * state.w * 50 } : r.vp;
+      const p = toScreen(m);
+      const q = toScreen(target);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+      if (r.vp.infinite) {
+        const q2 = toScreen({ x: m.x - r.vp.dx * state.w * 50, y: m.y - r.vp.dy * state.w * 50 });
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(q2.x, q2.y);
+        ctx.stroke();
+      }
+    });
+    ctx.setLineDash([]);
+    ctx.globalAlpha = base;
+  }
+  state.reflections.forEach((sg, i) => {
+    const sel = state.selected?.kind === 'refl' && state.selected.i === i;
+    const isBad = bad.has(i);
+    const a = toScreen(sg.a);
+    const b = toScreen(sg.b);
+    const color = isBad ? COLORS.bad : REFL_COLOR;
+    ctx.lineWidth = sel ? 4 : 3;
+    ctx.strokeStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+    handle(a, 'circle', color, sel, isHover('refl', i, 'a'), 6);
+    handle(b, 'square', color, sel, isHover('refl', i, 'b'), 5);
+    tag({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, `R${i + 1}`, color);
+  });
+}
+
 function drawPending() {
   if (!state.pending) return;
   const s = toScreen(state.pending);
-  const color = state.mode === 'lines' ? (state.groups[state.activeGroup]?.color || COLORS.sel) : COLORS.sel;
+  const color = state.mode === 'lines' ? (state.groups[state.activeGroup]?.color || COLORS.sel)
+    : state.mode === 'reflect' ? REFL_COLOR : COLORS.sel;
   if (state.mouse) {
     const m = toScreen(state.mouse);
     ctx.setLineDash([5, 5]);
@@ -614,13 +734,13 @@ function drawPending() {
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  handle(s, state.mode === 'lines' ? 'circle' : 'square', color, true, false);
+  handle(s, state.mode === 'shadow' ? 'square' : 'circle', color, true, false);
 }
 
 function isHover(kind, gOrI, which, i) {
   const h = state.hover;
   if (!h || h.kind !== kind || h.which !== which) return false;
-  return kind === 'shadow' ? h.i === gOrI : h.g === gOrI && h.i === i;
+  return kind === 'line' ? h.g === gOrI && h.i === i : h.i === gOrI;
 }
 
 function handle(p, shape, fill, sel, hover, size = 6) {
@@ -710,6 +830,15 @@ function offscreenArrow(target, text, color) {
 
 function hitTest(sx, sy) {
   const R = 12;
+  if (state.mode === 'reflect') {
+    for (let i = state.reflections.length - 1; i >= 0; i--) {
+      for (const which of ['a', 'b']) {
+        const p = toScreen(state.reflections[i][which]);
+        if (Math.hypot(p.x - sx, p.y - sy) <= R) return { kind: 'refl', i, which };
+      }
+    }
+    return null;
+  }
   if (state.mode === 'lines') {
     for (let gi = state.groups.length - 1; gi >= 0; gi--) {
       const segs = state.groups[gi].segments;
@@ -732,7 +861,9 @@ function hitTest(sx, sy) {
 }
 
 function pointRef(hit) {
-  return hit.kind === 'shadow' ? state.constraints[hit.i] : state.groups[hit.g].segments[hit.i];
+  if (hit.kind === 'shadow') return state.constraints[hit.i];
+  if (hit.kind === 'refl') return state.reflections[hit.i];
+  return state.groups[hit.g].segments[hit.i];
 }
 
 let drag = null;
@@ -755,7 +886,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   const hit = hitTest(p.x, p.y);
   if (hit && !state.pending) {
-    state.selected = hit.kind === 'shadow' ? { kind: 'shadow', i: hit.i } : { kind: 'line', g: hit.g, i: hit.i };
+    state.selected = hit.kind === 'line' ? { kind: 'line', g: hit.g, i: hit.i } : { kind: hit.kind, i: hit.i };
     if (hit.kind === 'line') state.activeGroup = hit.g;
     drag = { kind: 'point', hit, moved: false };
     renderGroupList();
@@ -843,15 +974,21 @@ canvas.addEventListener('wheel', (e) => {
 function addPoint(p) {
   if (!state.pending) {
     state.pending = p;
-    setHint(state.mode === 'shadow'
-      ? 'Now click the matching point on the object that casts this shadow.'
-      : 'Now click the other end of the edge.');
+    setHint({
+      shadow: 'Now click the matching point on the object that casts this shadow.',
+      lines: 'Now click the other end of the edge.',
+      reflect: 'Now click the same point in the reflection.',
+    }[state.mode]);
     $('clear').disabled = false;
     draw();
     return;
   }
   if (Math.hypot(p.x - state.pending.x, p.y - state.pending.y) < 2 / state.view.scale) return;
-  if (state.mode === 'shadow') {
+  if (state.mode === 'reflect') {
+    state.reflections.push({ a: state.pending, b: p, deg: REFL_DEG });
+    state.selected = { kind: 'refl', i: state.reflections.length - 1 };
+    setHint(state.reflections.length < 3 ? 'Good. Pick another object and its reflection in the same surface.' : null);
+  } else if (state.mode === 'shadow') {
     state.constraints.push({ s: state.pending, o: p, deg: 3 });
     state.selected = { kind: 'shadow', i: state.constraints.length - 1 };
     setHint(state.constraints.length < 3 ? 'Good. Click a point on another shadow.' : null);
@@ -895,6 +1032,8 @@ window.addEventListener('keydown', (e) => {
     setMode('shadow');
   } else if (e.key === 'l') {
     setMode('lines');
+  } else if (e.key === 'r') {
+    setMode('reflect');
   }
 });
 
@@ -915,6 +1054,7 @@ function loadImage(url, name, preset = null) {
       ng.flat = !!g.flat;
       ng.segments = g.segments.map((sg) => ({ a: copy(sg.a), b: copy(sg.b), deg: sg.deg ?? LINE_DEG }));
     }
+    state.reflections = (preset?.reflections || []).map((k) => ({ a: copy(k.a), b: copy(k.b), deg: k.deg ?? REFL_DEG }));
     state.activeGroup = 0;
     state.pending = null;
     state.selected = null;
@@ -922,7 +1062,7 @@ function loadImage(url, name, preset = null) {
     document.title = `${name} – Photo Physics`;
     fit();
     setMode(state.mode);
-    if (preset) setHint('Demo: something in this scene was pasted in. Switch between Shadows and Lines to see what gives it away.');
+    if (preset) setHint('Demo: three things in this scene were faked. Try Shadows, Lines and Reflections to find them.');
   };
   img.onerror = () => setHint('That file could not be opened as an image.');
   img.src = url;
@@ -948,6 +1088,7 @@ $('demo2').addEventListener('click', demo);
 $('clear').addEventListener('click', () => {
   state.constraints = [];
   state.groups = [];
+  state.reflections = [];
   if (state.mode === 'lines') addGroup();
   state.pending = null;
   state.selected = null;
@@ -987,5 +1128,5 @@ resize();
 renderVerdict();
 
 const params = new URLSearchParams(location.search);
-if (params.get('mode') === 'lines') state.mode = 'lines';
+if (['lines', 'reflect'].includes(params.get('mode'))) state.mode = params.get('mode');
 if (params.has('demo')) demo();

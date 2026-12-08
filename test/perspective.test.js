@@ -77,6 +77,9 @@ test('a line from another perspective is flagged and named', () => {
   assert.equal(r.status, 'bad');
   assert.ok(r.bad.includes(4));
   assert.equal(r.outliers[0], 4);
+  // After refitting without the odd one out, only it is marked.
+  assert.deepEqual(r.bad, [4]);
+  assert.equal(r.refit, true);
 });
 
 test('two lines are never enough to test', () => {

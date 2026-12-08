@@ -1,8 +1,10 @@
 // A synthetic test scene drawn on the fly, so the demo needs no photo and has
-// no rights issues. It contains two planted fakes:
-//   - a post lit from the wrong side (caught by the shadow check), and
+// no rights issues. It contains three planted fakes:
+//   - a post lit from the wrong side (caught by the shadow check),
 //   - a crate drawn with another camera's perspective (caught by the
-//     horizon check: its edges meet at a point well above the horizon).
+//     horizon check: its edges meet at a point well above the horizon), and
+//   - a reed whose reflection in the pond is shifted sideways (caught by the
+//     reflection check).
 
 const W = 1600;
 const H = 1000;
@@ -48,6 +50,18 @@ function atY(vp, p, y) {
   const t = (y - vp.y) / (p.y - vp.y);
   return { x: vp.x + (p.x - vp.x) * t, y };
 }
+
+// Reeds standing at the back of a still pond. Reflections in still water are
+// straight below their objects, so every object-to-reflection line points the
+// same way. The fake reed's reflection was shifted sideways.
+const POND = { x: 310, y: 512, rx: 230, ry: 34 };
+const REEDS = [
+  { x: 140, y: 500, h: 30 },
+  { x: 215, y: 494, h: 34 },
+  { x: 270, y: 497, h: 27 },
+  { x: 395, y: 495, h: 31, fake: 15 },
+  { x: 470, y: 501, h: 28 },
+];
 
 // base x, base y, height, width, colour
 const POSTS = [
@@ -162,6 +176,48 @@ export function renderDemo() {
     g.stroke();
   }
 
+  // Pond with reeds and their reflections.
+  g.save();
+  g.beginPath();
+  g.ellipse(POND.x, POND.y, POND.rx, POND.ry, 0, 0, Math.PI * 2);
+  const water = g.createLinearGradient(0, POND.y - POND.ry, 0, POND.y + POND.ry);
+  water.addColorStop(0, '#9fb9c9');
+  water.addColorStop(1, '#6f8fa3');
+  g.fillStyle = water;
+  g.fill();
+  g.clip();
+  for (const r of REEDS) {
+    const dx = r.fake || 0;
+    g.strokeStyle = 'rgba(40, 60, 35, 0.55)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(r.x, r.y);
+    g.lineTo(r.x + dx, r.y + r.h);
+    g.stroke();
+    g.fillStyle = 'rgba(70, 45, 25, 0.55)';
+    g.beginPath();
+    g.ellipse(r.x + dx * 0.85, r.y + r.h * 0.85, 3, 6, Math.atan2(dx, r.h), 0, Math.PI * 2);
+    g.fill();
+  }
+  g.restore();
+  g.strokeStyle = 'rgba(80, 70, 50, 0.5)';
+  g.lineWidth = 2;
+  g.beginPath();
+  g.ellipse(POND.x, POND.y, POND.rx, POND.ry, 0, 0, Math.PI * 2);
+  g.stroke();
+  for (const r of REEDS) {
+    g.strokeStyle = '#3c5a30';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(r.x, r.y);
+    g.lineTo(r.x, r.y - r.h);
+    g.stroke();
+    g.fillStyle = '#6b4526';
+    g.beginPath();
+    g.ellipse(r.x, r.y - r.h * 0.85, 3, 6, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+
   // Shadows of the posts.
   const order = [...POSTS].sort((a, b) => a.y - b.y);
   for (const p of order) {
@@ -266,7 +322,12 @@ export function renderDemo() {
     { flat: true, segments: stripes.map((s) => ({ a: lerp(s.top, s.bottom, 0.1), b: lerp(s.top, s.bottom, 0.95) })) },
   ];
 
-  return { url: cv.toDataURL('image/png'), width: W, height: H, shadows, groups, name: 'Demo scene' };
+  const reflections = REEDS.map((r) => ({
+    a: { x: r.x, y: r.y - r.h },
+    b: { x: r.x + (r.fake || 0), y: r.y + r.h },
+  }));
+
+  return { url: cv.toDataURL('image/png'), width: W, height: H, shadows, groups, reflections, name: 'Demo scene' };
 }
 
 function shade(hex, f) {

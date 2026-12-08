@@ -162,6 +162,16 @@ export function analyzeGroup(segments, w, h) {
     }
     outliers = cand.sort((p, q) => looErrors[q] - looErrors[p]);
   }
+  if (outliers.length) {
+    // One bad line drags a least-squares fit and can make good lines look
+    // wrong. Re-judge every line against the point the others agree on.
+    const odd = outliers[0];
+    const rvph = vanishingPointH(segments.filter((_, j) => j !== odd), N);
+    const rvp = N.from(rvph);
+    const rerrors = segments.map((sg) => angleToVP(sg, rvp));
+    const rbad = rerrors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
+    return { status: 'bad', vph: rvph, vp: rvp, errors: rerrors, bad: rbad, outliers, looErrors, refit: true };
+  }
   return { status: bad.length ? 'bad' : 'ok', vph, vp, errors, bad, outliers, looErrors };
 }
 

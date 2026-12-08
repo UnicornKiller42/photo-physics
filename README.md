@@ -1,8 +1,8 @@
 # Photo Physics
 
-**Do the shadows and the perspective in this photo add up?**
+**Do the shadows, perspective and reflections in this photo add up?**
 
-A free, open tool for fact-checkers, journalists and anyone handed a suspicious picture. Match a few shadows to the objects that cast them, or trace a few edges that are parallel in the real world, and it tells you whether the picture obeys the physics of a single scene: one light source, one set of vanishing points, one horizon. If not, it marks what cannot all be true and names the likeliest odd one out.
+A free, open tool for fact-checkers, journalists and anyone handed a suspicious picture. Match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections, and it tells you whether the picture obeys the physics of a single scene: one light source, one set of vanishing points, one horizon, one mirror. If not, it marks what cannot all be true and names the likeliest odd one out.
 
 **Try it:** https://unicornkiller42.github.io/photo-physics/ · [open the demo scene](https://unicornkiller42.github.io/photo-physics/?demo)
 
@@ -31,9 +31,15 @@ Open a photo: drop it on the page, paste it, or use **Open photo**. Then pick a 
 2. Click both ends of each edge. Edges that run the same way go in one **group**; use at least three per group.
 3. Tick **flat on the ground** for groups that lie on the floor or ground. Their vanishing points must all sit on one horizon.
 
-Drag any point to adjust it. Drag empty space to pan; scroll or pinch to zoom. `S` and `L` switch between the checks, `Esc` cancels a half-made match or line, `Delete` removes the selected one, and `0` fits the photo to the view.
+**Reflections**
 
-The [demo scene](https://unicornkiller42.github.io/photo-physics/?demo) hides two fakes: a post lit from the wrong side, and a crate drawn from another camera's point of view.
+1. Pick one flat reflecting surface: a mirror, a shop window, or still water.
+2. Click a sharp point on an object, then the same point in its reflection.
+3. Repeat for at least three objects reflected in that surface.
+
+Drag any point to adjust it. Drag empty space to pan; scroll or pinch to zoom. `S`, `L` and `R` switch between the checks, `Esc` cancels a half-made match or line, `Delete` removes the selected one, and `0` fits the photo to the view.
+
+The [demo scene](https://unicornkiller42.github.io/photo-physics/?demo) hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 
 ## How it works
 
@@ -53,7 +59,13 @@ Lines that are parallel in the world meet at a single **vanishing point** in the
 
 Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked as flat, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on.
 
+When one line is named as the odd one out, every line is judged again against the point the others agree on, so a single bad line cannot make good ones look wrong.
+
 See [`src/perspective.js`](src/perspective.js).
+
+### Reflections
+
+In a flat mirror, each point and its reflection are joined by a line perpendicular to the mirror. All those lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges (O'Brien and Farid, 2012). Photo Physics fits that point and flags reflections that miss it, using the same robust fit as the perspective check.
 
 ## What a result means
 
@@ -86,7 +98,6 @@ npm test
 
 ## Roadmap
 
-- Reflections: objects and their mirror images must line up on one vanishing point.
 - A shareable report: annotated image plus a file that reloads the exact analysis.
 - A guided tutorial and an example gallery.
 
@@ -94,6 +105,7 @@ npm test
 
 - E. Kee, J. F. O'Brien, H. Farid. [Exposing Photo Manipulation with Inconsistent Shadows](https://farid.berkeley.edu/downloads/publications/tog13/tog13.pdf). ACM Transactions on Graphics 32(3), 2013.
 - A. Sarkar, H. Mai, A. Mahapatra, S. Lazebnik, D. A. Forsyth, A. Bhattad. [Shadows Don't Lie and Lines Can't Bend! Generative Models don't know Projective Geometry…for now](https://arxiv.org/abs/2311.17138). CVPR 2024.
+- J. F. O'Brien, H. Farid. [Exposing Photo Manipulation with Inconsistent Reflections](https://farid.berkeley.edu/downloads/publications/tog12/tog12.pdf). ACM Transactions on Graphics 31(1), 2012.
 - H. Farid. [Perspective (In)consistency of Paint by Text](https://arxiv.org/abs/2206.14617). 2022.
 
 ## License
