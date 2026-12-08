@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Photo Physics</title>
-  <meta name="description" content="Check whether a photo's shadows can all come from one light source. Free, open, and private: your photo never leaves your device.">
+  <meta name="description" content="Check whether a photo's shadows and perspective are physically consistent. Free, open, and private: your photo never leaves your device.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='24' cy='7' r='5' fill='%23e8a33d'/%3E%3Crect x='7' y='10' width='4' height='16' rx='1' fill='%23333'/%3E%3Cpath d='M11 26 L3 30 L1 29 L7 26Z' fill='%23999'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -12,7 +12,7 @@
   <header class="bar">
     <div class="brand">
       <h1>Photo Physics</h1>
-      <p class="tag">Can every shadow in this photo come from the same light?</p>
+      <p class="tag">Do the shadows and perspective in this photo add up?</p>
     </div>
     <div class="actions">
       <label class="btn primary" for="file">Open photo</label>
@@ -39,24 +39,45 @@
     </section>
 
     <aside class="side">
-      <div class="card verdict" id="verdict" aria-live="polite">
-        <p class="v-title">No photo yet</p>
-        <p class="v-body">Open a photo, then match shadows to the objects that cast them.</p>
+      <div class="seg" role="group" aria-label="What to check">
+        <button type="button" data-mode="shadow" aria-pressed="true">Shadows</button>
+        <button type="button" data-mode="lines" aria-pressed="false">Lines</button>
       </div>
 
-      <div class="card">
-        <h2>How to check a photo</h2>
+      <div class="card verdict" id="verdict" aria-live="polite">
+        <p class="v-title">No photo yet</p>
+        <p class="v-body">Open a photo, then match shadows or draw lines.</p>
+      </div>
+
+      <div class="card" id="shadowHelp">
+        <h2>How to check shadows</h2>
         <ol class="steps">
           <li>Click a sharp point on a <strong>shadow</strong>, such as the tip of a post's shadow.</li>
           <li>Click the point on the <strong>object</strong> that casts it, such as the tip of the post.</li>
           <li>Repeat for at least three objects. Widen a match's angle if the shadow is soft or you are unsure.</li>
         </ol>
-        <p class="small">Drag points to adjust them. Drag empty space to pan, scroll to zoom. <kbd>Esc</kbd> cancels a half-made match, <kbd>Delete</kbd> removes the selected one.</p>
+        <p class="small">Drag points to adjust them. Drag empty space to pan, scroll or pinch to zoom. <kbd>Esc</kbd> cancels a half-made match, <kbd>Delete</kbd> removes the selected one.</p>
+      </div>
+
+      <div class="card" id="linesHelp" hidden>
+        <h2>How to check perspective</h2>
+        <ol class="steps">
+          <li>Find edges that are <strong>parallel in the real world</strong>: the sides of a road, rows of tiles, window ledges, the top and bottom of a box.</li>
+          <li>Click both ends of each edge. Put edges that run the same way in one <strong>group</strong>; at least three per group.</li>
+          <li>Tick <strong>flat on the ground</strong> for groups that lie on the floor or ground. Their vanishing points must share one horizon.</li>
+        </ol>
+        <p class="small">Long, sharp, straight edges work best. Lens distortion bends lines near the edges of wide-angle photos.</p>
       </div>
 
       <div class="card" id="listCard" hidden>
         <h2>Shadow matches</h2>
         <ul class="list" id="list"></ul>
+      </div>
+
+      <div class="card" id="groupCard" hidden>
+        <h2>Line groups</h2>
+        <ul class="list" id="groups"></ul>
+        <button class="btn small-btn" id="newGroup" type="button">+ New group</button>
       </div>
 
       <details class="card">
@@ -66,6 +87,8 @@
           <li><strong>Overcast or soft light.</strong> Blurry shadows have no clear tip. Use wide angles or skip them.</li>
           <li><strong>Wrong matches.</strong> If a shadow point is paired with the wrong object point, the check will flag a real photo.</li>
           <li><strong>Curved surfaces.</strong> Shadows that fall across steps, walls or uneven ground bend.</li>
+          <li><strong>Lens distortion.</strong> Wide-angle and phone photos bend straight lines, which upsets the perspective check. Prefer edges near the centre.</li>
+          <li><strong>Things that are not really parallel or flat.</strong> Old buildings, sagging roofs and sloping streets break the rules honestly.</li>
           <li><strong>Passing proves nothing.</strong> Forgers and image generators can get shadows right. "No inconsistency found" never means "real".</li>
         </ul>
       </details>

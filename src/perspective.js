@@ -1,0 +1,236 @@
+// Geometry for perspective consistency checks.
+//
+// Lines that are parallel in the world meet at one vanishing point in the
+// image (or stay parallel if the vanishing point is at infinity). Vanishing
+// points of all directions that lie in one plane, such as the ground, fall on
+// one line: for the ground, that line is the horizon. An object pasted in from
+// another photo usually brings its own perspective, and generated images often
+// get these rules only roughly right (Farid 2022; Sarkar et al. 2024).
+//
+// All fitting happens in normalized coordinates (centred, scaled so the image
+// spans about -1..1), which keeps the least-squares problems well conditioned.
+
+/** Default angular tolerance for a drawn line, in degrees. */
+export const LINE_DEG = 1;
+
+/** Normalization for an image of the given size. */
+export function normalizer(w, h) {
+  const cx = w / 2;
+  const cy = h / 2;
+  const s = Math.max(w, h) / 2 || 1;
+  return {
+    cx, cy, s,
+    to: (p) => [(p.x - cx) / s, (p.y - cy) / s, 1],
+    // Homogeneous normalized point back to the image. Returns
+    // {x, y} for a finite point or {dx, dy, infinite: true} for a direction.
+    from: (v) => {
+      const len = Math.hypot(v[0], v[1], v[2]) || 1;
+      if (Math.abs(v[2]) / len < 1e-9) {
+        const d = Math.hypot(v[0], v[1]) || 1;
+        return { infinite: true, dx: v[0] / d, dy: v[1] / d };
+      }
+      return { x: (v[0] / v[2]) * s + cx, y: (v[1] / v[2]) * s + cy };
+    },
+  };
+}
+
+export function cross(a, b) {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+/** Line through two normalized points, scaled so (a, b) is a unit normal. */
+export function lineThrough(p, q) {
+  const l = cross(p, q);
+  const n = Math.hypot(l[0], l[1]) || 1;
+  return [l[0] / n, l[1] / n, l[2] / n];
+}
+
+/**
+ * Eigen-decomposition of a symmetric 3x3 matrix by Jacobi rotations.
+ * @returns {{values:number[], vectors:number[][]}} vectors[k] belongs to values[k]
+ */
+export function eigSym3(m) {
+  const a = m.map((r) => r.slice());
+  const v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let sweep = 0; sweep < 50; sweep++) {
+    const off = Math.abs(a[0][1]) + Math.abs(a[0][2]) + Math.abs(a[1][2]);
+    if (off < 1e-15) break;
+    for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+      if (Math.abs(a[p][q]) < 1e-18) continue;
+      const theta = (a[q][q] - a[p][p]) / (2 * a[p][q]);
+      const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+      const c = 1 / Math.sqrt(t * t + 1);
+      const s = t * c;
+      for (let k = 0; k < 3; k++) {
+        const akp = a[k][p];
+        const akq = a[k][q];
+        a[k][p] = c * akp - s * akq;
+        a[k][q] = s * akp + c * akq;
+      }
+      for (let k = 0; k < 3; k++) {
+        const apk = a[p][k];
+        const aqk = a[q][k];
+        a[p][k] = c * apk - s * aqk;
+        a[q][k] = s * apk + c * aqk;
+      }
+      for (let k = 0; k < 3; k++) {
+        const vkp = v[k][p];
+        const vkq = v[k][q];
+        v[k][p] = c * vkp - s * vkq;
+        v[k][q] = s * vkp + c * vkq;
+      }
+    }
+  }
+  const values = [a[0][0], a[1][1], a[2][2]];
+  const vectors = [0, 1, 2].map((k) => [v[0][k], v[1][k], v[2][k]]);
+  return { values, vectors };
+}
+
+/** Unit vector minimizing sum((r . x)^2) over the given rows. */
+export function smallestNull(rows) {
+  const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const r of rows) {
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m[i][j] += r[i] * r[j];
+  }
+  const { values, vectors } = eigSym3(m);
+  let k = 0;
+  for (let i = 1; i < 3; i++) if (values[i] < values[k]) k = i;
+  return vectors[k];
+}
+
+/** Least-squares vanishing point of segments {a:{x,y}, b:{x,y}}, normalized homogeneous. */
+export function vanishingPointH(segments, N) {
+  const lines = segments.map((sg) => lineThrough(N.to(sg.a), N.to(sg.b)));
+  return smallestNull(lines);
+}
+
+/**
+ * Angle in degrees between a segment and the direction from its midpoint to
+ * a vanishing point (image coordinates, as returned by N.from).
+ */
+export function angleToVP(sg, vp) {
+  const dx = sg.b.x - sg.a.x;
+  const dy = sg.b.y - sg.a.y;
+  let ux;
+  let uy;
+  if (vp.infinite) {
+    ux = vp.dx; uy = vp.dy;
+  } else {
+    ux = vp.x - (sg.a.x + sg.b.x) / 2;
+    uy = vp.y - (sg.a.y + sg.b.y) / 2;
+  }
+  const d = Math.hypot(dx, dy) * Math.hypot(ux, uy);
+  if (d < 1e-12) return 0;
+  const c = Math.min(1, Math.abs(dx * ux + dy * uy) / d);
+  return (Math.acos(c) * 180) / Math.PI;
+}
+
+/**
+ * Check one group of segments that should be parallel in the world.
+ * @param {Array<{a,b,deg?}>} segments
+ * @returns {{status:'need-more'|'ok'|'bad', vp, vph, errors:number[], bad:number[], outliers:number[]}}
+ */
+export function analyzeGroup(segments, w, h) {
+  const N = normalizer(w, h);
+  if (segments.length < 3) {
+    const vph = segments.length === 2 ? vanishingPointH(segments, N) : null;
+    return {
+      status: 'need-more',
+      vph,
+      vp: vph ? N.from(vph) : null,
+      errors: segments.map(() => 0),
+      bad: [],
+      outliers: [],
+    };
+  }
+  const vph = vanishingPointH(segments, N);
+  const vp = N.from(vph);
+  const errors = segments.map((sg) => angleToVP(sg, vp));
+  const bad = errors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
+  // Leave-one-out: fit without each line, then see how far that line misses.
+  // A line whose removal makes the rest agree is a candidate odd one out;
+  // candidates are ranked by how badly they miss the others' vanishing point.
+  let outliers = [];
+  const looErrors = segments.map(() => 0);
+  if (bad.length && segments.length >= 4) {
+    const cand = [];
+    for (let i = 0; i < segments.length; i++) {
+      const rest = segments.filter((_, j) => j !== i);
+      const v = N.from(vanishingPointH(rest, N));
+      looErrors[i] = angleToVP(segments[i], v);
+      if (rest.every((sg) => angleToVP(sg, v) <= tol(sg))) cand.push(i);
+    }
+    outliers = cand.sort((p, q) => looErrors[q] - looErrors[p]);
+  }
+  return { status: bad.length ? 'bad' : 'ok', vph, vp, errors, bad, outliers, looErrors };
+}
+
+const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
+
+/**
+ * Check that the vanishing points of groups lying in one plane (usually the
+ * ground) fall on one line, the horizon.
+ * @param {number[][]} vphs normalized homogeneous vanishing points
+ * @param {number} [tolDeg] allowed angular miss, as seen from the image centre
+ * @returns {{status:'need-more'|'ok'|'bad', line:number[]|null, errors:number[]}}
+ */
+export function analyzeHorizon(vphs, w, h, tolDeg = 1.5) {
+  if (vphs.length < 2) return { status: 'need-more', line: null, errors: [] };
+  const unit = vphs.map((v) => {
+    const n = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / n, v[1] / n, v[2] / n];
+  });
+  let line;
+  if (unit.length === 2) line = cross(unit[0], unit[1]);
+  else line = smallestNull(unit);
+  const ln = Math.hypot(line[0], line[1]) || 1;
+  line = [line[0] / ln, line[1] / ln, line[2] / ln];
+  // Angle between each vanishing point and the horizon, seen from the image
+  // centre (the origin of normalized coordinates) at unit focal length.
+  // Both are treated as directions from the camera: (x, y, 1) for a point and
+  // (dx, dy, 0) for a point at infinity. The horizon is a plane through the
+  // camera with normal (a, b, c); the angle to it is asin(|n . v| / |n||v|).
+  const nn = Math.hypot(line[0], line[1], line[2]) || 1;
+  const errors = unit.map((v) => {
+    const dot = Math.abs(line[0] * v[0] + line[1] * v[1] + line[2] * v[2]);
+    return (Math.asin(Math.min(1, dot / nn)) * 180) / Math.PI;
+  });
+  const status = unit.length >= 3 && errors.some((e) => e > tolDeg) ? 'bad' : unit.length >= 3 ? 'ok' : 'need-more';
+  // With four or more groups, a group whose removal leaves the rest on one
+  // horizon is a candidate odd one out (three points can still disagree, so
+  // the test means something). Ranked by how far each misses the others' line.
+  let outliers = [];
+  if (status === 'bad' && unit.length >= 4) {
+    const cand = [];
+    for (let i = 0; i < unit.length; i++) {
+      const rest = vphs.filter((_, j) => j !== i);
+      const r = analyzeHorizon(rest, w, h, tolDeg);
+      if (r.status === 'ok') {
+        const [a, b, c] = r.line;
+        const v = unit[i];
+        const miss = Math.asin(Math.min(1, Math.abs(a * v[0] + b * v[1] + c * v[2]) / (Math.hypot(a, b, c) || 1)));
+        cand.push({ i, miss });
+      }
+    }
+    outliers = cand.sort((p, q) => q.miss - p.miss).map((x) => x.i);
+  }
+  return { status, line, errors, outliers };
+}
+
+/** Horizon line in image coordinates as two far-apart points, or null. */
+export function horizonSegment(line, w, h) {
+  if (!line) return null;
+  const N = normalizer(w, h);
+  const [a, b, c] = line;
+  // Point on the line closest to the origin, then go both ways along it.
+  const n2 = a * a + b * b;
+  if (n2 < 1e-12) return null;
+  const px = (-a * c) / n2;
+  const py = (-b * c) / n2;
+  const dx = -b / Math.sqrt(n2);
+  const dy = a / Math.sqrt(n2);
+  const far = 1e4;
+  const p = { x: (px - dx * far) * N.s + N.cx, y: (py - dy * far) * N.s + N.cy };
+  const q = { x: (px + dx * far) * N.s + N.cx, y: (py + dy * far) * N.s + N.cy };
+  return [p, q];
+}

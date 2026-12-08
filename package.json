@@ -1,7 +1,7 @@
 {
   "name": "photo-physics",
   "version": "0.1.0",
-  "description": "Check whether a photo's shadows can all come from one light source.",
+  "description": "Check whether a photo's shadows and perspective are physically consistent.",
   "type": "module",
   "private": true,
   "license": "MIT",
