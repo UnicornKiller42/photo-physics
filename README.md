@@ -110,6 +110,17 @@ We ran it over 440 test images (193 generated, 247 genuine). The metadata named 
 
 **Limits:** metadata is trivial to edit, copy from another file, or remove. Its absence proves nothing, and its presence proves little: a matching thumbnail only shows that nothing changed after the thumbnail was last written, and many editors rewrite it.
 
+## AI generation (optional model)
+
+The findings list always has an **AI generation** line. The first time, it says "not checked" and offers **Check now**: a trained model, [Community Forensics](https://arxiv.org/abs/2411.04125) (ViT-S/384, Park and Owens, CVPR 2025, MIT licence), downloads about 100 MB once and then runs on this device. After that the model sits in the browser's Cache API, and the check runs by itself on every image you open, once the automatic checks are done. The **AI signal** section in the inspector shows the same result.
+
+- A score of 0.5 or more is a **lead**: the model takes the image for generated.
+- Below 0.5 it is only a note, and it says nothing about authenticity. The tool never says "looks real".
+
+How well it works, measured on 80 Wikimedia Commons images, all re-saved as JPEG at quality 90: it caught **24 of 40** AI-generated images and flagged **0 of 40** genuine photos (95% interval for false alarms: 0–9%). It is weakest on newer generators: it caught only **2 of 6** GPT Image files, 1 of 4 from Midjourney and none of 3 from DALL-E 2 or GPT Image 1.5. In an earlier check it scored a heavily processed USAF press photo 0.60. Re-saving an AI image as JPEG lowers its score, so screenshots and social-media copies are caught less often.
+
+**A pixel-level check we tried and did not ship.** Generators that decode through a VAE or upsampler often leave a faint periodic grid in the finest detail, visible as peaks in the Fourier spectrum of the noise residual. We measured this on 338 Commons images and 9 original files. On AI images kept at their original size it caught between a fifth and a third, but it also fired on genuine photos that had probably been resampled by the phone or an editor (a Samsung phone photo, a Panasonic photo edited in Shotwell, a Nikon press photo): 2–3 of the 21 genuine photos we had at their original resolution, far above the 2% we allow. Phone zoom and editors resample photos in the same way generators do. Resizing and recompression also wipe the grid out (one JPEG re-save at quality 90 cut detections from 29 to 10 of 74).
+
 ## How it works
 
 In the image, a point on a cast shadow, the point on the object that casts it, and the projected light source lie on one straight line. That holds for any camera position and any light, including the sun.

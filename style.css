@@ -704,6 +704,8 @@ body.analysing .topbar::after {
 .ai-bar span { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--cyan); }
 .ai-bar.indet span { width: 30%; animation: sweep 1.2s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ai-bar.indet span { animation: none; width: 100%; opacity: 0.5; } }
+.findings .find-act { margin-top: 6px; }
+.ai-find-prog { color: var(--text-3); font-variant-numeric: tabular-nums; }
 .ai-prog-text { margin: 6px 0 0; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* ---------- touch ---------- */

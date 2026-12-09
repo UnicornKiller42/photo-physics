@@ -22,6 +22,7 @@
       <a href="#perspective">Perspective</a>
       <a href="#reflections">Reflections</a>
       <a href="#file">File</a>
+      <a href="#ai">AI generation</a>
       <a href="#meaning">What a result means</a>
       <a href="#limits">Limits</a>
       <a href="#refs">References</a>
@@ -92,6 +93,13 @@
           <dd>C2PA manifests live in JUMBF boxes (APP11 in JPEG, caBX in PNG). The tool only detects them and shows the claim generator: it does not check the signature, so it reports them as "present, not verified".</dd>
         </dl>
         <p>None of this is ever an inconsistency. Metadata is easy to edit, copy or remove, and most platforms strip it on upload, so missing metadata is only a note. In our test set of 440 images, the metadata named a generator for 47 of 193 generated images and for none of 247 genuine photos; most genuine photos had been stripped of camera data before we got them.</p>
+      </section>
+
+      <section id="ai">
+        <h2>AI generation</h2>
+        <p>The findings list always says whether the AI check ran. It uses a trained model, Community Forensics (ViT-S/384, CVPR 2025, MIT licence), that has learned the traces thousands of image generators leave. The first run is your choice, because the model downloads about 100&nbsp;MB; after that it stays in the browser's cache and runs on every image you open, on this device.</p>
+        <p>At a score of 0.5 or more the finding is a lead. Below that it is only a note and says nothing about authenticity: the tool never says an image looks real. In our test on 80 Wikimedia Commons images, all re-saved as JPEG, it caught 24 of 40 AI images and flagged none of 40 genuine photos, but it caught only 2 of 6 GPT Image files and 1 of 4 from Midjourney. It has scored a heavily processed press photo above the threshold, and every JPEG re-save weakens what it sees.</p>
+        <p>We also tried a check without a trained model: generators that decode through a VAE or upsampler often leave a faint periodic grid in the noise, visible as peaks in its Fourier spectrum. It is not in the tool. It fired on 2 of the 17 genuine photos in our set that were still at their original size (a phone photo and an edited one), because phones and editors resample images the same way, and resizing or recompression wipes the grid out.</p>
       </section>
 
       <section id="meaning">

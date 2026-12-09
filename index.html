@@ -108,13 +108,13 @@
 
       <section class="sect ai" id="aiCard" aria-labelledby="h-ai">
         <h2 class="label" id="h-ai">AI signal &middot; experimental</h2>
-        <p class="ai-intro" id="aiIntro">A trained model looks for traces of image generators. It downloads about 100&nbsp;MB once, then runs on this device.</p>
+        <p class="ai-intro" id="aiIntro">A trained model (Community Forensics, CVPR 2025) looks for traces of image generators. It downloads about 100&nbsp;MB once, then runs on this device, on every image you open. In our test it caught 24 of 40 AI images with no false alarms on 40 genuine photos, but only 2 of 6 GPT Image files. Below its threshold it says nothing about authenticity.</p>
         <div class="ai-result" id="aiResult" aria-live="polite"></div>
         <div class="ai-prog" id="aiProg" hidden>
           <div class="ai-bar" aria-hidden="true"><span id="aiBar"></span></div>
           <p class="ai-prog-text" id="aiProgText" aria-live="polite"></p>
         </div>
-        <button class="btn small" id="aiRun" type="button" disabled>Run the AI signal</button>
+        <button class="btn small" id="aiRun" type="button" disabled>Check now (about 100 MB, once)</button>
       </section>
 
       <section class="sect" id="listCard" hidden aria-labelledby="h-shadows">

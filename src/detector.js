@@ -32,6 +32,32 @@ export const RUNTIME = {
 };
 const CACHE_NAME = 'photo-physics-ai-v1';
 
+// Measured in research/ai-detector.md (fair test: 80 Wikimedia Commons images,
+// all re-saved as JPEG q90, threshold 0.5). Shown with every result.
+export const ACCURACY = {
+  aiCaught: 24, aiTotal: 40, // AI-generated images flagged
+  realFlagged: 0, realTotal: 40, // genuine photos flagged
+  gptCaught: 2, gptTotal: 6, // GPT Image 1 files flagged
+};
+
+/**
+ * True when the runtime and both model parts are already in the Cache API, so
+ * running the model costs no download. Never throws.
+ */
+export async function modelCached(base = new URL('../', import.meta.url).href) {
+  try {
+    if (typeof caches === 'undefined') return false;
+    if (!(await caches.has(CACHE_NAME))) return false;
+    const cache = await caches.open(CACHE_NAME);
+    for (const p of [RUNTIME.wasm, ...MODEL.parts]) {
+      if (!(await cache.match(new URL(p, base).href))) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------- preprocessing (pure) ----------
 
 /** Python 3's round(): halves go to the even neighbour. */

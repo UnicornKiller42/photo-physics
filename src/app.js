@@ -7,7 +7,7 @@ import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { runAuto } from './auto.js';
 import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
-import { runAiSignal, THRESHOLD as AI_THRESHOLD } from './detector.js';
+import { runAiSignal, modelCached, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
 import { readFileInfo, fileFindings, fileRows, compareThumb } from './metadata.js';
 
 const $ = (id) => document.getElementById(id);
@@ -64,6 +64,11 @@ const state = {
   imgRun: 0, // fileRun of the image now shown
   thumbBusy: 0,
 };
+
+// AI signal state (see the AI signal section below).
+const ai = { running: false, img: null, status: 'idle', score: null, error: '', cached: false, stage: '' };
+const MB = (n) => Math.round(n / 1e6);
+const ACC = AI_ACCURACY;
 
 const REFL_DEG = 2;
 const REFL_COLOR = '#6fe3d8';
@@ -165,6 +170,7 @@ function startAuto() {
       if (run !== state.autoRun) return;
       document.body.classList.remove('analysing');
       analyze();
+      maybeAutoAi();
     });
 }
 
@@ -324,6 +330,8 @@ function joinList(a) {
 function verdictItems() {
   const items = autoItems(); // {status:'ok'|'bad'|'lead'|'info', text}
   if (state.file && !state.auto?.running) items.push(...fileFindings(state.file, { w: state.w, h: state.h, thumb: state.fileThumb }));
+  const aiIt = state.auto?.running ? null : aiItem();
+  if (aiIt) items.push(aiIt);
   const sr = state.shadowResult;
   const n = state.constraints.length;
   if (n === 1) {
@@ -446,6 +454,20 @@ function renderVerdict() {
     g.setAttribute('aria-label', { bad: 'Inconsistent', lead: 'Lead', ok: 'Consistent', info: 'Note' }[it.status]);
     const p = document.createElement('p');
     appendWithIds(p, it.text, ids);
+    if (it.progress != null) {
+      const sp = document.createElement('span');
+      sp.className = 'ai-find-prog';
+      sp.textContent = it.progress;
+      p.append(sp);
+    }
+    if (it.action) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn small find-act';
+      b.textContent = it.action.label;
+      b.addEventListener('click', it.action.run);
+      p.append(document.createElement('br'), b);
+    }
     li.append(g, p);
     ul.append(li);
   }
@@ -2009,85 +2031,165 @@ async function loadAnalysisFile(file) {
     : 'Analysis loaded. The file matches.');
 }
 
-// ---------- AI signal (experimental, opt-in) ----------
-// A whole-image score from a trained model. It never enters the Findings summary,
-// the leads count or the report: it only lives in its own inspector section.
+// ---------- AI signal (experimental) ----------
+// A whole-image score from a trained model (Community Forensics, src/detector.js).
+// The findings list always says whether it ran. The first run is the user's
+// choice, because it downloads about 100 MB; once the model is in the Cache API
+// it runs on every image after the automatic pass. A score at or above the
+// threshold is a lead; below it, the finding says nothing about authenticity.
 
-const ai = { running: false };
-const MB = (n) => Math.round(n / 1e6);
 
-function resetAi() {
-  $('aiResult').replaceChildren();
-  $('aiProg').hidden = true;
-  $('aiRun').disabled = !state.img || ai.running;
+function resetAi(img) {
+  ai.img = img;
+  ai.status = 'idle';
+  ai.score = null;
+  ai.error = '';
+  ai.stage = '';
+  renderAiCard();
+  modelCached().then((c) => {
+    ai.cached = c;
+    if (ai.img !== img) return;
+    if (c) maybeAutoAi();
+    else if (state.img === img) renderVerdict();
+  });
 }
+
+// Runs the model on its own once it is cached, after the automatic pass so
+// the two do not compete for the processor.
+function maybeAutoAi() {
+  if (!ai.cached || !state.img || ai.img !== state.img || ai.status !== 'idle') return;
+  if (!state.auto || state.auto.running) return;
+  runAi();
+}
+
+const STAGE_TEXT = (p) => ({
+  runtime: 'loading the runtime…',
+  model: p.cached ? 'loading the model from this device…' : `downloading the model, ${MB(p.loaded)} of ${MB(p.total)} MB…`,
+  prepare: 'preparing the model…',
+  infer: 'running the model…',
+}[p.stage]);
 
 function aiProgress(p) {
   const bar = $('aiBar');
   const determinate = p.stage === 'model' && p.total;
   bar.parentElement.classList.toggle('indet', !determinate);
   bar.style.width = determinate ? `${(100 * p.loaded) / p.total}%` : '';
-  $('aiProgText').textContent = {
-    runtime: 'Loading the runtime…',
-    model: p.cached ? 'Loading the model from this device…' : `Downloading model… ${MB(p.loaded)} MB of ${MB(p.total)}`,
-    prepare: 'Preparing the model…',
-    infer: 'Running the model…',
-  }[p.stage];
+  ai.stage = STAGE_TEXT(p) || '';
+  const t = ai.stage.charAt(0).toUpperCase() + ai.stage.slice(1);
+  $('aiProgText').textContent = t;
+  for (const el of document.querySelectorAll('.ai-find-prog')) el.textContent = ai.stage;
 }
 
-function renderAi(score) {
+const fmtScore = (s) => (s < 0.01 ? 'below 0.01' : s.toFixed(2));
+
+/** The findings line for the AI signal, or null when no image is open. */
+function aiItem() {
+  if (!state.img || ai.img !== state.img) return null;
+  const tested = `In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`;
+  if (ai.status === 'running') {
+    return { status: 'info', text: 'AI generation: checking with a trained model: ', progress: ai.stage || 'starting…' };
+  }
+  if (ai.status === 'done') {
+    const s = fmtScore(ai.score);
+    if (ai.score >= AI_THRESHOLD) {
+      return {
+        status: 'lead',
+        text: `Lead: AI generation. A trained model (Community Forensics) scores this image ${s}, at or above its threshold of ${AI_THRESHOLD}, so it takes the image for generated. ${tested} It has scored a heavily processed press photo above the threshold, so this is a signal, not proof.`,
+      };
+    }
+    return {
+      status: 'info',
+      text: `AI generation: no signs found by the trained model (score ${s}, threshold ${AI_THRESHOLD}). This does not mean the image is genuine: it missed ${ACC.aiTotal - ACC.aiCaught} of ${ACC.aiTotal} AI images in our test, including ${ACC.gptTotal - ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`,
+    };
+  }
+  if (ai.status === 'error') {
+    return { status: 'info', text: `AI generation: the check could not run. ${ai.error}`.trim(), action: { label: 'Try again', run: runAi } };
+  }
+  if (ai.cached) return { status: 'info', text: 'AI generation: waiting for the automatic checks to finish.' };
+  return {
+    status: 'info',
+    text: `AI generation: not checked. A trained model (Community Forensics) can look for traces of image generators, on this device. ${tested}`,
+    action: { label: 'Check now, about 100 MB once', run: runAi },
+  };
+}
+
+function renderAiCard() {
   const el = $('aiResult');
+  $('aiRun').disabled = !state.img || ai.running;
+  $('aiRun').textContent = ai.cached ? 'Run again' : 'Check now (about 100 MB, once)';
+  $('aiRun').hidden = ai.status === 'done';
+  if (ai.status !== 'running') $('aiProg').hidden = true;
+  if (ai.status === 'error') {
+    const p = document.createElement('p');
+    p.className = 'ai-err';
+    p.textContent = `The check could not run. ${ai.error}`.trim();
+    el.replaceChildren(p);
+    return;
+  }
+  if (ai.status !== 'done') { el.replaceChildren(); return; }
+  const score = ai.score;
   const res = document.createElement('p');
+  const sc = document.createElement('span');
+  sc.className = 'score';
+  sc.textContent = fmtScore(score);
+  const b = document.createElement('strong');
+  const sub = document.createElement('p');
+  sub.className = 'ai-res-sub';
   if (score >= AI_THRESHOLD) {
     res.className = 'ai-res hit';
-    const b = document.createElement('strong');
     b.textContent = 'Signs of AI generation';
-    const sc = document.createElement('span');
-    sc.className = 'score';
-    sc.textContent = score.toFixed(2);
     res.append(b, ' (score ', sc, ')');
-    const sub = document.createElement('p');
-    sub.className = 'ai-res-sub';
-    sub.textContent = 'In our test this flagged 1 of 48 genuine photos and caught 6 of 10 AI images.';
-    el.replaceChildren(res, sub);
+    sub.textContent = `In our test this flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos and caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images. A signal, not proof.`;
   } else {
     res.className = 'ai-res';
-    const b = document.createElement('strong');
-    b.textContent = 'No signs detected.';
-    res.append(b, ' This does not mean the image is genuine: the model misses about 4 in 10 AI images, and most from Midjourney.');
-    el.replaceChildren(res);
+    b.textContent = 'No signs detected';
+    res.append(b, ' (score ', sc, ').');
+    sub.textContent = `This does not mean the image is genuine: the model missed ${ACC.aiTotal - ACC.aiCaught} of ${ACC.aiTotal} AI images in our test, including ${ACC.gptTotal - ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`;
   }
+  el.replaceChildren(res, sub);
 }
 
 async function runAi() {
   if (!state.img || ai.running) return;
   const img = state.img;
   ai.running = true;
-  $('aiRun').disabled = true;
+  ai.img = img;
+  ai.status = 'running';
+  ai.error = '';
+  ai.stage = '';
   $('aiResult').replaceChildren();
   $('aiProg').hidden = false;
   aiProgress({ stage: 'runtime' });
-  setHint('AI signal: loading the model…');
+  renderAiCard();
+  renderVerdict();
   try {
     const blob = await (await fetch(state.src)).blob();
     const r = await runAiSignal(blob, (p) => { if (state.img === img) aiProgress(p); });
+    ai.cached = true;
     if (state.img !== img) return;
-    renderAi(r.score);
+    ai.status = 'done';
+    ai.score = r.score;
     const secs = (ms) => (ms / 1000).toFixed(1);
     setHint(r.timings.load > 50
-      ? `AI signal: model ready in ${secs(r.timings.load)} s, image scored in ${secs(r.timings.infer)} s.`
-      : `AI signal: image scored in ${secs(r.timings.infer)} s.`);
+      ? `AI generation: model ready in ${secs(r.timings.load)} s, image scored in ${secs(r.timings.infer)} s.`
+      : `AI generation: image scored in ${secs(r.timings.infer)} s.`);
   } catch (err) {
     if (state.img !== img) return;
-    const p = document.createElement('p');
-    p.className = 'ai-err';
-    p.textContent = `The AI signal could not run. ${err.message || ''}`.trim();
-    $('aiResult').replaceChildren(p);
-    setHint('The AI signal could not run.');
+    ai.status = 'error';
+    ai.error = err?.message || '';
+    setHint('The AI generation check could not run.');
   } finally {
     ai.running = false;
-    $('aiProg').hidden = true;
-    $('aiRun').disabled = !state.img;
+    if (state.img === img) {
+      renderAiCard();
+      renderVerdict();
+    } else if (state.img && ai.img !== state.img) {
+      // The user opened another image meanwhile: check it too if the model is now cached.
+      ai.img = state.img;
+      ai.status = 'idle';
+      renderAiCard();
+      maybeAutoAi();
+    }
   }
 }
 
@@ -2135,7 +2237,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
   img.onload = () => {
     state.img = img;
     state.src = url;
-    resetAi();
+    resetAi(img);
     state.w = img.naturalWidth;
     state.h = img.naturalHeight;
     applyMarks(preset);
