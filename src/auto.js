@@ -28,11 +28,21 @@ function pixels(img, w, h) {
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
-  const g = cv.getContext('2d', { willReadFrequently: true });
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(img, 0, 0, w, h);
-  return g.getImageData(0, 0, w, h).data;
+  try {
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, w, h);
+    return g.getImageData(0, 0, w, h).data;
+  } finally {
+    // Up to 16.7 MP: let its memory go now, not when it is collected, as
+    // iOS Safari counts canvas memory against a limit.
+    cv.width = 0;
+    cv.height = 0;
+  }
 }
+
+// Thrown when another photo has opened; startAuto drops the result silently.
+const superseded = () => new Error('superseded');
 
 /**
  * Shrinks an image to lw x lh grey with a Lanczos-3 filter widened to the
@@ -134,16 +144,21 @@ async function lineGray(img, w, h, lw, lh, stale = () => false) {
   cv.height = strip;
   const g = cv.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingEnabled = false;
-  for (let y0 = 0; y0 < h; y0 += strip) {
-    const n = Math.min(strip, h - y0);
-    g.clearRect(0, 0, w, strip);
-    g.drawImage(img, 0, y0, w, n, 0, 0, w, n);
-    shrink.rows(g.getImageData(0, 0, w, n).data, y0, n);
-    if (Date.now() - since > SLICE_MS) {
-      await yieldTask();
-      if (stale()) throw new Error('superseded');
-      since = Date.now();
+  try {
+    for (let y0 = 0; y0 < h; y0 += strip) {
+      const n = Math.min(strip, h - y0);
+      g.clearRect(0, 0, w, strip);
+      g.drawImage(img, 0, y0, w, n, 0, 0, w, n);
+      shrink.rows(g.getImageData(0, 0, w, n).data, y0, n);
+      if (Date.now() - since > SLICE_MS) {
+        await yieldTask();
+        if (stale()) throw superseded();
+        since = Date.now();
+      }
     }
+  } finally {
+    cv.width = 0;
+    cv.height = 0;
   }
   return shrink.result();
 }
@@ -176,24 +191,28 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
     linesError = err;
   }
 
-  if (stale()) throw new Error('superseded');
+  if (stale()) throw superseded();
   onStep('Measuring grain in smooth areas…');
   await tick();
+  if (stale()) throw superseded();
   let grain = null, grainError = null;
   try {
     const fit = fitCanvas(w, h, MAX_GRAIN_PIXELS);
     // Three steps of up to half a second each on a large photo: let the
-    // page respond between them.
+    // page respond between them, and stop if another photo opened meanwhile.
     const rgba = pixels(img, fit.w, fit.h);
     await yieldTask();
+    if (stale()) throw superseded();
     const gray = toGray(rgba, fit.w, fit.h);
     await yieldTask();
+    if (stale()) throw superseded();
     grain = analyzeGrain(gray, fit.w, fit.h);
     grain.scale = fit.scale; // nominal, for "measured at N% size"
     grain.sx = fit.sx; // exact per axis: photo x = grain x / sx
     grain.sy = fit.sy;
     grain.reduced = fit.scale < 1;
   } catch (err) {
+    if (stale()) throw superseded();
     grainError = err;
   }
 

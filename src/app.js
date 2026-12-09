@@ -7,7 +7,7 @@ import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, cleanText, clipText, openError } from './plain.js';
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, openError } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 
@@ -17,6 +17,8 @@ import { createSheet } from './sheet.js';
 // saved or an example opens, the sample's drawing with the gallery, and the AI
 // detector when the AI card asks about its model. Each import starts once and
 // is shared; a failed one is forgotten, so the next try fetches it again.
+// Safari keeps a failed module until the page reloads, so the message for a
+// failed import (MODULE_ERROR) asks for a reload rather than another try.
 function once(load) {
   let p = null;
   return () => {
@@ -41,7 +43,13 @@ const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadM
 }));
 // Starts the photo modules early, for example while the file picker is open.
 const warmPhotoModules = () => { loadPhotoModules().catch(() => {}); };
-const MODULE_ERROR = 'Part of Photo Physics could not be loaded. Check your connection, then try again.';
+
+// A canvas holds its pixel memory until it is collected, and iOS Safari
+// counts that memory against a fixed limit; a canvas that is done with is
+// shrunk to nothing so its memory goes at once.
+function releaseCanvas(cv) {
+  if (cv) { cv.width = 0; cv.height = 0; }
+}
 
 hydrateGlyphs();
 
@@ -1522,9 +1530,10 @@ function checkerTile() {
 const PREVIEW_PIXELS = 8e6;
 function makePreview(img, w, h) {
   if (w * h <= MAX_CANVAS_PIXELS) return null;
+  let cv = null;
   try {
     const f = fitCanvas(w, h, PREVIEW_PIXELS);
-    const cv = document.createElement('canvas');
+    cv = document.createElement('canvas');
     cv.width = f.w;
     cv.height = f.h;
     const g = cv.getContext('2d');
@@ -1532,6 +1541,7 @@ function makePreview(img, w, h) {
     g.drawImage(img, 0, 0, f.w, f.h);
     return cv;
   } catch {
+    releaseCanvas(cv);
     return null;
   }
 }
@@ -2674,7 +2684,8 @@ async function buildReport() {
   const { items, cards } = cardsModel();
   const manual = state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length;
   const summary = overall(items, { manual });
-  const page = renderReport(renderFigure(figureChecks(cards)), {
+  const figure = renderFigure(figureChecks(cards));
+  const page = renderReport(figure, {
     name: state.name,
     w: state.w,
     h: state.h,
@@ -2684,7 +2695,9 @@ async function buildReport() {
     summary,
     date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
   });
+  releaseCanvas(figure);
   const blob = await new Promise((resolve) => page.toBlob(resolve, 'image/png'));
+  releaseCanvas(page);
   if (!blob) return null;
   return { img, blob, filename: `${baseName(state.name)}-photo-physics-report.png`, headline: summary.title, at: Date.now() };
 }
@@ -3057,6 +3070,10 @@ let ownedUrl = null; // object URL of the opened file, revoked when replaced
 function loadImage(url, name, preset = null, bytes = null, hint = null, { mode = null, owned = false } = {}) {
   const img = new Image();
   const seq = ++loadSeq;
+  // The sample's walkthrough or a case's notes belong to this request only:
+  // a request that fails or is overtaken must not leave them for the next photo.
+  const tour = pendingTour;
+  pendingTour = false;
   // Start reading the bytes now; the results are only used if the image opens.
   // The photo modules were usually started when the file was picked; the
   // photo shows once they are in.
@@ -3070,7 +3087,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       await modsP;
     } catch {
       if (owned) URL.revokeObjectURL(url);
-      if (seq === loadSeq) setHint(MODULE_ERROR);
+      if (seq === loadSeq) { dropNotes(tour); setHint(MODULE_ERROR); }
       return;
     }
     if (seq !== loadSeq) { if (owned) URL.revokeObjectURL(url); return; }
@@ -3080,6 +3097,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     state.hash = null;
     state.hashPromise = hashP.then((h) => { if (fileRun === state.fileRun) state.hash = h; return h; });
     state.file = null;
+    releaseCanvas(state.fileThumb?.thumbCanvas);
+    releaseCanvas(state.fileThumb?.mainCanvas);
     state.fileThumb = null;
     infoP?.then((info) => {
       if (!info || fileRun !== state.fileRun) return;
@@ -3089,6 +3108,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     });
     if (mode) state.mode = mode;
     state.img = img;
+    releaseCanvas(state.preview);
     state.preview = makePreview(img, img.naturalWidth, img.naturalHeight);
     state.src = url;
     // A new photo is announced even when its verdict reads like the last one's.
@@ -3123,9 +3143,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     state.imgRun = fileRun;
     checkThumb(fileRun);
     if (hint) setHint(hint);
-    if (pendingTour) {
+    if (tour) {
       // Notes are offered, not forced: the photo stays calm until asked.
-      pendingTour = false;
       tourStep = 0;
       tourApplied = false;
       renderTour();
@@ -3134,14 +3153,23 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   img.onerror = async () => {
     if (owned) URL.revokeObjectURL(url);
     if (seq !== loadSeq) return;
+    dropNotes(tour);
     // Say why from the bytes: empty, not a picture, a format this browser
-    // lacks, or a damaged picture.
-    const head = bytes ? await Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.sniffFormat(b), () => null) : null;
+    // lacks, or a damaged picture. Without them openError gives a general reason.
+    const head = bytes ? await Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.sniffFormat(b)).catch(() => null) : null;
     const info = infoP ? await infoP : null;
     if (seq !== loadSeq) return;
     setHint(openError(head, name, { w: info?.width, h: info?.height }));
   };
   img.src = url;
+}
+
+// A request that brought notes and failed puts the walkthrough back as the
+// notes on hand, so nothing of the sample or the case is left queued.
+function dropNotes(tour) {
+  if (!tour) return;
+  steps = TOUR;
+  stepsMeta = { label: 'Walkthrough', credit: null };
 }
 
 // Some systems hand over photos without a MIME type, or as
@@ -3180,7 +3208,7 @@ async function demo() {
   try {
     d = (await loadDemo()).renderDemo();
   } catch {
-    setHint('The sample could not be loaded. Check your connection and try again.');
+    setHint(MODULE_ERROR);
     return;
   }
   // Another photo was opened while the sample loaded.
@@ -3293,10 +3321,14 @@ async function openCase(c) {
   closeTour();
   setHint(`Loading ${c.title}…`);
   let preset;
+  const reportP = loadReport();
+  reportP.catch(() => {});
   try {
     const res = await fetch(analysisUrl(c));
     if (!res.ok) throw new Error(res.statusText);
-    const [data, report] = await Promise.all([res.json(), loadReport()]);
+    const data = await res.json();
+    let report;
+    try { report = await reportP; } catch { setHint(MODULE_ERROR); return; }
     preset = report.parseAnalysis(data);
   } catch {
     setHint('This example could not be loaded. Check your connection and try again.');
@@ -3451,7 +3483,10 @@ $('zout').addEventListener('click', (e) => {
 });
 $('zfit').addEventListener('click', (e) => fitView(e.detail !== 0));
 
-stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); warmPhotoModules(); });
+// The photo modules start once per drag, when it enters the stage: dragover
+// fires many times a second and would restart a failing import each time.
+stage.addEventListener('dragenter', warmPhotoModules);
+stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });
 stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
 stage.addEventListener('drop', (e) => {
   e.preventDefault();

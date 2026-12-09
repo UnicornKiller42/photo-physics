@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overall, plainCard, splitName, groupName, autoGroupName, RESERVED_LETTERS, cleanText, clipText, isolate, AI_ERRORS, AI_NOTES } from '../src/plain.js';
+import { overall, plainCard, splitName, groupName, autoGroupName, RESERVED_LETTERS, cleanText, clipText, isolate, AI_ERRORS, AI_NOTES, MODULE_ERROR } from '../src/plain.js';
 
 test('overall counts disagreeing checks, not findings', () => {
   const items = [
@@ -108,4 +108,10 @@ test('the AI card names why the check stopped, and says when the model could not
   for (const m of [...Object.values(AI_ERRORS), ...Object.values(AI_NOTES)]) {
     assert.ok(m.length < 130 && /[.]$/.test(m) && !/HTTP|wasm|undefined|Error/.test(m), m);
   }
+});
+
+test('a part that failed to load asks for a reload, not another try', () => {
+  // Safari keeps a failed module until the page reloads.
+  assert.match(MODULE_ERROR, /reload the page/);
+  assert.doesNotMatch(MODULE_ERROR, /try again/i);
 });

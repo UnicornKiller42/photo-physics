@@ -61,6 +61,11 @@ export const AI_ERRORS = {
   failed: 'Something went wrong. Try again.',
 };
 
+// Shown when part of the app (a module loaded on demand) did not arrive.
+// Safari remembers a failed module until the page reloads, so another try
+// without a reload fails the same way.
+export const MODULE_ERROR = 'Part of Photo Physics could not be loaded. Once the connection is back, reload the page.';
+
 // Shown with a result when the model ran but could not be kept on this device.
 export const AI_NOTES = {
   quota: "There wasn't room to keep the model on this device, so it downloads again on your next visit.",
