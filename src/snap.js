@@ -1,0 +1,39 @@
+// Snap a marked point to the nearest strong edge, so hand-placed endpoints
+// land on the actual edge rather than a pixel or two beside it.
+// Works on a grayscale array (row-major, values 0..255).
+
+export function toGray(rgba, w, h) {
+  const g = new Float32Array(w * h);
+  for (let i = 0, j = 0; i < g.length; i++, j += 4) {
+    g[i] = 0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2];
+  }
+  return g;
+}
+
+function mag(g, w, h, x, y) {
+  const at = (xx, yy) => g[Math.min(h - 1, Math.max(0, yy)) * w + Math.min(w - 1, Math.max(0, xx))];
+  const gx = -at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1) + at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1);
+  const gy = -at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1) + at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1);
+  return Math.hypot(gx, gy);
+}
+
+// Returns the refined point, or the original when no edge is clearly present.
+// `minContrast` is the smallest Sobel magnitude that counts as an edge.
+export function snapToEdge(gray, w, h, p, radius = 6, minContrast = 60) {
+  const cx = Math.round(p.x);
+  const cy = Math.round(p.y);
+  let best = null;
+  let bestScore = 0;
+  for (let y = cy - radius; y <= cy + radius; y++) {
+    for (let x = cx - radius; x <= cx + radius; x++) {
+      if (x < 0 || y < 0 || x >= w || y >= h) continue;
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (d > radius) continue;
+      const m = mag(gray, w, h, x, y);
+      if (m < minContrast) continue;
+      const score = m * (1 - 0.5 * d / radius);
+      if (score > bestScore) { bestScore = score; best = { x, y }; }
+    }
+  }
+  return best ? { x: best.x + 0.5, y: best.y + 0.5 } : { x: p.x, y: p.y };
+}

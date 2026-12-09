@@ -542,3 +542,4 @@ details[open] > summary.label::after { content: "\2212"; }
   .fname { display: none; }
   .actions .btn { padding: 5px 9px; }
 }
+.btn.ghost[aria-pressed="true"] { color: var(--text); }

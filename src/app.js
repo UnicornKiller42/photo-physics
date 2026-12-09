@@ -2,6 +2,7 @@ import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { renderDemo } from './demo.js';
 import { serialize, parseAnalysis, renderReport, download, baseName, sha256 } from './report.js';
+import { toGray, snapToEdge } from './snap.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1030,7 +1031,11 @@ function endPointer(e) {
   drag = null;
   canvas.classList.remove('grab');
   if (d.kind === 'point') {
-    if (d.moved) analyze();
+    if (d.moved) {
+      const ref = pointRef(d.hit);
+      ref[d.hit.which] = refine(ref[d.hit.which]);
+      analyze();
+    }
     return;
   }
   if (d.kind === 'pan' && !d.moved && e.type === 'pointerup') addPoint(toImage(p.x, p.y));
@@ -1051,7 +1056,23 @@ canvas.addEventListener('wheel', (e) => {
   zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015));
 }, { passive: false });
 
+let grayCache = null;
+function refine(p) {
+  if (!state.snap || !state.img) return p;
+  try {
+    if (!grayCache || grayCache.img !== state.img) {
+      const c = document.createElement('canvas');
+      c.width = state.w; c.height = state.h;
+      const cx = c.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(state.img, 0, 0);
+      grayCache = { img: state.img, g: toGray(cx.getImageData(0, 0, state.w, state.h).data, state.w, state.h) };
+    }
+    return snapToEdge(grayCache.g, state.w, state.h, p, Math.max(3, Math.round(8 / state.view.scale)));
+  } catch { return p; } // tainted canvas: leave the point as clicked
+}
+
 function addPoint(p) {
+  p = refine(p);
   if (!state.pending) {
     state.pending = p;
     setHint({
@@ -1089,6 +1110,14 @@ function addPoint(p) {
   state.pending = null;
   analyze();
 }
+
+function setSnap(on) {
+  state.snap = on;
+  $('snap').setAttribute('aria-pressed', String(on));
+  try { localStorage.setItem('pp-snap', on ? '1' : '0'); } catch {}
+}
+$('snap').addEventListener('click', () => setSnap(!state.snap));
+{ let v = '1'; try { v = localStorage.getItem('pp-snap') ?? '1'; } catch {} state.snap = v === '1'; $('snap').setAttribute('aria-pressed', String(state.snap)); }
 
 function setHint(text) {
   $('hint').textContent = text || defaultHint();
@@ -1134,6 +1163,8 @@ window.addEventListener('keydown', (e) => {
     setMode('lines');
   } else if (e.key === 'r') {
     setMode('reflect');
+  } else if (e.key === 'e') {
+    setSnap(!state.snap);
   } else if (e.key === 'a' && state.mode === 'shadow') {
     setShadowKind(state.shadowKind === 'cast' ? 'attached' : 'cast');
   }
