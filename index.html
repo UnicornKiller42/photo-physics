@@ -47,7 +47,7 @@
         <div class="gal-head">
           <div>
             <h2 class="label" id="h-gal">Examples</h2>
-            <p class="gal-sub">Real photographs with worked analyses. All photos are public domain (CC0).</p>
+            <p class="gal-sub">Real photographs and generated images with worked analyses. All images are public domain or CC0.</p>
           </div>
           <button class="btn ghost small" id="galClose" type="button">Back to image</button>
         </div>
@@ -90,6 +90,17 @@
           <label class="link small-link" for="anaFile">Open analysis</label>
           <input id="anaFile" type="file" accept="application/json,.json" hidden>
         </div>
+      </section>
+
+      <section class="sect ai" id="aiCard" aria-labelledby="h-ai">
+        <h2 class="label" id="h-ai">AI signal &middot; experimental</h2>
+        <p class="ai-intro" id="aiIntro">A trained model looks for traces of image generators. It downloads about 100&nbsp;MB once, then runs on this device.</p>
+        <div class="ai-result" id="aiResult" aria-live="polite"></div>
+        <div class="ai-prog" id="aiProg" hidden>
+          <div class="ai-bar" aria-hidden="true"><span id="aiBar"></span></div>
+          <p class="ai-prog-text" id="aiProgText" aria-live="polite"></p>
+        </div>
+        <button class="btn small" id="aiRun" type="button" disabled>Run the AI signal</button>
       </section>
 
       <section class="sect" id="listCard" hidden aria-labelledby="h-shadows">

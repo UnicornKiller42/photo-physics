@@ -6,6 +6,7 @@ import { toGray, snapToEdge } from './snap.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { runAuto } from './auto.js';
 import { BLOCK } from './grain.js';
+import { runAiSignal, THRESHOLD as AI_THRESHOLD } from './detector.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
@@ -31,6 +32,7 @@ const GROUP_NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 const state = {
   img: null,
+  src: '', // URL of the opened file, for the AI signal
   name: '',
   hash: null, // SHA-256 of the opened file
   hashPromise: null,
@@ -1693,6 +1695,90 @@ async function loadAnalysisFile(file) {
     : 'Analysis loaded. The file matches.');
 }
 
+// ---------- AI signal (experimental, opt-in) ----------
+// A whole-image score from a trained model. It never enters the Findings summary,
+// the leads count or the report: it only lives in its own inspector section.
+
+const ai = { running: false };
+const MB = (n) => Math.round(n / 1e6);
+
+function resetAi() {
+  $('aiResult').replaceChildren();
+  $('aiProg').hidden = true;
+  $('aiRun').disabled = !state.img || ai.running;
+}
+
+function aiProgress(p) {
+  const bar = $('aiBar');
+  const determinate = p.stage === 'model' && p.total;
+  bar.parentElement.classList.toggle('indet', !determinate);
+  bar.style.width = determinate ? `${(100 * p.loaded) / p.total}%` : '';
+  $('aiProgText').textContent = {
+    runtime: 'Loading the runtime…',
+    model: p.cached ? 'Loading the model from this device…' : `Downloading model… ${MB(p.loaded)} MB of ${MB(p.total)}`,
+    prepare: 'Preparing the model…',
+    infer: 'Running the model…',
+  }[p.stage];
+}
+
+function renderAi(score) {
+  const el = $('aiResult');
+  const res = document.createElement('p');
+  if (score >= AI_THRESHOLD) {
+    res.className = 'ai-res hit';
+    const b = document.createElement('strong');
+    b.textContent = 'Signs of AI generation';
+    const sc = document.createElement('span');
+    sc.className = 'score';
+    sc.textContent = score.toFixed(2);
+    res.append(b, ' (score ', sc, ')');
+    const sub = document.createElement('p');
+    sub.className = 'ai-res-sub';
+    sub.textContent = 'In our test this flagged 1 of 48 genuine photos and caught 6 of 10 AI images.';
+    el.replaceChildren(res, sub);
+  } else {
+    res.className = 'ai-res';
+    const b = document.createElement('strong');
+    b.textContent = 'No signs detected.';
+    res.append(b, ' This does not mean the image is genuine: the model misses about 4 in 10 AI images, and most from Midjourney.');
+    el.replaceChildren(res);
+  }
+}
+
+async function runAi() {
+  if (!state.img || ai.running) return;
+  const img = state.img;
+  ai.running = true;
+  $('aiRun').disabled = true;
+  $('aiResult').replaceChildren();
+  $('aiProg').hidden = false;
+  aiProgress({ stage: 'runtime' });
+  setHint('AI signal: loading the model…');
+  try {
+    const blob = await (await fetch(state.src)).blob();
+    const r = await runAiSignal(blob, (p) => { if (state.img === img) aiProgress(p); });
+    if (state.img !== img) return;
+    renderAi(r.score);
+    const secs = (ms) => (ms / 1000).toFixed(1);
+    setHint(r.timings.load > 50
+      ? `AI signal: model ready in ${secs(r.timings.load)} s, image scored in ${secs(r.timings.infer)} s.`
+      : `AI signal: image scored in ${secs(r.timings.infer)} s.`);
+  } catch (err) {
+    if (state.img !== img) return;
+    const p = document.createElement('p');
+    p.className = 'ai-err';
+    p.textContent = `The AI signal could not run. ${err.message || ''}`.trim();
+    $('aiResult').replaceChildren(p);
+    setHint('The AI signal could not run.');
+  } finally {
+    ai.running = false;
+    $('aiProg').hidden = true;
+    $('aiRun').disabled = !state.img;
+  }
+}
+
+$('aiRun').addEventListener('click', runAi);
+
 function updateExportButtons() {
   $('expPng').disabled = !state.img;
   $('expJson').disabled = !state.img;
@@ -1723,6 +1809,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
     : Promise.resolve(null);
   img.onload = () => {
     state.img = img;
+    state.src = url;
+    resetAi();
     state.w = img.naturalWidth;
     state.h = img.naturalHeight;
     applyMarks(preset);
@@ -1777,7 +1865,7 @@ function demo() {
 
 // ---------- example gallery ----------
 
-const VERDICT_WORD = { ok: 'Consistent', bad: 'Inconsistent' };
+const VERDICT_WORD = { ok: 'Consistent', bad: 'Inconsistent', auto: 'Automatic checks only' };
 let galleryBuilt = false;
 
 function buildGallery() {

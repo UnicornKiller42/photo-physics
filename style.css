@@ -592,3 +592,21 @@ body.analysing::after {
 .k-none { background: rgba(82, 199, 255, 0.8); }
 .k-dim { background: #3a3b3e; }
 .k-odd { border: 1.5px solid var(--red); }
+
+/* ---------- AI signal (experimental, opt-in) ---------- */
+
+.ai-intro { margin: 0; color: var(--text-2); font-size: 12px; }
+.ai-result { margin-top: 10px; }
+.ai-result:empty { display: none; }
+.ai-res { margin: 0; color: var(--text-2); }
+.ai-res strong { font-weight: 600; }
+.ai-res.hit { color: var(--amber); }
+.ai-res .score { font: 11px var(--mono); }
+.ai-res-sub { margin: 6px 0 0; color: var(--text-3); font-size: 12px; }
+.ai-err { margin: 0; color: var(--text-2); font-size: 12px; }
+.ai-prog { margin-top: 10px; }
+.ai-bar { position: relative; height: 1px; background: var(--line-2); overflow: hidden; }
+.ai-bar span { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--cyan); }
+.ai-bar.indet span { width: 30%; animation: sweep 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ai-bar.indet span { animation: none; width: 100%; opacity: 0.5; } }
+.ai-prog-text { margin: 6px 0 0; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
