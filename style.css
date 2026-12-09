@@ -247,6 +247,9 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 body.marking canvas { cursor: crosshair; }
 canvas.grab { cursor: grabbing; }
 body.marking canvas.over-handle { cursor: move; }
+/* With keyboard focus the photo draws its own crosshair (see drawKeyCursor),
+   which is the focus indicator; a ring round the whole stage would only add noise. */
+#canvas:focus-visible { outline: none; }
 
 /* ---------- first screen ---------- */
 

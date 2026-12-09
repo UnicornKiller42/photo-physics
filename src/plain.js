@@ -425,3 +425,77 @@ export function groupName(i) {
 }
 
 export const STATUS_WORD = { bad: "Doesn't add up", lead: 'Worth a closer look', ok: 'Looks consistent', info: 'Note' };
+
+// ---------- marking from the keyboard ----------
+
+// Placing marks without a pointer: arrow keys move a cursor over the photo
+// and Enter or Space puts a point there, as a click at that spot would. The
+// cursor lives in photo pixels, so zooming and panning keep it on the same
+// detail; it moves in screen pixels, so a step looks the same at any zoom.
+
+/** Screen pixels per arrow press: Shift for long moves, Option for fine ones. */
+export const CURSOR_STEP = 4;
+export function cursorStep({ shiftKey = false, altKey = false } = {}) {
+  if (shiftKey) return CURSOR_STEP * 10;
+  if (altKey) return CURSOR_STEP / 4;
+  return CURSOR_STEP;
+}
+
+export const CURSOR_KEYS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/** A photo point kept inside the w x h photo. */
+export function clampToImage(p, w, h) {
+  return { x: clamp(p.x, 0, w), y: clamp(p.y, 0, h) };
+}
+
+/** Where the cursor starts: the middle of the visible area, on the photo. */
+export function cursorStart(view, vr, w, h) {
+  return clampToImage({
+    x: (vr.x + vr.w / 2 - view.tx) / view.scale,
+    y: (vr.y + vr.h / 2 - view.ty) / view.scale,
+  }, w, h);
+}
+
+/**
+ * Move photo point p by (dx, dy) screen pixels under view {scale, tx, ty}
+ * (screen = photo * scale + t, the mapping a click uses) and keep it on the photo.
+ */
+export function moveCursor(p, dx, dy, view, w, h) {
+  return clampToImage({ x: p.x + dx / view.scale, y: p.y + dy / view.scale }, w, h);
+}
+
+/**
+ * How far to pan the view so screen point s sits inside the visible rect vr,
+ * at least `margin` pixels from its edges. {dx: 0, dy: 0} when it already does.
+ */
+export function panToShow(s, vr, margin = 32) {
+  const mx = Math.min(margin, vr.w / 2);
+  const my = Math.min(margin, vr.h / 2);
+  const along = (v, lo, hi) => (v < lo ? lo - v : v > hi ? hi - v : 0);
+  return {
+    dx: along(s.x, vr.x + mx, vr.x + vr.w - mx),
+    dy: along(s.y, vr.y + my, vr.y + vr.h - my),
+  };
+}
+
+/**
+ * What a screen reader hears after a point is placed from the keyboard.
+ * `first` is the first point of a mark; otherwise `id` names the mark just
+ * added and `more` says whether the check still wants another one.
+ */
+export function keyPointText({ mode, shadowKind = 'cast', first, id = '', more = false, snapped = false }) {
+  const snap = snapped ? ' Snapped to an edge.' : '';
+  if (first) {
+    if (mode === 'lines') return `First end placed.${snap} Now the other end.`;
+    if (mode === 'reflect') return `Object point placed.${snap} Now the same point in the reflection.`;
+    if (shadowKind === 'attached') return `Shade point placed.${snap} Now a point towards the lit side.`;
+    return `Shadow point placed.${snap} Now the point that casts it.`;
+  }
+  const next = !more ? ''
+    : mode === 'lines' ? ' Next, another edge parallel to it.'
+      : mode === 'reflect' ? ' Next, another object and its reflection.'
+        : shadowKind === 'attached' ? '' : ' Next, a point on another shadow.';
+  return `${id} added.${snap}${next}`;
+}

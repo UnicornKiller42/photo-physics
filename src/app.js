@@ -7,7 +7,8 @@ import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, openError } from './plain.js';
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, openError,
+  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 
@@ -70,6 +71,11 @@ function announce(text) {
   }, 150);
 }
 const canvas = $('canvas');
+// The keyboard cursor, in photo pixels: where Enter or Space puts the next
+// point. Kept while marking, so leaving and returning to the photo finds it
+// again; drawn only while the photo has keyboard focus.
+let keyCursor = null;
+let keyCursorShown = false;
 let ctx = canvas.getContext('2d');
 const stage = $('stage');
 
@@ -671,6 +677,11 @@ function labelCanvas() {
   if (c) t += `, showing the ${c.title} finding${c.box ? ', zoomed to where it applies' : ''}. Its marks are listed under Details.`;
   else if (n) t += `, with ${n === 1 ? '1 mark' : `${n} marks`} drawn on it. They are listed under Mark it yourself.`;
   else t += '.';
+  // While marking, the photo takes arrow keys (see the keyboard cursor), so
+  // screen readers pass them through instead of reading on.
+  if (ui.mark) t += ' Arrow keys move a cursor on the photo, with Shift to go further and Option or Alt for fine steps. Enter or Space places a point there.';
+  const role = ui.mark ? 'application' : 'img';
+  if (canvas.getAttribute('role') !== role) canvas.setAttribute('role', role);
   canvas.removeAttribute('aria-hidden');
   if (canvas.getAttribute('aria-label') !== t) canvas.setAttribute('aria-label', t);
 }
@@ -954,7 +965,7 @@ function showView(name, { animate = true, dir = 1 } = {}) {
 // findings are inert, so focus goes to the grip that raises them.
 function moveFocus(el) {
   const a = document.activeElement;
-  const inPanel = !a || a === document.body || $('panel').contains(a) || a.closest?.('.zoom, .topbar');
+  const inPanel = !a || a === document.body || a === canvas || $('panel').contains(a) || a.closest?.('.zoom, .topbar');
   if (el?.closest('[inert]')) el = $('grip');
   if (el && inPanel) el.focus({ preventScroll: true });
 }
@@ -1000,6 +1011,10 @@ function goHome({ animate = true } = {}) {
 function setMarking(on) {
   ui.mark = on;
   document.body.classList.toggle('marking', on);
+  // The photo joins the tab order only while it can be marked.
+  if (on && state.img) canvas.tabIndex = 0;
+  else { canvas.removeAttribute('tabindex'); keyCursor = null; keyCursorShown = false; }
+  labelCanvas();
   if (!on) setHint(null);
 }
 
@@ -1013,7 +1028,8 @@ function openMark(mode, { animate = true } = {}) {
   setMode(['shadow', 'lines', 'reflect'].includes(mode) ? mode : 'shadow');
   sheet?.to('peek', { animate });
   setHint(null);
-  moveFocus($('navTitle'));
+  // Switching checks from the photo (S, L, R) keeps marking there.
+  if (document.activeElement !== canvas) moveFocus($('navTitle'));
 }
 
 /** Item IDs of the current analysis: shadows S1, reflections R1, lines A1,
@@ -1580,6 +1596,7 @@ function draw() {
     drawFocus(ui.focus);
   }
   drawPending();
+  drawKeyCursor();
   drawLoupe();
 }
 
@@ -2035,6 +2052,23 @@ function drawPending() {
   handle(s, state.mode === 'shadow' ? 'square' : 'circle', color, true, false);
 }
 
+// The keyboard cursor: a small crosshair with a gap at the centre, like the
+// loupe's, so the pixel it points at stays visible.
+function drawKeyCursor() {
+  if (!keyCursorShown || !keyCursor || !ui.mark || rectOverride || document.activeElement !== canvas) return;
+  const c = toScreen(keyCursor);
+  for (const [color, w] of [[COLORS.ink, 3], [COLORS.sel, 1.5]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ctx.moveTo(c.x + dx * 4, c.y + dy * 4);
+      ctx.lineTo(c.x + dx * 13, c.y + dy * 13);
+    }
+    ctx.stroke();
+  }
+}
+
 function isHover(kind, gOrI, which, i) {
   const h = state.hover;
   if (!h || h.kind !== kind || h.which !== which) return false;
@@ -2181,6 +2215,7 @@ let holdTimer = 0;
 
 canvas.addEventListener('pointerdown', (e) => {
   if (!state.img) return;
+  hideKeyCursor(); // a pointer takes over from the keyboard
   stopViewAnim(); // a touch catches the zoom mid-flight
   try { canvas.setPointerCapture(e.pointerId); } catch {}
   const p = local(e);
@@ -2317,6 +2352,74 @@ canvas.addEventListener('wheel', (e) => {
   zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
 }, { passive: false });
 
+// Marking from the keyboard. While marking, the photo is in the tab order;
+// with keyboard focus it shows a crosshair that the arrow keys move and
+// Enter or Space places a point at, through the same path as a click. The
+// photo only takes these keys while it has focus, so the walkthrough's
+// arrows and the letter shortcuts are untouched.
+function showKeyCursor() {
+  if (!ui.mark || !state.img) return;
+  const vr = visibleRect();
+  const s = keyCursor && toScreen(keyCursor);
+  const onScreen = s && s.x >= vr.x && s.x <= vr.x + vr.w && s.y >= vr.y && s.y <= vr.y + vr.h;
+  if (!onScreen || keyCursor.x > state.w || keyCursor.y > state.h) keyCursor = cursorStart(state.view, vr, state.w, state.h);
+  keyCursorShown = true;
+  followKeyCursor();
+}
+
+function hideKeyCursor() {
+  if (!keyCursorShown) return;
+  keyCursorShown = false;
+  state.mouse = null;
+  $('coords').textContent = '';
+  draw();
+}
+
+// The rubber band from a half-made mark and the coordinates follow the
+// cursor, as they follow the mouse.
+function followKeyCursor() {
+  state.mouse = keyCursor;
+  $('coords').textContent = `x ${Math.round(keyCursor.x)}  y ${Math.round(keyCursor.y)}`;
+  draw();
+}
+
+canvas.addEventListener('focus', () => {
+  let keyboard = true;
+  try { keyboard = canvas.matches(':focus-visible'); } catch {}
+  if (keyboard) showKeyCursor();
+});
+canvas.addEventListener('blur', hideKeyCursor);
+
+canvas.addEventListener('keydown', (e) => {
+  if (!ui.mark || !state.img || e.metaKey || e.ctrlKey || keysDialog.open) return;
+  if (e.key === 'Escape') {
+    // The window's handler cancels; this only says so.
+    if (state.pending) announce('Mark cancelled.');
+    return;
+  }
+  const dir = CURSOR_KEYS[e.key];
+  const place = e.key === 'Enter' || e.key === ' ';
+  if (!dir && !place) return;
+  e.preventDefault(); // no page scroll, and the window's shortcuts skip it
+  // After a click gave the photo focus, the first key only shows the cursor.
+  if (!keyCursorShown) { showKeyCursor(); return; }
+  if (place) {
+    if (!e.repeat) addPoint(keyCursor, { keys: true });
+    return;
+  }
+  const k = cursorStep(e);
+  keyCursor = moveCursor(keyCursor, dir[0] * k, dir[1] * k, state.view, state.w, state.h);
+  // Keep the cursor in view: the photo pans under it near the edges.
+  const d = panToShow(toScreen(keyCursor), visibleRect());
+  if (d.dx || d.dy) {
+    stopViewAnim();
+    state.view.tx += d.dx;
+    state.view.ty += d.dy;
+    autoFit = false;
+  }
+  followKeyCursor();
+});
+
 // Snapping reads only the pixels around the point, at full resolution: a
 // canvas the size of the photo fails in Safari above about 16.7 MP.
 let snapCanvas = null;
@@ -2336,9 +2439,24 @@ function refine(p) {
   } catch { return p; } // tainted canvas: leave the point as clicked
 }
 
-function addPoint(p) {
+// A keyboard placement says its own, shorter text instead of the hint.
+let hintQuiet = false;
+
+/** Place a point where a click or Enter landed; from the keyboard, say what happened. */
+function addPoint(p, { keys = false } = {}) {
   if (!ui.mark || state.mode === 'grain') return;
+  const at = p;
   p = refine(p);
+  const snapped = p.x !== at.x || p.y !== at.y;
+  hintQuiet = keys;
+  let done;
+  try { done = placePoint(p); } finally { hintQuiet = false; }
+  if (!keys || !done) return;
+  if (done.tooClose) announce('Too close to the first point. Move the cursor a little further.');
+  else announce(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }));
+}
+
+function placePoint(p) {
   if (!state.pending) {
     state.pending = p;
     setHint({
@@ -2350,13 +2468,15 @@ function addPoint(p) {
     }[state.mode]);
     $('clear').disabled = false;
     draw();
-    return;
+    return { first: true };
   }
-  if (Math.hypot(p.x - state.pending.x, p.y - state.pending.y) < 2 / state.view.scale) return;
+  if (Math.hypot(p.x - state.pending.x, p.y - state.pending.y) < 2 / state.view.scale) return { tooClose: true };
+  let more = false;
   if (state.mode === 'reflect') {
     state.reflections.push({ a: state.pending, b: p, deg: REFL_DEG });
     state.selected = { kind: 'refl', i: state.reflections.length - 1 };
-    setHint(state.reflections.length < 3 ? 'Good. Pick another object and its reflection in the same surface.' : null);
+    more = state.reflections.length < 3;
+    setHint(more ? 'Good. Pick another object and its reflection in the same surface.' : null);
   } else if (state.mode === 'shadow' && state.shadowKind === 'attached') {
     state.constraints.push({ type: 'attached', p: state.pending, n: p, deg: 5 });
     state.selected = { kind: 'shadow', i: state.constraints.length - 1 };
@@ -2364,17 +2484,29 @@ function addPoint(p) {
   } else if (state.mode === 'shadow') {
     state.constraints.push({ s: state.pending, o: p, deg: 3 });
     state.selected = { kind: 'shadow', i: state.constraints.length - 1 };
-    setHint(state.constraints.length < 3 ? 'Good. Click a point on another shadow.' : null);
+    more = state.constraints.length < 3;
+    setHint(more ? 'Good. Click a point on another shadow.' : null);
   } else {
     const g = state.groups[state.activeGroup];
     g.segments.push({ a: state.pending, b: p, deg: LINE_DEG });
     state.selected = { kind: 'line', g: state.activeGroup, i: g.segments.length - 1 };
-    setHint(g.segments.length < 3
+    more = g.segments.length < 3;
+    setHint(more
       ? `Group ${g.name}: draw another edge that is parallel to this one in the real world.`
       : null);
   }
+  const id = markId(state.selected);
   state.pending = null;
   analyze();
+  return { id, more };
+}
+
+/** The ID a mark goes by in the lists: S1, R2, A3. */
+function markId(sel) {
+  if (!sel) return '';
+  if (sel.kind === 'shadow') return label(sel.i);
+  if (sel.kind === 'refl') return `R${sel.i + 1}`;
+  return `${state.groups[sel.g]?.name || ''}${sel.i + 1}`;
 }
 
 function setSnap(on) {
@@ -2399,7 +2531,7 @@ function setHint(text) {
   el.hidden = false;
   // The pill appears and disappears, which live regions miss, so the
   // message goes to the shared one. The standing marking hint stays quiet.
-  if (text) announce(t);
+  if (text && !hintQuiet) announce(t);
   if (!ui.mark || !state.img) hintTimer = setTimeout(() => { if (!ui.mark) el.hidden = true; }, 3600);
 }
 
@@ -2466,7 +2598,9 @@ window.addEventListener('keydown', (e) => {
     }
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && state.selected && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault();
+    const id = markId(state.selected);
     removeSelected();
+    announce(`${id} removed.`);
   } else if (e.key === '+' || e.key === '=') {
     zoomAt(r.width / 2, r.height / 2, 1.25);
   } else if (e.key === '-') {
