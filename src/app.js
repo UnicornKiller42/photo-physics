@@ -201,6 +201,8 @@ function autoItems() {
       } else {
         const why = hz.reason === 'no-vertical'
           ? 'there is no upright structure (buildings, posts, frames), so the tool cannot tell which lines are level.'
+          : hz.reason === 'weak-horizon' && hz.detail === 'not-square'
+            ? 'no horizon the line groups suggest sits square to the upright edges, so some of those lines are probably not level (roofs, slopes, wires).'
           : hz.reason === 'weak-horizon'
             ? 'the vanishing points are too close together to fix a horizon.'
             : 'it needs three level directions.';

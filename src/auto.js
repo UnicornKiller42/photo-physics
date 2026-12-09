@@ -64,8 +64,9 @@ export async function runAuto(img, w, h, onStep = () => {}) {
  * @param {number} lh working height
  * @param {number} w full width
  * @param {number} h full height
+ * @param {object} [opt] options for autoHorizon
  */
-export function analyzeLines(found, small, lw, lh, w, h) {
+export function analyzeLines(found, small, lw, lh, w, h, opt = {}) {
   const k = Math.min(1, LINE_SIDE / Math.max(w, h)); // as in runAuto
   const segs = found.map((s) => ({
     a: { x: s.a.x / k, y: s.a.y / k },
@@ -79,7 +80,7 @@ export function analyzeLines(found, small, lw, lh, w, h) {
   // back where the edges are in the photo for drawing.
   const work = lens.corrected ? undistortSegments(segs, lens.k1, w, h) : segs;
   const groups = groupByVanishingPoint(work, w, h);
-  const horizon = autoHorizon(groups, w, h);
+  const horizon = autoHorizon(groups, w, h, opt);
   if (lens.corrected) toPhoto(groups, horizon, lens.k1, w, h);
   return { segs, lens, groups, horizon };
 }

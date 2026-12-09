@@ -186,6 +186,34 @@ export function offHorizon(vph, line) {
   return (Math.asin(Math.min(1, Math.abs(u[0] * line[0] + u[1] * line[1] + u[2] * line[2]))) * 180) / Math.PI;
 }
 
+/** The scene's upright direction, from its strongest vertical group: the
+ *  direction from the image centre to that group's vanishing point, and how
+ *  far a horizon may turn from square to it. Level planes are square to the
+ *  upright, so the horizon runs at right angles to that direction. Where the
+ *  point is near the frame (a camera tilted well up or down), a crop or a
+ *  shifted lens moves the true centre and turns the direction a little more. */
+function uprightOf(groups, opt = {}) {
+  const v = groups.filter((g) => g.vertical).sort((p, q) => q.support - p.support)[0];
+  if (!v) return null;
+  const [x, y, z] = v.vph;
+  const d = Math.hypot(x, y) || 1;
+  const far = Math.abs(z) < 1e-12 ? Infinity : d / Math.abs(z); // distance from centre, half-widths
+  const tol = (opt.rollDeg ?? 4) + (Math.atan2(opt.centreSlack ?? 0.15, far) * 180) / Math.PI;
+  return { dir: [x / d, y / d], tol, vph: v.vph };
+}
+
+/** Angle in degrees by which a horizon turns away from square to the upright. */
+function rollOff(line, upright) {
+  if (!upright) return 0;
+  const n = Math.hypot(line[0], line[1]) || 1;
+  const c = Math.abs(line[0] * upright.dir[0] + line[1] * upright.dir[1]) / n;
+  return (Math.acos(Math.min(1, c)) * 180) / Math.PI;
+}
+
+function level(line, upright) {
+  return !upright || rollOff(line, upright) <= upright.tol;
+}
+
 /** The strongest pair of level groups (by line support, among the first
  *  five) far enough apart, as seen from the camera, to fix the horizon's
  *  direction, plus any further strong groups that agree with that pair. */
@@ -207,9 +235,15 @@ function consensus(idx, groups) {
  * precisely each vanishing point is known. Each group is judged against the
  * horizon of the other groups. Its own uncertainty comes from resampling its
  * lines (bootstrap), so a group of a few short, nearly parallel lines is not
- * flagged for a miss it cannot measure.
+ * flagged for a miss it cannot measure. Genuine photos are full of lines that
+ * are not level, so a miss is a lead only when
+ * - the others' horizon runs square to the upright edges (otherwise those
+ *   lines are not level: roofs, rolling ground, patterns, or a wrong upright);
+ * - no other level group has the same heading (seen from above): a heading
+ *   seen both level and sloped is a ramp, a rising street or a roof;
+ * - every other substantial level group sits on that horizon.
  * @param {Array} groups output of groupByVanishingPoint
- * @returns {{status:'need-more'|'ok'|'bad', line:number[]|null, flat:number[], flagged:number[], errors:number[], sigmas:number[]}}
+ * @returns {{status:'need-more'|'ok'|'bad'|'no-test', reason, detail, line:number[]|null, flat:number[], flagged:number[], errors:number[], sigmas:number[], regions:Array}}
  */
 export function autoHorizon(groups, w, h, opt = {}) {
   const minDeg = opt.minDeg ?? 6; // real level lines scatter a few degrees (sagging, curving streets)
@@ -239,6 +273,9 @@ export function autoHorizon(groups, w, h, opt = {}) {
   const errors = [];
   const sigmas = [];
   const flagged = [];
+  const upright = uprightOf(groups, opt);
+  let notSquare = 0; // groups whose reference horizon was not square to the upright
+  if (opt.horizonDebug) opt.horizonDebug.upright = upright;
   flat.forEach((gi, a) => {
     // The horizon this group is judged against comes from the strongest other
     // level groups: the first pair (by line support) far enough apart, as seen
@@ -248,6 +285,10 @@ export function autoHorizon(groups, w, h, opt = {}) {
     if (!rest) { errors.push(0); sigmas.push(Infinity); return; }
     const line = fitHorizon(rest.map((i) => groups[i].vph));
     const e = offHorizon(groups[gi].vph, line);
+    if (opt.horizonDebug) (opt.horizonDebug.roll ||= []).push({ gi, rest, roll: rollOff(line, upright), tol: upright?.tol });
+    // A horizon that does not run square to the upright direction comes from
+    // edges that are not level (roofs, ramps, rolling ground, patterns).
+    if (!level(line, upright)) { errors.push(e); sigmas.push(Infinity); notSquare++; return; }
     // Spread of this group's point, and of the others' horizon, relative to each other.
     const own = samples[a].map((v) => offHorizon(v, line));
     const rs = [];
@@ -263,7 +304,29 @@ export function autoHorizon(groups, w, h, opt = {}) {
     // from differently turned objects can meet near one point by chance.
     const strongest = Math.max(...flat.map((i) => groups[i].support));
     const solid = groups[gi].segments.length >= (opt.minLeadLines ?? 20) && groups[gi].support >= 0.3 * strongest;
-    if (solid && e > minDeg && e > k * sigma) flagged.push(gi);
+    if (!solid || e <= minDeg || e <= k * sigma) return;
+    // The same heading seen level and sloped (a street and a ramp along it,
+    // gable edges and the roof above them): one of the two slopes, and the
+    // lines cannot say which.
+    const vert = upright && upright.vph;
+    const heading = (vph) => cross(vert, vph);
+    if (vert && flat.some((j) => j !== gi && vpAngle(heading(groups[j].vph), heading(groups[gi].vph)) < (opt.headingDeg ?? 10))) {
+      if (opt.horizonDebug) (opt.horizonDebug.why ||= []).push({ gi, why: 'same heading' });
+      return;
+    }
+    // A lead needs the other level directions to agree on their horizon. If
+    // another substantial one misses it too, the level structure is not
+    // reliable (rolling ground, curved or leaning structure, clutter).
+    const others = flat.filter((j) => j !== gi && groups[j].support >= 0.3 * strongest);
+    const misses = others.filter((j) => {
+      const ej = offHorizon(groups[j].vph, line);
+      return ej > minDeg && ej > k * sd(samples[flat.indexOf(j)].map((v) => offHorizon(v, line)));
+    });
+    if (misses.length) {
+      if (opt.horizonDebug) (opt.horizonDebug.why ||= []).push({ gi, why: 'others miss too', misses });
+      return;
+    }
+    flagged.push(gi);
   });
   // If every group "misses" the others, there is no common horizon to speak
   // of (for example, no level structure at all); report only the worst one
@@ -283,16 +346,25 @@ export function autoHorizon(groups, w, h, opt = {}) {
   let regions = [];
   if (tested && opt.regions !== false) {
     const rest = consensus(keep, groups);
-    if (rest) {
-      const rline = fitHorizon(rest.map((i) => groups[i].vph));
+    const rline = rest && fitHorizon(rest.map((i) => groups[i].vph));
+    if (rest && level(rline, upright)) {
       const hboot = [];
       for (let b = 0; b < 40; b++) hboot.push(fitHorizon(rest.map((i) => samples[flat.indexOf(i)][b])));
       regions = findRegions(groups, rline, hboot, w, h, opt);
+      if (opt.faces !== false) {
+        for (const f of findFaces(groups, rline, hboot, w, h, opt)) {
+          const ov = regions.some((o) => Math.min(o.x1, f.x1) > Math.max(o.x0, f.x0) && Math.min(o.y1, f.y1) > Math.max(o.y0, f.y0));
+          if (!ov) regions.push(f);
+        }
+      }
     }
   }
   return {
     status: fl.length ? 'bad' : tested ? 'ok' : 'no-test',
     reason: tested ? null : 'weak-horizon',
+    // Why the horizon was weak: 'not-square' when the level groups' horizon
+    // does not run square to the upright edges.
+    detail: tested ? null : notSquare ? 'not-square' : 'too-close',
     line: hline,
     flat,
     flagged: fl,
@@ -534,6 +606,179 @@ export function findRegions(groups, line, hboot, w, h, opt = {}) {
     const strip = ({ line: _l, mx, my, dx, dy, len2, ...s }) => s;
     const grp = (d) => ({ segments: d.segments.map(strip), vph: d.vph, vp: d.vp, support: d.support });
     out.push({ x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1, groups: [grp(f.A), grp(f.B)], errors: [f.A.error, f.B.error], sigmas: [f.A.sigma, f.B.sigma], shift: f.shift, shiftSigma: f.shiftSigma });
+  }
+  return out;
+}
+
+/**
+ * The local check for one face. A near face-on box shows only one of its
+ * level edge directions far from the horizon, which findRegions cannot use.
+ * An upright face of a real object (a box side, a panel, a door) has level
+ * top and bottom edges, so they meet on the horizon. Look for an upright
+ * edge (on the scene's vertical point) whose top and bottom ends both start
+ * an edge leaving to the same side, the two meeting far off the horizon.
+ * Such a face is reported when
+ * - at least minLines (5) distinct edges nearby meet at its point, more than
+ *   minDeg (6) and 3 bootstrap sigmas off the horizon, and not at one of the
+ *   scene's own points;
+ * - the object's other level direction is seen too (at least 3 distinct
+ *   edges, 2 of them touching the face's edges) and is not itself off the
+ *   horizon, so the horizon is right at this object;
+ * - no strong level group of the scene lies on the object's own horizon (the
+ *   line through its two points): if one does, the scene's horizon may be
+ *   the wrong one (a tilted ground, a badly fixed horizon) or the edges are
+ *   something that hangs at an angle, such as blind slats.
+ * - neither end of the upright edge runs on along the same line: there the
+ *   edges end because they pass behind an object's outline (a T-junction),
+ *   not at a corner of the face.
+ * Ramps and roofs do not raise it: their sloped edges end on level ones.
+ * Upright panels that really slope (stair railings) would; none of the
+ * genuine photos we tried has one.
+ * @returns {Array} regions in the format of findRegions, with kind 'face'
+ *   and one group; shift and shiftSigma are null.
+ */
+export function findFaces(groups, line, hboot, w, h, opt = {}) {
+  const N = normalizer(w, h);
+  const diag = Math.hypot(w, h);
+  const tol = opt.regionInlierDeg ?? 1;
+  const leadDeg = opt.minDeg ?? 6;
+  const k = opt.k ?? 3;
+  const minLines = opt.faceMinLines ?? 5;
+  const R = (opt.regionRadius ?? 0.12) * diag;
+  const sepPx = Math.max(3, diag * 0.004);
+  const cornerPx = Math.max(4, diag * 0.008);
+  const minUp = 0.03 * diag; // upright edge of the face
+  const level = groups.filter((g) => !g.vertical);
+  if (!level.length) return [];
+  const strongest = Math.max(...level.map((g) => g.support));
+  const strong = level.filter((g) => g.support >= 0.3 * strongest);
+  const globals = groups.filter((g) => g.vertical || offHorizon(g.vph, line) <= leadDeg).map((g) => g.vph);
+  const verts = groups.filter((g) => g.vertical).map((g) => g.vp);
+  if (!verts.length) return [];
+  const T = Math.tan((20 * Math.PI) / 180);
+  const all = [...groups.flatMap((g) => g.segments), ...(groups.unassigned || [])].map((s) => ({
+    ...s, mx: (s.a.x + s.b.x) / 2, my: (s.a.y + s.b.y) / 2, line: lineThrough(N.to(s.a), N.to(s.b)),
+  }));
+  const upright = (s) => verts.some((v) => angleToVP(s, v) <= 1.5);
+  const ups = all.filter((s) => s.length >= minUp && upright(s));
+  const flatish = all.filter((s) => Math.abs(s.b.x - s.a.x) > T * Math.abs(s.b.y - s.a.y) && !upright(s));
+  const distTo = (r, x, y) => {
+    const dx = r.b.x - r.a.x, dy = r.b.y - r.a.y;
+    return Math.abs(dx * (y - r.a.y) - dy * (x - r.a.x)) / (Math.hypot(dx, dy) || 1);
+  };
+  const distinct = (set) => {
+    const reps = [];
+    for (const s of [...set].sort((p, q) => q.length - p.length)) {
+      if (!reps.some((r) => distTo(r, s.a.x, s.a.y) < sepPx && distTo(r, s.b.x, s.b.y) < sepPx)) reps.push(s);
+    }
+    return reps.length;
+  };
+  const inliersOf = (set, vp) => set.filter((s) => angleToVP(s, vp) <= tol);
+  const refit = (set, v) => {
+    let inl = inliersOf(set, N.from(v));
+    for (let it = 0; it < 2 && inl.length >= 2; it++) inl = inliersOf(set, N.from(vanishingPointH(inl, N)));
+    return inl;
+  };
+  const isGlobal = (vph) => globals.some((g) => vpAngle(g, vph) < 3);
+  const rand = rng(4243);
+  const sd = (xs) => { const m = xs.reduce((p, q) => p + q, 0) / xs.length; return Math.sqrt(xs.reduce((p, q) => p + (q - m) ** 2, 0) / xs.length); };
+  const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) <= cornerPx;
+  // Edges with one end at pt, with their other end.
+  const leaving = (pt) => {
+    const out = [];
+    for (const s of flatish) {
+      if (near(s.a, pt)) out.push({ s, far: s.b });
+      else if (near(s.b, pt)) out.push({ s, far: s.a });
+    }
+    return out;
+  };
+  const debug = opt.faceDebug;
+  const tried = new Set();
+  const found = [];
+  // Does the upright line run on past this end of u? Then the edges that end
+  // there stop at it (lines behind an object's outline, a T-junction), and
+  // that end is not a corner of a face.
+  const uprights = all.filter(upright);
+  const runsOn = (u, end, other) => {
+    const L = Math.hypot(end.x - other.x, end.y - other.y) || 1;
+    const tx = (end.x - other.x) / L, ty = (end.y - other.y) / L;
+    return uprights.some((s) => {
+      if (s === u || distTo(u, s.a.x, s.a.y) > sepPx || distTo(u, s.b.x, s.b.y) > sepPx) return false;
+      const pa = (s.a.x - end.x) * tx + (s.a.y - end.y) * ty, pb = (s.b.x - end.x) * tx + (s.b.y - end.y) * ty;
+      return Math.min(pa, pb) <= 2 * cornerPx && Math.max(pa, pb) > 2 * cornerPx;
+    });
+  };
+  for (const u of ups) {
+    if (runsOn(u, u.a, u.b) || runsOn(u, u.b, u.a)) continue;
+    const side =(pt) => Math.sign((u.b.x - u.a.x) * (pt.y - u.a.y) - (u.b.y - u.a.y) * (pt.x - u.a.x));
+    const win = flatish.filter((s) => (s.mx - u.mx) ** 2 + (s.my - u.my) ** 2 <= R * R);
+    for (const p of leaving(u.a)) for (const q of leaving(u.b)) {
+      if (p.s === q.s || side(p.far) === 0 || side(p.far) !== side(q.far)) continue;
+      const v = cross(p.s.line, q.s.line);
+      if (Math.hypot(...v) < 1e-12 || offHorizon(v, line) <= leadDeg || isGlobal(v)) continue;
+      const inl = refit(win, v);
+      if (!inl.includes(p.s) || !inl.includes(q.s)) continue; // the face's own edges must belong
+      if (inl.length < minLines || distinct(inl) < minLines) continue;
+      const vph = vanishingPointH(inl, N);
+      const key = inl.map((s) => all.indexOf(s)).sort((a, b) => a - b).join(',');
+      if (tried.has(key)) continue;
+      tried.add(key);
+      const e = offHorizon(vph, line);
+      const rec = { up: u, vp: N.from(vph), n: inl.length, e };
+      if (debug) debug.push(rec);
+      if (e <= leadDeg || isGlobal(vph)) continue;
+      const own = [], hs = [];
+      for (let b = 0; b < 40; b++) {
+        const s = inl.map(() => inl[Math.floor(rand() * inl.length)]);
+        own.push(offHorizon(vanishingPointH(s, N), line));
+        if (hboot.length) hs.push(offHorizon(vph, hboot[b]));
+      }
+      const sigma = Math.hypot(sd(own), hs.length ? sd(hs) : 0);
+      rec.sigma = sigma;
+      if (e <= k * sigma) continue;
+      // The object's other level direction, from edges that meet this face.
+      const ends = [...inl, u].flatMap((s) => [s.a, s.b]);
+      const touches = (s) => ends.some((pt) => near(s.a, pt) || near(s.b, pt));
+      const rest = win.filter((s) => !inl.includes(s)).sort((a, b) => b.length - a.length).slice(0, 60);
+      let D = null;
+      for (const a of rest.filter(touches)) {
+        for (const b of rest) {
+          if (a === b) continue;
+          const v2 = cross(a.line, b.line);
+          if (Math.hypot(...v2) < 1e-12 || vpAngle(v2, vph) < 20) continue;
+          const di = refit(rest, v2);
+          if (di.length < 3 || distinct(di) < 3 || di.filter(touches).length < 2) continue;
+          const sup = di.reduce((acc, s) => acc + s.length, 0);
+          if (!D || sup > D.sup) D = { sup, segments: di };
+        }
+      }
+      if (!D) { rec.why = 'no other direction'; continue; }
+      D.vph = vanishingPointH(D.segments, N);
+      D.error = offHorizon(D.vph, line);
+      rec.D = D;
+      if (D.error > leadDeg || vpAngle(D.vph, vph) < 20) { rec.why = 'other direction off too'; continue; }
+      const own2 = fitHorizon([vph, D.vph]);
+      rec.alt = strong.map((g) => offHorizon(g.vph, own2));
+      if (rec.alt.some((x) => x <= leadDeg / 2)) { rec.why = 'scene agrees with its horizon'; continue; }
+      rec.ok = true;
+      const segs = [...inl, u];
+      found.push({
+        x0: Math.min(...segs.map((s) => Math.min(s.a.x, s.b.x))), y0: Math.min(...segs.map((s) => Math.min(s.a.y, s.b.y))),
+        x1: Math.max(...segs.map((s) => Math.max(s.a.x, s.b.x))), y1: Math.max(...segs.map((s) => Math.max(s.a.y, s.b.y))),
+        inl, vph, e, sigma, score: inl.reduce((a, s) => a + s.length, 0),
+      });
+    }
+  }
+  found.sort((p, q) => q.score - p.score);
+  const out = [];
+  const strip = ({ line: _l, mx, my, ...s }) => s;
+  for (const f of found) {
+    if (out.some((o) => Math.min(o.x1, f.x1) > Math.max(o.x0, f.x0) && Math.min(o.y1, f.y1) > Math.max(o.y0, f.y0))) continue;
+    out.push({
+      kind: 'face', x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1,
+      groups: [{ segments: f.inl.map(strip), vph: f.vph, vp: N.from(f.vph), support: f.score }],
+      errors: [f.e], sigmas: [f.sigma], shift: null, shiftSigma: null,
+    });
   }
   return out;
 }

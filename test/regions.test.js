@@ -24,8 +24,9 @@ function intersect(p1, p2, p3, p4) {
 
 /** The demo scene's geometry as line segments: paving joints and guide
  *  stripes towards three points on the horizon, upright posts, and a crate
- *  whose edges run to the two given vanishing points. */
-function scene(crateR, crateL) {
+ *  whose edges run to the two given vanishing points (or another object,
+ *  drawn by `object`). */
+function scene(crateR, crateL, object = crate) {
   const j = jitter(11);
   const segs = [];
   const add = (a, b) => {
@@ -54,6 +55,10 @@ function scene(crateR, crateL) {
     add({ x: p[0] - 12, y: p[1] }, { x: p[0] - 12, y: p[1] - p[2] });
     add({ x: p[0] + 12, y: p[1] }, { x: p[0] + 12, y: p[1] - p[2] });
   }
+  return { segs, box: object(add, crateR, crateL) };
+}
+
+function crate(add, crateR, crateL) {
   const F0 = { x: 560, y: 930 };
   const R = lerp(F0, crateR, 0.1);
   const Lc = lerp(F0, crateL, 0.09);
@@ -68,8 +73,24 @@ function scene(crateR, crateL) {
     add(lerp(F0, T0, t), lerp(R, Rt, t));
   }
   add(F0, T0); add(R, Rt); add(Lc, Lt); // upright edges
-  const box = { x0: Math.min(Lc.x, Lt.x), x1: Math.max(R.x, Rt.x), y0: Math.min(Back.y, Rt.y, Lt.y), y1: F0.y };
-  return { segs, box };
+  return { x0: Math.min(Lc.x, Lt.x), x1: Math.max(R.x, Rt.x), y0: Math.min(Back.y, Rt.y, Lt.y), y1: F0.y };
+}
+
+/** A wedge on the ground that rises towards `level`: its bottom edges are
+ *  level, its sloped edges and the planks on its top run to `up`, a point
+ *  straight above `level`, and two upright edges hold up its high end. */
+function ramp(add, level, cross, up) {
+  const F0 = { x: 560, y: 930 };
+  const Rb = lerp(F0, level, 0.1);
+  const Lc = lerp(F0, cross, 0.09);
+  const Bb = intersect(Rb, cross, Lc, level);
+  const Rt = intersect(F0, up, Rb, { x: Rb.x, y: Rb.y - 100 });
+  const Bt = intersect(Lc, up, Bb, { x: Bb.x, y: Bb.y - 100 });
+  add(F0, Rb); add(Lc, Bb); add(F0, Lc); add(Rb, Bb); // on the ground
+  add(F0, Rt); add(Lc, Bt); add(Rt, Bt); // sloped edges and the high end
+  for (const t of [0.25, 0.5, 0.75]) add(lerp(F0, Lc, t), lerp(Rt, Bt, t)); // planks up the slope
+  add(Rb, Rt); add(Bb, Bt); // upright edges
+  return { x0: Lc.x, x1: Rb.x, y0: Math.min(Rt.y, Bt.y), y1: F0.y };
 }
 
 function run(segs) {
@@ -104,9 +125,47 @@ test('a crate that shares the scene horizon raises nothing', () => {
   assert.deepEqual(horizon.flagged, []);
 });
 
-test('one direction off the horizon (a ramp or a roof) is not enough', () => {
+test('a crate with one face off the horizon is outlined as a face', () => {
+  // Its edges across the street meet on the horizon; its edges along the
+  // street, top and bottom of an upright face, meet far above it.
+  const { segs, box } = scene({ x: 2400, y: 0 }, { x: -1700, y: HORIZON });
+  const { horizon } = run(segs);
+  assert.equal(horizon.status, 'ok');
+  assert.equal(horizon.regions.length, 1, JSON.stringify(horizon.regions.map(({ groups, ...r }) => r)));
+  const r = horizon.regions[0];
+  assert.equal(r.kind, 'face');
+  const pad = 5;
+  assert.ok(r.x0 >= box.x0 - pad && r.x1 <= box.x1 + pad && r.y0 >= box.y0 - pad && r.y1 <= box.y1 + pad, JSON.stringify(r));
+  assert.equal(r.groups.length, 1);
+  assert.ok(r.errors[0] > 6 && r.errors[0] > 3 * r.sigmas[0], JSON.stringify(r.errors));
+  const vp = r.groups[0].vp;
+  assert.ok(Math.hypot(vp.x - 2400, vp.y) < 300, JSON.stringify(vp));
+  assert.deepEqual(autoHorizon(groupByVanishingPoint(segs, W, H), W, H, { faces: false }).regions, []);
+});
+
+test('edges that stop at an outline running on past them are not a face', () => {
+  // The same crate, but its front upright edge runs on above the top corner,
+  // as the outline of a tall object does where lines behind it stop.
+  const { segs } = scene({ x: 2400, y: 0 }, { x: -1700, y: HORIZON });
+  const front = segs.find((s) => Math.hypot(s.a.x - 560, s.a.y - 930) < 3 && Math.abs(s.b.x - s.a.x) < 0.2 * Math.abs(s.b.y - s.a.y));
+  assert.ok(front);
+  const up = { x: front.b.x - front.a.x, y: front.b.y - front.a.y };
+  const a = front.b, b = { x: a.x + up.x * 0.8, y: a.y + up.y * 0.8 };
+  segs.push({ a, b, length: Math.hypot(b.x - a.x, b.y - a.y) });
+  const { horizon } = run(segs);
+  assert.deepEqual(horizon.regions.filter((r) => r.kind === 'face'), []);
+});
+
+test('a slightly tilted face that cannot be measured firmly raises nothing', () => {
   const { segs } = scene({ x: 2400, y: 200 }, { x: -1700, y: HORIZON });
   const { horizon } = run(segs);
+  assert.deepEqual(horizon.regions, []);
+});
+
+test('a ramp (sloped edges ending on level ones) is not a lead', () => {
+  const { segs } = scene({ x: 2600, y: HORIZON }, { x: -1700, y: HORIZON }, (add, level, cross) => ramp(add, level, cross, { x: 2600, y: 0 }));
+  const { horizon } = run(segs);
+  assert.equal(horizon.status, 'ok');
   assert.deepEqual(horizon.regions, []);
 });
 
