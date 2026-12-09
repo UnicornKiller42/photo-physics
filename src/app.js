@@ -754,6 +754,8 @@ function setLinesHint() {
 // ---------- drawing ----------
 
 function resize() {
+  // On a phone the gallery grows the stage to its full length; the hidden canvas need not follow.
+  if (stage.classList.contains('browsing')) return;
   const r = stageRect();
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(r.width * dpr);
@@ -826,6 +828,53 @@ function draw() {
   drawReflections();
   ctx.globalAlpha = 1;
   drawPending();
+  drawLoupe();
+}
+
+// While a finger aims or drags a point, a magnifier above it shows what is underneath.
+let loupe = null; // {x, y} in screen pixels, or null
+const LOUPE_R = 52;
+const LOUPE_ZOOM = 3;
+
+function drawLoupe() {
+  if (!loupe || rectOverride) return;
+  const r = stageRect();
+  const gap = LOUPE_R + 44;
+  const c = {
+    x: Math.min(r.width - LOUPE_R - 4, Math.max(LOUPE_R + 4, loupe.x)),
+    y: loupe.y - gap >= LOUPE_R + 4 ? loupe.y - gap : loupe.y + gap,
+  };
+  const ip = toImage(loupe.x, loupe.y);
+  const half = LOUPE_R / (state.view.scale * LOUPE_ZOOM);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, LOUPE_R, 0, Math.PI * 2);
+  ctx.fillStyle = COLORS.ink;
+  ctx.fill();
+  ctx.clip();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(state.img, ip.x - half, ip.y - half, half * 2, half * 2, c.x - LOUPE_R, c.y - LOUPE_R, LOUPE_R * 2, LOUPE_R * 2);
+  ctx.restore();
+  // Crosshair with a gap at the centre, so the target pixel stays visible.
+  ctx.lineWidth = 1;
+  for (const [color, w] of [[COLORS.ink, 3], [COLORS.sel, 1]]) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      ctx.moveTo(c.x + dx * 4, c.y + dy * 4);
+      ctx.lineTo(c.x + dx * 14, c.y + dy * 14);
+    }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = COLORS.ink;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(c.x, c.y, LOUPE_R, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#e7e7e4';
+  ctx.lineWidth = 1;
+  ctx.stroke();
 }
 
 function drawShadows() {
@@ -1289,8 +1338,7 @@ function offscreenArrow(target, text, color) {
 
 // ---------- input ----------
 
-function hitTest(sx, sy) {
-  const R = 12;
+function hitTest(sx, sy, R = 12) {
   if (state.mode === 'reflect') {
     for (let i = state.reflections.length - 1; i >= 0; i--) {
       for (const which of ['a', 'b']) {
@@ -1335,24 +1383,46 @@ function local(e) {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
+// Fingers are less precise than a mouse: a wider grab radius, and touch and
+// hold to aim with the loupe before a point is placed.
+const isTouch = (e) => e.pointerType === 'touch' || e.pointerType === 'pen';
+const HOLD_MS = 350;
+let holdTimer = 0;
+
 canvas.addEventListener('pointerdown', (e) => {
   if (!state.img) return;
   canvas.setPointerCapture(e.pointerId);
   const p = local(e);
   pointers.set(e.pointerId, p);
+  clearTimeout(holdTimer);
   if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     drag = { kind: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+    loupe = null;
+    draw();
     return;
   }
-  const hit = hitTest(p.x, p.y);
+  const hit = hitTest(p.x, p.y, isTouch(e) ? 22 : 12);
   if (hit && !state.pending) {
     state.selected = hit.kind === 'line' ? { kind: 'line', g: hit.g, i: hit.i } : { kind: hit.kind, i: hit.i };
     if (hit.kind === 'line') state.activeGroup = hit.g;
-    drag = { kind: 'point', hit, moved: false };
+    // Keep the grab offset, so the point does not jump to the centre of the finger.
+    const q = toScreen(pointRef(hit)[hit.which]);
+    drag = { kind: 'point', hit, moved: false, off: { x: q.x - p.x, y: q.y - p.y } };
+    if (isTouch(e)) loupe = q;
     renderGroupList();
   } else {
     drag = { kind: 'pan', start: p, tx: state.view.tx, ty: state.view.ty, moved: false };
+    if (isTouch(e) && state.mode !== 'grain') {
+      const d = drag;
+      holdTimer = setTimeout(() => {
+        if (drag !== d || d.moved || pointers.size !== 1) return;
+        drag = { kind: 'aim', at: d.start };
+        loupe = d.start;
+        state.mouse = toImage(d.start.x, d.start.y);
+        draw();
+      }, HOLD_MS);
+    }
   }
   markLists();
   draw();
@@ -1390,9 +1460,17 @@ canvas.addEventListener('pointermove', (e) => {
     draw();
     return;
   }
+  if (drag?.kind === 'aim') {
+    drag.at = p;
+    loupe = p;
+    draw();
+    return;
+  }
   if (drag?.kind === 'point') {
     drag.moved = true;
-    pointRef(drag.hit)[drag.hit.which] = toImage(p.x, p.y);
+    const q = { x: p.x + drag.off.x, y: p.y + drag.off.y };
+    pointRef(drag.hit)[drag.hit.which] = toImage(q.x, q.y);
+    if (loupe) loupe = q;
     reanalyze();
     return;
   }
@@ -1405,6 +1483,8 @@ canvas.addEventListener('pointermove', (e) => {
 
 function endPointer(e) {
   pointers.delete(e.pointerId);
+  clearTimeout(holdTimer);
+  if (loupe) { loupe = null; draw(); }
   if (!state.img || !drag) return;
   const p = local(e);
   const d = drag;
@@ -1414,6 +1494,10 @@ function endPointer(e) {
   }
   drag = null;
   canvas.classList.remove('grab');
+  if (d.kind === 'aim') {
+    if (e.type === 'pointerup') addPoint(toImage(d.at.x, d.at.y));
+    return;
+  }
   if (d.kind === 'point') {
     if (d.moved) {
       const ref = pointRef(d.hit);
@@ -1504,8 +1588,11 @@ function setSnap(on) {
 $('snap').addEventListener('click', () => setSnap(!state.snap));
 { let v = '1'; try { v = localStorage.getItem('pp-snap') ?? '1'; } catch {} state.snap = v === '1'; $('snap').setAttribute('aria-pressed', String(state.snap)); }
 
+const coarse = window.matchMedia('(pointer: coarse)');
 function setHint(text) {
-  $('hint').textContent = text || defaultHint();
+  let t = text || defaultHint();
+  if (coarse.matches) t = t.replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap');
+  $('hint').textContent = t;
 }
 
 function defaultHint() {
@@ -1521,8 +1608,25 @@ function defaultHint() {
   return 'Click a sharp point on a shadow, then the point that casts it.';
 }
 
+const keysDialog = $('keys');
+function showKeys() {
+  if (!keysDialog.open) keysDialog.showModal();
+}
+$('keysBtn').addEventListener('click', showKeys);
+keysDialog.querySelector('[data-close]').addEventListener('click', () => keysDialog.close());
+// A click on the backdrop lands on the dialog element itself.
+keysDialog.addEventListener('click', (e) => { if (e.target === keysDialog) keysDialog.close(); });
+
 window.addEventListener('keydown', (e) => {
-  if (e.target instanceof HTMLInputElement) return;
+  // Leave browser and system shortcuts (Cmd+R, Ctrl+S) and text fields alone.
+  if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+  const t = e.target;
+  if ((t instanceof HTMLInputElement && t.type !== 'checkbox') || t instanceof HTMLTextAreaElement ||
+    t instanceof HTMLSelectElement || t.isContentEditable) return;
+  if (keysDialog.open) return; // the dialog handles Esc itself
+  if (e.key === '?') { e.preventDefault(); showKeys(); return; }
+  // Caps Lock or Shift should not break the letter shortcuts.
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const r = stageRect();
   if (e.key === 'Escape' && !$('gallery').hidden) { hideGallery(); return; }
   if (tourStep >= 0 && !state.pending) {
@@ -1544,17 +1648,17 @@ window.addEventListener('keydown', (e) => {
     zoomAt(r.width / 2, r.height / 2, 0.8);
   } else if (e.key === '0') {
     fit();
-  } else if (e.key === 's') {
+  } else if (key === 's') {
     setMode('shadow');
-  } else if (e.key === 'l' || e.key === 'p') {
+  } else if (key === 'l' || key === 'p') {
     setMode('lines');
-  } else if (e.key === 'g') {
+  } else if (key === 'g') {
     setMode('grain');
-  } else if (e.key === 'r') {
+  } else if (key === 'r') {
     setMode('reflect');
-  } else if (e.key === 'e') {
+  } else if (key === 'e') {
     setSnap(!state.snap);
-  } else if (e.key === 'a' && state.mode === 'shadow') {
+  } else if (key === 'a' && state.mode === 'shadow') {
     setShadowKind(state.shadowKind === 'cast' ? 'attached' : 'cast');
   }
 });
@@ -1879,6 +1983,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
     state.pending = null;
     state.selected = null;
     $('empty').hidden = true;
+    stage.classList.add('has-img');
     document.title = `${name} – Photo Physics`;
     state.name = name;
     $('fname').textContent = name;
@@ -1969,12 +2074,17 @@ function showGallery() {
   $('galClose').hidden = !state.img;
   stage.classList.add('browsing');
   setHint('Choose an example to open it with its analysis.');
+  // Move focus into the gallery so Tab continues from the first card.
+  $('galGrid').querySelector('button')?.focus({ preventScroll: true });
 }
 
 function hideGallery() {
   if ($('gallery').hidden) return;
+  const hadFocus = $('gallery').contains(document.activeElement);
   $('gallery').hidden = true;
+  if (hadFocus) $('demo').focus();
   stage.classList.remove('browsing');
+  resize();
   if (!state.img) $('empty').hidden = false;
   setHint(state.img ? defaultHint() : 'Open an image to begin.');
 }

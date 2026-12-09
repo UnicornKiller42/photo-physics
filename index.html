@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Photo Physics</title>
   <meta name="description" content="Check whether a photo's shadows, perspective and reflections are physically consistent. Free, open, and private: your photo never leaves your device.">
   <meta name="color-scheme" content="dark">
@@ -18,18 +18,18 @@
     </div>
 
     <nav class="tools" role="group" aria-label="Check">
-      <button type="button" data-mode="lines" aria-pressed="false">Perspective <kbd>P</kbd></button>
-      <button type="button" data-mode="grain" aria-pressed="false">Grain <kbd>G</kbd></button>
-      <button type="button" data-mode="shadow" aria-pressed="true">Shadows <kbd>S</kbd></button>
-      <button type="button" data-mode="reflect" aria-pressed="false">Reflections <kbd>R</kbd></button>
+      <button type="button" data-mode="lines" aria-pressed="false" aria-keyshortcuts="P">Perspective <kbd>P</kbd></button>
+      <button type="button" data-mode="grain" aria-pressed="false" aria-keyshortcuts="G">Grain <kbd>G</kbd></button>
+      <button type="button" data-mode="shadow" aria-pressed="true" aria-keyshortcuts="S">Shadows <kbd>S</kbd></button>
+      <button type="button" data-mode="reflect" aria-pressed="false" aria-keyshortcuts="R">Reflections <kbd>R</kbd></button>
     </nav>
 
     <div class="actions">
-      <button class="btn ghost" id="snap" type="button" aria-pressed="true" title="Snap marked points to the nearest strong edge">Snap to edge <kbd>E</kbd></button>
+      <button class="btn ghost" id="snap" type="button" aria-pressed="true" aria-keyshortcuts="E" title="Snap marked points to the nearest strong edge">Snap to edge <kbd>E</kbd></button>
       <button class="btn" id="demo" type="button">Examples</button>
       <button class="btn ghost" id="clear" type="button" disabled>Clear</button>
       <label class="btn primary" for="file">Open image</label>
-      <input id="file" type="file" accept="image/*" hidden>
+      <input id="file" class="vh" type="file" accept="image/*">
     </div>
   </header>
 
@@ -43,7 +43,7 @@
           <button class="link" id="demo2" type="button">Browse worked examples</button>
         </div>
       </div>
-      <div class="gallery" id="gallery" hidden aria-labelledby="h-gal">
+      <div class="gallery" id="gallery" role="region" hidden aria-labelledby="h-gal">
         <div class="gal-head">
           <div>
             <h2 class="label" id="h-gal">Examples</h2>
@@ -53,7 +53,7 @@
         </div>
         <ul class="gal-grid" id="galGrid"></ul>
       </div>
-      <div class="zoom" aria-label="Zoom">
+      <div class="zoom" role="group" aria-label="Zoom">
         <button class="icon" id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
         </button>
@@ -88,7 +88,7 @@
           <button class="btn small" id="expPng" type="button" disabled>Report (PNG)</button>
           <button class="btn small" id="expJson" type="button" disabled>Analysis (JSON)</button>
           <label class="link small-link" for="anaFile">Open analysis</label>
-          <input id="anaFile" type="file" accept="application/json,.json" hidden>
+          <input id="anaFile" class="vh" type="file" accept="application/json,.json">
         </div>
       </section>
 
@@ -147,6 +147,7 @@
           <li>Click the point on the <strong>object</strong> that casts it.</li>
           <li>Repeat for three or more objects, spread across the image. Raise the tolerance for soft shadows.</li>
         </ol>
+        <p class="note touch-only">On a touch screen, touch and hold to aim with a magnifier. Drag a placed point to adjust it.</p>
         <p class="note">Every shadow point, its object point and the light lie on one line. If no single light fits every match, the shadows contradict each other.</p>
       </section>
 
@@ -159,6 +160,7 @@
           <li>Click both ends of each edge. Edges running the same way share a <strong>group</strong>; three or more per group.</li>
           <li>Mark groups that lie <strong>flat on the ground</strong>. Their vanishing points must share one horizon.</li>
         </ol>
+        <p class="note touch-only">On a touch screen, touch and hold to aim with a magnifier. Drag a placed point to adjust it.</p>
         <p class="note">Long, sharp edges near the centre work best. Wide-angle lenses bend lines near the edges: the automatic groups are corrected when long edges show a clear, consistent bend, but lines you draw are not.</p>
       </section>
 
@@ -175,6 +177,7 @@
           <li>Click a point on an <strong>object</strong>, then the same point in its <strong>reflection</strong>.</li>
           <li>Repeat for three or more objects in that reflector.</li>
         </ol>
+        <p class="note touch-only">On a touch screen, touch and hold to aim with a magnifier. Drag a placed point to adjust it.</p>
         <p class="note">In a flat mirror, all object-to-reflection lines meet at one point. Curved or rippled surfaces do not follow this rule.</p>
       </section>
 
@@ -206,8 +209,28 @@
       <span id="zoomPct" class="mono"></span>
       <span id="dims" class="mono"></span>
       <span class="local">Processed locally</span>
+      <button class="link keys-link" id="keysBtn" type="button" aria-haspopup="dialog" aria-keyshortcuts="?">Shortcuts <kbd>?</kbd></button>
     </span>
   </footer>
+
+  <dialog class="keys" id="keys" aria-labelledby="h-keys">
+    <div class="label" id="h-keys">Keyboard shortcuts
+      <button class="del" type="button" data-close aria-label="Close">&times;</button>
+    </div>
+    <dl class="keylist">
+      <dt><kbd>P</kbd></dt><dd>Perspective</dd>
+      <dt><kbd>G</kbd></dt><dd>Grain</dd>
+      <dt><kbd>S</kbd></dt><dd>Shadows</dd>
+      <dt><kbd>R</kbd></dt><dd>Reflections</dd>
+      <dt><kbd>A</kbd></dt><dd>Cast or attached shadow</dd>
+      <dt><kbd>E</kbd></dt><dd>Snap to edge on or off</dd>
+      <dt><kbd>+</kbd> <kbd>&minus;</kbd> <kbd>0</kbd></dt><dd>Zoom in, out, fit</dd>
+      <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Walkthrough steps</dd>
+      <dt><kbd>Del</kbd></dt><dd>Remove the selected item</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Cancel a point, close the walkthrough or examples</dd>
+      <dt><kbd>?</kbd></dt><dd>This list</dd>
+    </dl>
+  </dialog>
 
   <script type="module" src="src/app.js"></script>
 </body>

@@ -9,7 +9,7 @@
   --line-2: #33363c;
   --text: #e7e7e4;
   --text-2: #8c8f95;
-  --text-3: #5d6066;
+  --text-3: #7c7f86; /* 4.5:1 on panels, for small text */
 
   --cyan: #52c7ff;
   --red: #ff5b4f;
@@ -28,6 +28,29 @@
 
 html, body { height: 100%; }
 
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+
+/* Controls fire on tap without the double-tap wait, and long-press does not select their labels. */
+button, a, label.btn, label.link, summary { touch-action: manipulation; }
+button, label.btn, label.link, summary { -webkit-user-select: none; user-select: none; }
+
+/* Visually hidden but focusable, so the file pickers are reachable with Tab. */
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -41,7 +64,9 @@ body {
 }
 
 a { color: var(--text); text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 2px; }
-a:hover { text-decoration-color: var(--text-2); }
+@media (hover: hover) and (pointer: fine) {
+  a:hover { text-decoration-color: var(--text-2); }
+}
 
 kbd {
   font: 10px/1 var(--mono);
@@ -66,6 +91,9 @@ kbd {
   border-bottom: 1px solid var(--line);
   background: var(--panel);
   min-width: 0;
+  position: relative;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
 }
 
 .brand { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
@@ -120,10 +148,12 @@ kbd {
 }
 .btn:active { transform: scale(0.97); }
 .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 600; }
+a.btn { text-decoration: none; }
 .btn.ghost { background: none; border-color: transparent; color: var(--text-2); }
 .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
 .btn.small { padding: 3px 9px; font-size: 12px; margin-top: 10px; }
-label.btn:focus-within { outline: 2px solid var(--cyan); outline-offset: 1px; }
+/* The file inputs are visually hidden; their label shows the focus ring. */
+label:has(+ .vh:focus-visible) { outline: 2px solid var(--cyan); outline-offset: 1px; border-radius: 5px; }
 
 @media (hover: hover) and (pointer: fine) {
   .tools button:hover { color: var(--text); }
@@ -251,6 +281,8 @@ canvas.over-handle { cursor: move; }
 }
 .case-title { padding-left: 12px; font-weight: 600; min-width: 0; }
 .case-verdict {
+  grid-row: 2;
+  grid-column: 2;
   padding-right: 12px;
   font-size: 12px;
   color: var(--text-2);
@@ -297,6 +329,8 @@ canvas.over-handle { cursor: move; }
   cursor: pointer;
 }
 .icon + .icon { border-top: 1px solid var(--line); }
+.icon:focus-visible { outline-offset: -2px; }
+.stage:not(.has-img) .zoom { display: none; }
 .icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.5; }
 @media (hover: hover) and (pointer: fine) {
   .icon:hover { color: var(--text); background: var(--raised); }
@@ -428,7 +462,7 @@ details[open] > summary.label::after { content: "\2212"; }
 .tour-text { margin: 0; color: var(--text); }
 .tour-nav { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
 .tour-nav .btn.small { margin-top: 0; min-width: 64px; }
-.tour-credit { margin: 10px 0 0; font-size: 12px; color: var(--text-3); }
+.tour-credit { margin: 10px 0 0; font-size: 12px; color: var(--text-2); }
 .tour-credit a { color: var(--text-2); }
 .label-link { font-size: 11px; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--text-2); }
 .small-link { margin-left: auto; font-size: 12px; color: var(--text-2); }
@@ -455,6 +489,7 @@ details[open] > summary.label::after { content: "\2212"; }
   height: 14px;
 }
 .del {
+  flex: none;
   width: 22px;
   height: 22px;
   border: 0;
@@ -517,26 +552,67 @@ details[open] > summary.label::after { content: "\2212"; }
   color: var(--text-2);
   font-size: 12px;
   min-width: 0;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(12px, env(safe-area-inset-right));
 }
 .statusbar .msg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
 .statusbar .meta { display: flex; gap: 16px; align-items: center; white-space: nowrap; }
 .statusbar .meta .mono { color: var(--text-2); }
 .local { display: flex; align-items: center; gap: 6px; }
 .local::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+.keys-link { font-size: 12px; color: var(--text-2); display: flex; align-items: center; }
+.keys-link kbd { margin-left: 5px; }
+
+/* ---------- keyboard shortcuts ---------- */
+
+.keys {
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px 16px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+}
+.keys::backdrop { background: rgba(0, 0, 0, 0.5); }
+.keys .label { align-items: center; }
+.keys .del { margin-right: -4px; }
+.keylist { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
+.keylist dt { white-space: nowrap; }
+.keylist dd { margin: 0; color: var(--text-2); }
+.keylist kbd { margin: 0; color: var(--text-2); }
+
+.touch-only { display: none; }
 
 /* ---------- small screens ---------- */
 
 @media (max-width: 900px) {
   body { grid-template-rows: auto 1fr auto; overflow: auto; height: auto; min-height: 100%; }
-  .topbar { flex-wrap: wrap; padding: 8px 12px; gap: 8px 12px; }
+  .topbar {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+  }
   .tools { order: 3; width: 100%; }
   .tools button { flex: 1; justify-content: center; }
   .tools kbd { display: none; }
-  .workspace { grid-template-columns: 1fr; grid-template-rows: 62vh auto; }
+  .workspace { grid-template-columns: 1fr; grid-template-rows: 62svh auto; }
+  /* The gallery joins the page scroll instead of scrolling inside the 62% box. */
+  .workspace:has(.stage.browsing) { grid-template-rows: auto auto; }
+  .stage.browsing { min-height: 62svh; }
+  .stage.browsing .gallery { position: relative; inset: auto; overflow: visible; }
   .inspector { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
-  .statusbar { position: sticky; bottom: 0; height: 32px; }
+  .statusbar {
+    position: sticky;
+    bottom: 0;
+    min-height: 32px;
+    padding-top: 6px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  /* The instruction is the main guide on a phone: let it wrap instead of cutting it off. */
+  .statusbar .msg { white-space: normal; }
+  .keys-link { display: none; }
   .statusbar .meta > :not(.local) { display: none; }
-  .gallery { padding: 16px 16px 32px; }
+  .gallery { padding: 16px max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left)); }
   .gal-grid { grid-template-columns: 1fr; }
 }
 
@@ -552,10 +628,10 @@ details[open] > summary.label::after { content: "\2212"; }
 /* ---------- automatic analysis ---------- */
 
 /* Indeterminate hairline under the top bar while the automatic pass runs. */
-body.analysing::after {
+body.analysing .topbar::after {
   content: "";
-  position: fixed;
-  top: 44px;
+  position: absolute;
+  bottom: -1px;
   left: 0;
   width: 30%;
   height: 1px;
@@ -564,7 +640,7 @@ body.analysing::after {
   pointer-events: none;
 }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-@media (prefers-reduced-motion: reduce) { body.analysing::after { animation: none; width: 100%; opacity: 0.5; } }
+@media (prefers-reduced-motion: reduce) { body.analysing .topbar::after { animation: none; width: 100%; opacity: 0.5; } }
 
 #autoNote { margin: 0 0 8px; }
 .sublabel {
@@ -611,3 +687,26 @@ body.analysing::after {
 .ai-bar.indet span { width: 30%; animation: sweep 1.2s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ai-bar.indet span { animation: none; width: 100%; opacity: 0.5; } }
 .ai-prog-text { margin: 6px 0 0; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* ---------- touch ---------- */
+
+@media (pointer: coarse) {
+  /* 44 px targets for fingers. Inline links inside text stay as they are. */
+  .btn, .tools button, .kind button { min-height: 44px; }
+  label.btn, a.btn { display: inline-flex; align-items: center; }
+  .icon { width: 44px; height: 44px; }
+  .del { width: 44px; height: 44px; }
+  .label .del { margin-top: -11px; margin-bottom: -11px; }
+  .rows li { grid-template-columns: 34px 1fr 44px 44px; min-height: 44px; padding-top: 0; padding-bottom: 0; }
+  .rows li.group { grid-template-columns: 1fr auto 44px; }
+  .rows input[type=range] { height: 44px; }
+  #demo2, .label-link, .small-link { min-height: 44px; display: inline-flex; align-items: center; }
+  details > summary.label { min-height: 44px; align-items: center; }
+  .touch-only { display: block; }
+}
+
+/* ---------- reduced motion ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .btn:active { transform: none; }
+}

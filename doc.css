@@ -1,11 +1,15 @@
 /* Long-form page. Shares tokens with style.css. */
 body.doc-page { height: auto; overflow: auto; display: block; }
+/* A reading page: normal overscroll is welcome here. */
+html:has(body.doc-page) { overscroll-behavior: auto; }
 .doc-page .topbar { position: sticky; top: 0; z-index: 5; }
 .doc-page a.wordmark { color: var(--text); text-decoration: none; }
 .doc { max-width: 920px; margin: 0 auto; padding: 40px 24px 96px; display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 48px; }
 .toc { position: sticky; top: 76px; align-self: start; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .toc a { color: var(--text-2); text-decoration: none; padding: 5px 0 5px 10px; border-left: 1px solid var(--line); }
-.toc a:hover { color: var(--text); border-left-color: var(--text-2); }
+@media (hover: hover) and (pointer: fine) {
+  .toc a:hover { color: var(--text); border-left-color: var(--text-2); }
+}
 .doc h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 12px; }
 .doc h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); font-weight: 600; margin: 0 0 14px; padding-top: 14px; border-top: 1px solid var(--line); }
 .doc section { margin-top: 44px; scroll-margin-top: 72px; }
@@ -35,4 +39,8 @@ body.doc-page { height: auto; overflow: auto; display: block; }
   .toc a { border: 0; padding: 2px 0; }
   .doc dl, .verdicts { grid-template-columns: 1fr; gap: 6px; }
   .doc dd { margin-bottom: 10px; }
+}
+@media (max-width: 760px) and (pointer: coarse) {
+  .toc { gap: 0 14px; }
+  .toc a { min-height: 44px; display: inline-flex; align-items: center; }
 }
