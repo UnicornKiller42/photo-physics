@@ -1,0 +1,251 @@
+// Plain-language copy for the findings. The analysis modules word their
+// findings for experts (vanishing points, sigma, k1); that wording stays
+// available under "Details". This module only decides what a normal person
+// reads first. Leads are never verdicts.
+
+export const CHECKS = {
+  perspective: {
+    title: 'Perspective',
+    glyph: 'perspective',
+    how: 'Lines that are parallel in the real world, like road edges, tile joints or the sides of a box, meet at one point in a photo. Level directions all meet on one horizon. The tool finds straight edges, groups them by where they meet, and checks that those points sit on one horizon.',
+  },
+  shadows: {
+    title: 'Shadows',
+    glyph: 'shadows',
+    how: 'A point on a shadow, the point that casts it, and the light all lie on one line. With one light, every pair you marked has to point at the same place. If no single light fits them all, they contradict each other.',
+  },
+  lines: {
+    title: 'Your lines',
+    glyph: 'lines',
+    how: 'Edges you marked as parallel must meet at one point. Groups you marked as lying flat on the ground must meet on one horizon.',
+  },
+  reflections: {
+    title: 'Reflections',
+    glyph: 'reflections',
+    how: 'In a flat mirror, shop window or still water, every line from an object to its reflection meets at one point.',
+  },
+  grain: {
+    title: 'Grain',
+    glyph: 'grain',
+    how: 'Camera sensors leave fine grain everywhere, easiest to see in smooth areas like sky and plain walls. The tool measures it in those areas and compares them with each other. An area much cleaner than its neighbours may have been retouched, pasted or generated.',
+  },
+  file: {
+    title: 'File',
+    glyph: 'file',
+    how: "The tool reads the file's own bytes: camera data, editing history, the small preview many cameras embed, and content credentials. Metadata is easy to edit or strip, so it gives leads, never proof.",
+  },
+  ai: {
+    title: 'AI check',
+    glyph: 'ai',
+    how: 'A trained model (Community Forensics, CVPR 2025) looks for traces that image generators leave. It downloads about 100 MB once, then runs on this device. It misses many generated images, so a clean result means little.',
+  },
+};
+
+export const ORDER = ['perspective', 'shadows', 'lines', 'reflections', 'grain', 'file', 'ai'];
+export const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
+
+/** Which kind of file finding a metadata.js line is, from its wording. */
+export function fileKey(text) {
+  if (/image generator/.test(text)) return 'generator';
+  if (/names an editor/.test(text)) return 'editor';
+  if (/^Lead: the embedded EXIF thumbnail/.test(text)) return 'thumb';
+  if (/thumbnail matches/.test(text)) return 'thumb-ok';
+  if (/no camera metadata/.test(text)) return 'nometa';
+  if (/content credentials/.test(text)) return 'c2pa';
+  if (/saved again|re-saved|standard library tables/.test(text)) return 'resaved';
+  if (/EXIF says/.test(text)) return 'resized';
+  return 'other';
+}
+
+const has = (items, key) => items.find((x) => x.key === key);
+
+/** The status of a check: its worst finding. */
+export function statusOf(items) {
+  let best = 'info';
+  for (const it of items) if (RANK[it.status] < RANK[best]) best = it.status;
+  return best;
+}
+
+/**
+ * The plain card for one check.
+ * @returns {{status:string, summary:string, body:string[]}}
+ */
+export function plainCard(check, items, ctx = {}) {
+  const status = statusOf(items);
+  const p = { status, summary: '', body: [] };
+  const f = (key) => has(items, key);
+
+  if (check === 'perspective') {
+    if (ctx.running) return { status: 'info', summary: 'Checking…', body: [] };
+    if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: ['The automatic analysis could not run on this image.'] };
+    const region = f('region');
+    const flag = f('flag');
+    if (f('strict-bad')) {
+      p.summary = "The surfaces you marked as level can't share one horizon.";
+      p.body.push('You marked some groups of lines as lying flat on the ground. Flat lines must all meet on one horizon, and these can’t. One of them is tilted, or comes from another photo.');
+    } else if (region) {
+      p.summary = "One object's edges don't line up with the rest of the scene.";
+      p.body.push('The edges of one object meet at a different horizon from everything else in the photo. That happens when something is pasted in from another photo or drawn for another camera angle.');
+      p.body.push('It also happens honestly when the object is tilted, like a box lying on a slope. The area is outlined on the photo.');
+    } else if (flag) {
+      p.summary = "One set of lines doesn't point at the scene's horizon.";
+      p.body.push(`Lines that are level in the real world should all point at one horizon. One group points about ${Math.round(flag.data?.err ?? 0)}° away from it.`);
+      p.body.push('Roofs, ramps, awnings and leaning things do this honestly. A box or building standing on level ground should not.');
+    } else if (f('strict-ok')) {
+      p.summary = 'The surfaces you marked as level share one horizon.';
+      p.body.push('Every group you marked as lying flat points at the same horizon, as it should in one photo.');
+    } else if (f('ok')) {
+      p.summary = 'Straight edges agree on one horizon.';
+      p.body.push('The straight edges in the photo meet where one camera would put them. Small groups of a few edges are not judged, because they can meet by chance.');
+    } else if (f('nohz')) {
+      p.summary = 'Not enough level lines to judge.';
+      p.body.push('The photo has straight edges, but not enough level ones in different directions to test a horizon.');
+    } else {
+      p.summary = 'No straight edges to check.';
+      p.body.push('This check needs buildings, roads, furniture or other straight edges.');
+    }
+    const lens = f('lens');
+    if (lens?.data?.corrected) p.body.push('The lens bends straight lines a little, as wide-angle lenses do. The edges were straightened before checking, so this result is a little less exact.');
+    else if (lens && !lens.data?.measured) p.body.push('The lens could not be measured. If this was taken with a wide-angle lens, bent edges near the frame can cause leads.');
+    return p;
+  }
+
+  if (check === 'grain') {
+    if (ctx.running) return { status: 'info', summary: 'Checking…', body: [] };
+    if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: [] };
+    const lvl = items.find((x) => x.key?.startsWith('level-'));
+    if (f('patch')) {
+      p.summary = 'One smooth area has much less grain than similar areas.';
+      p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may have been retouched, pasted or generated. The area is outlined on the photo.');
+    } else if (lvl?.key === 'level-clean' || lvl?.key === 'level-fairly') {
+      p.summary = 'Very clean. Common in generated images, and in edited photos too.';
+      p.body.push('Smooth areas show almost no camera grain. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.');
+    } else if (lvl?.key === 'level-grainy') {
+      p.summary = 'Ordinary camera grain.';
+      p.body.push('Smooth areas show the fine grain a camera sensor leaves, and no area stands out.');
+    } else {
+      p.summary = 'Too few smooth areas to measure.';
+      p.body.push('Grain is measured in smooth areas such as sky, walls and plain surfaces. This photo has too few of them.');
+    }
+    return p;
+  }
+
+  if (check === 'shadows') {
+    const n = ctx.count || 0;
+    if (f('bad')) {
+      p.summary = "The shadows can't all come from one light.";
+      p.body.push('No single light can cast every shadow you marked. One of the objects may have been lit differently, which happens when something is pasted in. The shadows that disagree are drawn in red.');
+    } else if (f('ok')) {
+      p.summary = 'All shadows fit one light.';
+      p.body.push(`All ${n} shadows you marked can come from one light. The green area shows where it can be.`);
+    } else {
+      p.summary = n < 3 ? `Mark ${3 - n} more to test.` : 'Not enough to test yet.';
+      p.body.push('Two shadows always agree, so this check needs at least three.');
+    }
+    return p;
+  }
+
+  if (check === 'lines') {
+    if (f('hz-bad')) {
+      p.summary = "The level surfaces you marked can't share one horizon.";
+      p.body.push('Groups you marked as lying flat point at different horizons. One of them is tilted, or belongs to another photo. Its lines are drawn in red.');
+    } else if (f('bad')) {
+      p.summary = "Some lines you marked don't meet at one point.";
+      p.body.push('Edges you put in one group should meet at one point, and some don’t. They may not be parallel in the real world, or one part of the photo may come from somewhere else.');
+    } else if (f('ok') || f('hz-ok')) {
+      p.summary = 'Your lines agree.';
+      p.body.push('Each group meets at one point, and the flat groups share one horizon where you marked enough of them.');
+    } else {
+      p.summary = 'Mark at least three lines per group.';
+      p.body.push('Two lines always meet somewhere, so each group needs at least three.');
+    }
+    return p;
+  }
+
+  if (check === 'reflections') {
+    if (f('bad')) {
+      p.summary = "One reflection doesn't match the others.";
+      p.body.push('In a flat mirror or still water, every line from an object to its reflection meets at one point. These don’t. A reflection may have been moved, or the surface is curved or rippled.');
+    } else if (f('ok')) {
+      p.summary = 'Reflections fit one flat mirror.';
+      p.body.push('Every object-to-reflection line you marked meets at one point, as one flat surface requires.');
+    } else {
+      p.summary = 'Mark at least three pairs.';
+      p.body.push('Two lines always meet somewhere, so this check needs at least three pairs.');
+    }
+    return p;
+  }
+
+  if (check === 'file') {
+    if (ctx.reading) return { status: 'info', summary: 'Reading the file…', body: [] };
+    const keys = items.map((x) => fileKey(x.text));
+    if (keys.includes('generator')) {
+      p.summary = 'The file says an image generator made it.';
+      p.body.push('The metadata names an image generator. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint, not proof.');
+    } else if (keys.includes('thumb')) {
+      p.summary = "The built-in preview doesn't match the photo.";
+      p.body.push('Many cameras store a small preview inside the file. Here it shows a different picture or shape, so the photo may have been edited or cropped after it was taken. Both are shown under Details.');
+    } else if (keys.includes('editor')) {
+      p.summary = 'The file names an editing app.';
+      p.body.push('The metadata says the image passed through editing software. That is normal for many photos and says nothing about what was changed.');
+    } else if (keys.includes('nometa')) {
+      p.summary = 'No camera data. Common, and harmless on its own.';
+      p.body.push('Most platforms and messaging apps strip camera data on upload, and so do many editors.');
+    } else if (keys.includes('resaved') || keys.includes('resized')) {
+      p.summary = 'Saved again after it was taken. That is routine.';
+      p.body.push('The file was resized or saved again by other software. Phones, editors and platforms do this all the time.');
+    } else {
+      p.summary = 'Nothing unusual in the file.';
+      p.body.push('The camera data reads like an ordinary photo. Metadata is easy to fake, so this proves nothing.');
+    }
+    return p;
+  }
+
+  if (check === 'ai') {
+    if (f('running')) return { status: 'info', summary: `Checking… ${ctx.stage || ''}`.trim(), body: ['The model is running on this device.'] };
+    if (f('hit')) {
+      p.summary = 'A trained model thinks this may be generated.';
+      p.body.push('The model scored this image at or above its threshold. It has also flagged a heavily processed press photo, so this is a signal, not proof.');
+    } else if (f('clean')) {
+      p.summary = "The model found no signs. That isn't proof.";
+      p.body.push('The model scored this image below its threshold. It misses many generated images, so this does not mean the photo is genuine.');
+    } else if (f('error')) {
+      p.summary = "Couldn't run. Try again.";
+      p.body.push('The check could not run in this browser.');
+    } else if (f('wait')) {
+      p.summary = 'Waiting for the other checks…';
+    } else {
+      p.summary = 'Not checked. Needs a one-time 100 MB download.';
+      p.body.push('The model is downloaded once and then runs on this device for every photo. Nothing is uploaded.');
+    }
+    return p;
+  }
+  return p;
+}
+
+/** The one answer at the top. */
+export function overall(items, { manual = false } = {}) {
+  const nBad = items.filter((x) => x.status === 'bad').length;
+  const nLead = items.filter((x) => x.status === 'lead').length;
+  const things = (n) => `${n === 1 ? 'One thing' : `${n} things`}`;
+  if (nBad) {
+    return {
+      status: 'bad',
+      title: `${things(nBad)} ${nBad === 1 ? "doesn't" : "don't"} add up`,
+      sub: "Some marks can't all belong to one real scene. A wrong pairing can cause this too, so check them first.",
+    };
+  }
+  if (nLead) {
+    return {
+      status: 'lead',
+      title: `${things(nLead)} worth a closer look`,
+      sub: 'These are leads, not proof. Tap one to see where.',
+    };
+  }
+  if (manual && !items.some((x) => x.status === 'ok') && items.some((x) => /^(need|one|two|hz-need)$/.test(x.key || ''))) {
+    return { status: 'info', title: 'Not enough marks yet', sub: 'Each check needs at least three marks to mean anything.' };
+  }
+  return { status: 'ok', title: 'Nothing stood out', sub: "That doesn't prove the photo is genuine." };
+}
+
+export const STATUS_WORD = { bad: "Doesn't add up", lead: 'Worth a closer look', ok: 'Looks consistent', info: 'Note' };

@@ -1,0 +1,214 @@
+// The phone's bottom sheet: three detents (peek, half, full), 1:1 tracking
+// while the finger is down, rubber-banding past the ends, and on release a
+// spring seeded with the finger's velocity towards the detent the fling
+// projects to. Only active while `enabled` (the desktop shows a sidebar).
+
+import { spring, rubberband, project, reducedMotion } from './spring.js';
+
+const ORDER = ['peek', 'half', 'full'];
+
+/**
+ * @param {HTMLElement} el the sheet
+ * @param {{grip:HTMLElement, header:HTMLElement, scroller:HTMLElement,
+ *   peek:()=>number, onMove?:(visible:number)=>void, onTarget?:(detent:string)=>void,
+ *   onSettle?:(detent:string)=>void}} o
+ */
+export function createSheet(el, o) {
+  let enabled = false;
+  let detent = 'peek';
+  let y = 0; // translateY in px; 0 = full
+  let anim = null;
+  let drag = null;
+
+  const full = () => el.offsetHeight;
+  const visibleOf = (d) => {
+    const H = full();
+    if (d === 'full') return H;
+    if (d === 'half') return Math.min(H, Math.round(window.innerHeight * 0.52));
+    return Math.min(H, Math.round(o.peek()));
+  };
+  const yOf = (d) => full() - visibleOf(d);
+
+  function write(v) {
+    y = v;
+    el.style.transform = `translate3d(0, ${v}px, 0)`;
+    o.onMove?.(full() - v);
+  }
+
+  function stopAnim() {
+    if (anim) { anim.stop(); anim = null; }
+  }
+
+  function settle(d, { animate = true, velocity = 0 } = {}) {
+    detent = d;
+    el.dataset.detent = d;
+    o.scroller.style.overflowY = d === 'full' ? 'auto' : 'hidden';
+    if (d !== 'full') o.scroller.scrollTop = 0;
+    stopAnim();
+    const target = yOf(d);
+    o.onTarget?.(d);
+    if (!animate || reducedMotion.matches) {
+      write(target);
+      o.onSettle?.(d);
+      return;
+    }
+    // A fling carries force, so it may overshoot a little; a tap does not.
+    const damping = Math.abs(velocity) > 400 ? 0.86 : 1;
+    anim = spring([y], [target], ([v]) => write(v), {
+      response: 0.36,
+      damping,
+      velocity: [velocity],
+      onDone: () => { anim = null; o.onSettle?.(d); },
+    });
+    if (anim) anim.target = target;
+  }
+
+  // ---------- tracking ----------
+
+  function begin(clientY) {
+    stopAnim();
+    drag = { startY: clientY, startPos: y, samples: [{ t: performance.now(), y: clientY }] };
+    el.classList.add('dragging');
+  }
+
+  function move(clientY) {
+    const H = full();
+    const min = 0;
+    const max = yOf('peek');
+    let v = drag.startPos + (clientY - drag.startY);
+    if (v < min) v = min - rubberband(min - v, H);
+    if (v > max) v = max + rubberband(v - max, H);
+    write(v);
+    const now = performance.now();
+    drag.samples.push({ t: now, y: clientY });
+    while (drag.samples.length > 2 && now - drag.samples[0].t > 100) drag.samples.shift();
+  }
+
+  function end() {
+    const s = drag.samples;
+    drag = null;
+    el.classList.remove('dragging');
+    const a = s[0];
+    const b = s[s.length - 1];
+    const dt = (b.t - a.t) / 1000;
+    const velocity = dt > 0 ? (b.y - a.y) / dt : 0; // px/s, down is positive
+    const projected = y + project(velocity, 0.995);
+    let best = detent;
+    let bd = Infinity;
+    for (const d of ORDER) {
+      const dist = Math.abs(yOf(d) - projected);
+      if (dist < bd) { bd = dist; best = d; }
+    }
+    settle(best, { velocity });
+  }
+
+  // Touch: the whole sheet drags, except that at the full detent the list
+  // scrolls and only a pull down from its top moves the sheet.
+  let t0 = null;
+  el.addEventListener('touchstart', (e) => {
+    if (!enabled || e.touches.length !== 1) { t0 = null; return; }
+    const t = e.touches[0];
+    t0 = { x: t.clientX, y: t.clientY, decided: false, dragging: false, inHeader: o.header.contains(e.target) || o.grip.contains(e.target) };
+    if (anim) { begin(t.clientY); t0.decided = true; t0.dragging = true; } // catch it mid-flight
+  }, { passive: true });
+
+  el.addEventListener('touchmove', (e) => {
+    if (!t0) return;
+    if (e.touches.length !== 1) return;
+    const t = e.touches[0];
+    const dx = t.clientX - t0.x;
+    const dy = t.clientY - t0.y;
+    if (!t0.decided) {
+      if (Math.hypot(dx, dy) < 6) return;
+      t0.decided = true;
+      const vertical = Math.abs(dy) > Math.abs(dx);
+      const atTop = o.scroller.scrollTop <= 0;
+      t0.dragging = vertical && (detent !== 'full' || t0.inHeader || (atTop && dy > 0));
+      if (t0.dragging) begin(t0.y);
+    }
+    if (t0.dragging) {
+      e.preventDefault();
+      move(t.clientY);
+    }
+  }, { passive: false });
+
+  const touchEnd = () => {
+    if (t0?.dragging && drag) end();
+    t0 = null;
+  };
+  el.addEventListener('touchend', touchEnd);
+  el.addEventListener('touchcancel', touchEnd);
+
+  // Mouse and pen: drag by the grip or the header.
+  let p0 = null;
+  const onPointerDown = (e) => {
+    if (!enabled || e.pointerType === 'touch' || e.button !== 0) return;
+    p0 = { id: e.pointerId, y: e.clientY, started: false, target: e.currentTarget };
+  };
+  const onPointerMove = (e) => {
+    if (!p0 || e.pointerId !== p0.id) return;
+    if (!p0.started) {
+      if (Math.abs(e.clientY - p0.y) < 6) return;
+      p0.started = true;
+      try { p0.target.setPointerCapture(e.pointerId); } catch {}
+      begin(p0.y);
+    }
+    move(e.clientY);
+  };
+  const onPointerUp = (e) => {
+    if (!p0 || e.pointerId !== p0.id) return;
+    const started = p0.started;
+    p0 = null;
+    if (started) {
+      end();
+      // The drag should not also count as a click on what it started on.
+      const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+      window.addEventListener('click', eat, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', eat, { capture: true }), 0);
+    }
+  };
+  for (const h of [o.grip, o.header]) {
+    h.addEventListener('pointerdown', onPointerDown);
+    h.addEventListener('pointermove', onPointerMove);
+    h.addEventListener('pointerup', onPointerUp);
+    h.addEventListener('pointercancel', onPointerUp);
+  }
+
+  // The grip is also a button: a tap steps through the detents.
+  o.grip.addEventListener('click', (e) => {
+    if (!enabled) return;
+    const next = detent === 'peek' ? 'half' : detent === 'half' ? 'full' : 'peek';
+    settle(next, { animate: e.detail !== 0 }); // no animation for the keyboard
+  });
+
+  return {
+    get detent() { return detent; },
+    get enabled() { return enabled; },
+    visible: () => (enabled ? full() - y : 0),
+    visibleOf,
+    enable(on) {
+      enabled = on;
+      stopAnim();
+      if (on) {
+        settle(detent, { animate: false });
+      } else {
+        el.style.transform = '';
+        o.scroller.style.overflowY = '';
+        delete el.dataset.detent;
+      }
+    },
+    /** Move to a detent; only upwards unless `force`. */
+    to(d, { animate = true, force = true } = {}) {
+      if (!enabled) return;
+      if (!force && ORDER.indexOf(d) <= ORDER.indexOf(detent)) return;
+      settle(d, { animate });
+    },
+    /** Re-apply the current detent after a size or content change. */
+    refresh(animate = false) {
+      if (!enabled || drag) return;
+      const target = yOf(detent);
+      if (anim ? Math.abs(anim.target - target) < 1 : Math.abs(y - target) < 1) return;
+      settle(detent, { animate, velocity: anim ? anim.velocity()[0] : 0 });
+    },
+  };
+}

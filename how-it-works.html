@@ -5,15 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>How it works · Photo Physics</title>
   <meta name="description" content="The geometry behind the shadow, perspective and reflection checks in Photo Physics, and what a result does and does not mean.">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0d0e10">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f8">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161618">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="doc.css">
 </head>
 <body class="doc-page">
   <header class="topbar">
     <div class="brand"><a class="wordmark" href="./">Photo Physics</a><span class="fname">How it works</span></div>
-    <div class="actions"><a class="btn primary" href="./">Open the tool</a></div>
+    <div class="actions"><a class="bar-btn primary" href="./">Open the tool</a></div>
   </header>
 
   <div class="doc">
@@ -106,11 +107,11 @@
         <h2>What a result means</h2>
         <div class="verdicts">
           <div>
-            <h3 class="bad">Inconsistent</h3>
+            <h3 class="bad">Doesn’t add up</h3>
             <p>The marks as drawn cannot all belong to one scene with one point light and one camera. Either a mark is wrong, the scene has several lights, the "parallel" or "flat" things are not, or something in the picture was added or altered.</p>
           </div>
           <div>
-            <h3>No inconsistency found</h3>
+            <h3>Nothing stood out</h3>
             <p>Exactly that. It is <strong>not</strong> proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.</p>
           </div>
         </div>

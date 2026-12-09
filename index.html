@@ -2,246 +2,289 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Photo Physics</title>
-  <meta name="description" content="Check whether a photo's shadows, perspective and reflections are physically consistent. Free, open, and private: your photo never leaves your device.">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0d0e10">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230d0e10'/%3E%3Cpath d='M6 24 L26 8' stroke='%2352c7ff' stroke-width='2'/%3E%3Cpath d='M6 24 L20 24' stroke='%23e7e7e4' stroke-width='2'/%3E%3Ccircle cx='26' cy='8' r='3' fill='%23f2c14e'/%3E%3C/svg%3E">
+  <meta name="description" content="Check whether a photo's perspective, shadows, grain and file hold together. Free, open, and private: your photo never leaves your device.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f8">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161618">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231c1c1e'/%3E%3Cpath d='M5 12.5h22M7 26l9-13.5L25 26' stroke='%23fff' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
-  <header class="topbar">
+<body class="no-img">
+  <header class="topbar" id="topbar">
     <div class="brand">
       <span class="wordmark">Photo Physics</span>
       <span class="fname" id="fname"></span>
     </div>
-
-    <nav class="tools" role="group" aria-label="Check">
-      <button type="button" data-mode="lines" aria-pressed="false" aria-keyshortcuts="P">Perspective <kbd>P</kbd></button>
-      <button type="button" data-mode="grain" aria-pressed="false" aria-keyshortcuts="G">Grain <kbd>G</kbd></button>
-      <button type="button" data-mode="shadow" aria-pressed="true" aria-keyshortcuts="S">Shadows <kbd>S</kbd></button>
-      <button type="button" data-mode="reflect" aria-pressed="false" aria-keyshortcuts="R">Reflections <kbd>R</kbd></button>
-    </nav>
-
     <div class="actions">
-      <button class="btn ghost" id="snap" type="button" aria-pressed="true" aria-keyshortcuts="E" title="Snap marked points to the nearest strong edge">Snap to edge <kbd>E</kbd></button>
-      <button class="btn" id="demo" type="button">Examples</button>
-      <button class="btn ghost" id="clear" type="button" disabled>Clear</button>
-      <label class="btn primary" for="file">Open image</label>
+      <button class="bar-btn" id="demo" type="button" aria-haspopup="dialog"><i data-glyph="examples"></i><span>Examples</span></button>
+      <label class="bar-btn primary" for="file"><i data-glyph="photo"></i><span>Open</span></label>
       <input id="file" class="vh" type="file" accept="image/*">
     </div>
   </header>
 
   <main class="workspace">
-    <section class="stage" id="stage" aria-label="Image and markings">
+    <section class="stage" id="stage" aria-label="Photo">
       <canvas id="canvas"></canvas>
+
       <div class="empty" id="empty">
-        <div class="drop">
-          <p class="drop-title">Drop an image, paste it, or <label for="file" class="link">open a file</label></p>
-          <p class="drop-sub">Analysis runs on this device. Nothing is uploaded.</p>
-          <button class="link" id="demo2" type="button">Browse worked examples</button>
-        </div>
-      </div>
-      <div class="gallery" id="gallery" role="region" hidden aria-labelledby="h-gal">
-        <div class="gal-head">
-          <div>
-            <h2 class="label" id="h-gal">Examples</h2>
-            <p class="gal-sub">Real photographs and generated images with worked analyses. All images are public domain or CC0.</p>
+        <div class="hero">
+          <span class="hero-mark" aria-hidden="true">
+            <svg viewBox="0 0 64 64"><path d="M6 25h52"/><path d="M12 56 32 25l20 31"/><path d="M24 56l8-31 8 31"/><circle cx="48" cy="12" r="4"/></svg>
+          </span>
+          <h1 class="hero-title">Check a photo</h1>
+          <p class="hero-text">See whether its perspective, shadows, grain and file hold together. Everything runs on this device. Nothing is uploaded.</p>
+          <div class="hero-actions">
+            <label class="btn fill" for="file">Open a Photo</label>
+            <button class="btn tint" id="demo2" type="button">Try an Example</button>
           </div>
-          <button class="btn ghost small" id="galClose" type="button">Back to image</button>
+          <p class="hero-foot">You can also drop or paste an image. <a href="how-it-works.html">How it works</a></p>
         </div>
-        <ul class="gal-grid" id="galGrid"></ul>
       </div>
+
+      <p class="hint-pill" id="hint" role="status" aria-live="polite" hidden></p>
+
       <div class="zoom" role="group" aria-label="Zoom">
-        <button class="icon" id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
-        </button>
-        <button class="icon" id="zout" type="button" aria-label="Zoom out" title="Zoom out (&minus;)">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10"/></svg>
-        </button>
-        <button class="icon" id="zfit" type="button" aria-label="Fit image to view" title="Fit (0)">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"/></svg>
-        </button>
+        <button class="zbtn" id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)"><i data-glyph="plus"></i></button>
+        <button class="zbtn" id="zout" type="button" aria-label="Zoom out" title="Zoom out (&minus;)"><i data-glyph="minus"></i></button>
+        <button class="zbtn" id="zfit" type="button" aria-label="Fit photo to view" title="Fit (0)"><i data-glyph="fit"></i></button>
       </div>
     </section>
 
-    <aside class="inspector">
-      <section class="sect tour" id="tour" hidden aria-labelledby="h-tour" aria-live="polite">
-        <div class="label" id="h-tour">
-          <span><span id="tourLabel">Walkthrough</span> <span class="hint" id="tourCount"></span></span>
-          <button class="del" id="tourClose" type="button" aria-label="Close walkthrough">&times;</button>
-        </div>
-        <h3 class="tour-title" id="tourTitle"></h3>
-        <p class="tour-text" id="tourText"></p>
-        <p class="tour-credit" id="tourCredit" hidden></p>
-        <div class="tour-nav">
-          <button class="btn ghost small" id="tourBack" type="button">Back</button>
-          <button class="btn primary small" id="tourNext" type="button">Next</button>
-        </div>
-      </section>
+    <aside class="panel" id="panel" aria-label="Findings">
+      <div class="grip-wrap" id="gripWrap"><button class="grip" id="grip" type="button" aria-label="Resize the findings panel"></button></div>
 
-      <section class="sect" aria-labelledby="h-findings">
-        <h2 class="label" id="h-findings">Findings</h2>
-        <div class="verdict" id="verdict" aria-live="polite"></div>
-        <div class="export" role="group" aria-label="Export">
-          <button class="btn small" id="expPng" type="button" disabled>Report (PNG)</button>
-          <button class="btn small" id="expJson" type="button" disabled>Analysis (JSON)</button>
-          <label class="link small-link" for="anaFile">Open analysis</label>
-          <input id="anaFile" class="vh" type="file" accept="application/json,.json">
-        </div>
-      </section>
+      <div class="panel-nav" id="panelNav" hidden>
+        <button class="nav-back" id="navBack" type="button"><i data-glyph="back"></i><span>Findings</span></button>
+        <h2 class="nav-title" id="navTitle"></h2>
+        <button class="nav-done" id="navDone" type="button" hidden>Done</button>
+      </div>
 
-      <section class="sect" id="fileCard" hidden aria-labelledby="h-file">
-        <h2 class="label" id="h-file">File</h2>
-        <dl class="stats" id="fileStats"></dl>
-        <div class="fthumbs" id="fileThumbs" hidden>
-          <figure id="ftThumb"><figcaption>EXIF thumbnail</figcaption></figure>
-          <figure id="ftMain"><figcaption>Image</figcaption></figure>
-        </div>
-        <details class="ftext" id="fileText" hidden>
-          <summary>Metadata text</summary>
-          <ul id="fileTextList"></ul>
-        </details>
-        <p class="note">Read from the file's own bytes. Metadata is easy to edit or strip, so it gives leads, never proof.</p>
-      </section>
+      <div class="panel-scroll" id="panelScroll">
 
-      <section class="sect ai" id="aiCard" aria-labelledby="h-ai">
-        <h2 class="label" id="h-ai">AI signal &middot; experimental</h2>
-        <p class="ai-intro" id="aiIntro">A trained model (Community Forensics, CVPR 2025) looks for traces of image generators. It downloads about 100&nbsp;MB once, then runs on this device, on every image you open. In our test it caught 24 of 40 AI images with no false alarms on 40 genuine photos, but only 2 of 6 GPT Image files. Below its threshold it says nothing about authenticity.</p>
-        <div class="ai-result" id="aiResult" aria-live="polite"></div>
-        <div class="ai-prog" id="aiProg" hidden>
-          <div class="ai-bar" aria-hidden="true"><span id="aiBar"></span></div>
-          <p class="ai-prog-text" id="aiProgText" aria-live="polite"></p>
-        </div>
-        <button class="btn small" id="aiRun" type="button" disabled>Check now (about 100 MB, once)</button>
-      </section>
+        <!-- Home: one answer first, then the findings -->
+        <div class="view" id="vHome">
+          <section class="summary" id="summary" aria-live="polite"></section>
 
-      <section class="sect" id="listCard" hidden aria-labelledby="h-shadows">
-        <h2 class="label" id="h-shadows">Shadow matches <span class="hint">tolerance</span></h2>
-        <div class="kind" role="group" aria-label="Kind of shadow to mark">
-          <button type="button" data-kind="cast" aria-pressed="true">Cast</button>
-          <button type="button" data-kind="attached" aria-pressed="false">Attached <kbd>A</kbd></button>
-        </div>
-        <p class="note" id="listEmpty">No matches yet. <strong>Cast</strong>: a shadow on the ground or a wall, paired with what casts it. <strong>Attached</strong>: where light turns to shade on the object itself.</p>
-        <ul class="rows" id="list"></ul>
-      </section>
+          <h3 class="group-label" id="h-cards">Findings</h3>
+          <ul class="cards" id="cards" aria-labelledby="h-cards"></ul>
 
-      <section class="sect" id="groupCard" hidden aria-labelledby="h-groups">
-        <h2 class="label" id="h-groups">Detected lines <button class="link label-link" id="redetect" type="button">Detect again</button></h2>
-        <p class="note" id="autoNote"></p>
-        <ul class="rows" id="autoGroups"></ul>
-        <h3 class="sublabel">Lens distortion</h3>
-        <dl class="stats" id="lensStats"></dl>
-        <h3 class="sublabel">Your own groups</h3>
-        <ul class="rows" id="groups"></ul>
-        <button class="btn small" id="newGroup" type="button">New group</button>
-      </section>
+          <section class="notes" id="tour" hidden aria-labelledby="tourTitle">
+            <div class="notes-head">
+              <span class="notes-label"><span id="tourLabel">Case notes</span> <span class="notes-count" id="tourCount"></span></span>
+              <button class="icon-btn" id="tourClose" type="button" aria-label="Close the notes"><i data-glyph="close"></i></button>
+            </div>
+            <h3 class="notes-title" id="tourTitle"></h3>
+            <p class="notes-text" id="tourText"></p>
+            <p class="notes-credit" id="tourCredit" hidden></p>
+            <div class="notes-nav">
+              <button class="btn tint small" id="tourBack" type="button">Back</button>
+              <button class="btn fill small" id="tourNext" type="button">Next</button>
+            </div>
+          </section>
 
-      <section class="sect" id="grainCard" hidden aria-labelledby="h-grain">
-        <h2 class="label" id="h-grain">Grain</h2>
-        <dl class="stats" id="grainStats"></dl>
-        <ul class="legend">
-          <li><span class="key k-low"></span>little grain (σ 0.3–1)</li>
-          <li><span class="key k-none"></span>almost none (σ &lt; 0.3)</li>
-          <li><span class="key k-odd"></span>far less than similar areas</li>
-          <li><span class="key k-dim"></span>grainy, or too textured to measure</li>
-        </ul>
-      </section>
-
-      <section class="sect" id="reflCard" hidden aria-labelledby="h-refl">
-        <h2 class="label" id="h-refl">Reflection pairs <span class="hint">tolerance</span></h2>
-        <ul class="rows" id="reflList"></ul>
-      </section>
-
-      <section class="sect" id="shadowHelp" aria-labelledby="h-sh">
-        <h2 class="label" id="h-sh">Method <button class="link label-link" type="button" data-tour>Walkthrough</button></h2>
-        <ol class="steps">
-          <li>Click a sharp point on a <strong>shadow</strong>, such as the tip of a post's shadow.</li>
-          <li>Click the point on the <strong>object</strong> that casts it.</li>
-          <li>Repeat for three or more objects, spread across the image. Raise the tolerance for soft shadows.</li>
-        </ol>
-        <p class="note touch-only">On a touch screen, touch and hold to aim with a magnifier. Drag a placed point to adjust it.</p>
-        <p class="note">Every shadow point, its object point and the light lie on one line. If no single light fits every match, the shadows contradict each other.</p>
-      </section>
-
-      <section class="sect" id="linesHelp" hidden aria-labelledby="h-li">
-        <h2 class="label" id="h-li">Method <button class="link label-link" type="button" data-tour>Walkthrough</button></h2>
-        <p class="note">Straight edges are found and grouped by vanishing point automatically. Edges that are level in the real world, in any direction, must have vanishing points on one horizon. The tool cannot tell which edges are level, so a group off the horizon is a lead, not a verdict: tick "On ground" for groups you know lie flat to test them strictly.</p>
-        <p class="note">To check edges by hand instead:</p>
-        <ol class="steps">
-          <li>Find edges that are <strong>parallel in the real world</strong>: road sides, tile joints, window ledges, box edges.</li>
-          <li>Click both ends of each edge. Edges running the same way share a <strong>group</strong>; three or more per group.</li>
-          <li>Mark groups that lie <strong>flat on the ground</strong>. Their vanishing points must share one horizon.</li>
-        </ol>
-        <p class="note touch-only">On a touch screen, touch and hold to aim with a magnifier. Drag a placed point to adjust it.</p>
-        <p class="note">Long, sharp edges near the centre work best. Wide-angle lenses bend lines near the edges: the automatic groups are corrected when long edges show a clear, consistent bend, but lines you draw are not.</p>
-      </section>
-
-      <section class="sect" id="grainHelp" hidden aria-labelledby="h-gr">
-        <h2 class="label" id="h-gr">Method</h2>
-        <p class="note">Camera sensors leave fine grain everywhere, most visible in smooth areas such as sky and plain walls. The tool finds those areas and measures the grain in them (Immerkær's noise estimator).</p>
-        <p class="note">Little grain is common in AI-generated images, but denoising, resizing and compression remove it from real photos too. A smooth area with far less grain than similar areas in the same image is the stronger lead: it may have been retouched, pasted or generated.</p>
-      </section>
-
-      <section class="sect" id="reflectHelp" hidden aria-labelledby="h-re">
-        <h2 class="label" id="h-re">Method <button class="link label-link" type="button" data-tour>Walkthrough</button></h2>
-        <ol class="steps">
-          <li>Choose one flat reflector: a mirror, a shop window, or still water.</li>
-          <li>Click a point on an <strong>object</strong>, then the same point in its <strong>reflection</strong>.</li>
-          <li>Repeat for three or more objects in that reflector.</li>
-        </ol>
-        <p class="note touch-only">On a touch screen, touch and hold to aim with a magnifier. Drag a placed point to adjust it.</p>
-        <p class="note">In a flat mirror, all object-to-reflection lines meet at one point. Curved or rippled surfaces do not follow this rule.</p>
-      </section>
-
-      <section class="sect" aria-labelledby="h-limits">
-        <details>
-          <summary class="label" id="h-limits">Limits</summary>
-          <ul class="limits">
-            <li><strong>Several lights</strong> (lamps and daylight, flash and a window) cast honest shadows that disagree.</li>
-            <li><strong>Soft light</strong> leaves shadows without clear tips. Raise the tolerance or skip them.</li>
-            <li><strong>Wrong pairings</strong> make a genuine image look inconsistent. Mark only points you can identify with certainty.</li>
-            <li><strong>Uneven surfaces</strong> bend shadows; <strong>lens distortion</strong> bends lines; <strong>curved reflectors</strong> bend reflections.</li>
-            <li><strong>Not really parallel or flat</strong>: old buildings, sagging roofs and sloping streets break the rules honestly.</li>
-            <li><strong>A clean result proves nothing.</strong> Careful forgeries and some generated images pass.</li>
+          <ul class="list">
+            <li><button class="row" id="markBtn" type="button">
+              <span class="row-icon"><i data-glyph="mark"></i></span>
+              <span class="row-text"><span class="row-title">Mark it yourself</span><span class="row-sub">Shadows, lines and reflections, by hand</span></span>
+              <i data-glyph="chevron" class="chev"></i>
+            </button></li>
           </ul>
-        </details>
-      </section>
 
-      <footer class="sect colophon">
-        <p>Methods from Kee, O'Brien &amp; Farid, <a href="https://farid.berkeley.edu/downloads/publications/tog13/tog13.pdf">ACM TOG 2013</a>, and O'Brien &amp; Farid, <a href="https://farid.berkeley.edu/downloads/publications/tog12/tog12.pdf">ACM TOG 2012</a>.</p>
-        <p><a href="how-it-works.html">How it works</a> &middot; <a href="https://github.com/UnicornKiller42/photo-physics">Source code</a> &middot; MIT licence</p>
-      </footer>
+          <h3 class="group-label">Save</h3>
+          <ul class="list">
+            <li><button class="row" id="expPng" type="button" disabled><span class="row-icon"><i data-glyph="save"></i></span><span class="row-text"><span class="row-title">Save report</span><span class="row-sub">PNG with the marked photo and findings</span></span></button></li>
+            <li><button class="row" id="expJson" type="button" disabled><span class="row-icon"><i data-glyph="save"></i></span><span class="row-text"><span class="row-title">Save analysis</span><span class="row-sub">JSON, to continue later</span></span></button></li>
+            <li><label class="row" for="anaFile"><span class="row-icon"><i data-glyph="open"></i></span><span class="row-text"><span class="row-title">Open a saved analysis</span></span></label><input id="anaFile" class="vh" type="file" accept="application/json,.json"></li>
+          </ul>
+
+          <h3 class="group-label">About</h3>
+          <ul class="list">
+            <li><details class="row-details">
+              <summary class="row"><span class="row-icon"><i data-glyph="limits"></i></span><span class="row-text"><span class="row-title">Limits</span></span><i data-glyph="chevron" class="chev"></i></summary>
+              <ul class="limits">
+                <li><strong>Several lights</strong> (lamps and daylight, flash and a window) cast honest shadows that disagree.</li>
+                <li><strong>Soft light</strong> leaves shadows without clear tips. Raise the tolerance or skip them.</li>
+                <li><strong>Wrong pairings</strong> make a genuine image look inconsistent. Mark only points you can identify with certainty.</li>
+                <li><strong>Uneven surfaces</strong> bend shadows; <strong>lens distortion</strong> bends lines; <strong>curved reflectors</strong> bend reflections.</li>
+                <li><strong>Not really parallel or flat</strong>: old buildings, sagging roofs and sloping streets break the rules honestly.</li>
+                <li><strong>A clean result proves nothing.</strong> Careful forgeries and some generated images pass.</li>
+              </ul>
+            </details></li>
+            <li><a class="row" href="how-it-works.html"><span class="row-icon"><i data-glyph="book"></i></span><span class="row-text"><span class="row-title">How it works</span></span><i data-glyph="chevron" class="chev"></i></a></li>
+            <li class="fine-only"><button class="row" id="keysBtn" type="button" aria-haspopup="dialog" aria-keyshortcuts="?"><span class="row-icon"><i data-glyph="keyboard"></i></span><span class="row-text"><span class="row-title">Keyboard shortcuts</span></span><kbd>?</kbd></button></li>
+            <li><a class="row" href="https://github.com/UnicornKiller42/photo-physics"><span class="row-icon"><i data-glyph="code"></i></span><span class="row-text"><span class="row-title">Source code</span><span class="row-sub">MIT licence</span></span><i data-glyph="chevron" class="chev"></i></a></li>
+          </ul>
+
+          <footer class="colophon">
+            <p>Methods from Kee, O'Brien &amp; Farid, <a href="https://farid.berkeley.edu/downloads/publications/tog13/tog13.pdf">ACM TOG 2013</a>, and O'Brien &amp; Farid, <a href="https://farid.berkeley.edu/downloads/publications/tog12/tog12.pdf">ACM TOG 2012</a>.</p>
+            <p class="meta"><span class="local">Processed on this device</span> <span id="dims" class="mono"></span> <span id="zoomPct" class="mono"></span> <span id="coords" class="mono"></span></p>
+          </footer>
+        </div>
+
+        <!-- One finding -->
+        <div class="view" id="vDetail" hidden>
+          <header class="d-head">
+            <span class="tile" id="dTile"></span>
+            <div class="d-head-text">
+              <h2 class="d-title" id="dTitle" tabindex="-1"></h2>
+              <p class="d-status" id="dStatus"></p>
+            </div>
+          </header>
+          <p class="d-summary" id="dSummary"></p>
+          <div class="d-body" id="dBody"></div>
+
+          <section class="ai-box" id="aiCard" data-for="ai" aria-label="AI check">
+            <div class="ai-result" id="aiResult" aria-live="polite"></div>
+            <div class="ai-prog" id="aiProg" hidden>
+              <div class="ai-bar" aria-hidden="true"><span id="aiBar"></span></div>
+              <p class="ai-prog-text" id="aiProgText" aria-live="polite"></p>
+            </div>
+            <button class="btn fill" id="aiRun" type="button" disabled>Check now</button>
+            <p class="ai-cost" id="aiCost">About 100 MB, downloaded once. Runs on this device.</p>
+          </section>
+
+          <div class="d-actions" id="dActions"></div>
+
+          <h3 class="group-label">How we know</h3>
+          <p class="d-how" id="dHow"></p>
+
+          <details class="d-details" id="dDetails">
+            <summary><span>Details</span><i data-glyph="chevron" class="chev"></i></summary>
+            <div class="d-details-body">
+              <ol class="tech" id="dTech"></ol>
+              <div data-for="perspective">
+                <h4 class="sublabel">Lens distortion</h4>
+                <dl class="stats" id="lensStats"></dl>
+              </div>
+              <div data-for="grain">
+                <h4 class="sublabel">Grain</h4>
+                <dl class="stats" id="grainStats"></dl>
+                <ul class="legend">
+                  <li><span class="key k-low"></span>little grain (σ 0.3–1)</li>
+                  <li><span class="key k-none"></span>almost none (σ &lt; 0.3)</li>
+                  <li><span class="key k-odd"></span>far less than similar areas</li>
+                </ul>
+              </div>
+              <div data-for="file" id="fileCard">
+                <h4 class="sublabel">What the file says</h4>
+                <dl class="stats" id="fileStats"></dl>
+                <div class="fthumbs" id="fileThumbs" hidden>
+                  <figure id="ftThumb"><figcaption>Built-in preview (EXIF thumbnail)</figcaption></figure>
+                  <figure id="ftMain"><figcaption>The photo</figcaption></figure>
+                </div>
+                <details class="ftext" id="fileText" hidden>
+                  <summary>Metadata text</summary>
+                  <ul id="fileTextList"></ul>
+                </details>
+              </div>
+              <div data-for="ai">
+                <p class="note" id="aiIntro"></p>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Advanced: marking by hand -->
+        <div class="view" id="vMark" hidden>
+          <div class="seg" id="tools" role="group" aria-label="What to mark">
+            <button type="button" data-mode="shadow" aria-pressed="true" aria-keyshortcuts="S">Shadows</button>
+            <button type="button" data-mode="lines" aria-pressed="false" aria-keyshortcuts="L">Lines</button>
+            <button type="button" data-mode="reflect" aria-pressed="false" aria-keyshortcuts="R">Reflections</button>
+          </div>
+
+          <section class="mark-sect" id="listCard" aria-labelledby="h-shadows">
+            <div class="seg small" role="group" aria-label="Kind of shadow">
+              <button type="button" data-kind="cast" aria-pressed="true">Cast shadow</button>
+              <button type="button" data-kind="attached" aria-pressed="false" aria-keyshortcuts="A">Attached</button>
+            </div>
+            <h3 class="group-label" id="h-shadows">Your shadows <span class="label-hint">tolerance</span></h3>
+            <p class="note" id="listEmpty">None yet. <strong>Cast</strong>: a shadow on the ground or a wall, paired with what casts it. <strong>Attached</strong>: where light turns to shade on the object itself.</p>
+            <ul class="rows" id="list"></ul>
+          </section>
+
+          <section class="mark-sect" id="groupCard" hidden aria-labelledby="h-groups">
+            <h3 class="group-label" id="h-groups">Your groups</h3>
+            <ul class="rows" id="groups"></ul>
+            <button class="btn tint small" id="newGroup" type="button">New group</button>
+            <h3 class="group-label">Detected lines <button class="text-btn" id="redetect" type="button">Detect again</button></h3>
+            <p class="note" id="autoNote"></p>
+            <ul class="rows" id="autoGroups"></ul>
+          </section>
+
+          <section class="mark-sect" id="reflCard" hidden aria-labelledby="h-refl">
+            <h3 class="group-label" id="h-refl">Your reflections <span class="label-hint">tolerance</span></h3>
+            <p class="note" id="reflEmpty">None yet.</p>
+            <ul class="rows" id="reflList"></ul>
+          </section>
+
+          <ul class="list">
+            <li><label class="row switch-row"><span class="row-icon"><i data-glyph="magnet"></i></span><span class="row-text"><span class="row-title">Snap to edges</span><span class="row-sub">Move points to the nearest strong edge</span></span><input class="switch" id="snap" type="checkbox" role="switch" aria-keyshortcuts="E"></label></li>
+            <li><button class="row destructive" id="clear" type="button" disabled><span class="row-icon"><i data-glyph="trash"></i></span><span class="row-text"><span class="row-title">Clear all marks</span></span></button></li>
+          </ul>
+
+          <details class="method">
+            <summary><span>How to mark</span><i data-glyph="chevron" class="chev"></i></summary>
+            <div id="shadowHelp">
+              <ol class="steps">
+                <li>Tap a sharp point on a <strong>shadow</strong>, such as the tip of a post's shadow.</li>
+                <li>Tap the point on the <strong>object</strong> that casts it.</li>
+                <li>Repeat for three or more objects, spread across the photo. Raise the tolerance for soft shadows.</li>
+              </ol>
+              <p class="note">Every shadow point, its object point and the light lie on one line. If no single light fits every match, the shadows contradict each other.</p>
+            </div>
+            <div id="linesHelp" hidden>
+              <ol class="steps">
+                <li>Find edges that are <strong>parallel in the real world</strong>: road sides, tile joints, window ledges, box edges.</li>
+                <li>Mark both ends of each edge. Edges running the same way share a <strong>group</strong>; three or more per group.</li>
+                <li>Tick <strong>On ground</strong> for groups that lie flat. Their vanishing points must share one horizon.</li>
+              </ol>
+              <p class="note">Straight edges are also found and grouped automatically. The tool cannot tell which are level, so tick "On ground" for detected groups you know lie flat to test them strictly. Long, sharp edges near the centre work best; wide-angle lenses bend lines near the frame, and lines you draw are not corrected.</p>
+            </div>
+            <div id="reflectHelp" hidden>
+              <ol class="steps">
+                <li>Choose one flat reflector: a mirror, a shop window, or still water.</li>
+                <li>Mark a point on an <strong>object</strong>, then the same point in its <strong>reflection</strong>.</li>
+                <li>Repeat for three or more objects in that reflector.</li>
+              </ol>
+              <p class="note">In a flat mirror, all object-to-reflection lines meet at one point. Curved or rippled surfaces do not follow this rule.</p>
+            </div>
+            <p class="note touch-only">On a touch screen, touch and hold to aim with a magnifier. Drag a placed point to adjust it.</p>
+            <p class="note"><button class="text-btn" type="button" data-tour>Play the walkthrough</button></p>
+          </details>
+        </div>
+      </div>
     </aside>
   </main>
 
-  <footer class="statusbar">
-    <span class="msg" id="hint">Open an image to begin.</span>
-    <span class="meta">
-      <span id="coords" class="mono"></span>
-      <span id="zoomPct" class="mono"></span>
-      <span id="dims" class="mono"></span>
-      <span class="local">Processed locally</span>
-      <button class="link keys-link" id="keysBtn" type="button" aria-haspopup="dialog" aria-keyshortcuts="?">Shortcuts <kbd>?</kbd></button>
-    </span>
-  </footer>
+  <div class="gallery" id="gallery" role="dialog" aria-labelledby="h-gal" hidden>
+    <header class="gal-bar">
+      <span></span>
+      <button class="nav-done" id="galClose" type="button">Done</button>
+    </header>
+    <div class="gal-inner">
+      <h2 class="large-title" id="h-gal">Examples</h2>
+      <p class="gal-sub">Real photos and generated images, each with a worked analysis. All images are public domain or CC0.</p>
+      <ul class="gal-grid" id="galGrid"></ul>
+    </div>
+  </div>
 
   <dialog class="keys" id="keys" aria-labelledby="h-keys">
-    <div class="label" id="h-keys">Keyboard shortcuts
-      <button class="del" type="button" data-close aria-label="Close">&times;</button>
+    <div class="keys-head"><h2 id="h-keys">Keyboard shortcuts</h2>
+      <button class="icon-btn" type="button" data-close aria-label="Close"><i data-glyph="close"></i></button>
     </div>
     <dl class="keylist">
-      <dt><kbd>P</kbd></dt><dd>Perspective</dd>
-      <dt><kbd>G</kbd></dt><dd>Grain</dd>
-      <dt><kbd>S</kbd></dt><dd>Shadows</dd>
-      <dt><kbd>R</kbd></dt><dd>Reflections</dd>
+      <dt><kbd>P</kbd></dt><dd>Perspective finding</dd>
+      <dt><kbd>G</kbd></dt><dd>Grain finding</dd>
+      <dt><kbd>F</kbd></dt><dd>File finding</dd>
+      <dt><kbd>S</kbd> <kbd>L</kbd> <kbd>R</kbd></dt><dd>Mark shadows, lines or reflections</dd>
       <dt><kbd>A</kbd></dt><dd>Cast or attached shadow</dd>
-      <dt><kbd>E</kbd></dt><dd>Snap to edge on or off</dd>
+      <dt><kbd>E</kbd></dt><dd>Snap to edges on or off</dd>
       <dt><kbd>+</kbd> <kbd>&minus;</kbd> <kbd>0</kbd></dt><dd>Zoom in, out, fit</dd>
       <dt><kbd>&larr;</kbd> <kbd>&rarr;</kbd></dt><dd>Walkthrough steps</dd>
-      <dt><kbd>Del</kbd></dt><dd>Remove the selected item</dd>
-      <dt><kbd>Esc</kbd></dt><dd>Cancel a point, close the walkthrough or examples</dd>
+      <dt><kbd>Del</kbd></dt><dd>Remove the selected mark</dd>
+      <dt><kbd>Esc</kbd></dt><dd>Cancel a point, go back, close examples</dd>
       <dt><kbd>?</kbd></dt><dd>This list</dd>
     </dl>
   </dialog>

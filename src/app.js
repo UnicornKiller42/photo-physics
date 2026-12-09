@@ -9,6 +9,12 @@ import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
 import { runAiSignal, modelCached, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
 import { readFileInfo, fileFindings, fileRows, compareThumb } from './metadata.js';
+import { glyph, hydrateGlyphs } from './glyphs.js';
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD } from './plain.js';
+import { spring, reducedMotion } from './spring.js';
+import { createSheet } from './sheet.js';
+
+hydrateGlyphs();
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
@@ -84,21 +90,72 @@ const stageRect = () => rectOverride || stage.getBoundingClientRect();
 // True while the view is the automatic fit; zooming or panning ends it.
 let autoFit = true;
 
-function fit() {
-  if (!state.img) return;
+/** The part of the stage not covered by the bars and the sheet. */
+function visibleRect() {
   const r = stageRect();
-  const pad = 24;
+  if (rectOverride) return { x: 0, y: 0, w: r.width, h: r.height };
+  const top = $('topbar').offsetHeight;
+  // The space the sheet will leave once it settles, at most half the screen.
+  const bottom = sheet?.enabled ? sheet.visibleOf(sheet.detent === 'full' ? 'half' : sheet.detent) : 0;
+  return { x: 0, y: top, w: r.width, h: Math.max(80, r.height - top - bottom) };
+}
+
+function fitTarget() {
+  const vr = visibleRect();
+  const pad = vr.w < 600 ? 12 : 28;
   // Before layout settles the stage can be tiny; keep a sane scale and
   // refit when it resizes (see resize()).
-  const s = Math.max(0.01, Math.min((r.width - pad * 2) / state.w, (r.height - pad * 2) / state.h));
-  state.view.scale = s;
+  const s = Math.max(0.01, Math.min((vr.w - pad * 2) / state.w, (vr.h - pad * 2) / state.h));
+  return { scale: s, tx: vr.x + (vr.w - state.w * s) / 2, ty: vr.y + (vr.h - state.h * s) / 2 };
+}
+
+function fit() {
+  if (!state.img) return;
+  stopViewAnim();
+  Object.assign(state.view, fitTarget());
   autoFit = true;
-  state.view.tx = (r.width - state.w * s) / 2;
-  state.view.ty = (r.height - state.h * s) / 2;
   draw();
 }
 
+// Zoom to a finding with a spring, from wherever the view is now.
+let viewAnim = null;
+function stopViewAnim() {
+  if (viewAnim) { viewAnim.stop(); viewAnim = null; }
+}
+
+function animateViewTo(t, animate = true) {
+  stopViewAnim();
+  if (!animate || reducedMotion.matches) {
+    Object.assign(state.view, t);
+    draw();
+    return;
+  }
+  const vr = visibleRect();
+  const cx = vr.x + vr.w / 2;
+  const cy = vr.y + vr.h / 2;
+  const v = state.view;
+  // Spring the image point at the centre and the log of the scale, so the
+  // zoom feels even and the target stays put on screen.
+  const from = [(cx - v.tx) / v.scale, (cy - v.ty) / v.scale, Math.log(v.scale)];
+  const to = [(cx - t.tx) / t.scale, (cy - t.ty) / t.scale, Math.log(t.scale)];
+  const px = 0.3 / t.scale;
+  viewAnim = spring(from, to, ([x, y, l]) => {
+    const s = Math.exp(l);
+    v.scale = s;
+    v.tx = cx - x * s;
+    v.ty = cy - y * s;
+    draw();
+  }, { response: 0.55, damping: 1, precision: [px, px, 0.0005], onDone: () => { viewAnim = null; } });
+}
+
+function fitView(animate = true) {
+  if (!state.img) return;
+  autoFit = true;
+  animateViewTo(fitTarget(), animate);
+}
+
 function zoomAt(sx, sy, f) {
+  stopViewAnim();
   const v = state.view;
   const ns = Math.min(40, Math.max(0.02, v.scale * f));
   const k = ns / v.scale;
@@ -145,9 +202,15 @@ const AUTO_VERTICAL = '#8c8f95';
 function startAuto() {
   const run = ++state.autoRun;
   state.auto = { running: true };
+  ui.progress = 0;
   document.body.classList.add('analysing');
   renderVerdict();
-  runAuto(state.img, state.w, state.h, (step) => { if (run === state.autoRun) setHint(step); })
+  runAuto(state.img, state.w, state.h, (step) => {
+    if (run !== state.autoRun) return;
+    // runAuto reports: straight edges, then lens and grouping, then grain.
+    ui.progress = /grain/i.test(step) ? 3 : /lens|group/i.test(step) ? 1 : 0;
+    renderSummary([]);
+  })
     .then((res) => {
       if (run !== state.autoRun) return;
       let c = 0;
@@ -159,7 +222,7 @@ function startAuto() {
         flagged: res.horizon.flagged.includes(i),
       }));
       state.auto = res;
-      setHint(defaultHint());
+      ui.progress = 4;
     })
     .catch(() => {
       if (run !== state.autoRun) return;
@@ -181,16 +244,16 @@ function autoItems() {
   const groups = a.groups;
   const level = groups.filter((g) => !g.vertical);
   if (!groups.length) {
-    items.push({ status: 'info', text: 'Perspective (automatic): no straight-line structure found. This check needs buildings, roads, furniture or other straight edges.' });
+    items.push({ check: 'perspective', key: 'none', status: 'info', text: 'Perspective (automatic): no straight-line structure found. This check needs buildings, roads, furniture or other straight edges.' });
   } else {
     const strict = state.autoStrict;
     const names = (ix) => joinList(ix.map((i) => groups[i].name));
     if (strict && strict.status !== 'need-more') {
-      if (strict.status === 'ok') items.push({ status: 'ok', text: `Perspective: the groups you marked as on the ground (${names(strict.groups)}) share one horizon.` });
+      if (strict.status === 'ok') items.push({ check: 'perspective', key: 'strict-ok', status: 'ok', text: `Perspective: the groups you marked as on the ground (${names(strict.groups)}) share one horizon.` });
       else {
         let t = `Perspective: the groups you marked as on the ground (${names(strict.groups)}) cannot share one horizon.`;
         if (strict.outliers.length) t += ` Without ${groups[strict.groups[strict.outliers[0]]].name}, the others agree.`;
-        items.push({ status: 'bad', text: t });
+        items.push({ check: 'perspective', key: 'strict-bad', status: 'bad', text: t, box: groupBox(groups[strict.groups[strict.outliers[0] ?? 0]]) });
       }
     } else {
       const hz = a.horizon;
@@ -199,11 +262,12 @@ function autoItems() {
         const e = hz.errors[hz.flat.indexOf(hz.flagged[0])];
         const others = hz.flat.filter((i) => i !== hz.flagged[0]);
         items.push({
+          check: 'perspective', key: 'flag', data: { err: e }, box: groupBox(g),
           status: 'lead',
           text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${names(others)} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick "On ground" for the groups that lie level to test this strictly.`,
         });
       } else if (hz.status === 'ok') {
-        items.push({ status: 'ok', text: `Perspective (automatic): no large line group points far off the horizon the main directions share. Small groups of a few edges are not judged; they can meet by chance.` });
+        items.push({ check: 'perspective', key: 'ok', status: 'ok', text: `Perspective (automatic): no large line group points far off the horizon the main directions share. Small groups of a few edges are not judged; they can meet by chance.` });
       } else {
         const why = hz.reason === 'no-vertical'
           ? 'there is no upright structure (buildings, posts, frames), so the tool cannot tell which lines are level.'
@@ -212,7 +276,7 @@ function autoItems() {
           : hz.reason === 'weak-horizon'
             ? 'the vanishing points are too close together to fix a horizon.'
             : 'it needs three level directions.';
-        items.push({ status: 'info', text: `Perspective (automatic): found ${groups.length} line group${groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. No horizon test: ${why}` });
+        items.push({ check: 'perspective', key: 'nohz', status: 'info', text: `Perspective (automatic): found ${groups.length} line group${groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. No horizon test: ${why}` });
       }
     }
   }
@@ -226,6 +290,7 @@ function autoItems() {
       ? `the top and bottom edges of an upright face meet ${off}° off the scene's horizon, while the object's other edges meet on it`
       : `edges run in two directions whose vanishing points both sit at least ${off}° off the scene's horizon`;
     items.push({
+      check: 'perspective', key: 'region', data: { i, kind: r.kind }, box: [r.x0, r.y0, r.x1, r.y1],
       status: 'lead',
       text: `Lead: in area P${i + 1} (outlined in the Perspective view), ${what}. An object there may come from another photo or another camera angle, or it may simply be tilted, such as a box lying on a slope.`,
     });
@@ -234,11 +299,12 @@ function autoItems() {
   const gr = a.grain;
   const sig = gr.median?.toFixed(1);
   if (gr.level === 'none') {
-    items.push({ status: 'info', text: 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.' });
+    items.push({ check: 'grain', key: 'level-none', status: 'info', text: 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.' });
   } else if (gr.level === 'grainy') {
-    items.push({ status: 'info', text: `Grain: smooth areas show ordinary camera grain (σ ${sig}).` });
+    items.push({ check: 'grain', key: 'level-grainy', status: 'info', text: `Grain: smooth areas show ordinary camera grain (σ ${sig}).` });
   } else {
     items.push({
+      check: 'grain', key: gr.level === 'clean' ? 'level-clean' : 'level-fairly',
       status: 'info',
       text: `Grain: smooth areas are ${gr.level === 'clean' ? 'very clean' : 'fairly clean'} (σ ${sig}). AI-generated images often look like this, but so do photos that were denoised, resized or compressed. On its own, this proves nothing.`,
     });
@@ -246,6 +312,7 @@ function autoItems() {
   if (gr.patches.length) {
     const p = gr.patches[0];
     items.push({
+      check: 'grain', key: 'patch', box: grainBox(p),
       status: 'lead',
       text: `Lead: one smooth area (${p.blocks} blocks, outlined in the Grain view) has far less grain than similar areas in the same image. It may have been retouched, pasted or generated.`,
     });
@@ -263,17 +330,19 @@ function lensItem(a) {
     const kind = L.k1 < 0 ? 'bow outwards (barrel distortion, typical of wide-angle lenses)' : 'bow inwards (pincushion distortion, typical of telephoto zooms)';
     const bow = Math.abs(L.bow * 100);
     return {
+      check: 'perspective', key: 'lens', data: { corrected: true, measured: true },
       status: 'info',
       text: `Lens: ${L.lines} long straight edges ${kind}; ${k}. An edge across the top of the frame bends by about ${bow < 1 ? bow.toFixed(1) : Math.round(bow)}% of the image height. The automatic perspective check straightens the edges before grouping them, using a simple one-parameter lens model centred on the image, so its leads are less exact than in an undistorted photo. Your own lines are not corrected: prefer edges near the centre.`,
     };
   }
   if (L.measured) {
-    return { status: 'info', text: `Lens: ${L.lines} long edges are straight within measurement (${k}). No lens distortion large enough to affect the perspective check.` };
+    return { check: 'perspective', key: 'lens', data: { measured: true }, status: 'info', text: `Lens: ${L.lines} long edges are straight within measurement (${k}). No lens distortion large enough to affect the perspective check.` };
   }
   // Not measurable: only worth saying when perspective raised a lead.
   const leads = (a.horizon?.flagged?.length || 0) + (a.horizon?.regions?.length || 0);
   if (!leads) return null;
   return {
+    check: 'perspective', key: 'lens', data: { measured: false },
     status: 'info',
     text: L.reason === 'inconsistent'
       ? 'Lens: the long edges disagree on how the lens bends them (some may be curved in the world), so distortion was not measured or corrected. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.'
@@ -329,23 +398,25 @@ function joinList(a) {
 
 function verdictItems() {
   const items = autoItems(); // {status:'ok'|'bad'|'lead'|'info', text}
-  if (state.file && !state.auto?.running) items.push(...fileFindings(state.file, { w: state.w, h: state.h, thumb: state.fileThumb }));
+  if (state.file && !state.auto?.running) {
+    items.push(...fileFindings(state.file, { w: state.w, h: state.h, thumb: state.fileThumb }).map((x) => ({ check: 'file', ...x })));
+  }
   const aiIt = state.auto?.running ? null : aiItem();
   if (aiIt) items.push(aiIt);
   const sr = state.shadowResult;
   const n = state.constraints.length;
   if (n === 1) {
-    items.push({ status: 'info', text: 'Shadows: one match cannot contradict itself. Add at least two more.' });
+    items.push({ check: 'shadows', key: 'one', status: 'info', text: 'Shadows: one match cannot contradict itself. Add at least two more.' });
   } else if (n >= 2 && sr.consistent) {
     const where = sr.front.length ? 'in front of' : 'behind';
     let t = `Shadows: all ${n} can come from one light source ${where} the camera.`;
     if (n === 2) t += ' Two always agree, so add a third for a real test.';
-    items.push({ status: n >= 3 ? 'ok' : 'info', text: t });
+    items.push({ check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, box: shadowBox() });
   } else if (n >= 2) {
     let t = `Shadows ${joinList(sr.conflict.map(label))} cannot all come from one light source.`;
     if (sr.outliers.length === 1) t += ` Without ${label(sr.outliers[0])}, all the others agree, so it is the likeliest odd one out.`;
     else if (sr.outliers.length > 1 && sr.outliers.length < n) t += ` Removing any one of ${joinList(sr.outliers.map(label))} makes the others agree.`;
-    items.push({ status: 'bad', text: t });
+    items.push({ check: 'shadows', key: 'bad', status: 'bad', text: t, box: shadowBox(sr.conflict) });
   }
 
   state.groups.forEach((g, gi) => {
@@ -353,14 +424,14 @@ function verdictItems() {
     if (!r) return;
     const k = g.segments.length;
     if (r.status === 'need-more') {
-      items.push({ status: 'info', text: `Lines ${g.name}: ${k} drawn. Add ${3 - k} more for a real test; two lines always meet.` });
+      items.push({ check: 'lines', key: 'need', status: 'info', text: `Lines ${g.name}: ${k} drawn. Add ${3 - k} more for a real test; two lines always meet.` });
     } else if (r.status === 'ok') {
-      items.push({ status: 'ok', text: `Lines ${g.name}: all ${k} meet at one vanishing point.` });
+      items.push({ check: 'lines', key: 'ok', status: 'ok', box: groupBox(g), text: `Lines ${g.name}: all ${k} meet at one vanishing point.` });
     } else {
       const worst = r.bad.map((i) => `${g.name}${i + 1} (off by ${r.errors[i].toFixed(1)}°)`);
       let t = `Lines ${g.name} do not meet at one point: ${joinList(worst)}.`;
       if (r.outliers.length) t += ` The likeliest odd one out is ${g.name}${r.outliers[0] + 1}.`;
-      items.push({ status: 'bad', text: t });
+      items.push({ check: 'lines', key: 'bad', status: 'bad', text: t, box: groupBox(g) });
     }
   });
 
@@ -368,14 +439,14 @@ function verdictItems() {
   if (rr) {
     const k = state.reflections.length;
     if (rr.status === 'need-more') {
-      items.push({ status: 'info', text: `Reflections: ${k} drawn. Add ${3 - k} more for a real test; two lines always meet.` });
+      items.push({ check: 'reflections', key: 'need', status: 'info', text: `Reflections: ${k} drawn. Add ${3 - k} more for a real test; two lines always meet.` });
     } else if (rr.status === 'ok') {
-      items.push({ status: 'ok', text: `Reflections: all ${k} lines from objects to their reflections meet at one point, as one flat mirror or water surface requires.` });
+      items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), text: `Reflections: all ${k} lines from objects to their reflections meet at one point, as one flat mirror or water surface requires.` });
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. A flat mirror or water surface cannot produce this.`;
       if (rr.outliers.length) t += ` The likeliest odd one out is R${rr.outliers[0] + 1}.`;
-      items.push({ status: 'bad', text: t });
+      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])) });
     }
   }
 
@@ -383,75 +454,266 @@ function verdictItems() {
   if (hr) {
     const names = hr.groups.map((i) => state.groups[i].name);
     if (hr.status === 'ok') {
-      items.push({ status: 'ok', text: `Horizon: the flat groups ${joinList(names)} share one horizon.` });
+      items.push({ check: 'lines', key: 'hz-ok', status: 'ok', text: `Horizon: the flat groups ${joinList(names)} share one horizon.` });
     } else if (hr.status === 'bad') {
       let t = `Horizon: groups ${joinList(names)} cannot all lie flat on the same ground. One of them is tilted, or belongs to another photo.`;
       if (hr.outliers.length) t += ` Without group ${names[hr.outliers[0]]}, the others share one horizon, so it is the likeliest odd one out.`;
       else if (names.length === 3) t += ' Mark a fourth flat group to find out which one.';
-      items.push({ status: 'bad', text: t });
+      const odd = hr.outliers.length ? state.groups[hr.groups[hr.outliers[0]]] : null;
+      items.push({ check: 'lines', key: 'hz-bad', status: 'bad', text: t, box: odd ? groupBox(odd) : null });
     } else {
-      items.push({ status: 'info', text: `Horizon drawn from groups ${joinList(names)}. Mark a third flat group to test it.` });
+      items.push({ check: 'lines', key: 'hz-need', status: 'info', text: `Horizon drawn from groups ${joinList(names)}. Mark a third flat group to test it.` });
     }
   }
   return items;
 }
 
-function renderVerdict() {
-  const el = $('verdict');
-  el.innerHTML = '';
-  const items = verdictItems();
-  const nBad = items.filter((x) => x.status === 'bad').length;
-  const nLead = items.filter((x) => x.status === 'lead').length;
-  const summary = document.createElement('p');
-  summary.className = 'summary';
-  const sub = document.createElement('p');
-  sub.className = 'summary-sub';
-  if (!state.img) {
-    summary.textContent = 'No image';
-    sub.textContent = 'Open an image, or browse the worked examples.';
-  } else if (state.auto?.running) {
-    summary.textContent = 'Analysing…';
-    sub.textContent = 'Finding straight edges and measuring grain. Nothing leaves this device.';
-  } else if (!items.length) {
-    summary.textContent = 'Nothing marked yet';
-    sub.textContent = {
-      shadow: 'Pair points on shadows with the points that cast them.',
-      lines: 'Trace edges that are parallel in the real world.',
-      grain: 'No smooth areas to measure.',
-      reflect: 'Pair points on objects with the same points in a reflection.',
-    }[state.mode];
-  } else if (nBad) {
-    summary.classList.add('bad');
-    summary.textContent = `${nBad} inconsistenc${nBad === 1 ? 'y' : 'ies'}`;
-    sub.textContent = 'These marks cannot all belong to one physical scene.';
-  } else if (nLead) {
-    summary.classList.add('lead');
-    summary.textContent = `${nLead} lead${nLead === 1 ? '' : 's'} to check`;
-    sub.textContent = 'Worth a closer look. Leads are not proof.';
-  } else if (items.some((x) => x.status === 'ok')) {
-    summary.classList.add('ok');
-    summary.textContent = 'No inconsistency found';
-    sub.textContent = 'Within the tolerances you set.';
-  } else if (state.auto && !state.auto.running && !items.some((x) => x.status === 'info' && /^(Lines|Shadows|Reflections)/.test(x.text))) {
-    summary.textContent = 'No leads found';
-    sub.textContent = 'The automatic checks found nothing unusual.';
-  } else {
-    summary.textContent = 'Not enough marks yet';
-    sub.textContent = 'Each check needs at least three marks to mean anything.';
-  }
-  el.append(summary, sub);
-  if (!items.length) return;
+// ---------- findings UI: one answer, then cards ----------
+// The analysis words its findings for experts. Here they are grouped by
+// check and shown in plain words first (src/plain.js); the original wording
+// stays under "Details" in each finding.
 
-  const ul = document.createElement('ol');
-  ul.className = 'findings';
-  const rank = { bad: 0, lead: 1, ok: 2, info: 3 };
-  const ids = currentIds();
-  for (const it of [...items].sort((a, b) => rank[a.status] - rank[b.status])) {
+let sheet = null; // the phone's bottom sheet (src/sheet.js), set up at the end
+
+const ui = {
+  view: 'home', // 'home' | 'detail' | 'mark'
+  check: null, // the open finding
+  focus: null, // {check, box, tour} drives the overlays on the photo
+  mark: false, // "Mark it yourself" mode
+  cards: [],
+  progress: 0, // automatic pass: 0 edges, 1 lens and lines, 3 grain, 4 done
+};
+
+const MODE_CHECK = { shadow: 'shadows', lines: 'lines', reflect: 'reflections', grain: 'grain' };
+const CHECK_MODE = { shadows: 'shadow', lines: 'lines', reflections: 'reflect', grain: 'grain', perspective: 'lines' };
+
+// Boxes in image pixels, for zooming to a finding.
+function bboxOf(points) {
+  const pts = points.filter(Boolean);
+  if (!pts.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+  return [x0, y0, x1, y1];
+}
+const groupBox = (g) => (g ? bboxOf(g.segments.flatMap((s) => [s.a, s.b])) : null);
+const segBox = (segs) => bboxOf(segs.flatMap((s) => [s.a, s.b]));
+function shadowBox(ix) {
+  const ks = ix ? ix.map((i) => state.constraints[i]) : state.constraints;
+  return bboxOf(ks.flatMap((k) => (k.type === 'attached' ? [k.p, k.n] : [k.s, k.o])));
+}
+function grainBox(p) {
+  const k = state.auto?.grain?.scale || 1;
+  return [(1 + p.x0 * BLOCK) / k, (1 + p.y0 * BLOCK) / k, (1 + p.x1 * BLOCK) / k, (1 + p.y1 * BLOCK) / k];
+}
+
+function cardsModel() {
+  const items = verdictItems();
+  const by = new Map();
+  for (const it of items) {
+    if (!it.check) continue;
+    if (!by.has(it.check)) by.set(it.check, []);
+    by.get(it.check).push(it);
+  }
+  const a = state.auto;
+  const cards = [];
+  for (const id of ORDER) {
+    const its = by.get(id) || [];
+    if ((id === 'perspective' || id === 'grain') && !a) continue;
+    if (id === 'file' && !state.img) continue;
+    if (['shadows', 'lines', 'reflections', 'ai'].includes(id) && !its.length) continue;
+    const pc = plainCard(id, its, {
+      running: !!a?.running,
+      failed: !!a?.failed,
+      count: state.constraints.length,
+      stage: ai.stage,
+      reading: id === 'file' && !state.file,
+    });
+    // Zoom to the strongest finding that has an area.
+    const boxed = its.filter((x) => x.box).sort((x, y) => CHECK_RANK[x.status] - CHECK_RANK[y.status]);
+    cards.push({ id, ...CHECKS[id], ...pc, items: its, box: boxed[0]?.box || null });
+  }
+  cards.sort((x, y) => CHECK_RANK[x.status] - CHECK_RANK[y.status]);
+  return { items, cards };
+}
+
+function renderVerdict() {
+  const { items, cards } = cardsModel();
+  ui.cards = cards;
+  renderSummary(items);
+  renderCards(cards);
+  if (ui.view === 'detail') renderDetail();
+  sheet?.refresh(true);
+}
+
+function statusTile(status, name, cls = 'tile') {
+  const t = document.createElement('span');
+  t.className = `${cls} ${status}`;
+  t.append(glyph(name));
+  return t;
+}
+
+const STEPS = [
+  { id: 'edges', label: 'Straight edges' },
+  { id: 'lens', label: 'Lens' },
+  { id: 'persp', label: 'Perspective' },
+  { id: 'grain', label: 'Grain' },
+  { id: 'file', label: 'File' },
+  { id: 'ai', label: 'AI check' },
+];
+
+function stepState(id) {
+  const p = ui.progress;
+  if (id === 'edges') return p >= 1 ? 'done' : 'active';
+  if (id === 'lens' || id === 'persp') return p >= 3 ? 'done' : p >= 1 ? 'active' : 'wait';
+  if (id === 'grain') return p >= 4 ? 'done' : p >= 3 ? 'active' : 'wait';
+  if (id === 'file') return state.file || state.fileRun === 0 ? 'done' : 'active';
+  if (id === 'ai') return ai.cached ? 'wait' : 'skip';
+  return 'wait';
+}
+
+function renderSummary(items) {
+  const el = $('summary');
+  const running = !!state.auto?.running;
+  el.dataset.peek = '';
+  if (!state.img) { el.replaceChildren(); return; }
+  if (running) {
+    // A short, honest progress moment: each check ticks off as it finishes.
+    let list = el.querySelector('.checklist');
+    if (!list) {
+      const h = document.createElement('h2');
+      h.className = 'sum-title';
+      h.textContent = 'Checking the photo';
+      const sub = document.createElement('p');
+      sub.className = 'sum-sub';
+      sub.textContent = 'Nothing leaves this device.';
+      list = document.createElement('ol');
+      list.className = 'checklist';
+      for (const s of STEPS) {
+        const li = document.createElement('li');
+        li.dataset.step = s.id;
+        const mark = document.createElement('span');
+        mark.className = 'step-mark';
+        mark.append(glyph('ok', 'tick'));
+        const t = document.createElement('span');
+        t.className = 'step-label';
+        t.textContent = s.label;
+        const note = document.createElement('span');
+        note.className = 'step-note';
+        li.append(mark, t, note);
+        list.append(li);
+      }
+      el.className = 'summary running';
+      el.replaceChildren(h, sub, list);
+    }
+    for (const li of list.children) {
+      const st = stepState(li.dataset.step);
+      li.className = st;
+      li.querySelector('.step-note').textContent = st === 'skip' ? 'Not checked' : '';
+    }
+    return;
+  }
+  const manual = state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length;
+  const o = state.auto?.failed && !items.some((x) => x.status !== 'info')
+    ? { status: 'info', title: "Couldn't analyse this photo", sub: 'The automatic checks could not run on this image. You can still mark it yourself.' }
+    : overall(items, { manual });
+  const tile = statusTile(o.status, o.status === 'ok' ? 'ok' : o.status, 'sum-glyph');
+  const h = document.createElement('h2');
+  h.className = 'sum-title';
+  h.textContent = o.title;
+  const sub = document.createElement('p');
+  sub.className = 'sum-sub';
+  sub.textContent = o.sub;
+  el.className = `summary ${o.status}`;
+  el.replaceChildren(tile, h, sub);
+}
+
+function renderCards(cards) {
+  const ul = $('cards');
+  const running = !!state.auto?.running;
+  ul.hidden = running || !cards.length;
+  $('h-cards').hidden = ul.hidden;
+  const focused = document.activeElement?.closest?.('#cards [data-check]')?.dataset.check;
+  ul.replaceChildren();
+  for (const c of cards) {
     const li = document.createElement('li');
-    const g = document.createElement('span');
-    g.className = `glyph ${it.status}`;
-    g.textContent = { bad: '×', lead: '!', ok: '✓', info: '–' }[it.status];
-    g.setAttribute('aria-label', { bad: 'Inconsistent', lead: 'Lead', ok: 'Consistent', info: 'Note' }[it.status]);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'card';
+    b.dataset.check = c.id;
+    const text = document.createElement('span');
+    text.className = 'card-text';
+    const t = document.createElement('span');
+    t.className = 'card-title';
+    t.textContent = c.title;
+    const s = document.createElement('span');
+    s.className = 'card-sub';
+    s.textContent = c.summary;
+    if (c.id === 'ai') s.dataset.aiSummary = '';
+    text.append(t, s);
+    const badge = document.createElement('span');
+    badge.className = `badge ${c.status}`;
+    badge.append(glyph(c.status));
+    badge.setAttribute('role', 'img');
+    badge.setAttribute('aria-label', STATUS_WORD[c.status]);
+    b.append(statusTile(c.status, c.glyph), text, badge, glyph('chevron', 'chev'));
+    b.addEventListener('click', (e) => openDetail(c.id, { animate: e.detail !== 0 }));
+    li.append(b);
+    // The AI check runs only when asked, so its row carries the button.
+    const act = c.items.find((x) => x.action)?.action;
+    if (c.id === 'ai' && act) {
+      const ab = document.createElement('button');
+      ab.type = 'button';
+      ab.className = 'btn tint small card-act';
+      ab.textContent = ai.status === 'error' ? 'Try again' : 'Check now';
+      ab.setAttribute('aria-label', `${ab.textContent}: AI check, about 100 MB once`);
+      ab.addEventListener('click', act.run);
+      li.classList.add('has-act');
+      li.append(ab);
+    }
+    ul.append(li);
+  }
+  if (focused) ul.querySelector(`[data-check="${focused}"]`)?.focus({ preventScroll: true });
+}
+
+function renderDetail() {
+  const c = ui.cards.find((x) => x.id === ui.check);
+  if (!c) {
+    if (state.auto?.running) return;
+    goHome({ animate: false });
+    return;
+  }
+  $('dTile').replaceWith(Object.assign(statusTile(c.status, c.glyph), { id: 'dTile' }));
+  $('dTitle').textContent = c.title;
+  const st = $('dStatus');
+  st.className = `d-status ${c.status}`;
+  st.textContent = STATUS_WORD[c.status];
+  $('dSummary').textContent = c.summary;
+  const body = $('dBody');
+  body.replaceChildren(...c.body.map((t) => Object.assign(document.createElement('p'), { textContent: t })));
+  if (c.status === 'lead') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: 'A lead shows where to look. It is not proof.' }));
+  if (c.status === 'bad') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: 'Check each mark before concluding anything: a wrong pairing, a second light or an uneven surface causes this too.' }));
+  $('dHow').textContent = c.how;
+  for (const el of document.querySelectorAll('#vDetail [data-for]')) el.hidden = el.dataset.for !== c.id;
+
+  const acts = $('dActions');
+  acts.replaceChildren();
+  if (CHECK_MODE[c.id] && c.id !== 'grain') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'btn tint';
+    b.textContent = c.id === 'perspective' ? 'Check lines yourself' : 'Edit your marks';
+    b.addEventListener('click', (e) => openMark(CHECK_MODE[c.id], { animate: e.detail !== 0 }));
+    acts.append(b);
+  }
+  acts.hidden = !acts.children.length;
+
+  // The original, technical wording.
+  const ol = $('dTech');
+  ol.replaceChildren();
+  const ids = currentIds();
+  for (const it of [...c.items].sort((a, b) => RANK[a.status] - RANK[b.status])) {
+    const li = document.createElement('li');
+    li.className = it.status;
     const p = document.createElement('p');
     appendWithIds(p, it.text, ids);
     if (it.progress != null) {
@@ -460,26 +722,86 @@ function renderVerdict() {
       sp.textContent = it.progress;
       p.append(sp);
     }
-    if (it.action) {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'btn small find-act';
-      b.textContent = it.action.label;
-      b.addEventListener('click', it.action.run);
-      p.append(document.createElement('br'), b);
-    }
-    li.append(g, p);
-    ul.append(li);
+    li.append(p);
+    ol.append(li);
   }
-  el.append(ul);
-  const foot = document.createElement('p');
-  foot.className = 'foot';
-  foot.textContent = nBad
-    ? 'Check the marked items first. A wrong pairing, a second light, or a surface that is not flat can also cause this.'
-    : nLead
-      ? 'Leads show where to look. Sloped surfaces, retouching for print or web, and lens distortion can also cause them.'
-      : 'A clean result does not prove the image is genuine.';
-  el.append(foot);
+  ol.hidden = !ol.children.length;
+}
+
+// ---------- views ----------
+
+const VIEWS = { home: 'vHome', detail: 'vDetail', mark: 'vMark' };
+
+function showView(name, { animate = true, dir = 1 } = {}) {
+  ui.view = name;
+  for (const [k, id] of Object.entries(VIEWS)) $(id).hidden = k !== name;
+  $('panelNav').hidden = name === 'home';
+  $('navTitle').textContent = name === 'mark' ? 'Mark it yourself' : '';
+  $('navDone').hidden = name !== 'mark';
+  $('navBack').style.visibility = name === 'mark' ? 'hidden' : '';
+  $('panel').dataset.view = name;
+  $('panelScroll').scrollTop = 0;
+  if (animate && !reducedMotion.matches) {
+    // A short push: the new page slides in a little from the side it comes from.
+    $(VIEWS[name]).animate(
+      [{ transform: `translateX(${dir * 28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+      { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    );
+  }
+}
+
+function openDetail(check, { animate = true } = {}) {
+  if (!state.img) return;
+  const c = ui.cards.find((x) => x.id === check);
+  if (!c) return;
+  const from = ui.view;
+  ui.check = check;
+  setMarking(false);
+  if (CHECK_MODE[check]) state.mode = CHECK_MODE[check];
+  state.selected = null;
+  ui.focus = { check, box: c.box };
+  if (tourStep >= 0) { tourApplied = false; renderTour(); }
+  showView('detail', { animate, dir: from === 'home' ? 1 : -1 });
+  renderDetail();
+  $('dDetails').open = false;
+  sheet?.to('half', { force: false, animate });
+  if (c.box) zoomToBox(c.box, animate);
+  else fitView(animate);
+  if (!animate) $('dTitle').focus({ preventScroll: true });
+}
+
+function goHome({ animate = true } = {}) {
+  const back = ui.check;
+  ui.check = null;
+  ui.focus = null;
+  setMarking(false);
+  state.selected = null;
+  state.pending = null;
+  showView('home', { animate, dir: -1 });
+  renderVerdict();
+  fitView(animate);
+  setHint(null);
+  draw();
+  const card = back && $('cards').querySelector(`[data-check="${back}"]`);
+  if (card && !animate) card.focus({ preventScroll: true });
+}
+
+function setMarking(on) {
+  ui.mark = on;
+  document.body.classList.toggle('marking', on);
+  if (!on) setHint(null);
+}
+
+function openMark(mode, { animate = true } = {}) {
+  if (!state.img) return;
+  ui.check = null;
+  ui.focus = null;
+  if (tourStep >= 0) { tourApplied = false; renderTour(); }
+  setMarking(true);
+  showView('mark', { animate, dir: 1 });
+  setMode(['shadow', 'lines', 'reflect'].includes(mode) ? mode : 'shadow');
+  sheet?.to('peek', { animate });
+  setHint(null);
 }
 
 /** Item IDs of the current analysis: shadows S1, reflections R1, lines A1,
@@ -567,9 +889,7 @@ async function checkThumb(run) {
 }
 
 function renderFileCard() {
-  const card = $('fileCard');
   const info = state.file;
-  card.hidden = !state.img;
   const el = $('fileStats');
   el.textContent = '';
   const thumbs = $('fileThumbs');
@@ -646,7 +966,8 @@ function renderLists() {
 
 function renderReflList() {
   const list = $('reflList');
-  $('reflCard').hidden = state.mode !== 'reflect' || state.reflections.length === 0;
+  $('reflCard').hidden = state.mode !== 'reflect';
+  $('reflEmpty').hidden = state.reflections.length > 0;
   list.innerHTML = '';
   state.reflections.forEach((k, i) => {
     const li = document.createElement('li');
@@ -905,27 +1226,18 @@ function setMode(mode) {
   $('shadowHelp').hidden = mode !== 'shadow';
   $('linesHelp').hidden = mode !== 'lines';
   $('reflectHelp').hidden = mode !== 'reflect';
-  $('grainHelp').hidden = mode !== 'grain';
-  $('grainCard').hidden = mode !== 'grain';
   if (mode === 'lines' && !state.groups.length) addGroup();
-  if (state.img) {
-    if (mode === 'lines') setLinesHint();
-    else if (mode === 'grain') setHint('Blue: smooth areas with little grain. Red outline: much less grain than similar areas.');
-    else if (mode === 'reflect') setHint('Click a point on an object, then the same point in its reflection.');
-    else setHint('Click a sharp point on a shadow to start.');
-  }
+  if (state.img && ui.mark) setHint(null);
   analyze();
 }
 
 function setLinesHint() {
-  setHint(defaultHint());
+  setHint(null);
 }
 
 // ---------- drawing ----------
 
 function resize() {
-  // On a phone the gallery grows the stage to its full length; the hidden canvas need not follow.
-  if (stage.classList.contains('browsing')) return;
   const r = stageRect();
   const dpr = window.devicePixelRatio || 1;
   canvas.width = Math.round(r.width * dpr);
@@ -986,19 +1298,61 @@ function draw() {
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(state.img, v.tx, v.ty, state.w * v.scale, state.h * v.scale);
 
-  const dimShadows = state.mode !== 'shadow';
-  ctx.globalAlpha = dimShadows ? 0.3 : 1;
-  drawShadows();
-  ctx.globalAlpha = 1;
-  if (state.mode === 'grain') drawGrain();
-  if (state.mode === 'lines') { drawAuto(); drawRegions(); }
-  ctx.globalAlpha = state.mode !== 'lines' ? 0.3 : 1;
-  drawLines();
-  ctx.globalAlpha = state.mode !== 'reflect' ? 0.3 : 1;
-  drawReflections();
-  ctx.globalAlpha = 1;
+  if (ui.mark) {
+    // Marking by hand: the current check at full strength, the others faint.
+    ctx.globalAlpha = state.mode !== 'shadow' ? 0.3 : 1;
+    drawShadows();
+    ctx.globalAlpha = 1;
+    if (state.mode === 'lines') { drawAuto(); drawRegions(); }
+    ctx.globalAlpha = state.mode !== 'lines' ? 0.3 : 1;
+    drawLines();
+    ctx.globalAlpha = state.mode !== 'reflect' ? 0.3 : 1;
+    drawReflections();
+    ctx.globalAlpha = 1;
+  } else if (ui.focus) {
+    // A calm photo: overlays only for the finding that is open.
+    drawFocus(ui.focus);
+  }
   drawPending();
   drawLoupe();
+}
+
+function drawFocus(f) {
+  const c = f.check;
+  if (c !== 'grain') dimOutside(f.box);
+  if (c === 'perspective') {
+    drawAuto();
+    drawRegions();
+  } else if (c === 'lines') {
+    drawLines();
+  } else if (c === 'shadows') {
+    drawShadows();
+  } else if (c === 'reflections') {
+    drawReflections();
+  } else if (c === 'grain') {
+    drawGrain();
+  }
+}
+
+/** Dim the photo slightly outside the area a finding is about. */
+function dimOutside(box) {
+  if (!box || rectOverride) return;
+  const [x0, y0, x1, y1] = padBox(box);
+  const o = toScreen({ x: 0, y: 0 });
+  const p = toScreen({ x: x0, y: y0 });
+  const q = toScreen({ x: x1, y: y1 });
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(o.x, o.y, state.w * state.view.scale, state.h * state.view.scale);
+  ctx.roundRect(p.x, p.y, q.x - p.x, q.y - p.y, 14);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.fill('evenodd');
+  ctx.restore();
+}
+
+function padBox([x0, y0, x1, y1]) {
+  const pad = Math.max(24, 0.18 * Math.max(x1 - x0, y1 - y0));
+  return [Math.max(0, x0 - pad), Math.max(0, y0 - pad), Math.min(state.w, x1 + pad), Math.min(state.h, y1 + pad)];
 }
 
 // While a finger aims or drags a point, a magnifier above it shows what is underneath.
@@ -1561,7 +1915,8 @@ let holdTimer = 0;
 
 canvas.addEventListener('pointerdown', (e) => {
   if (!state.img) return;
-  canvas.setPointerCapture(e.pointerId);
+  stopViewAnim(); // a touch catches the zoom mid-flight
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
   const p = local(e);
   pointers.set(e.pointerId, p);
   clearTimeout(holdTimer);
@@ -1572,7 +1927,8 @@ canvas.addEventListener('pointerdown', (e) => {
     draw();
     return;
   }
-  const hit = hitTest(p.x, p.y, isTouch(e) ? 22 : 12);
+  // Points can be grabbed only while marking; otherwise the photo just pans.
+  const hit = ui.mark ? hitTest(p.x, p.y, isTouch(e) ? 22 : 12) : null;
   if (hit && !state.pending) {
     state.selected = hit.kind === 'line' ? { kind: 'line', g: hit.g, i: hit.i } : { kind: hit.kind, i: hit.i };
     if (hit.kind === 'line') state.activeGroup = hit.g;
@@ -1583,7 +1939,7 @@ canvas.addEventListener('pointerdown', (e) => {
     renderGroupList();
   } else {
     drag = { kind: 'pan', start: p, tx: state.view.tx, ty: state.view.ty, moved: false };
-    if (isTouch(e) && state.mode !== 'grain') {
+    if (isTouch(e) && ui.mark) {
       const d = drag;
       holdTimer = setTimeout(() => {
         if (drag !== d || d.moved || pointers.size !== 1) return;
@@ -1644,7 +2000,7 @@ canvas.addEventListener('pointermove', (e) => {
     reanalyze();
     return;
   }
-  const h = hitTest(p.x, p.y);
+  const h = ui.mark ? hitTest(p.x, p.y) : null;
   const changed = JSON.stringify(h) !== JSON.stringify(state.hover);
   state.hover = h;
   canvas.classList.toggle('over-handle', !!h && !state.pending);
@@ -1691,7 +2047,8 @@ canvas.addEventListener('wheel', (e) => {
   if (!state.img) return;
   e.preventDefault();
   const p = local(e);
-  zoomAt(p.x, p.y, Math.exp(-e.deltaY * 0.0015));
+  // Pinch on a trackpad arrives as a wheel event with ctrlKey.
+  zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
 }, { passive: false });
 
 let grayCache = null;
@@ -1710,7 +2067,7 @@ function refine(p) {
 }
 
 function addPoint(p) {
-  if (state.mode === 'grain') return;
+  if (!ui.mark || state.mode === 'grain') return;
   p = refine(p);
   if (!state.pending) {
     state.pending = p;
@@ -1752,29 +2109,35 @@ function addPoint(p) {
 
 function setSnap(on) {
   state.snap = on;
-  $('snap').setAttribute('aria-pressed', String(on));
+  $('snap').checked = on;
   try { localStorage.setItem('pp-snap', on ? '1' : '0'); } catch {}
 }
-$('snap').addEventListener('click', () => setSnap(!state.snap));
-{ let v = '1'; try { v = localStorage.getItem('pp-snap') ?? '1'; } catch {} state.snap = v === '1'; $('snap').setAttribute('aria-pressed', String(state.snap)); }
+$('snap').addEventListener('change', () => setSnap($('snap').checked));
+{ let v = '1'; try { v = localStorage.getItem('pp-snap') ?? '1'; } catch {} state.snap = v === '1'; $('snap').checked = state.snap; }
 
+// The hint pill over the photo: instructions while marking, otherwise only
+// short messages ("Report saved") that fade on their own.
 const coarse = window.matchMedia('(pointer: coarse)');
+let hintTimer = 0;
 function setHint(text) {
+  const el = $('hint');
+  clearTimeout(hintTimer);
+  if (!text && !(ui.mark && state.img)) { el.hidden = true; return; }
   let t = text || defaultHint();
   if (coarse.matches) t = t.replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap');
-  $('hint').textContent = t;
+  el.textContent = t;
+  el.hidden = false;
+  if (!ui.mark || !state.img) hintTimer = setTimeout(() => { if (!ui.mark) el.hidden = true; }, 3600);
 }
 
 function defaultHint() {
   if (!state.img) return 'Open an image to begin.';
-  if (state.mode === 'grain') return 'Blue: smooth areas with little grain. Red outline: much less grain than similar areas.';
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
-    const add = g ? `To add your own lines to group ${g.name}, click both ends of an edge.` : 'To add your own lines, click both ends of an edge.';
-    return state.auto?.groups?.length ? `Detected lines are drawn by group. ${add}` : add;
+    return g ? `Click both ends of an edge to add it to group ${g.name}.` : 'Click both ends of an edge.';
   }
   if (state.mode === 'reflect') return 'Click a point on an object, then the same point in its reflection.';
-  if (state.shadowKind === 'attached') return 'Click a point where light turns to shade on an object, then towards the lit side.';
+  if (state.shadowKind === 'attached') return 'Click where light turns to shade on an object, then towards the lit side.';
   return 'Click a sharp point on a shadow, then the point that casts it.';
 }
 
@@ -1787,6 +2150,7 @@ keysDialog.querySelector('[data-close]').addEventListener('click', () => keysDia
 // A click on the backdrop lands on the dialog element itself.
 keysDialog.addEventListener('click', (e) => { if (e.target === keysDialog) keysDialog.close(); });
 
+// Keyboard actions are never animated: they are repeated often and should feel instant.
 window.addEventListener('keydown', (e) => {
   // Leave browser and system shortcuts (Cmd+R, Ctrl+S) and text fields alone.
   if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
@@ -1798,18 +2162,27 @@ window.addEventListener('keydown', (e) => {
   // Caps Lock or Shift should not break the letter shortcuts.
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   const r = stageRect();
-  if (e.key === 'Escape' && !$('gallery').hidden) { hideGallery(); return; }
-  if (tourStep >= 0 && !state.pending) {
-    if (e.key === 'ArrowRight') { tourStep === steps.length - 1 ? closeTour() : tourGo(tourStep + 1); return; }
-    if (e.key === 'ArrowLeft') { tourGo(tourStep - 1); return; }
-    if (e.key === 'Escape') { closeTour(); return; }
+  if (!$('gallery').hidden) {
+    if (e.key === 'Escape') hideGallery();
+    return;
   }
-  if (e.key === 'Escape' && state.pending) {
-    state.pending = null;
-    setHint(null);
-    renderLists();
-    draw();
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selected && !(e.target instanceof HTMLButtonElement)) {
+  const quiet = { animate: false };
+  if (tourStep >= 0 && !state.pending && ui.view === 'home') {
+    if (e.key === 'ArrowRight') { tourNext(false); return; }
+    if (e.key === 'ArrowLeft') { tourGo(tourStep - 1, false); return; }
+  }
+  if (e.key === 'Escape') {
+    if (state.pending) {
+      state.pending = null;
+      setHint(null);
+      renderLists();
+      draw();
+    } else if (ui.view !== 'home') {
+      goHome(quiet);
+    } else if (tourStep >= 0) {
+      closeTour(false);
+    }
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && state.selected && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault();
     removeSelected();
   } else if (e.key === '+' || e.key === '=') {
@@ -1819,16 +2192,20 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === '0') {
     fit();
   } else if (key === 's') {
-    setMode('shadow');
-  } else if (key === 'l' || key === 'p') {
-    setMode('lines');
-  } else if (key === 'g') {
-    setMode('grain');
+    openMark('shadow', quiet);
+  } else if (key === 'l') {
+    openMark('lines', quiet);
   } else if (key === 'r') {
-    setMode('reflect');
+    openMark('reflect', quiet);
+  } else if (key === 'p') {
+    openDetail('perspective', quiet);
+  } else if (key === 'g') {
+    openDetail('grain', quiet);
+  } else if (key === 'f') {
+    openDetail('file', quiet);
   } else if (key === 'e') {
     setSnap(!state.snap);
-  } else if (key === 'a' && state.mode === 'shadow') {
+  } else if (key === 'a' && ui.mark && state.mode === 'shadow') {
     setShadowKind(state.shadowKind === 'cast' ? 'attached' : 'cast');
   }
 });
@@ -1868,33 +2245,68 @@ let stepsMeta = { label: 'Walkthrough', credit: null };
 let tourStep = -1;
 let pendingTour = false;
 
-function zoomToBox(box) {
-  if (!box) { fit(); return; }
-  const r = stageRect();
-  const pad = 32;
-  const [x0, y0, x1, y1] = box;
-  const s = Math.min(4, (r.width - pad * 2) / (x1 - x0), (r.height - pad * 2) / (y1 - y0));
-  state.view.scale = s;
-  state.view.tx = r.width / 2 - ((x0 + x1) / 2) * s;
+function zoomToBox(box, animate = true) {
+  if (!box) { fitView(animate); return; }
+  const vr = visibleRect();
+  const pad = vr.w < 600 ? 20 : 40;
+  const [x0, y0, x1, y1] = padBox(box);
+  const fitS = fitTarget().scale;
+  // Never zoom out past the fit, and never so far in that the area loses its context.
+  const s = Math.max(fitS, Math.min(4, fitS * 2.4, (vr.w - pad * 2) / (x1 - x0), (vr.h - pad * 2) / (y1 - y0)));
   autoFit = false;
-  state.view.ty = r.height / 2 - ((y0 + y1) / 2) * s;
+  animateViewTo({
+    scale: s,
+    tx: vr.x + vr.w / 2 - ((x0 + x1) / 2) * s,
+    ty: vr.y + vr.h / 2 - ((y0 + y1) / 2) * s,
+  }, animate);
+}
+
+let tourApplied = false; // whether the current step is shown on the photo
+
+function checkForMode(mode) {
+  if (mode === 'lines') return state.groups.some((g) => g.segments.length) ? 'lines' : 'perspective';
+  return MODE_CHECK[mode] || null;
+}
+
+/** Show a walkthrough step (or a case's notes) on the photo. */
+function tourGo(i, animate = true) {
+  tourStep = Math.max(0, Math.min(steps.length - 1, i));
+  tourApplied = true;
+  const st = steps[tourStep];
+  if (ui.view !== 'home') showView('home', { animate: false });
+  setMarking(false);
+  ui.check = null;
+  if (st.sel?.kind === 'line') state.activeGroup = st.sel.g;
+  state.mode = st.mode;
+  state.selected = st.sel;
+  ui.focus = { check: checkForMode(st.mode), box: st.box || null, tour: true };
+  renderTour();
+  if (st.box) zoomToBox(st.box, animate);
+  else fitView(animate);
   draw();
 }
 
-function tourGo(i) {
-  tourStep = Math.max(0, Math.min(steps.length - 1, i));
-  const st = steps[tourStep];
-  if (st.sel?.kind === 'line') state.activeGroup = st.sel.g;
-  setMode(st.mode);
-  state.selected = st.sel;
-  markLists();
-  zoomToBox(st.box);
+/** Back to the calm photo, keeping the notes open. */
+function tourHide(animate = true) {
+  tourApplied = false;
+  if (ui.focus?.tour) ui.focus = null;
+  state.selected = null;
   renderTour();
+  fitView(animate);
+  draw();
 }
 
-function closeTour() {
+function closeTour(animate = true) {
+  const was = tourStep >= 0;
   tourStep = -1;
+  if (ui.focus?.tour) {
+    ui.focus = null;
+    state.selected = null;
+    if (was) fitView(animate);
+  }
+  tourApplied = false;
   renderTour();
+  draw();
 }
 
 function renderTour() {
@@ -1904,8 +2316,8 @@ function renderTour() {
   const st = steps[tourStep];
   const multi = steps.length > 1;
   $('tourLabel').textContent = stepsMeta.label;
-  $('tourCount').textContent = multi ? `${tourStep + 1} / ${steps.length}` : '';
-  $('tourBack').parentElement.hidden = !multi;
+  $('tourCount').textContent = multi ? `${tourStep + 1} of ${steps.length}` : '';
+  $('tourBack').hidden = !multi;
   const credit = $('tourCredit');
   credit.hidden = !stepsMeta.credit;
   credit.textContent = '';
@@ -1925,7 +2337,16 @@ function renderTour() {
   body.textContent = '';
   appendWithIds(body, st.text);
   $('tourBack').disabled = tourStep === 0;
-  $('tourNext').textContent = tourStep === steps.length - 1 ? 'Done' : 'Next';
+  const next = $('tourNext');
+  if (!multi) next.textContent = tourApplied ? 'Show whole photo' : 'Show on photo';
+  else if (!tourApplied && tourStep === 0) next.textContent = 'Start';
+  else next.textContent = tourStep === steps.length - 1 ? 'Done' : 'Next';
+}
+
+function tourNext(animate) {
+  if (steps.length === 1) { tourApplied ? tourHide(animate) : tourGo(0, animate); return; }
+  if (tourStep === steps.length - 1 && tourApplied) { closeTour(animate); return; }
+  tourGo(tourApplied ? tourStep + 1 : tourStep === 0 ? 1 : tourStep, animate);
 }
 
 // ---------- export ----------
@@ -2045,6 +2466,7 @@ function resetAi(img) {
   ai.score = null;
   ai.error = '';
   ai.stage = '';
+  ai.timing = '';
   renderAiCard();
   modelCached().then((c) => {
     ai.cached = c;
@@ -2078,6 +2500,7 @@ function aiProgress(p) {
   const t = ai.stage.charAt(0).toUpperCase() + ai.stage.slice(1);
   $('aiProgText').textContent = t;
   for (const el of document.querySelectorAll('.ai-find-prog')) el.textContent = ai.stage;
+  for (const el of document.querySelectorAll('[data-ai-summary]')) el.textContent = `Checking… ${ai.stage}`;
 }
 
 const fmtScore = (s) => (s < 0.01 ? 'below 0.01' : s.toFixed(2));
@@ -2087,26 +2510,29 @@ function aiItem() {
   if (!state.img || ai.img !== state.img) return null;
   const tested = `In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`;
   if (ai.status === 'running') {
-    return { status: 'info', text: 'AI generation: checking with a trained model: ', progress: ai.stage || 'starting…' };
+    return { check: 'ai', key: 'running', status: 'info', text: 'AI generation: checking with a trained model: ', progress: ai.stage || 'starting…' };
   }
   if (ai.status === 'done') {
     const s = fmtScore(ai.score);
     if (ai.score >= AI_THRESHOLD) {
       return {
+        check: 'ai', key: 'hit',
         status: 'lead',
         text: `Lead: AI generation. A trained model (Community Forensics) scores this image ${s}, at or above its threshold of ${AI_THRESHOLD}, so it takes the image for generated. ${tested} It has scored a heavily processed press photo above the threshold, so this is a signal, not proof.`,
       };
     }
     return {
+      check: 'ai', key: 'clean',
       status: 'info',
       text: `AI generation: no signs found by the trained model (score ${s}, threshold ${AI_THRESHOLD}). This does not mean the image is genuine: it missed ${ACC.aiTotal - ACC.aiCaught} of ${ACC.aiTotal} AI images in our test, including ${ACC.gptTotal - ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`,
     };
   }
   if (ai.status === 'error') {
-    return { status: 'info', text: `AI generation: the check could not run. ${ai.error}`.trim(), action: { label: 'Try again', run: runAi } };
+    return { check: 'ai', key: 'error', status: 'info', text: `AI generation: the check could not run. ${ai.error}`.trim(), action: { label: 'Try again', run: runAi } };
   }
-  if (ai.cached) return { status: 'info', text: 'AI generation: waiting for the automatic checks to finish.' };
+  if (ai.cached) return { check: 'ai', key: 'wait', status: 'info', text: 'AI generation: waiting for the automatic checks to finish.' };
   return {
+    check: 'ai', key: 'off',
     status: 'info',
     text: `AI generation: not checked. A trained model (Community Forensics) can look for traces of image generators, on this device. ${tested}`,
     action: { label: 'Check now, about 100 MB once', run: runAi },
@@ -2116,7 +2542,8 @@ function aiItem() {
 function renderAiCard() {
   const el = $('aiResult');
   $('aiRun').disabled = !state.img || ai.running;
-  $('aiRun').textContent = ai.cached ? 'Run again' : 'Check now (about 100 MB, once)';
+  $('aiRun').textContent = ai.status === 'error' ? 'Try again' : ai.cached ? 'Run again' : 'Check now';
+  $('aiCost').hidden = ai.cached || ai.status === 'done';
   $('aiRun').hidden = ai.status === 'done';
   if (ai.status !== 'running') $('aiProg').hidden = true;
   if (ai.status === 'error') {
@@ -2139,12 +2566,12 @@ function renderAiCard() {
     res.className = 'ai-res hit';
     b.textContent = 'Signs of AI generation';
     res.append(b, ' (score ', sc, ')');
-    sub.textContent = `In our test this flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos and caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images. A signal, not proof.`;
+    sub.textContent = `In our test this flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos and caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images. A signal, not proof.${ai.timing ? ` ${ai.timing}` : ''}`;
   } else {
     res.className = 'ai-res';
     b.textContent = 'No signs detected';
     res.append(b, ' (score ', sc, ').');
-    sub.textContent = `This does not mean the image is genuine: the model missed ${ACC.aiTotal - ACC.aiCaught} of ${ACC.aiTotal} AI images in our test, including ${ACC.gptTotal - ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`;
+    sub.textContent = `This does not mean the image is genuine: the model missed ${ACC.aiTotal - ACC.aiCaught} of ${ACC.aiTotal} AI images in our test, including ${ACC.gptTotal - ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.${ai.timing ? ` ${ai.timing}` : ''}`;
   }
   el.replaceChildren(res, sub);
 }
@@ -2170,9 +2597,9 @@ async function runAi() {
     ai.status = 'done';
     ai.score = r.score;
     const secs = (ms) => (ms / 1000).toFixed(1);
-    setHint(r.timings.load > 50
-      ? `AI generation: model ready in ${secs(r.timings.load)} s, image scored in ${secs(r.timings.infer)} s.`
-      : `AI generation: image scored in ${secs(r.timings.infer)} s.`);
+    ai.timing = r.timings.load > 50
+      ? `Model ready in ${secs(r.timings.load)} s, image scored in ${secs(r.timings.infer)} s.`
+      : `Image scored in ${secs(r.timings.infer)} s.`;
   } catch (err) {
     if (state.img !== img) return;
     ai.status = 'error';
@@ -2246,6 +2673,14 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
     state.selected = null;
     $('empty').hidden = true;
     stage.classList.add('has-img');
+    document.body.classList.remove('no-img');
+    stopViewAnim();
+    ui.focus = null;
+    ui.check = null;
+    setMarking(false);
+    if (ui.view !== 'home') showView('home', { animate: false });
+    layout();
+    sheet?.to('peek', { animate: false });
     document.title = `${name} – Photo Physics`;
     state.name = name;
     $('fname').textContent = name;
@@ -2257,7 +2692,13 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
     state.imgRun = fileRun;
     checkThumb(fileRun);
     if (hint) setHint(hint);
-    if (pendingTour) { pendingTour = false; tourGo(0); }
+    if (pendingTour) {
+      // Notes are offered, not forced: the photo stays calm until asked.
+      pendingTour = false;
+      tourStep = 0;
+      tourApplied = false;
+      renderTour();
+    }
   };
   img.onerror = () => setHint('That file could not be opened as an image.');
   img.src = url;
@@ -2277,9 +2718,9 @@ function loadFile(file) {
 $('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
 $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnalysisFile(e.target.files[0]); e.target.value = ''; });
 $('expPng').addEventListener('click', exportReport);
-$('tourNext').addEventListener('click', () => (tourStep === steps.length - 1 ? closeTour() : tourGo(tourStep + 1)));
-$('tourBack').addEventListener('click', () => tourGo(tourStep - 1));
-$('tourClose').addEventListener('click', closeTour);
+$('tourNext').addEventListener('click', (e) => tourNext(e.detail !== 0));
+$('tourBack').addEventListener('click', (e) => tourGo(tourStep - 1, e.detail !== 0));
+$('tourClose').addEventListener('click', (e) => closeTour(e.detail !== 0));
 for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', demo);
 $('expJson').addEventListener('click', exportAnalysis);
 
@@ -2290,12 +2731,12 @@ function demo() {
   steps = TOUR;
   stepsMeta = { label: 'Walkthrough', credit: null };
   pendingTour = true;
-  loadImage(d.url, d.name, d, fetch(d.url).then((r) => r.arrayBuffer()), 'Sample case: three things in this scene were faked.');
+  loadImage(d.url, d.name, d, fetch(d.url).then((r) => r.arrayBuffer()));
 }
 
 // ---------- example gallery ----------
 
-const VERDICT_WORD = { ok: 'Consistent', bad: 'Inconsistent', auto: 'Automatic checks only' };
+const VERDICT_WORD = { ok: 'Consistent', bad: "Doesn't add up", auto: 'Automatic checks' };
 let galleryBuilt = false;
 
 function buildGallery() {
@@ -2331,26 +2772,42 @@ function buildGallery() {
   }
 }
 
-function showGallery() {
+// The examples open as a full-screen page over everything, rising from the bottom.
+let galleryReturn = null;
+function showGallery(e) {
   buildGallery();
-  $('gallery').hidden = false;
-  $('empty').hidden = true;
-  $('galClose').hidden = !state.img;
-  stage.classList.add('browsing');
-  setHint('Choose an example to open it with its analysis.');
+  const g = $('gallery');
+  if (!g.hidden) return;
+  galleryReturn = document.activeElement;
+  g.hidden = false;
+  g.scrollTop = 0;
+  document.body.classList.add('browsing');
+  if (e?.detail !== 0 && !reducedMotion.matches && e) {
+    g.animate(
+      [{ transform: 'translateY(32px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+      { duration: 280, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
+    );
+  }
   // Move focus into the gallery so Tab continues from the first card.
   $('galGrid').querySelector('button')?.focus({ preventScroll: true });
 }
 
-function hideGallery() {
-  if ($('gallery').hidden) return;
-  const hadFocus = $('gallery').contains(document.activeElement);
-  $('gallery').hidden = true;
-  if (hadFocus) $('demo').focus();
-  stage.classList.remove('browsing');
-  resize();
-  if (!state.img) $('empty').hidden = false;
-  setHint(state.img ? defaultHint() : 'Open an image to begin.');
+function hideGallery(e) {
+  const g = $('gallery');
+  if (g.hidden) return;
+  const hadFocus = g.contains(document.activeElement);
+  const done = () => {
+    g.hidden = true;
+    document.body.classList.remove('browsing');
+    if (hadFocus) (galleryReturn?.isConnected ? galleryReturn : $('demo')).focus({ preventScroll: true });
+  };
+  // Leave the way it came, a little faster than it arrived.
+  if (e?.detail > 0 && !reducedMotion.matches) {
+    g.animate(
+      [{ transform: 'none', opacity: 1 }, { transform: 'translateY(32px)', opacity: 0 }],
+      { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
+    ).finished.then(done, done);
+  } else done();
 }
 
 async function openCase(c) {
@@ -2371,12 +2828,15 @@ async function openCase(c) {
   steps = [{ mode: c.note.mode, box: c.note.box || null, sel: c.note.sel || null, title: c.note.title, text: c.note.text }];
   stepsMeta = { label: 'Case notes', credit: c.credit };
   pendingTour = true;
-  loadImage(url, c.title, preset, fetch(url).then((r) => r.arrayBuffer()), `Example: ${c.title}.`);
+  loadImage(url, c.title, preset, fetch(url).then((r) => r.arrayBuffer()));
 }
 
-$('demo').addEventListener('click', () => ($('gallery').hidden ? showGallery() : hideGallery()));
+$('demo').addEventListener('click', (e) => ($('gallery').hidden ? showGallery(e) : hideGallery(e)));
 $('demo2').addEventListener('click', showGallery);
 $('galClose').addEventListener('click', hideGallery);
+$('markBtn').addEventListener('click', (e) => openMark(state.mode === 'grain' ? 'shadow' : state.mode, { animate: e.detail !== 0 }));
+$('navBack').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
+$('navDone').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
 
 $('clear').addEventListener('click', () => {
   state.constraints = [];
@@ -2385,7 +2845,7 @@ $('clear').addEventListener('click', () => {
   if (state.mode === 'lines') addGroup();
   state.pending = null;
   state.selected = null;
-  setHint(state.img ? defaultHint() : null);
+  setHint(null);
   analyze();
 });
 
@@ -2428,7 +2888,44 @@ window.addEventListener('paste', (e) => {
   if (item) loadFile(item.getAsFile());
 });
 
-new ResizeObserver(() => resize()).observe(stage);
+// ---------- layout: sidebar on wide screens, bottom sheet on phones ----------
+
+const phone = window.matchMedia('(max-width: 759px)');
+sheet = createSheet($('panel'), {
+  grip: $('gripWrap'),
+  header: $('panelNav'),
+  scroller: $('panelScroll'),
+  // The peek shows the top of the current page: the answer, or the finding's title.
+  peek: () => {
+    const view = $(VIEWS[ui.view]);
+    const anchor = ui.view === 'home' ? $('summary') : ui.view === 'detail' ? $('dSummary') : $('tools');
+    // Both rectangles move with the sheet, so their difference is the layout offset.
+    const bottom = anchor.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top;
+    return Math.max(112, Math.min(window.innerHeight * 0.46, (view.hidden ? 160 : bottom) + 14 + safeBottom()));
+  },
+  // As the sheet heads for a detent, the photo moves into the space it leaves.
+  onTarget: (d) => {
+    if (d === 'full' || !state.img) return;
+    if (autoFit) fitView(true);
+    else if (ui.focus?.box) zoomToBox(ui.focus.box, true);
+  },
+});
+
+const safeProbe = Object.assign(document.createElement('div'), { className: 'safe-probe' });
+document.body.append(safeProbe);
+const safeBottom = () => safeProbe.offsetHeight;
+
+function layout() {
+  const on = phone.matches && !!state.img;
+  if (on !== sheet.enabled) sheet.enable(on);
+  document.body.classList.toggle('sheet-on', on);
+}
+phone.addEventListener('change', () => { layout(); if (state.img) fit(); });
+
+$('aiIntro').textContent = `A trained model (Community Forensics, CVPR 2025) looks for traces of image generators. It downloads about 100 MB once, then runs on this device, on every image you open. In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files. Below its threshold it says nothing about authenticity.`;
+
+new ResizeObserver(() => { resize(); sheet.refresh(); }).observe(stage);
+layout();
 resize();
 renderVerdict();
 
