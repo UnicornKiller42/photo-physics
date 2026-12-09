@@ -87,7 +87,7 @@ const state = {
 };
 
 // AI signal state (see the AI signal section below).
-const ai = { running: false, img: null, status: 'idle', score: null, error: '', cached: false, stage: '' };
+const ai = { running: false, img: null, status: 'idle', score: null, error: '', cached: false, stage: '', note: '' };
 // Checked once, before anything downloads: old browsers (iOS before 16.4)
 // get a plain "can't run here" instead of a 100 MB download that then fails.
 const aiOk = aiSupport().ok;
@@ -572,6 +572,8 @@ function cardsModel() {
       failed: !!a?.failed || (id === 'perspective' && !!a?.linesFailed) || (id === 'grain' && !!a?.grainFailed),
       count: state.constraints.length,
       stage: ai.stage,
+      aiError: ai.error,
+      aiNote: ai.note,
       reading: id === 'file' && !state.file,
     });
     // Zoom to the strongest finding that has an area.
@@ -2712,6 +2714,7 @@ function resetAi(img) {
   ai.error = '';
   ai.stage = '';
   ai.timing = '';
+  ai.note = '';
   renderAiCard();
   modelCached().then((c) => {
     ai.cached = c;
@@ -2834,12 +2837,12 @@ function renderAiCard() {
     res.className = 'ai-res hit';
     b.textContent = 'Signs of AI generation';
     res.append(b, ' (score ', sc, ')');
-    sub.textContent = `In our test this flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos and caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images. A signal, not proof.${ai.timing ? ` ${ai.timing}` : ''}`;
+    sub.textContent = `In our test this flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos and caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images. A signal, not proof.${ai.timing ? ` ${ai.timing}` : ''}${ai.note ? ` ${ai.note}` : ''}`;
   } else {
     res.className = 'ai-res';
     b.textContent = 'No signs detected';
     res.append(b, ' (score ', sc, ').');
-    sub.textContent = `This does not mean the image is genuine: the model missed ${ACC.aiTotal - ACC.aiCaught} of ${ACC.aiTotal} AI images in our test, including ${ACC.gptTotal - ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.${ai.timing ? ` ${ai.timing}` : ''}`;
+    sub.textContent = `This does not mean the image is genuine: the model missed ${ACC.aiTotal - ACC.aiCaught} of ${ACC.aiTotal} AI images in our test, including ${ACC.gptTotal - ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.${ai.timing ? ` ${ai.timing}` : ''}${ai.note ? ` ${ai.note}` : ''}`;
   }
   el.replaceChildren(res, sub);
 }
@@ -2874,6 +2877,7 @@ async function runAi() {
     ai.timing = r.timings.load > 50
       ? `Model ready in ${secs(r.timings.load)} s, image scored in ${secs(r.timings.infer)} s.`
       : `Image scored in ${secs(r.timings.infer)} s.`;
+    ai.note = r.note || '';
   } catch (err) {
     if (state.img !== img) return;
     ai.status = 'error';
