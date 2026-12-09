@@ -1,0 +1,51 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+
+const root = new URL('../', import.meta.url);
+const read = (p) => readFileSync(new URL(p, root), 'utf8');
+
+// The precache list in sw.js: one quoted path per line between SHELL = [ and ];
+function shellList() {
+  const block = read('sw.js').match(/const SHELL = \[([\s\S]*?)\];/);
+  assert.ok(block, 'sw.js has a SHELL list');
+  return [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+}
+
+test('every precached file exists', () => {
+  const shell = shellList();
+  assert.ok(shell.length > 10);
+  for (const p of shell) assert.ok(existsSync(new URL(p, root)), `sw.js precaches ${p}, which does not exist`);
+  assert.equal(new Set(shell).size, shell.length, 'no duplicates');
+});
+
+test('the precache covers every module and thumbnail, and never the model', () => {
+  const shell = new Set(shellList());
+  for (const f of readdirSync(new URL('src/', root)).filter((f) => f.endsWith('.js'))) {
+    assert.ok(shell.has(`src/${f}`), `src/${f} is missing from the precache list in sw.js`);
+  }
+  for (const f of readdirSync(new URL('examples/thumbs/', root)).filter((f) => f.endsWith('.jpg'))) {
+    assert.ok(shell.has(`examples/thumbs/${f}`), `examples/thumbs/${f} is missing from the precache list in sw.js`);
+  }
+  for (const p of shell) assert.ok(!/^(models|vendor)\//.test(p), `${p} must be cached on first use, not precached`);
+});
+
+test('manifest parses and its icons exist', () => {
+  const m = JSON.parse(read('manifest.webmanifest'));
+  assert.equal(m.display, 'standalone');
+  assert.equal(m.start_url, './');
+  assert.equal(m.scope, './');
+  assert.ok(m.icons.some((i) => i.purpose === 'maskable'));
+  for (const i of m.icons) assert.ok(existsSync(new URL(i.src, root)), `manifest icon ${i.src} does not exist`);
+});
+
+test('index.html links the manifest, icon, styles and script the app needs offline', () => {
+  const html = read('index.html');
+  const shell = new Set(shellList());
+  for (const [, ref] of html.matchAll(/(?:href|src)="(?!data:|https?:|#|\.\/)([^"]+)"/g)) {
+    assert.ok(shell.has(ref), `index.html uses ${ref}, which sw.js does not precache`);
+  }
+  assert.match(html, /rel="manifest"/);
+  assert.match(html, /rel="apple-touch-icon"/);
+  assert.match(html, /src="src\/pwa\.js"/);
+});

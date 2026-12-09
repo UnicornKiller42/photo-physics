@@ -1,0 +1,54 @@
+// Installs the service worker (../sw.js) so the app opens offline, and shows
+// a small "Updated, reload" pill when a newer version is ready. Without a tap,
+// the new version takes over the next time the app is opened.
+
+const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+
+if (sw && window.isSecureContext) {
+  if (document.readyState === 'complete') register();
+  else window.addEventListener('load', register, { once: true });
+}
+
+async function register() {
+  let reg;
+  try {
+    reg = await sw.register(new URL('../sw.js', import.meta.url));
+  } catch {
+    return; // offline use is a bonus; the app works without it
+  }
+
+  // Only an update (a page already controlled) gets the pill, not the first install.
+  if (reg.waiting && sw.controller) offer(reg.waiting);
+  reg.addEventListener('updatefound', () => {
+    const next = reg.installing;
+    next?.addEventListener('statechange', () => {
+      if (next.state === 'installed' && sw.controller) offer(next);
+    });
+  });
+
+  // An installed app on a phone can stay open for days: look again on return.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') reg.update().catch(() => {});
+  });
+}
+
+let reloading = false;
+sw?.addEventListener('controllerchange', () => {
+  if (reloading) location.reload();
+});
+
+let pill = null;
+function offer(worker) {
+  if (pill) return;
+  pill = document.createElement('button');
+  pill.type = 'button';
+  pill.className = 'hint-pill pwa-pill';
+  pill.setAttribute('aria-label', 'Updated. Reload to use the new version.');
+  pill.innerHTML = 'Updated, <span>reload</span>';
+  pill.addEventListener('click', () => {
+    reloading = true;
+    pill.disabled = true;
+    worker.postMessage({ type: 'skip-waiting' });
+  });
+  document.body.append(pill);
+}

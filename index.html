@@ -9,7 +9,14 @@
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f6f8">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#161618">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231c1c1e'/%3E%3Cpath d='M5 12.5h22M7 26l9-13.5L25 26' stroke='%23fff' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Photo Physics">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="pwa.css">
 </head>
 <body class="no-img">
   <header class="topbar" id="topbar">
@@ -290,5 +297,6 @@
   </dialog>
 
   <script type="module" src="src/app.js"></script>
+  <script type="module" src="src/pwa.js"></script>
 </body>
 </html>

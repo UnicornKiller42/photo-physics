@@ -25,6 +25,8 @@ Open a photo: drop it on the page, paste it, or use **Open**. The automatic chec
 
 On a phone the findings sit in a sheet under the photo. Drag it, or tap its handle, between three heights: just the answer, half the screen, or the whole screen.
 
+To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge; it then opens like an app and works offline (the AI check needs one download first).
+
 **Perspective (automatic)**
 
 Straight edges are detected (a simplified version of the LSD line segment detector) and grouped by vanishing point with RANSAC. Edges that are level in the real world, in any direction, have vanishing points on one horizon, so a group far off the horizon that the others share is reported as a **lead**.
