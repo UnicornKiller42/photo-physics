@@ -117,6 +117,8 @@
         <h2 class="label" id="h-groups">Detected lines <button class="link label-link" id="redetect" type="button">Detect again</button></h2>
         <p class="note" id="autoNote"></p>
         <ul class="rows" id="autoGroups"></ul>
+        <h3 class="sublabel">Lens distortion</h3>
+        <dl class="stats" id="lensStats"></dl>
         <h3 class="sublabel">Your own groups</h3>
         <ul class="rows" id="groups"></ul>
         <button class="btn small" id="newGroup" type="button">New group</button>
@@ -157,7 +159,7 @@
           <li>Click both ends of each edge. Edges running the same way share a <strong>group</strong>; three or more per group.</li>
           <li>Mark groups that lie <strong>flat on the ground</strong>. Their vanishing points must share one horizon.</li>
         </ol>
-        <p class="note">Long, sharp edges near the centre work best. Wide-angle lenses bend lines near the edges.</p>
+        <p class="note">Long, sharp edges near the centre work best. Wide-angle lenses bend lines near the edges: the automatic groups are corrected when long edges show a clear, consistent bend, but lines you draw are not.</p>
       </section>
 
       <section class="sect" id="grainHelp" hidden aria-labelledby="h-gr">

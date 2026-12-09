@@ -576,6 +576,7 @@ body.analysing::after {
   color: var(--text-3);
 }
 #autoGroups:empty { display: none; }
+#lensStats:empty { display: none; }
 
 .stats {
   display: grid;

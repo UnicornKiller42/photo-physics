@@ -24,6 +24,12 @@ Straight edges are detected (a simplified version of the LSD line segment detect
 
 The tool cannot know which edges are level: roofs, ramps, awnings and leaning objects honestly point off the horizon. So it only tests when the photo has upright structure (a vertical group) and the other groups pin the horizon down well, and it only speaks up for misses of more than 6°, well beyond its own measured uncertainty. Tick **On ground** for detected groups you know lie level to turn the lead into a strict test.
 
+**Lens distortion (automatic)**
+
+Wide-angle lenses bend straight lines, which moves vanishing points and can raise false perspective leads. Before grouping, detected edges that continue one another are linked into long chains, located to a fraction of a pixel, and a one-parameter lens model (the division model, k1, centred on the image) is fitted to make them straightest. When at least six long edges agree on a clear bend (|k1| ≥ 0.03 and more than three times its bootstrap uncertainty), the edges are straightened before grouping and a note says the perspective leads are less exact. Distortion is reported as a note, never a lead: it says nothing about editing. Lines you draw yourself are not corrected.
+
+We tested it on a street photo (Rue Monge, Beaune) warped with known barrel and pincushion distortion: k1 −0.25, −0.10, −0.05 and +0.10 were measured as −0.249, −0.105, −0.051 and +0.116. At −0.25 the uncorrected check raised a false area lead that the correction removes. The untouched photo measured k1 +0.001 ± 0.008 (straight). None of the other genuine photos we tried (bollards, a bench, Tsov Er lake, four aircraft photos) showed a bend; most have too few long straight edges to measure at all, and then nothing is corrected.
+
 **Grain (automatic)**
 
 Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. The **Grain** view (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated.
@@ -60,7 +66,7 @@ The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens w
 
 ## Worked examples
 
-[Examples](https://unicornkiller42.github.io/photo-physics/?examples) opens a gallery of real photographs and two generated images, each with a saved analysis and short notes. The generated ones show what the automatic checks find on them, and what they miss:
+[Examples](https://unicornkiller42.github.io/photo-physics/?examples) opens a gallery of real photographs, two doctored copies and two generated images, each with a saved analysis and short notes. The generated ones show what the automatic checks find on them, and what they miss:
 
 | Example | Check | Result | What it shows |
 | --- | --- | --- | --- |
@@ -68,6 +74,7 @@ The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens w
 | Stone bollards, doctored | Shadows | Inconsistent | A bollard was copied, mirrored and pasted for the demo. Its shadow falls the wrong way. |
 | Stone bollards, wrong pairing | Shadows | Inconsistent | The untouched photo, with one shadow corner paired to the wrong corner of the cap. One bad pairing is enough to flag a genuine image. |
 | Rue Monge, Beaune | Lines | Consistent | Gutter edges and shopfronts along the street, and paving joints across it. |
+| Rue Monge, with a crate | Lines | Inconsistent | A computer-drawn wooden crate was pasted onto the paving for the demo. Its edges along the street meet far above the horizon that the street's lines and the crate's other edges share, so its group is named as the odd one out. The automatic checks miss it: only one of the crate's edge directions is off the horizon, and the local check needs two. |
 | Tsov Er lake, Armenia | Reflections | Consistent | Stumps and trees reflected in still water. |
 | Generated tailor's shop (FLUX) | Automatic | No manual marks | Grain is very clean, a hint but no proof, and perspective gives no lead. The checks miss what the eye sees: scissors with blades at both ends, unreadable signs. |
 | Generated lakeside city (Gemini) | Automatic | No manual marks | Grain looks ordinary and no horizon can be fixed; one thin strip of sky has far less grain than the rest. Kept at full size, because saving it smaller or at lower JPEG quality makes the sky read as very clean. |
@@ -121,7 +128,7 @@ In a flat mirror, each point and its reflection are joined by a line perpendicul
 - **Soft or overcast light:** shadows have no clear tip. Use wide angles or skip them.
 - **Wrong matches:** pairing a shadow point with the wrong object point will make a real photo look fake. Pick corners and tips you can identify with certainty.
 - **Uneven surfaces:** shadows falling across steps, walls or curbs bend.
-- **Strong lens distortion:** wide-angle and fisheye images bend straight lines, which upsets the perspective check. Prefer edges near the centre.
+- **Strong lens distortion:** wide-angle and fisheye images bend straight lines, which upsets the perspective check. The automatic check corrects a clear, simple bend when there are enough long edges; fisheye images, wavy (moustache) distortion, crops off-centre and lines you draw yourself are not corrected. Prefer edges near the centre.
 - **Things that are not really parallel or flat:** old buildings, sagging roofs and sloping streets break the rules honestly.
 - **The angles are approximate.** The horizon test assumes the image centre is the optical centre, which is untrue for cropped photos; give it some slack.
 
@@ -141,8 +148,7 @@ npm test
 
 ## Roadmap
 
-- More real examples, including a perspective forgery and an AI-generated image.
-- A lens-distortion correction for wide-angle photos.
+- More real examples.
 
 ## References
 
@@ -151,8 +157,9 @@ npm test
 - J. F. O'Brien, H. Farid. [Exposing Photo Manipulation with Inconsistent Reflections](https://farid.berkeley.edu/downloads/publications/tog12/tog12.pdf). ACM Transactions on Graphics 31(1), 2012.
 - H. Farid. [Perspective (In)consistency of Paint by Text](https://arxiv.org/abs/2206.14617). 2022.
 - R. Grompone von Gioi, J. Jakubowicz, J.-M. Morel, G. Randall. [LSD: a Fast Line Segment Detector with a False Detection Control](https://doi.org/10.1109/TPAMI.2008.300). IEEE TPAMI 32(4), 2010.
+- A. W. Fitzgibbon. [Simultaneous linear estimation of multiple view geometry and lens distortion](https://doi.org/10.1109/CVPR.2001.990465). CVPR 2001.
 - J. Immerkær. [Fast Noise Variance Estimation](https://doi.org/10.1006/cviu.1996.0060). Computer Vision and Image Understanding 64(2), 1996.
 
 ## License
 
-Code: MIT. Example photos from Wikimedia Commons, CC0: bollards by Retired electrician, Rue Monge by Benoît Prieur, Tsov Er lake by Mar Mkrtchyan. The doctored bollard image is an edit of the first. Two generated images, public domain: a tailor's shop made with FLUX ([File:FLUX P2-2.png](https://commons.wikimedia.org/wiki/File:FLUX_P2-2.png)) and a lakeside city made with Gemini ([File:చెరువుకట్ట.png](https://commons.wikimedia.org/wiki/File:%E0%B0%9A%E0%B1%86%E0%B0%B0%E0%B1%81%E0%B0%B5%E0%B1%81%E0%B0%95%E0%B0%9F%E0%B1%8D%E0%B0%9F.png)).
+Code: MIT. Example photos from Wikimedia Commons, CC0: bollards by Retired electrician, Rue Monge by Benoît Prieur, Tsov Er lake by Mar Mkrtchyan. The doctored bollard image is an edit of the first; the crate image is an edit of the Rue Monge photo, with a crate drawn for the demo. Two generated images, public domain: a tailor's shop made with FLUX ([File:FLUX P2-2.png](https://commons.wikimedia.org/wiki/File:FLUX_P2-2.png)) and a lakeside city made with Gemini ([File:చెరువుకట్ట.png](https://commons.wikimedia.org/wiki/File:%E0%B0%9A%E0%B1%86%E0%B0%B0%E0%B1%81%E0%B0%B5%E0%B1%81%E0%B0%95%E0%B0%9F%E0%B1%8D%E0%B0%9F.png)).

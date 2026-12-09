@@ -5,6 +5,7 @@ import { serialize, parseAnalysis, renderReport, download, baseName, sha256 } fr
 import { toGray, snapToEdge } from './snap.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { runAuto } from './auto.js';
+import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
 import { runAiSignal, THRESHOLD as AI_THRESHOLD } from './detector.js';
 
@@ -202,6 +203,9 @@ function autoItems() {
     }
   }
 
+  const lens = lensItem(a);
+  if (lens) items.push(lens);
+
   (a.horizon?.regions || []).forEach((r, i) => {
     const off = Math.min(...r.errors).toFixed(0);
     items.push({
@@ -230,6 +234,59 @@ function autoItems() {
     });
   }
   return items;
+}
+
+// Lens distortion is a property of the camera, not a sign of editing, so it
+// is always a note: it says how far the perspective leads can be trusted.
+function lensItem(a) {
+  const L = a.lens;
+  if (!L || !a.groups.length) return null;
+  const k = L.k1 == null ? '' : `k1 ${fmtK(L.k1)} ± ${L.sigma.toFixed(3)}`;
+  if (L.corrected) {
+    const kind = L.k1 < 0 ? 'bow outwards (barrel distortion, typical of wide-angle lenses)' : 'bow inwards (pincushion distortion, typical of telephoto zooms)';
+    const bow = Math.abs(L.bow * 100);
+    return {
+      status: 'info',
+      text: `Lens: ${L.lines} long straight edges ${kind}; ${k}. An edge across the top of the frame bends by about ${bow < 1 ? bow.toFixed(1) : Math.round(bow)}% of the image height. The automatic perspective check straightens the edges before grouping them, using a simple one-parameter lens model centred on the image, so its leads are less exact than in an undistorted photo. Your own lines are not corrected: prefer edges near the centre.`,
+    };
+  }
+  if (L.measured) {
+    return { status: 'info', text: `Lens: ${L.lines} long edges are straight within measurement (${k}). No lens distortion large enough to affect the perspective check.` };
+  }
+  // Not measurable: only worth saying when perspective raised a lead.
+  const leads = (a.horizon?.flagged?.length || 0) + (a.horizon?.regions?.length || 0);
+  if (!leads) return null;
+  return {
+    status: 'info',
+    text: L.reason === 'inconsistent'
+      ? 'Lens: the long edges disagree on how the lens bends them (some may be curved in the world), so distortion was not measured or corrected. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.'
+      : `Lens: too few long straight edges (${L.chains}) to measure lens distortion. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.`,
+  };
+}
+
+function fmtK(k) {
+  return (k < 0 ? '−' : '+') + Math.abs(k).toFixed(3);
+}
+
+function renderLensStats() {
+  const el = $('lensStats');
+  el.textContent = '';
+  const a = state.auto;
+  const L = a?.lens;
+  if (!L) { el.textContent = a?.running ? 'Measuring…' : ''; return; }
+  const rows = [
+    ['Long edges used', `${L.lines} of ${L.chains}`],
+    ['k1 (division model)', L.k1 == null ? '–' : `${fmtK(L.k1)} ± ${L.sigma.toFixed(3)}`],
+    ['Edge bow at top', L.measured ? `${(Math.abs(L.bow) * 100).toFixed(1)}% of height` : '–'],
+    ['Result', L.corrected ? (L.k1 < 0 ? 'barrel, corrected' : 'pincushion, corrected') : L.measured ? 'straight' : L.reason === 'inconsistent' ? 'edges disagree' : 'too few edges'],
+  ];
+  for (const [k, v] of rows) {
+    const dt = document.createElement('dt');
+    dt.textContent = k;
+    const dd = document.createElement('dd');
+    dd.textContent = v;
+    el.append(dt, dd);
+  }
 }
 
 function analyze() {
@@ -565,6 +622,7 @@ function renderGroupList() {
   const wrap = $('groups');
   $('groupCard').hidden = state.mode !== 'lines';
   renderAutoGroups();
+  renderLensStats();
   wrap.innerHTML = '';
   state.groups.forEach((g, gi) => {
     const li = document.createElement('li');
@@ -881,16 +939,19 @@ function drawAuto() {
   // Horizon from the detected level groups, unless the user's own groups draw one.
   const line = state.autoStrict?.line || a.horizon.line;
   if (line && !state.horizonResult?.drawLine) {
-    const seg = horizonSegment(line, state.w, state.h);
-    if (seg) {
-      const p = toScreen(seg[0]);
-      const q = toScreen(seg[1]);
+    // After a lens correction the horizon is straight in the corrected
+    // scene, so in the photo it is drawn as the curve it maps to.
+    const path = a.lens?.corrected ? horizonPath(line, a.lens.k1, state.w, state.h) : horizonSegment(line, state.w, state.h);
+    if (path) {
       ctx.setLineDash([10, 6]);
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = COLORS.horizon;
       ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(q.x, q.y);
+      path.forEach((pt, i) => {
+        const p = toScreen(pt);
+        if (i) ctx.lineTo(p.x, p.y);
+        else ctx.moveTo(p.x, p.y);
+      });
       ctx.stroke();
       ctx.setLineDash([]);
     }
