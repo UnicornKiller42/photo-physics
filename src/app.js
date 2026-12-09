@@ -1,7 +1,7 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { renderDemo } from './demo.js';
-import { serialize, parseAnalysis, renderReport, download, baseName, sha256 } from './report.js';
+import { serialize, parseAnalysis, renderReport, download, baseName, sha256, idRuns } from './report.js';
 import { toGray, snapToEdge } from './snap.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { runAuto } from './auto.js';
@@ -437,6 +437,7 @@ function renderVerdict() {
   const ul = document.createElement('ol');
   ul.className = 'findings';
   const rank = { bad: 0, lead: 1, ok: 2, info: 3 };
+  const ids = currentIds();
   for (const it of [...items].sort((a, b) => rank[a.status] - rank[b.status])) {
     const li = document.createElement('li');
     const g = document.createElement('span');
@@ -444,7 +445,7 @@ function renderVerdict() {
     g.textContent = { bad: '×', lead: '!', ok: '✓', info: '–' }[it.status];
     g.setAttribute('aria-label', { bad: 'Inconsistent', lead: 'Lead', ok: 'Consistent', info: 'Note' }[it.status]);
     const p = document.createElement('p');
-    appendWithIds(p, it.text);
+    appendWithIds(p, it.text, ids);
     li.append(g, p);
     ul.append(li);
   }
@@ -459,19 +460,33 @@ function renderVerdict() {
   el.append(foot);
 }
 
+/** Item IDs of the current analysis: shadows S1, reflections R1, lines A1,
+ * automatic groups D1 and perspective areas P1. Only these become chips. */
+function currentIds() {
+  const ids = new Set();
+  state.constraints.forEach((_, i) => ids.add(label(i)));
+  state.reflections.forEach((_, i) => ids.add(`R${i + 1}`));
+  for (const g of state.groups) {
+    ids.add(g.name);
+    g.segments.forEach((_, i) => ids.add(`${g.name}${i + 1}`));
+  }
+  const a = state.auto;
+  if (a && !a.running && !a.failed) {
+    for (const g of a.groups || []) ids.add(g.name);
+    (a.horizon?.regions || []).forEach((_, i) => ids.add(`P${i + 1}`));
+  }
+  return ids;
+}
+
 // Render text with item IDs (S3, A2, R4) as mono chips, without innerHTML.
-function appendWithIds(el, text) {
-  const re = /\b([SR]\d+|[A-Z]\d+)\b/g;
-  let last = 0;
-  for (const m of text.matchAll(re)) {
-    if (m.index > last) el.append(document.createTextNode(text.slice(last, m.index)));
+function appendWithIds(el, text, ids = currentIds()) {
+  for (const r of idRuns(text, ids)) {
+    if (!r.id) { el.append(document.createTextNode(r.text)); continue; }
     const s = document.createElement('span');
     s.className = 'id';
-    s.textContent = m[0];
+    s.textContent = r.text;
     el.append(s);
-    last = m.index + m[0].length;
   }
-  if (last < text.length) el.append(document.createTextNode(text.slice(last)));
 }
 
 // ---------- file check (metadata) ----------
@@ -1949,6 +1964,7 @@ async function exportReport() {
     h: state.h,
     hash,
     items,
+    ids: currentIds(),
     summary: summaryFor(items),
     date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
   });

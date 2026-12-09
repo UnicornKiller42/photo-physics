@@ -99,7 +99,7 @@ export function baseName(name) {
 /**
  * Lay out the report page.
  * @param {HTMLCanvasElement} figure the image with overlays already drawn
- * @param {{name,w,h,hash,items,summary,date}} meta
+ * @param {{name,w,h,hash,items,summary,date,ids}} meta  ids: item IDs to draw as chips
  * @returns {HTMLCanvasElement}
  */
 export function renderReport(figure, meta) {
@@ -107,9 +107,10 @@ export function renderReport(figure, meta) {
   const M = 64; // page margin
   const inner = W - M * 2;
   const measure = document.createElement('canvas').getContext('2d');
+  const ids = new Set(meta.ids || []);
 
   // Findings layout first, so the page height is known.
-  const findings = meta.items.map((it) => ({ ...it, lines: wrapRich(measure, it.text, inner - 40) }));
+  const findings = meta.items.map((it) => ({ ...it, lines: wrapRich(measure, it.text, inner - 40, ids) }));
   const findingsH = findings.reduce((s, f) => s + f.lines.length * 24 + 20, 0);
 
   const headerH = 150;
@@ -203,18 +204,32 @@ export function renderReport(figure, meta) {
 
 // ---------- text helpers ----------
 
-const ID_RE = /\b([SR]\d+|[A-Z]\d+)\b/g;
+const ID_RE = /\b[A-Z]\d+\b/g;
 
-/** Split text into runs of {text, id} and wrap them into lines. */
-function wrapRich(g, text, width) {
+/**
+ * Split text into runs of {text, id}. Only words in `ids` (the item IDs of
+ * the current analysis, such as S3, C1 or P1) become chips, so metadata like
+ * "EOS R3" stays plain text.
+ * @param {string} text
+ * @param {Iterable<string>} [ids]
+ */
+export function idRuns(text, ids) {
+  const known = ids instanceof Set ? ids : new Set(ids || []);
   const runs = [];
   let last = 0;
   for (const m of text.matchAll(ID_RE)) {
+    if (!known.has(m[0])) continue;
     if (m.index > last) runs.push({ text: text.slice(last, m.index), id: false });
     runs.push({ text: m[0], id: true });
     last = m.index + m[0].length;
   }
   if (last < text.length) runs.push({ text: text.slice(last), id: false });
+  return runs;
+}
+
+/** Split text into runs of {text, id} and wrap them into lines. */
+export function wrapRich(g, text, width, ids) {
+  const runs = idRuns(text, ids);
 
   // Break plain runs into words, keep IDs whole.
   const tokens = [];

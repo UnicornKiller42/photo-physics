@@ -774,10 +774,7 @@ export function compareThumb(thumb, main) {
 
 // ---------- findings ----------
 
-const ZWJ = '⁠';
-/** Keep metadata text such as "EOS R3" from being read as an item ID chip. */
-export const noIds = (s) => String(s).replace(/([A-Z])(\d)/g, `$1${ZWJ}$2`);
-const q = (s) => `“${noIds(clip(s, 90))}”`;
+const q = (s) => `“${clip(s, 90)}”`;
 
 function exifDate(s) {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s || '');
@@ -824,7 +821,7 @@ export function fileFindings(info, ctx = {}) {
     const what = g.text && g.text !== g.name ? `: ${q(g.text)}` : '';
     items.push({
       status: 'lead',
-      text: `Lead: the file's metadata points to an image generator (${noIds(g.name)}), in ${g.where}${what}${more}. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint but not proof, and its absence proves nothing.`,
+      text: `Lead: the file's metadata points to an image generator (${g.name}), in ${g.where}${what}${more}. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint but not proof, and its absence proves nothing.`,
     });
   }
 

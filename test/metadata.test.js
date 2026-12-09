@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import {
   readFileInfo, fileFindings, fileRows, estimateQuality, ijgTable, IJG_LUMA, IJG_CHROMA, ZIGZAG,
-  compareThumb, trimBars, generatorIn, editorIn, noIds,
+  compareThumb, trimBars, generatorIn, editorIn,
 } from '../src/metadata.js';
 
 // ---------- building files in code ----------
@@ -235,8 +235,6 @@ test('generator and editor names', () => {
   assert.equal(editorIn('GIMP 2.10.30'), 'GIMP');
   assert.equal(editorIn('HDR+ 1.0.773153310zd'), null);
   assert.equal(editorIn('Ver.1.00'), null);
-  // "EOS R3" must not turn into an item-ID chip in the findings.
-  assert.doesNotMatch(noIds('Canon EOS R3'), /\bR3\b/);
 });
 
 // ---------- thumbnail comparison ----------
