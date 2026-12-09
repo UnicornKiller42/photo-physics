@@ -53,11 +53,11 @@
     </section>
 
     <aside class="panel" id="panel" aria-label="Findings">
-      <div class="grip-wrap" id="gripWrap"><button class="grip" id="grip" type="button" aria-label="Resize the findings panel"></button></div>
+      <div class="grip-wrap" id="gripWrap"><button class="grip" id="grip" type="button" aria-label="Resize the findings panel" aria-keyshortcuts="ArrowUp ArrowDown"></button></div>
 
       <div class="panel-nav" id="panelNav" hidden>
-        <button class="nav-back" id="navBack" type="button"><i data-glyph="back"></i><span>Findings</span></button>
-        <h2 class="nav-title" id="navTitle"></h2>
+        <button class="nav-back" id="navBack" type="button" aria-label="Back to findings"><i data-glyph="back"></i><span>Findings</span></button>
+        <h2 class="nav-title" id="navTitle" tabindex="-1"></h2>
         <button class="nav-done" id="navDone" type="button" hidden>Done</button>
       </div>
 

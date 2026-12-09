@@ -21,11 +21,14 @@ export function createSheet(el, o) {
   let drag = null;
 
   const full = () => el.offsetHeight;
+  // Detents stay in order (peek <= half <= full) even on very short screens,
+  // where the peek's minimum can exceed half the window.
   const visibleOf = (d) => {
     const H = full();
     if (d === 'full') return H;
-    if (d === 'half') return Math.min(H, Math.round(window.innerHeight * 0.52));
-    return Math.min(H, Math.round(o.peek()));
+    const peek = Math.min(H, Math.round(o.peek()));
+    if (d === 'peek') return peek;
+    return Math.max(peek, Math.min(H, Math.round(window.innerHeight * 0.52)));
   };
   const yOf = (d) => full() - visibleOf(d);
 
@@ -39,9 +42,19 @@ export function createSheet(el, o) {
     if (anim) { anim.stop(); anim = null; }
   }
 
+  // The grip is a real button: its name says what pressing it will do.
+  const gripBtn = o.grip.querySelector('button') || o.grip;
+  const GRIP_LABEL = { peek: 'Show more of the findings', half: 'Show all findings', full: 'Shrink the findings panel' };
+  function labelGrip() {
+    if (!enabled) { gripBtn.removeAttribute('aria-expanded'); return; }
+    gripBtn.setAttribute('aria-label', GRIP_LABEL[detent]);
+    gripBtn.setAttribute('aria-expanded', String(detent === 'full'));
+  }
+
   function settle(d, { animate = true, velocity = 0 } = {}) {
     detent = d;
     el.dataset.detent = d;
+    labelGrip();
     o.scroller.style.overflowY = d === 'full' ? 'auto' : 'hidden';
     if (d !== 'full') o.scroller.scrollTop = 0;
     stopAnim();
@@ -181,7 +194,50 @@ export function createSheet(el, o) {
     settle(next, { animate: e.detail !== 0 }); // no animation for the keyboard
   });
 
-  return {
+  // Keyboard on the grip: Up and Down step one detent (Enter and Space cycle).
+  gripBtn.addEventListener('keydown', (e) => {
+    if (!enabled || e.metaKey || e.ctrlKey || e.altKey) return;
+    const i = ORDER.indexOf(detent);
+    const to = { ArrowUp: i + 1, ArrowDown: i - 1, PageUp: i + 1, PageDown: i - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const d = ORDER[Math.max(0, Math.min(ORDER.length - 1, to))];
+    if (d !== detent) settle(d, { animate: false });
+  });
+
+  // Tabbing (or a screen reader) into content the sheet hides below the
+  // screen opens it fully and scrolls that content into view, so nothing is
+  // reachable only by dragging.
+  el.addEventListener('focusin', (e) => {
+    if (!enabled || drag || !o.scroller.contains(e.target)) return;
+    // Focus that follows a tap (no ring) must not throw the sheet open.
+    let keyboard = true;
+    try { keyboard = e.target.matches(':focus-visible'); } catch {}
+    if (!keyboard) return;
+    const r = e.target.getBoundingClientRect();
+    const bottom = window.innerHeight;
+    if (detent !== 'full' && r.bottom > bottom - 2) settle('full', { animate: false });
+    if (detent === 'full') {
+      const s = o.scroller.getBoundingClientRect();
+      const r2 = e.target.getBoundingClientRect();
+      if (r2.top < s.top || r2.bottom > Math.min(s.bottom, bottom)) e.target.scrollIntoView({ block: 'nearest' });
+    }
+  });
+
+  // A rotation or window resize changes every detent; the panel's own size
+  // tells us first (the photo stage may not change size, e.g. at full).
+  if (typeof ResizeObserver === 'function') {
+    let lastH = 0;
+    new ResizeObserver(() => {
+      const H = el.offsetHeight;
+      if (H === lastH) return;
+      lastH = H;
+      api.refresh(false);
+    }).observe(el);
+  }
+
+  const api = {
     get detent() { return detent; },
     get enabled() { return enabled; },
     visible: () => (enabled ? full() - y : 0),
@@ -195,6 +251,7 @@ export function createSheet(el, o) {
         el.style.transform = '';
         o.scroller.style.overflowY = '';
         delete el.dataset.detent;
+        labelGrip();
       }
     },
     /** Move to a detent; only upwards unless `force`. */
@@ -211,4 +268,5 @@ export function createSheet(el, o) {
       settle(detent, { animate, velocity: anim ? anim.velocity()[0] : 0 });
     },
   };
+  return api;
 }

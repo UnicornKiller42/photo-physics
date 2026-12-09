@@ -128,6 +128,11 @@ function animateViewTo(t, animate = true) {
   if (!animate || reducedMotion.matches) {
     Object.assign(state.view, t);
     draw();
+    // With reduced motion the jump is softened by a short fade, not a zoom.
+    if (animate) {
+      for (const a of canvas.getAnimations()) a.cancel();
+      canvas.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+    }
     return;
   }
   const vr = visibleRect();
@@ -747,7 +752,20 @@ function showView(name, { animate = true, dir = 1 } = {}) {
       [{ transform: `translateX(${dir * 28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
       { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
     );
+  } else if (animate) {
+    // Reduced motion: a plain cross-fade, no movement.
+    $(VIEWS[name]).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
   }
+}
+
+// Move focus to where the user's attention went, so keyboard and screen
+// reader users land on the new page instead of on a hidden button. After a
+// pointer tap the focus ring stays hidden (:focus-visible), and the sheet only
+// opens further for keyboard focus (see sheet.js).
+function moveFocus(el) {
+  const a = document.activeElement;
+  const inPanel = !a || a === document.body || $('panel').contains(a) || a.closest?.('.zoom, .topbar');
+  if (el && inPanel) el.focus({ preventScroll: true });
 }
 
 function openDetail(check, { animate = true } = {}) {
@@ -767,11 +785,12 @@ function openDetail(check, { animate = true } = {}) {
   sheet?.to('half', { force: false, animate });
   if (c.box) zoomToBox(c.box, animate);
   else fitView(animate);
-  if (!animate) $('dTitle').focus({ preventScroll: true });
+  moveFocus($('dTitle'));
 }
 
 function goHome({ animate = true } = {}) {
   const back = ui.check;
+  const fromMark = ui.view === 'mark';
   ui.check = null;
   ui.focus = null;
   setMarking(false);
@@ -782,8 +801,9 @@ function goHome({ animate = true } = {}) {
   fitView(animate);
   setHint(null);
   draw();
+  // Return focus to what opened the page: the finding's card, or the row.
   const card = back && $('cards').querySelector(`[data-check="${back}"]`);
-  if (card && !animate) card.focus({ preventScroll: true });
+  moveFocus(card || (fromMark ? $('markBtn') : null));
 }
 
 function setMarking(on) {
@@ -802,6 +822,7 @@ function openMark(mode, { animate = true } = {}) {
   setMode(['shadow', 'lines', 'reflect'].includes(mode) ? mode : 'shadow');
   sheet?.to('peek', { animate });
   setHint(null);
+  moveFocus($('navTitle'));
 }
 
 /** Item IDs of the current analysis: shadows S1, reflections R1, lines A1,
@@ -2181,6 +2202,8 @@ window.addEventListener('keydown', (e) => {
       goHome(quiet);
     } else if (tourStep >= 0) {
       closeTour(false);
+    } else if (sheet?.enabled && sheet.detent === 'full') {
+      sheet.to('half', quiet);
     }
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && state.selected && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault();
@@ -2836,6 +2859,16 @@ $('demo2').addEventListener('click', showGallery);
 $('galClose').addEventListener('click', hideGallery);
 $('markBtn').addEventListener('click', (e) => openMark(state.mode === 'grain' ? 'shadow' : state.mode, { animate: e.detail !== 0 }));
 $('navBack').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
+
+// Disclosures announce their state. Browsers map <details> natively; the
+// explicit attribute keeps older screen readers and our tests in step.
+for (const d of document.querySelectorAll('details')) {
+  const sum = d.querySelector(':scope > summary');
+  if (!sum) continue;
+  const sync = () => sum.setAttribute('aria-expanded', String(d.open));
+  sync();
+  d.addEventListener('toggle', sync);
+}
 $('navDone').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
 
 $('clear').addEventListener('click', () => {
