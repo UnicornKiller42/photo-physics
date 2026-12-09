@@ -93,19 +93,37 @@ const stageRect = () => rectOverride || stage.getBoundingClientRect();
 // True while the view is the automatic fit; zooming or panning ends it.
 let autoFit = true;
 
-/** The part of the stage not covered by the bars and the sheet. */
+// The safe-area insets (notch, rounded corners, home indicator), read from a
+// hidden probe that style.css sizes with the --sai-* properties.
+const safeProbe = Object.assign(document.createElement('div'), { className: 'safe-probe' });
+document.body.append(safeProbe);
+const safeBottom = () => safeProbe.offsetHeight;
+function safeSides() {
+  const cs = getComputedStyle(safeProbe);
+  return { left: parseFloat(cs.paddingLeft) || 0, right: parseFloat(cs.paddingRight) || 0 };
+}
+
+/** The part of the stage not covered by the bars, the sheet or the notch. */
 function visibleRect() {
   const r = stageRect();
   if (rectOverride) return { x: 0, y: 0, w: r.width, h: r.height };
   const top = $('topbar').offsetHeight;
+  // How far the unsafe edges of the screen reach into the stage. The user
+  // may still pan the photo there; only the automatic framing avoids them.
+  const sides = safeSides();
+  const left = Math.max(0, sides.left - r.left);
+  const right = Math.max(0, r.right - (window.innerWidth - sides.right));
+  const under = Math.max(0, r.bottom - (window.innerHeight - safeBottom()));
   // The space the sheet will leave once it settles, at most half the screen.
-  const bottom = sheet?.enabled ? sheet.visibleOf(sheet.detent === 'full' ? 'half' : sheet.detent) : 0;
-  return { x: 0, y: top, w: r.width, h: Math.max(80, r.height - top - bottom) };
+  const bottom = Math.max(under, sheet?.enabled ? sheet.visibleOf(sheet.detent === 'full' ? 'half' : sheet.detent) : 0);
+  return { x: left, y: top, w: Math.max(80, r.width - left - right), h: Math.max(80, r.height - top - bottom) };
 }
 
 function fitTarget() {
   const vr = visibleRect();
-  const pad = vr.w < 600 ? 12 : 28;
+  // The margin follows the stage's size, not the safe part of it, so the
+  // notch does not also swap in the tighter phone margin.
+  const pad = stageRect().width < 600 ? 12 : 28;
   // Before layout settles the stage can be tiny; keep a sane scale and
   // refit when it resizes (see resize()).
   const s = Math.max(0.01, Math.min((vr.w - pad * 2) / state.w, (vr.h - pad * 2) / state.h));
@@ -2348,7 +2366,7 @@ let pendingTour = false;
 function zoomToBox(box, animate = true) {
   if (!box) { fitView(animate); return; }
   const vr = visibleRect();
-  const pad = vr.w < 600 ? 20 : 40;
+  const pad = stageRect().width < 600 ? 20 : 40;
   const [x0, y0, x1, y1] = padBox(box);
   const fitS = fitTarget().scale;
   // Never zoom out past the fit, and never so far in that the area loses its context.
@@ -3211,10 +3229,6 @@ sheet = createSheet($('panel'), {
     else if (ui.focus?.box) zoomToBox(ui.focus.box, true);
   },
 });
-
-const safeProbe = Object.assign(document.createElement('div'), { className: 'safe-probe' });
-document.body.append(safeProbe);
-const safeBottom = () => safeProbe.offsetHeight;
 
 function layout() {
   const on = phone.matches && !!state.img;

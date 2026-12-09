@@ -45,6 +45,11 @@
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   --bar-h: calc(52px + env(safe-area-inset-top, 0px));
+  /* Safe-area insets, read by the photo's fit and framing in src/app.js. */
+  --sai-top: env(safe-area-inset-top, 0px);
+  --sai-right: env(safe-area-inset-right, 0px);
+  --sai-bottom: env(safe-area-inset-bottom, 0px);
+  --sai-left: env(safe-area-inset-left, 0px);
   --r-card: 16px;
   --r-row: 12px;
   --panel-w: 384px;
@@ -1062,7 +1067,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 .keylist dt { white-space: nowrap; }
 .keylist dd { margin: 0; color: var(--text-2); }
 
-.safe-probe { position: fixed; left: -9px; bottom: 0; width: 1px; height: env(safe-area-inset-bottom, 0px); pointer-events: none; visibility: hidden; }
+.safe-probe { position: fixed; left: -9px; bottom: 0; width: 1px; height: var(--sai-bottom); padding: 0 var(--sai-right) 0 var(--sai-left); pointer-events: none; visibility: hidden; }
 
 /* ---------- phones: the panel becomes a bottom sheet ---------- */
 
