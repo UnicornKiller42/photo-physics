@@ -10,7 +10,7 @@ import { BLOCK } from './grain.js';
 import { runAiSignal, modelCached, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
 import { readFileInfo, fileFindings, fileRows, compareThumb } from './metadata.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName } from './plain.js';
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 
@@ -220,7 +220,7 @@ function startAuto() {
       let c = 0;
       res.groups = res.groups.map((g, i) => ({
         ...g,
-        name: `D${i + 1}`,
+        name: autoGroupName(i),
         color: g.vertical ? AUTO_VERTICAL : GROUP_COLORS[c++ % GROUP_COLORS.length],
         flat: false,
         flagged: res.horizon.flagged.includes(i),
@@ -737,15 +737,18 @@ function renderDetail() {
 const VIEWS = { home: 'vHome', detail: 'vDetail', mark: 'vMark' };
 
 // The browser's Back (and Android's back gesture) leaves a finding page for
-// the findings, as the in-app Back does, instead of leaving the app. One
-// history entry covers the finding and mark pages together.
+// the findings, as the in-app Back does, instead of leaving the app, and
+// closes the full-screen Examples page. One history entry covers the finding
+// and mark pages and the Examples page together.
 let popSkip = 0; // our own history.back() calls still to arrive
 let pushed = false; // whether our entry is on top of the history
-function syncHistory(name) {
-  if (name !== 'home' && !pushed) {
+let galleryOpen = false; // the Examples page, open or on its way out
+function syncHistory() {
+  const away = ui.view !== 'home' || galleryOpen;
+  if (away && !pushed) {
     history.pushState({ ppView: 'sub' }, '');
     pushed = true;
-  } else if (name === 'home' && pushed) {
+  } else if (!away && pushed) {
     // Every back() pairs with one pushState, so this never leaves the app.
     pushed = false;
     popSkip++;
@@ -758,12 +761,16 @@ window.addEventListener('popstate', () => {
     return;
   }
   pushed = false;
-  if (ui.view !== 'home') goHome();
+  // Back closes the top layer only: the Examples page first, then a finding.
+  if (galleryOpen) {
+    hideGallery();
+    syncHistory(); // still on a finding page: keep one entry for it
+  } else if (ui.view !== 'home') goHome();
 });
 
 function showView(name, { animate = true, dir = 1 } = {}) {
   ui.view = name;
-  syncHistory(name);
+  syncHistory();
   for (const [k, id] of Object.entries(VIEWS)) $(id).hidden = k !== name;
   $('panelNav').hidden = name === 'home';
   $('navTitle').textContent = name === 'mark' ? 'Mark it yourself' : '';
@@ -851,7 +858,9 @@ function openMark(mode, { animate = true } = {}) {
 }
 
 /** Item IDs of the current analysis: shadows S1, reflections R1, lines A1,
- * automatic groups D1 and perspective areas P1. Only these become chips. */
+ * automatic groups V1 and perspective areas P1. Only these become chips.
+ * User groups skip the letters G, P, R, S and V (see groupName), so no two
+ * kinds of item can share an ID. */
 function currentIds() {
   const ids = new Set();
   state.constraints.forEach((_, i) => ids.add(label(i)));
@@ -1006,6 +1015,7 @@ function renderLists() {
   renderShadowList();
   renderGroupList();
   renderReflList();
+  if (cleared && (cleared.img !== state.img || hasMarks())) dropUndo();
   $('clear').disabled = !state.constraints.length && !state.groups.some((g) => g.segments.length) &&
     !state.reflections.length && !state.pending;
 }
@@ -2216,11 +2226,18 @@ keysDialog.addEventListener('click', (e) => { if (e.target === keysDialog) keysD
 
 // Keyboard actions are never animated: they are repeated often and should feel instant.
 window.addEventListener('keydown', (e) => {
+  const t = e.target;
+  const typing = (t instanceof HTMLInputElement && t.type !== 'checkbox') || t instanceof HTMLTextAreaElement ||
+    t instanceof HTMLSelectElement || t.isContentEditable;
+  // Cmd/Ctrl+Z brings back the last "Clear all marks".
+  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' &&
+    !typing && !e.defaultPrevented && cleared && !keysDialog.open) {
+    if (undoClear()) e.preventDefault();
+    return;
+  }
   // Leave browser and system shortcuts (Cmd+R, Ctrl+S) and text fields alone.
   if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-  const t = e.target;
-  if ((t instanceof HTMLInputElement && t.type !== 'checkbox') || t instanceof HTMLTextAreaElement ||
-    t instanceof HTMLSelectElement || t.isContentEditable) return;
+  if (typing) return;
   if (keysDialog.open) return; // the dialog handles Esc itself
   if (e.key === '?') { e.preventDefault(); showKeys(); return; }
   // Caps Lock or Shift should not break the letter shortcuts.
@@ -2870,6 +2887,8 @@ function showGallery(e) {
   if (!g.hidden) return;
   galleryReturn = document.activeElement;
   g.hidden = false;
+  galleryOpen = true;
+  syncHistory();
   g.scrollTop = 0;
   document.body.classList.add('browsing');
   if (e?.detail !== 0 && !reducedMotion.matches && e) {
@@ -2886,6 +2905,10 @@ function hideGallery(e) {
   const g = $('gallery');
   if (g.hidden) return;
   const hadFocus = g.contains(document.activeElement);
+  if (galleryOpen) {
+    galleryOpen = false;
+    syncHistory();
+  }
   const done = () => {
     g.hidden = true;
     document.body.classList.remove('browsing');
@@ -2938,7 +2961,26 @@ for (const d of document.querySelectorAll('details')) {
 }
 $('navDone').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
 
-$('clear').addEventListener('click', () => {
+// Clearing is immediate, with no confirm dialog. Everything cleared is kept
+// so it can come back: the pill offers Undo for a few seconds, and Cmd/Ctrl+Z
+// works until a new mark is made or another image opens.
+let cleared = null; // { img, marks } of the last clear, while it can be undone
+let undoTimer = 0;
+const UNDO_MS = 6000;
+
+function takeMarks() {
+  return structuredClone({
+    constraints: state.constraints,
+    groups: state.groups,
+    reflections: state.reflections,
+    activeGroup: state.activeGroup,
+  });
+}
+const hasMarks = () => state.constraints.length > 0 || state.reflections.length > 0 ||
+  state.groups.some((g) => g.segments.length);
+
+function clearMarks() {
+  cleared = hasMarks() ? { img: state.img, marks: takeMarks() } : null;
   state.constraints = [];
   state.groups = [];
   state.reflections = [];
@@ -2947,7 +2989,67 @@ $('clear').addEventListener('click', () => {
   state.selected = null;
   setHint(null);
   analyze();
-});
+  if (cleared) showUndo();
+}
+
+function undoClear() {
+  if (!cleared || cleared.img !== state.img) { dropUndo(); return false; }
+  const m = cleared.marks;
+  cleared = null;
+  state.constraints = m.constraints;
+  state.groups = m.groups;
+  state.reflections = m.reflections;
+  state.activeGroup = Math.min(m.activeGroup, Math.max(0, m.groups.length - 1));
+  if (state.mode === 'lines' && !state.groups.length) addGroup();
+  state.pending = null;
+  state.selected = null;
+  hideUndo();
+  setHint(null);
+  analyze();
+  return true;
+}
+
+let undoPill = null;
+function showUndo() {
+  if (!undoPill) {
+    undoPill = document.createElement('div');
+    undoPill.className = 'undo-pill';
+    undoPill.setAttribute('role', 'status');
+    const t = document.createElement('span');
+    t.className = 'undo-text';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'undo-btn';
+    b.textContent = 'Undo';
+    b.addEventListener('click', () => {
+      const back = document.activeElement === b;
+      undoClear();
+      if (back) $('clear').focus({ preventScroll: true });
+    });
+    undoPill.append(t, b);
+    $('stage').append(undoPill);
+  }
+  const m = cleared.marks;
+  const n = m.constraints.length + m.reflections.length + m.groups.reduce((s, g) => s + g.segments.length, 0);
+  undoPill.querySelector('.undo-text').textContent = n === 1 ? '1 mark cleared' : `${n} marks cleared`;
+  // Sit just below the hint pill when it shows, so neither covers the other.
+  const h = $('hint');
+  undoPill.style.top = h.hidden ? '' : `${h.offsetTop + h.offsetHeight + 8}px`;
+  undoPill.hidden = false;
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(hideUndo, UNDO_MS);
+}
+function hideUndo() {
+  clearTimeout(undoTimer);
+  if (undoPill) undoPill.hidden = true;
+}
+/** Forget the last clear: a new mark or another image makes it stale. */
+function dropUndo() {
+  cleared = null;
+  hideUndo();
+}
+
+$('clear').addEventListener('click', clearMarks);
 
 $('redetect').addEventListener('click', () => { if (state.img) startAuto(); });
 $('newGroup').addEventListener('click', () => {

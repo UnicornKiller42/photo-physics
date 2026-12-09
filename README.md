@@ -29,7 +29,7 @@ To install it, use **Share → Add to Home Screen** on iPhone or **Install** in 
 
 **Perspective (automatic)**
 
-Straight edges are detected (a simplified version of the LSD line segment detector) and grouped by vanishing point with RANSAC. Edges that are level in the real world, in any direction, have vanishing points on one horizon, so a group far off the horizon that the others share is reported as a **lead**.
+Straight edges are detected (a simplified version of the LSD line segment detector) and grouped by vanishing point with RANSAC. Edges that are level in the real world, in any direction, have vanishing points on one horizon, so a group far off the horizon that the others share is reported as a **lead**. Automatic groups are named V1, V2, … (V for vanishing point).
 
 The tool cannot know which edges are level: roofs, ramps, awnings and leaning objects honestly point off the horizon. So it only tests when the photo has upright structure (a vertical group) and the other groups pin the horizon down well, and it only speaks up for misses of more than 6°, well beyond its own measured uncertainty. Genuine photos are full of lines that are not level, so a miss also has to survive three checks. The others' horizon must run square to the upright edges, since level lines meet on a horizon at right angles to the direction in which upright edges converge; a horizon fixed by roof pitches, vaulted ceilings, rolling streets, clothing stripes or a mesh fails this. The odd group must not share its heading (seen from above) with a level group, because a heading seen both level and sloped is a ramp, a rising street or a roof, and the lines cannot say which one slopes. And every other substantial level group must sit on the horizon: if two miss, the level structure is not reliable and nothing is reported. In **Mark it yourself**, under **Lines**, tick **On ground** for detected groups you know lie level to turn the lead into a strict test.
 
@@ -58,7 +58,7 @@ Shadows, reflections and your own lines are marked by hand. Choose **Mark it you
 The automatic groups do not stop you from checking edges by hand:
 
 1. Find edges that are parallel in the real world: the two sides of a road, rows of tiles, window ledges, the top and bottom edges of a box.
-2. Click both ends of each edge. Edges that run the same way go in one **group** (**New group** starts another); use at least three per group.
+2. Click both ends of each edge. Edges that run the same way go in one **group** (**New group** starts another); use at least three per group. Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on. The letters G, P, R, S and V are skipped, because grain areas (G1), perspective areas (P1), reflections (R1), shadows (S1) and automatic groups (V1) use them.
 3. Tick **On ground** for groups that lie on the floor or ground. Their vanishing points must all sit on one horizon.
 
 Shadows and reflections stay manual on purpose. Deciding which shadow belongs to which object needs an understanding of the scene, and one wrong pairing is enough to flag a genuine photo (see the worked examples).
@@ -77,9 +77,11 @@ Shadows and reflections stay manual on purpose. Deciding which shadow belongs to
 2. Click a sharp point on an object, then the same point in its reflection.
 3. Repeat for at least three objects reflected in that surface.
 
+**Clear all marks** removes every mark at once. A pill then offers **Undo** for a few seconds, and `Cmd+Z` (`Ctrl+Z`) brings the marks back until you make a new one, with their groups, tolerances and **On ground** ticks.
+
 Drag any point to adjust it; on a touch screen, touch and hold to aim with a magnifier. **Snap to edges** (key `E`) moves points to the nearest strong edge. Drag empty space to pan; scroll or pinch to zoom.
 
-Keyboard: `P`, `G` and `F` open the Perspective, Grain and File findings; `S`, `L` and `R` open marking for shadows, lines or reflections. `Esc` cancels a half-made match or line, and otherwise goes back. `Delete` removes the selected mark, `+`, `−` and `0` zoom in, out and fit, and `?` lists every shortcut.
+Keyboard: `P`, `G` and `F` open the Perspective, Grain and File findings; `S`, `L` and `R` open marking for shadows, lines or reflections. `Esc` cancels a half-made match or line, and otherwise goes back. `Delete` removes the selected mark, `Cmd+Z` (`Ctrl+Z`) undoes **Clear all marks**, `+`, `−` and `0` zoom in, out and fit, and `?` lists every shortcut.
 
 The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough in the findings (arrow keys step through it; **Play the walkthrough** under **How to mark** starts it again). It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 
@@ -201,7 +203,7 @@ npm test
 
 - E. Kee, J. F. O'Brien, H. Farid. [Exposing Photo Manipulation with Inconsistent Shadows](https://farid.berkeley.edu/downloads/publications/tog13/tog13.pdf). ACM Transactions on Graphics 32(3), 2013.
 - A. Sarkar, H. Mai, A. Mahapatra, S. Lazebnik, D. A. Forsyth, A. Bhattad. [Shadows Don't Lie and Lines Can't Bend! Generative Models don't know Projective Geometry…for now](https://arxiv.org/abs/2311.17138). CVPR 2024.
-- J. F. O'Brien, H. Farid. [Exposing Photo Manipulation with Inconsistent Reflections](https://farid.berkeley.edu/downloads/publications/tog12/tog12.pdf). ACM Transactions on Graphics 31(1), 2012.
+- J. F. O'Brien, H. Farid. [Exposing Photo Manipulation with Inconsistent Reflections](https://doi.org/10.1145/2077341.2077345). ACM Transactions on Graphics 31(1), 2012.
 - H. Farid. [Perspective (In)consistency of Paint by Text](https://arxiv.org/abs/2206.14617). 2022.
 - R. Grompone von Gioi, J. Jakubowicz, J.-M. Morel, G. Randall. [LSD: a Fast Line Segment Detector with a False Detection Control](https://doi.org/10.1109/TPAMI.2008.300). IEEE TPAMI 32(4), 2010.
 - A. W. Fitzgibbon. [Simultaneous linear estimation of multiple view geometry and lens distortion](https://doi.org/10.1109/CVPR.2001.990465). CVPR 2001.

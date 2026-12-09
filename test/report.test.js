@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { serialize, parseAnalysis, baseName, sha256, FORMAT, idRuns, wrapRich, figureChecks, reportFindings, SITE } from '../src/report.js';
-import { plainCard, CHECKS, STATUS_WORD } from '../src/plain.js';
+import { plainCard, CHECKS, STATUS_WORD, groupName, autoGroupName } from '../src/plain.js';
 
 const sample = {
   name: 'street.jpg',
@@ -68,6 +68,24 @@ test('only IDs of the current analysis become chips', () => {
   const runs = idRuns(text, ids);
   assert.deepEqual(chips(runs), ['S1', 'S3', 'C1', 'P1', 'R2']);
   assert.equal(runs.map((r) => r.text).join(''), text);
+});
+
+test('automatic groups V1, V2 are chips next to a user group D and its lines', () => {
+  const user = [0, 1, 2, 3].map(groupName);
+  assert.deepEqual(user, ['A', 'B', 'C', 'D']);
+  const ids = new Set([...user, 'D1', 'D2', autoGroupName(0), autoGroupName(1)]);
+  const text = 'Groups V1 and V2 disagree; your line D1 in group D is off, D2 fits.';
+  assert.deepEqual(chips(idRuns(text, ids)), ['V1', 'V2', 'D1', 'D2']);
+});
+
+test('old saved files with group names (D, G, S) load, and names come from the app', () => {
+  const old = JSON.parse(JSON.stringify(serialize({ ...sample, groups: ['A', 'D', 'G', 'S'].map((name) => ({ name, flat: name === 'D', segments: sample.groups[0].segments })) })));
+  const p = parseAnalysis(old);
+  assert.equal(p.groups.length, 4);
+  assert.ok(p.groups.every((g) => !('name' in g)));
+  assert.deepEqual(p.groups.map((g) => g.flat), [false, true, false, false]);
+  // Reloaded in order, they become A, B, C, D: no reserved letter, no clash with V1.
+  assert.deepEqual(p.groups.map((_, i) => groupName(i)), ['A', 'B', 'C', 'D']);
 });
 
 test('without IDs nothing is a chip and text stays as written', () => {

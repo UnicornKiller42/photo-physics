@@ -272,11 +272,23 @@ export function splitName(name, keep = 10) {
   return [seg.slice(0, cut).join(''), seg.slice(cut).join('')];
 }
 
-/** Name of the i-th marked line group: A to Z, then AA, AB, … like
- * spreadsheet columns, so a name never ends in a digit and line IDs
- * (A1, AA1) stay unambiguous. */
+/** Single letters the app uses for its own items: grain areas G1, perspective
+ * areas P1, reflections R1, shadows S1 and automatic line groups V1. A user
+ * group never takes one of these, so its line IDs (A1, B2) can never read
+ * like an app item. */
+export const RESERVED_LETTERS = 'GPRSV';
+const SINGLE = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].filter((c) => !RESERVED_LETTERS.includes(c));
+
+/** Name of the automatic (vanishing-point) line group i: V1, V2, … */
+export const autoGroupName = (i) => `V${i + 1}`;
+
+/** Name of the i-th marked line group: A to Z without the reserved letters
+ * (G, P, R, S, V), then AA, AB, … like spreadsheet columns. A name never ends
+ * in a digit, so line IDs (A1, AA1) stay unambiguous, and two-letter names
+ * cannot meet the one-letter app IDs. */
 export function groupName(i) {
-  let n = i + 1;
+  if (i < SINGLE.length) return SINGLE[i];
+  let n = i - SINGLE.length + 27; // 27 is AA in spreadsheet numbering
   let s = '';
   while (n > 0) {
     const r = (n - 1) % 26;

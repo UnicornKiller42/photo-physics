@@ -355,6 +355,50 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid color-mix(in srgb, var(-
   .hint-pill { opacity: 0; transform: translateY(-6px); }
 }
 
+/* After "Clear all marks": a calm pill with Undo, just below the hint. */
+.undo-pill {
+  position: absolute;
+  z-index: 6;
+  top: calc(var(--bar-h) + 12px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 24px);
+  padding: 4px 4px 4px 16px;
+  border-radius: 999px;
+  background: var(--material);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: var(--shadow-float);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+}
+.undo-pill[hidden] { display: none; }
+@starting-style {
+  .undo-pill { opacity: 0; transform: translateY(-6px); }
+}
+.undo-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tint);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.undo-btn:active { background: var(--fill-2); }
+@media (pointer: coarse) {
+  .undo-pill { font-size: 15px; }
+  .undo-btn { min-height: 36px; }
+}
+
 .zoom {
   position: absolute;
   z-index: 5;
@@ -1077,6 +1121,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 
   .zoom { top: calc(var(--bar-h) + 12px); right: 12px; bottom: auto; }
   .hint-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); font-size: 15px; }
+  .undo-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); }
   .empty { inset: var(--bar-h) 0 0; }
   .hero-title { font-size: 32px; }
   .hero-actions { flex-direction: column; align-self: stretch; }
@@ -1141,7 +1186,8 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .ai-bar.indet span { animation: none; width: 100%; opacity: 0.5; }
   .switch::after, .row .chev, .d-details > summary .chev, .method > summary .chev { transition: none; }
   .hint-pill { transition: opacity 200ms ease; }
-  @starting-style { .hint-pill { transform: none; } }
+  @starting-style { .hint-pill, .undo-pill { transform: none; } }
+  .undo-pill { transition: opacity 200ms ease; }
   /* No movement on press or hover; colour changes stay. */
   .card, .row, .cards li, .btn, .bar-btn, .case, .switch, .zbtn { transition-property: background-color, color, opacity; }
   .panel { will-change: auto; }
@@ -1151,7 +1197,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 /* Solid bars and sheet: no blur, nothing showing through. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   :root { --sheet: var(--bg); --material: var(--material-solid); }
-  .topbar, .gal-bar, .hint-pill, .zoom { background: var(--material-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .topbar, .gal-bar, .hint-pill, .undo-pill, .zoom { background: var(--material-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .panel { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg); }
   .keys::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(0, 0, 0, 0.55); }
 }
@@ -1185,7 +1231,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   :focus-visible { outline: 3px solid var(--tint); }
   label.bar-btn:has(+ .vh:focus-visible), label.btn:has(+ .vh:focus-visible), label.row:has(+ .vh:focus-visible) { outline-color: var(--tint); }
   .topbar, .gal-bar { box-shadow: 0 1px 0 var(--sep); }
-  .zoom, .hint-pill { box-shadow: 0 0 0 1px var(--sep); }
+  .zoom, .hint-pill, .undo-pill { box-shadow: 0 0 0 1px var(--sep); }
   .zbtn + .zbtn { box-shadow: 0 -1px 0 var(--sep); }
   .panel { box-shadow: -1px 0 0 var(--sep); }
   .panel-nav { box-shadow: 0 1px 0 var(--sep); }

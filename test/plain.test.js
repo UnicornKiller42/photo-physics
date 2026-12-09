@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overall, plainCard, splitName, groupName } from '../src/plain.js';
+import { overall, plainCard, splitName, groupName, autoGroupName, RESERVED_LETTERS } from '../src/plain.js';
 
 test('overall counts disagreeing checks, not findings', () => {
   const items = [
@@ -35,11 +35,36 @@ test('splitName never splits an emoji', () => {
   assert.ok(!/^[\uDC00-\uDFFF‍]/.test(tail), 'tail starts mid-emoji');
 });
 
-test('group names run A..Z, then AA, AB, and never end in a digit', () => {
+test('group names run A..Z without the reserved letters, then AA, AB, and never end in a digit', () => {
   assert.equal(groupName(0), 'A');
-  assert.equal(groupName(25), 'Z');
-  assert.equal(groupName(26), 'AA');
-  assert.equal(groupName(27), 'AB');
-  assert.equal(groupName(52), 'BA');
+  assert.equal(groupName(3), 'D');
+  assert.equal(groupName(6), 'H'); // G is the grain areas' letter
+  assert.equal(groupName(20), 'Z');
+  assert.equal(groupName(21), 'AA');
+  assert.equal(groupName(22), 'AB');
+  assert.equal(groupName(47), 'BA');
   assert.equal(new Set(Array.from({ length: 100 }, (_, i) => groupName(i))).size, 100);
+  for (let i = 0; i < 1000; i++) assert.match(groupName(i), /^[A-Z]+$/);
+});
+
+test('user groups never take a letter the app uses for its own items', () => {
+  for (let i = 0; i < 1000; i++) assert.ok(![...RESERVED_LETTERS].includes(groupName(i)), groupName(i));
+  for (const c of 'GPRSV') assert.ok(RESERVED_LETTERS.includes(c));
+});
+
+test('automatic group IDs can never clash with user groups or their lines', () => {
+  // Every ID a user can make with up to 700 groups of 99 lines each.
+  const user = new Set();
+  for (let i = 0; i < 700; i++) {
+    const g = groupName(i);
+    user.add(g);
+    for (let k = 1; k < 100; k++) user.add(`${g}${k}`);
+  }
+  for (let i = 0; i < 99; i++) {
+    const id = autoGroupName(i);
+    assert.equal(id, `V${i + 1}`);
+    assert.ok(!user.has(id), `${id} clashes with a user ID`);
+  }
+  // The same holds for shadows S1, reflections R1, perspective areas P1 and grain areas G1.
+  for (const p of 'SRPG') for (let k = 1; k < 100; k++) assert.ok(!user.has(`${p}${k}`), `${p}${k}`);
 });
