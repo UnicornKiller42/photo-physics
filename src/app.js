@@ -200,6 +200,14 @@ function autoItems() {
     }
   }
 
+  (a.horizon?.regions || []).forEach((r, i) => {
+    const off = Math.min(...r.errors).toFixed(0);
+    items.push({
+      status: 'lead',
+      text: `Lead: in area P${i + 1} (outlined in the Perspective view), edges run in two directions whose vanishing points both sit at least ${off}° off the scene's horizon. An object there may come from another photo or another camera angle, or it may simply be tilted, such as a box lying on a slope.`,
+    });
+  });
+
   const gr = a.grain;
   const sig = gr.median?.toFixed(1);
   if (gr.level === 'none') {
@@ -751,7 +759,7 @@ function draw() {
   drawShadows();
   ctx.globalAlpha = 1;
   if (state.mode === 'grain') drawGrain();
-  if (state.mode === 'lines') drawAuto();
+  if (state.mode === 'lines') { drawAuto(); drawRegions(); }
   ctx.globalAlpha = state.mode !== 'lines' ? 0.3 : 1;
   drawLines();
   ctx.globalAlpha = state.mode !== 'reflect' ? 0.3 : 1;
@@ -918,6 +926,23 @@ function drawAuto() {
     const mid = toScreen({ x: (longest.a.x + longest.b.x) / 2, y: (longest.a.y + longest.b.y) / 2 });
     tag(mid, g.name, col);
   });
+}
+
+function drawRegions() {
+  const regs = state.auto?.horizon?.regions || [];
+  ctx.setLineDash([6, 4]);
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = COLORS.bad;
+  regs.forEach((r, i) => {
+    const pad = 8 / state.view.scale;
+    const p = toScreen({ x: r.x0 - pad, y: r.y0 - pad });
+    const q = toScreen({ x: r.x1 + pad, y: r.y1 + pad });
+    ctx.strokeRect(p.x, p.y, q.x - p.x, q.y - p.y);
+    ctx.setLineDash([]);
+    tag({ x: p.x, y: p.y - 4 }, `P${i + 1}`, COLORS.bad);
+    ctx.setLineDash([6, 4]);
+  });
+  ctx.setLineDash([]);
 }
 
 function drawGrain() {
