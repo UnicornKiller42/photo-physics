@@ -27,6 +27,8 @@ On a phone the findings sit in a sheet under the photo. Drag it, or tap its hand
 
 Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones take, are too big for one canvas in Safari, so some checks work on a reduced copy. The AI check scores a copy reduced to 16 MP, which it shrinks much further for the model anyway. Grain is measured on a reduced copy, and its **Details** say at what size. Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
 
+On screen, such a photo is drawn from a copy of at most 8 MP, made once when it opens, because drawing the full photo again can take half a second each time. Zoom in further than that copy has detail and the full photo is drawn instead; the checks, edge snapping and close zoom always use the full photo. Even very large photos, such as a 60 MP scan, leave the page usable while the checks run: line detection reads the photo in short slices and lets the page respond in between, and opening another photo stops the work on the old one.
+
 To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge. It then opens like an app and works offline: the AI check needs its one download first, and the full-size example photos are kept once you have opened them. Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs.
 
 It runs in current Chrome, Edge, Firefox and Safari, and in Safari on iOS and iPadOS 16.0 or newer. The AI check needs WebAssembly SIMD and OffscreenCanvas, which Safari has from 16.4; in an older browser its card says so, nothing is downloaded, and the other checks work as usual.
@@ -143,6 +145,10 @@ We ran it over 440 test images (193 generated, 247 genuine). The metadata named 
 
 On iPhone, the photo picker in the browser usually hands the page a JPEG converted from the HEIC original, not the camera's own file. The **File** finding then describes that converted copy.
 
+The File check reads JPEG, PNG and WebP files in full. GIF, BMP, TIFF, HEIC, AVIF and SVG files are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser. HEIC photos open only where the browser can decode them, as Safari can; elsewhere the tool says so and suggests exporting a JPEG or opening the photo in Safari. An SVG opens as a drawing, not a photo: the checks look at it as the browser draws it, but grain and camera data do not apply. When a file cannot be opened, the message says why in plain words: it is empty, it is not a picture, its format is one this browser cannot open, it is too large, or it is damaged.
+
+A JPEG or PNG that ends early, as when a download or copy stops halfway, gets a File finding: **The file is cut off**. The browser fills the missing part with grey or leaves it blank, and the checks only see what is there. This is a note, not a lead: the original file may be complete.
+
 **Limits:** metadata is trivial to edit, copy from another file, or remove. Its absence proves nothing, and its presence proves little: a matching thumbnail only shows that nothing changed after the thumbnail was last written, and many editors rewrite it.
 
 ## AI generation (optional model)
@@ -214,6 +220,14 @@ npm test
 ```
 
 There is no build step, so the browser runs the source as written. One test scans `src/` and `sw.js` for syntax and built-ins that Safari 16.0 lacks, such as regex lookbehind, and names the file and line of each.
+
+Only the modules the first screen needs load with the page; the analysis, report, metadata, sample and AI modules are loaded with `import()` when first wanted. The service worker still caches all of them, so the installed app works offline. A test checks that the `modulepreload` links in `index.html` list exactly what `src/app.js` imports statically, so a module meant to load later cannot slip back into the first load.
+
+Two tests in `test/metadata.test.js` run over local photo sets that are not in the repository. They are skipped unless `PHOTO_SETS` points at a folder that holds `photos-raw/` and `texture-raw/`, or `research/evalset2/raw/`:
+
+```bash
+PHOTO_SETS=/path/to/sets npm test
+```
 
 ## Roadmap
 
