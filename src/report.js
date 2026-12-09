@@ -161,14 +161,34 @@ const LIGHT = {
 const DISPLAY = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const TEXT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
+// One grid for the whole page: every line of text outside a card starts where
+// the text inside the cards starts (M + PAD), so the page has one left edge.
+// Vertical spacing comes in steps of 8.
 const W = 1080; // page width in pixels
 const M = 40; // page margin
-const PAD = 44; // card padding
-const R = 40; // card corner radius
-const TILE = 104;
+const PAD = 44; // card padding, and the inset of all text
+const R = 32; // card corner radius
+const TILE = 88; // a finding's check tile
+const GAP = 64; // space between sections
+const X = M + PAD; // the page's one text edge
+const INNER = W - M * 2;
+
+// Type scale, in pixels at 1080 wide (a phone at 3x): about 22, 15, 13 and
+// 11 pt, so a shared copy at phone width still reads like a phone screen.
+const F = {
+  head: `700 66px ${DISPLAY}`,
+  sub: `40px ${TEXT}`,
+  title: `600 46px ${TEXT}`,
+  status: `600 32px ${TEXT}`,
+  summary: `40px ${TEXT}`,
+  label: `600 30px ${TEXT}`,
+  small: `32px ${TEXT}`,
+  name: `600 32px ${TEXT}`,
+};
+const DETAIL = { size: 34, chip: 30 };
 
 /** Width the report shows the photo at; render the figure at this width. */
-export const FIGURE_WIDTH = W - M * 2;
+export const FIGURE_WIDTH = INNER;
 
 /**
  * Lay out the report page.
@@ -188,10 +208,10 @@ export function renderReport(figure, meta) {
   return cv;
 }
 
-/** Draw the page and return its height. */
+/** Draw the page and return its height. The order follows how a reader
+ * checks a claim: the answer, the photo it is about, then the reasons. */
 function paint(g, figure, meta) {
   const ids = new Set(meta.ids || []);
-  const inner = W - M * 2;
   g.textBaseline = 'alphabetic';
   g.fillStyle = LIGHT.bg;
   g.fillRect(0, 0, W, g.canvas.height);
@@ -199,164 +219,163 @@ function paint(g, figure, meta) {
 
   // Brand line.
   g.fillStyle = LIGHT.text2;
-  g.font = `600 30px ${TEXT}`;
-  g.fillText('Photo Physics', M + 8, y + 30);
-  y += 60;
+  g.font = F.label;
+  g.fillText('Photo Physics', X, y + 30);
+  y += 30 + 26;
 
   // The one answer.
   const s = meta.summary || {};
-  const st = s.status || s.cls || 'info';
-  const title = lines(g, s.title || '', inner - PAD * 2, `700 64px ${DISPLAY}`);
-  const sub = lines(g, s.sub || '', inner - PAD * 2, `38px ${TEXT}`);
-  const sumH = PAD + 120 + 36 + title.length * 74 + 14 + sub.length * 52 + PAD - 8;
-  card(g, M, y, inner, sumH);
+  const st = LIGHT.tone[s.status || s.cls] ? s.status || s.cls : 'info';
+  const tw0 = INNER - PAD * 2;
+  const title = lines(g, s.title || '', tw0, F.head);
+  const sub = lines(g, s.print || s.sub || '', tw0, F.sub);
+  const MARK = 72;
+  const sumH = PAD + MARK + 24 + 52 + (title.length - 1) * 76 + (sub.length ? 20 + sub.length * 54 : 0) + PAD - 8;
+  card(g, M, y, INNER, sumH);
   let cy = y + PAD;
-  g.fillStyle = st === 'info' ? LIGHT.tone.info : LIGHT.tone[st];
+  g.fillStyle = LIGHT.tone[st];
   g.beginPath();
-  g.arc(M + PAD + 60, cy + 60, 60, 0, Math.PI * 2);
+  g.arc(X + MARK / 2, cy + MARK / 2, MARK / 2, 0, Math.PI * 2);
   g.fill();
-  drawGlyph(g, st, M + PAD + 18, cy + 18, 84, '#ffffff', 2.4);
-  cy += 120 + 36;
+  drawGlyph(g, st, X + 14, cy + 14, MARK - 28, '#ffffff', 2.6);
+  cy += MARK + 24 + 52; // first baseline of the headline
   g.fillStyle = LIGHT.text;
-  g.font = `700 64px ${DISPLAY}`;
-  title.forEach((l, i) => g.fillText(l, M + PAD, cy + 56 + i * 74));
-  cy += title.length * 74 + 14;
+  g.font = F.head;
+  title.forEach((l, i) => g.fillText(l, X, cy + i * 76));
+  cy += (title.length - 1) * 76 + 20;
   g.fillStyle = LIGHT.text2;
-  g.font = `38px ${TEXT}`;
-  sub.forEach((l, i) => g.fillText(l, M + PAD, cy + 40 + i * 52));
-  y += sumH + 56;
-
-  // Findings, worst first.
-  const findings = reportFindings(meta.cards);
-  if (findings.length) {
-    header(g, 'Findings', y);
-    y += 56;
-    const tx = M + PAD + TILE + 32; // text column
-    const tw = M + inner - PAD - tx;
-    for (const f of findings) {
-      const t = lines(g, f.title, tw - 60, `600 44px ${TEXT}`);
-      const sm = lines(g, f.summary, tw, `38px ${TEXT}`);
-      const det = f.detail.map((d) => wrapRich(g, d, tw, chipIds(f.id, ids), DETAIL));
-      const detH = det.length ? 34 + det.reduce((h, l) => h + l.length * 42 + 18, -18) + 6 : 0;
-      const h = PAD + t.length * 54 + 6 + 44 + 12 + sm.length * 52 + detH + PAD - 10;
-      card(g, M, y, inner, Math.max(h, TILE + PAD * 2));
-      let fy = y + PAD;
-      // Check tile.
-      g.fillStyle = LIGHT.fill[f.status];
-      g.beginPath();
-      g.roundRect(M + PAD, fy, TILE, TILE, 28);
-      g.fill();
-      drawGlyph(g, f.glyph, M + PAD + 22, fy + 22, TILE - 44, LIGHT.tone[f.status], 1.75);
-      // Title, status, one-liner.
-      g.fillStyle = LIGHT.text;
-      g.font = `600 44px ${TEXT}`;
-      t.forEach((l, i) => g.fillText(l, tx, fy + 42 + i * 54));
-      fy += t.length * 54 + 6;
-      statusLine(g, f, tx, fy);
-      fy += 44 + 12;
-      g.fillStyle = LIGHT.text2;
-      g.font = `38px ${TEXT}`;
-      sm.forEach((l, i) => g.fillText(l, tx, fy + 38 + i * 52));
-      fy += sm.length * 52;
-      // The technical wording, smaller.
-      if (det.length) {
-        fy += 24;
-        g.fillStyle = LIGHT.sep;
-        g.fillRect(tx, fy, tw, 2);
-        fy += 10;
-        det.forEach((dl) => {
-          drawRich(g, dl, tx, fy + 32, DETAIL);
-          fy += dl.length * 42 + 18;
-        });
-      }
-      y += Math.max(h, TILE + PAD * 2) + 20;
-    }
-    y += 36;
-  }
+  g.font = F.sub;
+  sub.forEach((l, i) => g.fillText(l, X, cy + 40 + i * 54));
+  y += sumH + GAP;
 
   // The photo, with only the marks that matter.
   if (figure) {
     const shown = [...new Set([...figureChecks(meta.cards)].map((id) => CHECKS[id === 'regions' ? 'perspective' : id]?.title))].filter(Boolean);
-    header(g, 'Photo', y);
-    y += 56;
-    const fh = Math.round((figure.height * inner) / figure.width);
+    y = header(g, 'Photo', y);
+    const fh = Math.round((figure.height * INNER) / figure.width);
     g.save();
     g.beginPath();
-    g.roundRect(M, y, inner, fh, R);
+    g.roundRect(M, y, INNER, fh, R);
     g.clip();
-    g.drawImage(figure, M, y, inner, fh);
-    const k = meta.w ? inner / meta.w : 0;
+    g.drawImage(figure, M, y, INNER, fh);
+    const k = meta.w ? INNER / meta.w : 0;
     grainBoxes(meta.cards).forEach((b, i) => outline(g, M + b[0] * k, y + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k, `G${i + 1}`));
     g.restore();
-    y += fh + 22;
-    const cap = lines(g, shown.length ? `Marks shown: ${shown.join(', ')}.` : 'No marks drawn: no finding points at one area.', inner - 16, `30px ${TEXT}`);
+    // A hairline edge, so a pale photo does not dissolve into the page.
+    g.strokeStyle = LIGHT.sep;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.roundRect(M + 1, y + 1, INNER - 2, fh - 2, R - 1);
+    g.stroke();
+    y += fh + 16;
+    const cap = lines(g, shown.length ? `Marks shown: ${shown.join(', ')}.` : 'No marks drawn: no finding points at one area.', tw0, F.small);
     g.fillStyle = LIGHT.text2;
-    g.font = `30px ${TEXT}`;
-    cap.forEach((l, i) => g.fillText(l, M + 8, y + 30 + i * 40));
-    y += cap.length * 40 + 56;
+    g.font = F.small;
+    cap.forEach((l, i) => g.fillText(l, X, y + 32 + i * 44));
+    y += cap.length * 44 + GAP;
+  }
+
+  // Findings, worst first, as rows of one grouped list.
+  const findings = reportFindings(meta.cards);
+  if (findings.length) {
+    y = header(g, 'Findings', y);
+    const heights = findings.map((f) => finding(g, f, ids, 0, false));
+    const total = heights.reduce((a, b) => a + b, 0);
+    card(g, M, y, INNER, total);
+    let ry = y;
+    findings.forEach((f, i) => {
+      if (i) {
+        // Inset separator, from the text column to the edge, as in iOS lists.
+        g.fillStyle = LIGHT.sep;
+        g.fillRect(X + TILE + 32, ry - 1, M + INNER - (X + TILE + 32), 2);
+      }
+      finding(g, f, ids, ry, true);
+      ry += heights[i];
+    });
+    y += total + GAP;
   }
 
   // Footer: what was checked, when, and where.
-  g.fillStyle = LIGHT.sep;
-  g.fillRect(M + 8, y, inner - 16, 2);
-  y += 24;
   const rows = [
-    [`600 30px ${TEXT}`, LIGHT.text, fitLines(g, meta.name || 'Untitled image', inner - 16, `600 30px ${TEXT}`, 2)],
-    [`28px ${TEXT}`, LIGHT.text2, `${meta.w} × ${meta.h} px${meta.hash ? ` · SHA-256 ${meta.hash.slice(0, 16)}…` : ''}`],
-    [`28px ${TEXT}`, LIGHT.text2, `Saved ${meta.date || ''}`.trim()],
-    [`600 30px ${TEXT}`, LIGHT.tint, SITE],
+    [F.name, LIGHT.text, fitLines(g, meta.name || 'Untitled image', tw0, F.name, 2)],
+    [F.small, LIGHT.text2, `${meta.w} × ${meta.h} px${meta.hash ? ` · SHA-256 ${meta.hash.slice(0, 16)}…` : ''}`],
+    [F.small, LIGHT.text2, `Saved ${meta.date || ''}`.trim()],
+    [F.name, LIGHT.tint, SITE],
   ];
+  y -= 16;
   for (const [font, color, text] of rows) {
-    for (const l of lines(g, text, inner - 16, font)) {
+    for (const l of lines(g, text, tw0, font)) {
       g.font = font;
       g.fillStyle = color;
-      g.fillText(l, M + 8, y + 32);
-      y += 42;
+      g.fillText(l, X, y + 32);
+      y += 44;
     }
   }
   return y + M;
 }
 
-const DETAIL = { size: 30, chip: 27 };
+/**
+ * One finding row: check tile, title, status word, the plain one-liner, then
+ * the technical wording in smaller type. Returns the row's height; draws only
+ * when `draw` is set, so the same code measures and paints.
+ */
+function finding(g, f, ids, ry, draw) {
+  const tx = X + TILE + 32; // text column
+  const tw = M + INNER - PAD - tx;
+  const t = lines(g, f.title, tw, F.title);
+  const sm = lines(g, f.summary, tw, F.summary);
+  const det = f.detail.map((d) => wrapRich(g, d, tw, chipIds(f.id, ids), DETAIL));
+  const lh = Math.round(DETAIL.size * 1.4);
+  let fy = ry + 40; // top padding
+  if (draw) {
+    g.fillStyle = LIGHT.fill[f.status] || LIGHT.fill.info;
+    g.beginPath();
+    g.roundRect(X, fy, TILE, TILE, 22);
+    g.fill();
+    drawGlyph(g, f.glyph, X + 20, fy + 20, TILE - 40, LIGHT.tone[f.status] || LIGHT.tone.info, 1.75);
+    g.fillStyle = LIGHT.text;
+    g.font = F.title;
+    t.forEach((l, i) => g.fillText(l, tx, fy + 38 + i * 56));
+  }
+  fy += 38 + (t.length - 1) * 56; // last title baseline
+  fy += 46;
+  if (draw) {
+    g.fillStyle = f.status === 'info' ? LIGHT.text2 : LIGHT.tone[f.status] || LIGHT.text2;
+    g.font = F.status;
+    g.fillText(f.word, tx, fy);
+  }
+  if (sm.length) {
+    if (draw) {
+      g.fillStyle = LIGHT.text;
+      g.font = F.summary;
+      sm.forEach((l, i) => g.fillText(l, tx, fy + 56 + i * 54));
+    }
+    fy += 56 + (sm.length - 1) * 54;
+  }
+  for (let i = 0; i < det.length; i++) {
+    fy += i ? 16 + lh : 28 + lh;
+    if (draw) drawRich(g, det[i], tx, fy, DETAIL);
+    fy += (det[i].length - 1) * lh;
+  }
+  // Bottom padding below the last baseline; never shorter than the tile.
+  return Math.max(fy + 12, ry + 40 + TILE) + 40 - ry;
+}
 
 function card(g, x, y, w, h) {
-  g.save();
-  g.shadowColor = 'rgba(0, 0, 0, 0.06)';
-  g.shadowBlur = 24;
-  g.shadowOffsetY = 6;
   g.fillStyle = LIGHT.card;
   g.beginPath();
   g.roundRect(x, y, w, h, R);
   g.fill();
-  g.restore();
 }
 
+/** A section header; returns where the section's card starts. */
 function header(g, text, y) {
   g.fillStyle = LIGHT.text2;
-  g.font = `600 30px ${TEXT}`;
-  spaced(g, text.toUpperCase(), M + PAD, y + 32, 1.5);
+  g.font = F.label;
+  spaced(g, text.toUpperCase(), X, y + 30, 1.5);
+  return y + 30 + 18;
 }
 
-function statusLine(g, f, x, y) {
-  const d = 40;
-  if (f.status === 'info') {
-    g.strokeStyle = 'rgba(120, 120, 128, 0.35)';
-    g.lineWidth = 3;
-    g.beginPath();
-    g.arc(x + d / 2, y + d / 2, d / 2 - 1.5, 0, Math.PI * 2);
-    g.stroke();
-    drawGlyph(g, 'info', x + 6, y + 6, d - 12, LIGHT.text3, 2.6);
-  } else {
-    g.fillStyle = LIGHT.tone[f.status];
-    g.beginPath();
-    g.arc(x + d / 2, y + d / 2, d / 2, 0, Math.PI * 2);
-    g.fill();
-    drawGlyph(g, f.status, x + 6, y + 6, d - 12, '#ffffff', 2.6);
-  }
-  g.fillStyle = f.status === 'info' ? LIGHT.text2 : LIGHT.tone[f.status];
-  g.font = `600 32px ${TEXT}`;
-  g.fillText(f.word, x + d + 14, y + 32);
-}
 
 function outline(g, x, y, w, h, label) {
   g.save();
@@ -557,7 +576,7 @@ function drawRich(g, lines, x0, y0, f) {
       if (tk.id) {
         g.fillStyle = LIGHT.chip;
         g.beginPath();
-        g.roundRect(x, y - f.size * 0.95, w - 3, f.size * 1.3, 6);
+        g.roundRect(x, y - f.size * 0.9, w - 3, f.size * 1.22, 7);
         g.fill();
         g.fillStyle = LIGHT.text;
         g.font = `500 ${f.chip}px ${MONO}`;

@@ -274,6 +274,8 @@ export function overall(items, { manual = false } = {}) {
       status: 'lead',
       title: `${things(nLead)} worth a closer look`,
       sub: 'These are leads, not proof. Tap one to see where.',
+      // The saved report is a picture: nothing to tap there.
+      print: 'These are leads, not proof. Each finding below says where.',
     };
   }
   if (manual && !items.some((x) => x.status === 'ok') && items.some((x) => /^(need|one|two|hz-need)$/.test(x.key || ''))) {
