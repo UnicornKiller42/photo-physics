@@ -27,7 +27,23 @@
   <meta name="apple-mobile-web-app-title" content="Photo Physics">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="pwa.css">
+  <!-- The modules src/app.js imports up front, fetched alongside it instead of one level at a time. Keep in step with its static imports. -->
+  <link rel="modulepreload" href="src/app.js">
+  <link rel="modulepreload" href="src/auto.js">
+  <link rel="modulepreload" href="src/vanish.js">
+  <link rel="modulepreload" href="src/segments.js">
+  <link rel="modulepreload" href="src/lens.js">
+  <link rel="modulepreload" href="src/grain.js">
+  <link rel="modulepreload" href="src/perspective.js">
+  <link rel="modulepreload" href="src/solver.js">
+  <link rel="modulepreload" href="src/snap.js">
+  <link rel="modulepreload" href="src/canvas.js">
+  <link rel="modulepreload" href="src/metadata.js">
+  <link rel="modulepreload" href="src/plain.js">
+  <link rel="modulepreload" href="src/glyphs.js">
+  <link rel="modulepreload" href="src/examples.js">
+  <link rel="modulepreload" href="src/sheet.js">
+  <link rel="modulepreload" href="src/spring.js">
 </head>
 <body class="no-img">
   <header class="topbar" id="topbar">
