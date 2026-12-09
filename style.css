@@ -1121,6 +1121,9 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .panel-nav { background: transparent; box-shadow: none; padding-top: 0; min-height: 44px; touch-action: none; }
   .panel-scroll { padding-top: 6px; }
   .panel[data-detent="full"] .panel-nav { box-shadow: 0 0.5px 0 var(--sep); }
+  /* A mouse drag must not select text on its way, and shows it holds the sheet. */
+  .panel.dragging { -webkit-user-select: none; user-select: none; }
+  .panel.dragging, .panel.dragging * { cursor: grabbing; }
 
   .zoom { top: calc(var(--bar-h) + 12px); right: 12px; bottom: auto; }
   .hint-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); font-size: 15px; }

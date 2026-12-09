@@ -104,7 +104,15 @@ export function createSheet(el, o) {
     const a = s[0];
     const b = s[s.length - 1];
     const dt = (b.t - a.t) / 1000;
-    const velocity = dt > 0 ? (b.y - a.y) / dt : 0; // px/s, down is positive
+    // A pointer that stopped before letting go carries no fling, however
+    // fast its last moves were (no events arrive while it holds still).
+    const still = performance.now() - b.t > 80;
+    // Two coalesced events a millisecond apart (a jumpy mouse, a dropped
+    // frame) would read as an impossible fling and throw the sheet far past
+    // its end, so cap it near the fastest real flick.
+    const MAX_V = 6000;
+    const raw = dt > 0 && !still ? (b.y - a.y) / dt : 0; // px/s, down is positive
+    const velocity = Math.max(-MAX_V, Math.min(MAX_V, raw));
     const projected = y + project(velocity, 0.995);
     let best = detent;
     let bd = Infinity;
@@ -121,7 +129,7 @@ export function createSheet(el, o) {
   el.addEventListener('touchstart', (e) => {
     if (!enabled || e.touches.length !== 1) { t0 = null; return; }
     const t = e.touches[0];
-    t0 = { x: t.clientX, y: t.clientY, decided: false, dragging: false, inHeader: o.header.contains(e.target) || o.grip.contains(e.target) };
+    t0 = { x: t.clientX, y: t.clientY, lastY: t.clientY, decided: false, dragging: false, scrolling: false, inHeader: o.header.contains(e.target) || o.grip.contains(e.target) };
     if (anim) { begin(t.clientY); t0.decided = true; t0.dragging = true; } // catch it mid-flight
   }, { passive: true });
 
@@ -137,10 +145,19 @@ export function createSheet(el, o) {
       const vertical = Math.abs(dy) > Math.abs(dx);
       const atTop = o.scroller.scrollTop <= 0;
       t0.dragging = vertical && (detent !== 'full' || t0.inHeader || (atTop && dy > 0));
+      t0.scrolling = !t0.dragging && vertical;
       if (t0.dragging) begin(t0.y);
+    } else if (t0.scrolling && detent === 'full' && o.scroller.scrollTop <= 0 && t.clientY > t0.lastY) {
+      // The list was scrolled back to its top and the finger keeps pulling
+      // down: the same gesture hands over to the sheet, from where the
+      // finger is now, so nothing jumps.
+      t0.scrolling = false;
+      t0.dragging = true;
+      begin(t.clientY);
     }
+    t0.lastY = t.clientY;
     if (t0.dragging) {
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       move(t.clientY);
     }
   }, { passive: false });
@@ -152,27 +169,45 @@ export function createSheet(el, o) {
   el.addEventListener('touchend', touchEnd);
   el.addEventListener('touchcancel', touchEnd);
 
-  // Mouse and pen: drag by the grip or the header.
+  // Mouse and pen: the same gesture as a finger. The whole sheet drags and
+  // follows the pointer 1:1, with the same rule at the full detent. Until the
+  // pointer has moved past the slop, moves are watched on the window (the
+  // grip is only 22px tall, so the pointer leaves it at once); once the drag
+  // starts, the sheet captures the pointer so the photo's canvas below never
+  // sees it. Capturing only then keeps plain clicks on rows and buttons
+  // working.
   let p0 = null;
-  const onPointerDown = (e) => {
-    if (!enabled || e.pointerType === 'touch' || e.button !== 0) return;
-    p0 = { id: e.pointerId, y: e.clientY, started: false, target: e.currentTarget };
+  const FIELD = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+  const startPointerDrag = (e) => {
+    p0.dragging = true;
+    try { el.setPointerCapture(p0.id); } catch {}
+    window.getSelection?.()?.removeAllRanges();
+    begin(p0.y);
   };
   const onPointerMove = (e) => {
     if (!p0 || e.pointerId !== p0.id) return;
-    if (!p0.started) {
-      if (Math.abs(e.clientY - p0.y) < 6) return;
-      p0.started = true;
-      try { p0.target.setPointerCapture(e.pointerId); } catch {}
-      begin(p0.y);
+    if (!p0.dragging) {
+      if (p0.decided) return;
+      const dx = e.clientX - p0.x;
+      const dy = e.clientY - p0.y;
+      if (Math.hypot(dx, dy) < 6) return;
+      p0.decided = true;
+      const vertical = Math.abs(dy) > Math.abs(dx);
+      const atTop = o.scroller.scrollTop <= 0;
+      if (!(vertical && (detent !== 'full' || p0.inHeader || (atTop && dy > 0)))) return;
+      startPointerDrag(e);
     }
+    e.preventDefault();
     move(e.clientY);
   };
   const onPointerUp = (e) => {
     if (!p0 || e.pointerId !== p0.id) return;
-    const started = p0.started;
+    const dragging = p0.dragging;
     p0 = null;
-    if (started) {
+    window.removeEventListener('pointermove', onPointerMove, true);
+    window.removeEventListener('pointerup', onPointerUp, true);
+    window.removeEventListener('pointercancel', onPointerUp, true);
+    if (dragging && drag) {
       end();
       // The drag should not also count as a click on what it started on.
       const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
@@ -180,12 +215,18 @@ export function createSheet(el, o) {
       setTimeout(() => window.removeEventListener('click', eat, { capture: true }), 0);
     }
   };
-  for (const h of [o.grip, o.header]) {
-    h.addEventListener('pointerdown', onPointerDown);
-    h.addEventListener('pointermove', onPointerMove);
-    h.addEventListener('pointerup', onPointerUp);
-    h.addEventListener('pointercancel', onPointerUp);
-  }
+  el.addEventListener('pointerdown', (e) => {
+    if (!enabled || e.pointerType === 'touch' || e.button !== 0 || p0) return;
+    if (e.target.closest?.(FIELD)) return;
+    p0 = {
+      id: e.pointerId, x: e.clientX, y: e.clientY, decided: false, dragging: false,
+      inHeader: o.header.contains(e.target) || o.grip.contains(e.target),
+    };
+    window.addEventListener('pointermove', onPointerMove, true);
+    window.addEventListener('pointerup', onPointerUp, true);
+    window.addEventListener('pointercancel', onPointerUp, true);
+    if (anim) { p0.decided = true; startPointerDrag(e); } // catch it mid-flight
+  });
 
   // The grip is also a button: a tap steps through the detents.
   o.grip.addEventListener('click', (e) => {
