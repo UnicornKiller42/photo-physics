@@ -67,7 +67,7 @@
           </svg>
           <figcaption>Each match is a wedge, not a line, because nobody clicks two points perfectly. The light must lie inside every wedge.</figcaption>
         </figure>
-        <p>Each wedge is the intersection of two half-planes, so asking whether one spot lies inside all of them is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square, about ten million pixels across so that even the sun's distant projection fits, against every half-plane. If a polygon remains, that is the region where the light can be. If nothing remains, the shadows cannot all come from one light.</p>
+        <p>Each wedge is the intersection of two half-planes, so asking whether one spot lies inside all of them is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square, 20 million pixels across so that even the sun's distant projection fits, against every half-plane. If a polygon remains, that is the region where the light can be. If nothing remains, the shadows cannot all come from one light.</p>
         <dl>
           <dt>Light behind the camera</dt>
           <dd>Its projection lands on the opposite side and flips every wedge. The photo counts as consistent if either the normal or the flipped wedges share a point.</dd>
@@ -83,7 +83,7 @@
       <section id="perspective">
         <h2>Perspective</h2>
         <p>Lines that are parallel in the world meet at one <em>vanishing point</em> in the image. When you open a photo, straight edges are found and grouped this way automatically; under <em>Mark it yourself</em> you can also draw a group of your own, for example the edges of a building. Photo Physics finds the point that fits them best (a least-squares fit in homogeneous coordinates, on centred and scaled coordinates for numerical stability) and reports how many degrees each line misses it by. Lines beyond their tolerance, 1° by default, are marked. Automatic groups are named V1, V2, …; your own groups are lettered A, B, C, …, skipping G, P, R, S and V so no ID can mean two things.</p>
-        <p>Directions lying in one plane share a line of vanishing points. For the ground, that line is the <em>horizon</em>. With three or more groups marked <em>On ground</em>, the tool checks that their vanishing points are collinear, measured as an angle from the image centre. With four or more it can name the group that does not belong and draw the horizon the others agree on.</p>
+        <p>Directions lying in one plane share a line of vanishing points. For the ground, that line is the <em>horizon</em>. The automatic check tests the groups it found against one horizon, but it cannot know which edges are really level, so it only speaks up for a group that misses by more than 6° and passes further safeguards, and then only as a lead. With three or more groups marked <em>On ground</em>, the tool checks that their vanishing points are collinear, measured as an angle from the image centre. With four or more it can name the group that does not belong and draw the horizon the others agree on.</p>
         <h3>Lens distortion</h3>
         <p>Wide-angle lenses bend straight lines, and bent lines move vanishing points. Before the automatic perspective check, detected edges that continue one another are linked into long chains and located on the image to a fraction of a pixel. A one-parameter lens model (the division model, centred on the image) is fitted by finding the bend that makes those chains straightest. Each chain's misfit is capped, so a few edges that are curved in the world cannot steer the result, and resampling the chains gives its uncertainty.</p>
         <p>When at least six long edges agree on a clear bend, the edges are straightened before they are grouped, and the tool says so: its perspective leads are then less exact than in an undistorted photo. Distortion is a property of the lens, not a sign of editing, so it is only ever reported as a note. Lines you draw yourself are not corrected. Most photos have too few long edges to measure; the tool says so only when a perspective lead depends on it.</p>
@@ -106,7 +106,7 @@
         <p>Besides the pixels, an image file carries notes about itself. When you open a photo, Photo Physics reads the file's own bytes with a small parser written for this page (no libraries, nothing uploaded) and reports what they say.</p>
         <dl>
           <dt>JPEG tables</dt>
-          <dd>Every JPEG stores the quantization tables it was compressed with. Most software libraries (libjpeg and its descendants, browsers, Pillow) scale one standard pair of tables; cameras and some editors use their own. The tool finds the closest standard quality and says whether the tables match it exactly. Above quality 98 the tables are nearly all ones and cannot be told apart.</dd>
+          <dd>Every JPEG stores the quantization tables it was compressed with. Most software libraries (libjpeg and its descendants, browsers, Pillow) scale one standard pair of tables; cameras and some editors use their own. The tool finds the closest standard quality and says whether the tables match it exactly. From quality 98 up the tables are nearly all ones and twos and cannot be told apart.</dd>
           <dt>EXIF</dt>
           <dd>Camera make and model, the Software field, when the photo was taken and last saved, orientation, and the pixel size the camera recorded. A Software field that names an editor is a lead: the image passed through it.</dd>
           <dt>Thumbnail</dt>
@@ -121,14 +121,14 @@
 
       <section id="ai">
         <h2>AI generation</h2>
-        <p>The <em>AI check</em> card always says whether the check ran. It uses a trained model, Community Forensics (ViT-S/384, CVPR 2025, MIT licence), that has learned the traces thousands of image generators leave. The first run is your choice: tap <em>Check now</em> on the card, because the model downloads about 100&nbsp;MB once. After that it stays in the browser's cache and runs on every image you open, on this device.</p>
+        <p>The <em>AI check</em> card always says whether the check ran. It uses a trained model, Community Forensics (ViT-S/384, CVPR 2025, MIT licence), that has learned the traces thousands of image generators leave. The first run is your choice: tap <em>Check now</em> on the card, because it downloads about 100&nbsp;MB once: about 87&nbsp;MB for the model and 15&nbsp;MB for the runtime that runs it. After that both stay in the browser's cache, and the check runs by itself on every image you open, on this device, once the automatic checks are done.</p>
         <p>At a score of 0.5 or more the finding is a lead. Below that it is only a note and says nothing about authenticity: the tool never says an image looks real. In our test on 80 Wikimedia Commons images, all re-saved as JPEG, it caught 24 of 40 AI images and flagged none of 40 genuine photos, but it caught only 2 of 6 GPT Image files and 1 of 4 from Midjourney. It has scored a heavily processed press photo above the threshold, and every JPEG re-save weakens what it sees.</p>
-        <p>We also tried a check without a trained model: generators that decode through a VAE or upsampler often leave a faint periodic grid in the noise, visible as peaks in its Fourier spectrum. It is not in the tool. It fired on 2 of the 17 genuine photos in our set that were still at their original size (a phone photo and an edited one), because phones and editors resample images the same way, and resizing or recompression wipes the grid out.</p>
+        <p>We also tried a check without a trained model: generators that decode through a VAE or upsampler often leave a faint periodic grid in the noise, visible as peaks in its Fourier spectrum. It is not in the tool. It fired on 2 to 3 of the 21 genuine photos we had at their original size (among them a phone photo and an edited one), because phones and editors resample images the same way generators do, and resizing or recompression wipes the grid out.</p>
       </section>
 
       <section id="meaning">
         <h2>What a result means</h2>
-        <p>The summary card at the top gives one of three answers, from the most serious finding. Each finding card below it carries its own coloured mark, so you can see which check the answer comes from.</p>
+        <p>The summary card at the top gives one of three answers, from the most serious finding, and counts the checks behind it: <em>One thing doesn’t add up</em>, <em>2 things worth a closer look</em>, or <em>Nothing stood out</em>. If you have marked too few points for a check to mean anything, it says <em>Not enough marks yet</em> instead. Each finding card below it carries its own coloured mark, so you can see which check the answer comes from.</p>
         <div class="verdicts">
           <div>
             <h3 class="bad">Doesn’t add up</h3>
@@ -153,7 +153,7 @@
           <li><b>Soft or overcast light.</b> Shadows have no clear tip. Use wide tolerances or skip them.</li>
           <li><b>Wrong matches.</b> Pairing a shadow point with the wrong object point can make a real photo look fake. Pick corners and tips you can identify with certainty.</li>
           <li><b>Uneven surfaces.</b> Shadows across steps, walls or curbs bend.</li>
-          <li><b>Lens distortion.</b> Wide-angle images bend straight lines. The automatic check corrects a clear, simple bend; fisheye images, wavy (moustache) distortion, cropped photos and lines you draw yourself are not corrected. Prefer edges near the centre.</li>
+          <li><b>Lens distortion.</b> Wide-angle images bend straight lines. The automatic check corrects a clear, simple bend; fisheye images, wavy (moustache) distortion, photos cropped off-centre and lines you draw yourself are not corrected. Prefer edges near the centre.</li>
           <li><b>Not really parallel or flat.</b> Old buildings, sagging roofs and sloping streets break the rules honestly.</li>
           <li><b>Metadata.</b> It is trivial to edit, copy from another file, or strip. A clean or missing record proves nothing, and a matching EXIF thumbnail only shows that nothing changed after the thumbnail was last written.</li>
           <li><b>Cropped photos.</b> The horizon test assumes the image centre is the optical centre. Give it some slack.</li>
@@ -162,7 +162,7 @@
 
       <section id="offline">
         <h2>Install and offline use</h2>
-        <p>Photo Physics is a web page that can be installed: use <em>Share → Add to Home Screen</em> on an iPhone or <em>Install</em> in Chrome or Edge. It then opens like an app and works without a network, this page included. The AI check is the exception until its model has been downloaded once. When a newer version is ready, a small <em>Updated, reload</em> pill appears; without a tap, the new version takes over the next time you open the app.</p>
+        <p>Photo Physics is a web page that can be installed: use <em>Share → Add to Home Screen</em> on an iPhone or <em>Install</em> in Chrome or Edge. It then opens like an app and works without a network, this page included. The AI check is the exception until its model has been downloaded once, and the full-size example photos are kept once you have opened them. Safari on iOS may clear a site's stored data, the saved model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. When a newer version is ready, a small <em>Updated, reload</em> pill appears; without a tap, the new version takes over the next time you open the app.</p>
       </section>
 
       <section id="refs">
