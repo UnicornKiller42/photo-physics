@@ -8,6 +8,8 @@
 // Metadata is easy to edit and is stripped by most platforms, so nothing
 // here is ever more than a lead, and missing metadata is only a note.
 
+import { cleanText, clipText, isolate } from './plain.js';
+
 // ---------- JPEG quantization ----------
 
 /** Zigzag position k -> natural (row-major) index. */
@@ -223,7 +225,8 @@ function decodeUserComment(raw, le) {
   } else {
     return null;
   }
-  return clean(s.replace(/\0/g, ''));
+  // Padding nulls go; a null inside the text separates words.
+  return clean(s.replace(/\0+$/, '').replace(/\0/g, ' '));
 }
 
 // ---------- XMP ----------
@@ -585,11 +588,14 @@ export async function readFileInfo(input) {
   }
   delete info.jumbf;
   info.c2pa = info.c2pa || null;
+  cleanStrings(info);
+  // A text chunk's key is 1 to 79 characters by the PNG spec; files break it.
+  info.text = info.text.filter((t) => t.value).map((t) => ({ key: clip(t.key || 'Text', 79), value: t.value }));
 
   // Collect named software, generators and editors, with where they were found.
   const generators = [];
   const editors = [];
-  const addGen = (where, text, name = generatorIn(text)) => { if (name) generators.push({ where, name, text: clip(text) }); };
+  const addGen = (where, text, name = generatorIn(text)) => { if (name) generators.push({ where, name: clip(name, 60), text: clip(text) }); };
   const addEd = (where, text) => { const n = editorIn(text); if (n && !generatorIn(text)) editors.push({ where, name: n, text: clip(text) }); };
   const ex = info.exif;
   if (ex?.software) { addGen('EXIF Software', ex.software); addEd('EXIF Software', ex.software); }
@@ -613,10 +619,18 @@ export async function readFileInfo(input) {
   return info;
 }
 
-const clip = (s, n = 140) => {
-  const t = String(s).replace(/\s+/g, ' ').trim();
-  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
-};
+const clip = (s, n = 140) => clipText(String(s).replace(/\s+/g, ' ').trim(), n);
+
+/** Make every string the file supplied safe to show (see cleanText), in
+ * place; bytes are left alone. Strings left empty become null. */
+function cleanStrings(o, depth = 0) {
+  if (!o || typeof o !== 'object' || ArrayBuffer.isView(o) || depth > 6) return;
+  for (const k of Object.keys(o)) {
+    const v = o[k];
+    if (typeof v === 'string') o[k] = cleanText(v).trim() || (Array.isArray(o) ? '' : null);
+    else cleanStrings(v, depth + 1);
+  }
+}
 function dedupe(list) {
   const seen = new Set();
   return list.filter((x) => {
@@ -774,7 +788,7 @@ export function compareThumb(thumb, main) {
 
 // ---------- findings ----------
 
-const q = (s) => `“${clip(s, 90)}”`;
+const q = (s) => `“${isolate(clip(s, 90))}”`;
 
 function exifDate(s) {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s || '');
@@ -872,7 +886,7 @@ export function fileFindings(info, ctx = {}) {
     if (a != null && b != null && b - a > 120_000) {
       const days = (b - a) / 86_400_000;
       const span = days >= 2 ? `${Math.round(days)} days` : days >= 1 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
-      items.push({ status: 'info', text: `File: saved again ${span} after it was taken (EXIF DateTimeOriginal ${ex.dateTimeOriginal}, ModifyDate ${ex.modifyDate}).` });
+      items.push({ status: 'info', text: `File: saved again ${span} after it was taken (EXIF DateTimeOriginal ${clip(ex.dateTimeOriginal, 40)}, ModifyDate ${clip(ex.modifyDate, 40)}).` });
     }
   }
 
@@ -905,6 +919,9 @@ export function fileFindings(info, ctx = {}) {
   }
   return items;
 }
+
+/** Longest value a File row shows, in characters. */
+export const ROW_MAX = 120;
 
 /** Rows for the inspector's File section: [label, value] pairs. */
 export function fileRows(info, ctx = {}) {
@@ -941,5 +958,6 @@ export function fileRows(info, ctx = {}) {
   if (info.format === 'png' && info.text.length) rows.push(['Text chunks', info.text.map((t) => t.key).slice(0, 4).join(', ') + (info.text.length > 4 ? ' …' : '')]);
   rows.push(['Credentials', info.c2pa ? `${info.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, not verified` : 'none']);
   if (!ex && info.format !== 'other') rows.push(['EXIF', 'none']);
-  return rows;
+  // Values come from the file: one line each, and never a wall of text.
+  return rows.map(([k, v]) => [k, clip(v, ROW_MAX)]);
 }

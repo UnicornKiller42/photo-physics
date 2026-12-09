@@ -281,6 +281,60 @@ export function splitName(name, keep = 10) {
   return [seg.slice(0, cut).join(''), seg.slice(cut).join('')];
 }
 
+// ---------- text from the file ----------
+// Metadata and file names are written by whoever made the file. Before any of
+// it is shown, control characters become spaces and bidi controls go, so a
+// right-to-left override (U+202E) cannot turn the app's own sentence around.
+
+// C0 and C1 controls except tab and line breaks, DEL, and the bidi controls
+// (embeddings, overrides, isolates, marks).
+const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g;
+const BIDI_RE = /[؜‎‏‪-‮⁦-⁩]/g;
+// Replace unpaired surrogate halves. A loop, not a lookbehind regex, which
+// Safari before 16.4 cannot parse.
+function fixSurrogates(t) {
+  let out = '';
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff) {
+      const d = t.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) { out += t[i] + t[i + 1]; i++; } else out += '\ufffd';
+    } else if (c >= 0xdc00 && c <= 0xdfff) out += '\ufffd';
+    else out += t[i];
+  }
+  return out;
+}
+
+/** Text from a file, safe to show: no control or bidi characters, no broken
+ * surrogates. Keeps tabs and line breaks. */
+export function cleanText(s) {
+  if (s == null) return '';
+  return fixSurrogates(String(s)).replace(CONTROL_RE, ' ').replace(BIDI_RE, '');
+}
+
+/** User-perceived characters of a string (emoji with modifiers stay whole). */
+export const graphemes = (s) => (typeof Intl !== 'undefined' && Intl.Segmenter
+  ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s)].map((x) => x.segment)
+  : Array.from(s));
+
+/** Shorten to at most n characters with an ellipsis, never splitting an
+ * emoji or other multi-code-point character. */
+export function clipText(s, n) {
+  const t = String(s);
+  if (t.length <= n) return t;
+  const seg = graphemes(t);
+  return seg.length > n ? `${seg.slice(0, n - 1).join('')}…` : t;
+}
+
+const RTL_RE = /[֐-ࣿיִ-﷿ﹰ-ﻼ]|\ud802[\udc00-\udfff]|\ud83a[\udc00-\udfff]/;
+
+/** Wrap file text that contains right-to-left script in a bidi isolate
+ * (FSI … PDI), so quoting it in an English sentence cannot reorder the
+ * punctuation around it. */
+export function isolate(s) {
+  return RTL_RE.test(s) ? `⁨${s}⁩` : s;
+}
+
 /** Single letters the app uses for its own items: grain areas G1, perspective
  * areas P1, reflections R1, shadows S1 and automatic line groups V1. A user
  * group never takes one of these, so its line IDs (A1, B2) can never read

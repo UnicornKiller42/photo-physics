@@ -1,7 +1,7 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { renderDemo } from './demo.js';
-import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns } from './report.js';
+import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns, chipIds } from './report.js';
 import { toGray, snapToEdge } from './snap.js';
 import { fitCanvas, snapWindow } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
@@ -11,7 +11,7 @@ import { BLOCK } from './grain.js';
 import { runAiSignal, modelCached, aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
 import { readFileInfo, fileFindings, fileRows, compareThumb } from './metadata.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED } from './plain.js';
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, cleanText, clipText } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 
@@ -723,7 +723,7 @@ function renderDetail() {
   // The original, technical wording.
   const ol = $('dTech');
   ol.replaceChildren();
-  const ids = currentIds();
+  const ids = chipIds(c.id, currentIds());
   for (const it of [...c.items].sort((a, b) => RANK[a.status] - RANK[b.status])) {
     const li = document.createElement('li');
     li.className = it.status;
@@ -1007,7 +1007,7 @@ function renderFileCard() {
     const p = document.createElement('span');
     p.className = 'ftv';
     const s = String(v).replace(/\s+/g, ' ');
-    p.textContent = s.length > 400 ? `${s.slice(0, 399)}…` : s;
+    p.textContent = clipText(s, 400);
     li.append(b, p);
     ul.append(li);
     if (ul.children.length >= 24) break;
@@ -2876,9 +2876,10 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     if (ui.view !== 'home') showView('home', { animate: false });
     layout();
     sheet?.to('peek', { animate: false });
-    document.title = `${name} – Photo Physics`;
-    state.name = name;
-    setFileName(name);
+    // The name comes from the file: no control or bidi characters on screen.
+    state.name = cleanText(name);
+    document.title = `${state.name} – Photo Physics`;
+    setFileName(state.name);
     $('dims').textContent = `${state.w} × ${state.h}`;
     fit();
     requestAnimationFrame(fit);

@@ -1,7 +1,7 @@
 // Shareable output: a PNG report laid out as a document, and a versioned JSON
 // file that reloads the exact analysis. See the design brief for the layout.
 
-import { CHECKS, RANK, STATUS_WORD } from './plain.js';
+import { CHECKS, RANK, STATUS_WORD, graphemes } from './plain.js';
 import { glyph } from './glyphs.js';
 
 export const FORMAT = 'photo-physics/1';
@@ -236,7 +236,7 @@ function paint(g, figure, meta) {
     for (const f of findings) {
       const t = lines(g, f.title, tw - 60, `600 44px ${TEXT}`);
       const sm = lines(g, f.summary, tw, `38px ${TEXT}`);
-      const det = f.detail.map((d) => wrapRich(g, d, tw, ids, DETAIL));
+      const det = f.detail.map((d) => wrapRich(g, d, tw, chipIds(f.id, ids), DETAIL));
       const detH = det.length ? 34 + det.reduce((h, l) => h + l.length * 42 + 18, -18) + 6 : 0;
       const h = PAD + t.length * 54 + 6 + 44 + 12 + sm.length * 52 + detH + PAD - 10;
       card(g, M, y, inner, Math.max(h, TILE + PAD * 2));
@@ -301,7 +301,7 @@ function paint(g, figure, meta) {
   g.fillRect(M + 8, y, inner - 16, 2);
   y += 24;
   const rows = [
-    [`600 30px ${TEXT}`, LIGHT.text, meta.name || 'Untitled image'],
+    [`600 30px ${TEXT}`, LIGHT.text, fitLines(g, meta.name || 'Untitled image', inner - 16, `600 30px ${TEXT}`, 2)],
     [`28px ${TEXT}`, LIGHT.text2, `${meta.w} × ${meta.h} px${meta.hash ? ` · SHA-256 ${meta.hash.slice(0, 16)}…` : ''}`],
     [`28px ${TEXT}`, LIGHT.text2, `Saved ${meta.date || ''}`.trim()],
     [`600 30px ${TEXT}`, LIGHT.tint, SITE],
@@ -376,20 +376,61 @@ function outline(g, x, y, w, h, label) {
   g.restore();
 }
 
-/** Plain word wrap, as strings. */
-function lines(g, text, width, font) {
+/** Cut a word wider than `width` into pieces that fit, between characters
+ * (never inside an emoji). Uses the current font. */
+export function breakWord(g, word, width) {
+  const out = [];
+  let cur = '';
+  for (const ch of graphemes(word)) {
+    if (cur && g.measureText(cur + ch).width > width) {
+      out.push(cur);
+      cur = ch;
+    } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** Plain word wrap, as strings. A word too long for a line (a file name or
+ * a software string without spaces) is cut between characters. */
+export function lines(g, text, width, font) {
   g.font = font;
   const out = [];
   let cur = '';
   for (const word of String(text).split(/\s+/).filter(Boolean)) {
     const next = cur ? `${cur} ${word}` : word;
-    if (cur && g.measureText(next).width > width) {
-      out.push(cur);
+    if (g.measureText(next).width <= width) {
+      cur = next;
+      continue;
+    }
+    if (cur) out.push(cur);
+    if (g.measureText(word).width <= width) {
       cur = word;
-    } else cur = next;
+      continue;
+    }
+    const parts = breakWord(g, word, width);
+    cur = parts.pop();
+    out.push(...parts);
   }
   if (cur) out.push(cur);
   return out;
+}
+
+/** The text as at most `max` wrapped lines: if it needs more, the middle is
+ * cut, so the end (the part that tells file names apart) stays. */
+export function fitLines(g, text, width, font, max) {
+  const all = lines(g, text, width, font);
+  if (all.length <= max) return text;
+  const seg = graphemes(String(text));
+  const tail = seg.slice(-16).join('');
+  let lo = 0;
+  let hi = seg.length - 16;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (lines(g, `${seg.slice(0, mid).join('')}…${tail}`, width, font).length <= max) lo = mid;
+    else hi = mid - 1;
+  }
+  return `${seg.slice(0, lo).join('')}…${tail}`;
 }
 
 /** Draw one of the app's line glyphs (src/glyphs.js) onto a canvas. */
@@ -427,6 +468,18 @@ function drawGlyph(g, name, x, y, size, color, width) {
 // ---------- text helpers ----------
 
 const ID_RE = /\b[A-Z]{1,2}\d+\b/g;
+const NO_IDS = new Set();
+
+/**
+ * The item IDs that may become chips in a check's findings. The file check
+ * quotes the file's own metadata ("EOS R3", "Photoshop V2"), so nothing in
+ * it is ever a chip, even when the analysis has an item V2.
+ * @param {string} checkId
+ * @param {Set<string>} ids item IDs of the current analysis
+ */
+export function chipIds(checkId, ids) {
+  return checkId === 'file' ? NO_IDS : ids;
+}
 
 /**
  * Split text into runs of {text, id}. Only words in `ids` (the item IDs of
@@ -456,11 +509,17 @@ export function idRuns(text, ids) {
 export function wrapRich(g, text, width, ids, f = { size: 16, chip: 14 }) {
   const runs = idRuns(text, ids);
 
-  // Break plain runs into words, keep IDs whole.
+  // Break plain runs into words, keep IDs whole. A word wider than the line
+  // is cut between characters so it cannot run off the page.
   const tokens = [];
   for (const r of runs) {
-    if (r.id) tokens.push(r);
-    else for (const part of r.text.split(/(\s+)/)) if (part) tokens.push({ text: part, id: false });
+    if (r.id) { tokens.push(r); continue; }
+    for (const part of r.text.split(/(\s+)/)) {
+      if (!part) continue;
+      const tk = { text: part, id: false };
+      if (/^\s+$/.test(part) || tokenWidth(g, tk, f) <= width) tokens.push(tk);
+      else for (const piece of breakWord(g, part, width)) tokens.push({ text: piece, id: false });
+    }
   }
   const lines = [[]];
   let x = 0;

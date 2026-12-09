@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import {
   readFileInfo, fileFindings, fileRows, estimateQuality, ijgTable, IJG_LUMA, IJG_CHROMA, ZIGZAG,
-  compareThumb, trimBars, generatorIn, editorIn,
+  compareThumb, trimBars, generatorIn, editorIn, ROW_MAX,
 } from '../src/metadata.js';
 
 // ---------- building files in code ----------
@@ -336,4 +336,48 @@ test('evalset2: no generator lead on any genuine photo, and never a verdict', { 
   }
   assert.equal(tally.realGen, 0, JSON.stringify(tally));
   assert.ok(tally.aiGen >= 40, JSON.stringify(tally));
+});
+
+// ---------- hostile metadata ----------
+
+const CONTROL_OR_BIDI = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/;
+
+test('control characters in EXIF strings never reach the screen, and rows stay short', async () => {
+  const software = `Adobe Photoshop V2\x07\x1b[31m <img src=x onerror=alert(1)> ${'ABCDEFGHIJ'.repeat(40)}`;
+  const info = await readFileInfo(cameraJpeg({ software }));
+  assert.doesNotMatch(info.exif.software, CONTROL_OR_BIDI);
+  assert.match(info.exif.software, /<img src=x onerror=alert\(1\)>/, 'markup stays text, to be shown as text');
+  const rows = fileRows(info, { w: 4000, h: 3000 });
+  for (const [, v] of rows) {
+    assert.doesNotMatch(v, CONTROL_OR_BIDI);
+    assert.ok([...v].length <= ROW_MAX, `row of ${v.length}`);
+  }
+  assert.ok(rows.find(([k]) => k === 'Software')[1].endsWith('…'));
+  for (const it of fileFindings(info, { w: 4000, h: 3000 })) assert.doesNotMatch(it.text, CONTROL_OR_BIDI);
+});
+
+test('a right-to-left override in metadata cannot reverse the finding text', async () => {
+  const value = 'Photoshop \u202Egpj.exe مرحبا';
+  const file = png([['iTXt', [...enc('Software\0'), 0, 0, 0, 0, ...Buffer.from(value, 'utf8')]]]);
+  const info = await readFileInfo(file);
+  assert.equal(info.text[0].value, 'Photoshop gpj.exe مرحبا');
+  const lead = fileFindings(info, { w: 512, h: 512 }).find((x) => x.status === 'lead');
+  assert.ok(lead, 'the editor is still found');
+  assert.ok(!lead.text.includes('\u202E'));
+  // The Arabic quote is isolated, so the sentence around it keeps its order.
+  assert.match(lead.text, /“\u2068Photoshop gpj\.exe مرحبا\u2069”/);
+});
+
+test('broken text chunk keys and empty values do not break the file check', async () => {
+  const file = png([
+    ['tEXt', [1, 2, 3, 0, ...enc('some value')]],
+    ['tEXt', [...enc('Empty\0'), 7, 7]],
+    ['tEXt', [...enc(`${'K'.repeat(300)}\0`), ...enc('long key')]],
+  ]);
+  const info = await readFileInfo(file);
+  assert.deepEqual(info.text.map((t) => t.key.length <= 79), [true, true]);
+  assert.equal(info.text[0].key, 'Text');
+  assert.equal(info.text[0].value, 'some value');
+  assert.ok(Array.isArray(fileFindings(info, { w: 512, h: 512 })));
+  assert.ok(fileRows(info, { w: 512, h: 512 }).length > 0);
 });

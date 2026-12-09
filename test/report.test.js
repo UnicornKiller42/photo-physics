@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { serialize, parseAnalysis, baseName, sha256, FORMAT, idRuns, wrapRich, figureChecks, reportFindings, SITE } from '../src/report.js';
+import { serialize, parseAnalysis, baseName, sha256, FORMAT, idRuns, wrapRich, figureChecks, reportFindings, SITE, chipIds, lines as wrapLines, breakWord, fitLines } from '../src/report.js';
 import { plainCard, CHECKS, STATUS_WORD, groupName, autoGroupName } from '../src/plain.js';
 
 const sample = {
@@ -154,4 +154,56 @@ test('report findings use the plain copy, worst first, with the technical wordin
 
 test('the report footer links the published site', () => {
   assert.equal(SITE, 'https://unicornkiller42.github.io/photo-physics/');
+});
+
+// A canvas stand-in: every character is 8 px wide.
+const mono = () => ({ font: '', measureText: (t) => ({ width: [...t].length * 8 }) });
+
+test('camera names and software never become chips, only the analysis IDs do', () => {
+  const ids = new Set(['V1', 'V2', 'P1', 'S1', 'S3']);
+  const text = 'Lead: EXIF Software names an editor, “Adobe Photoshop V2 EOS R3 ILCE-7RM5 P1 S3”.';
+  assert.equal(idRuns(text, chipIds('file', ids)).filter((r) => r.id).length, 0);
+  // Other checks keep their chips; R3 and 7RM5 are not IDs of the analysis.
+  assert.deepEqual(idRuns(text, chipIds('shadows', ids)).filter((r) => r.id).map((r) => r.text), ['V2', 'P1', 'S3']);
+  assert.equal(idRuns('Camera EOS R3, ILCE-7RM5', ids).filter((r) => r.id).length, 0);
+});
+
+test('a word longer than the line is cut so it cannot leave the page', () => {
+  const g = mono();
+  const name = `IMG_${'x'.repeat(200)}_final.jpg`;
+  const out = wrapLines(g, `Saved ${name} today`, 200, '30px sans');
+  assert.ok(out.length > 5);
+  for (const l of out) assert.ok(g.measureText(l).width <= 200, l);
+  assert.equal(out.join('').replace(/\s/g, ''), `Saved${name}today`);
+  // Ordinary text still wraps between words.
+  assert.deepEqual(wrapLines(g, 'aaa bbb ccc', 56, '30px sans'), ['aaa bbb', 'ccc']);
+});
+
+test('cutting a long word keeps emoji whole', () => {
+  const g = mono();
+  const family = '👨‍👩‍👧‍👦';
+  const parts = breakWord(g, `${family}${'z'.repeat(30)}${family}`, 80);
+  assert.ok(parts.every((p) => !/[\ud800-\udbff]$/.test(p) && !/^[\udc00-\udfff]/.test(p)));
+  assert.ok(parts.join('').includes(family));
+});
+
+test('rich detail lines cut long metadata words to the line width', () => {
+  const g = mono();
+  const text = `Lead: EXIF Software names an editor, “Photoshop_${'ABCDEFGHIJ'.repeat(12)}”.`;
+  const out = wrapRich(g, text, 200, new Set());
+  for (const line of out) {
+    const w = line.reduce((s, t) => s + t.text.length * 8, 0);
+    assert.ok(w <= 200 + 8, `line of ${w}px`);
+  }
+});
+
+test('a long file name in the footer keeps two lines and its end', () => {
+  const g = mono();
+  const name = `IMG_20241231_${'x'.repeat(300)}_v12.jpg`;
+  const fit = fitLines(g, name, 400, '30px sans', 2);
+  assert.ok(wrapLines(g, fit, 400, '30px sans').length <= 2);
+  assert.ok(fit.startsWith('IMG_20241231_'));
+  assert.ok(fit.endsWith('xxxx_v12.jpg'));
+  assert.ok(fit.includes('…'));
+  assert.equal(fitLines(g, 'street.jpg', 400, '30px sans', 2), 'street.jpg');
 });

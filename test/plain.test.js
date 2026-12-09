@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overall, plainCard, splitName, groupName, autoGroupName, RESERVED_LETTERS } from '../src/plain.js';
+import { overall, plainCard, splitName, groupName, autoGroupName, RESERVED_LETTERS, cleanText, clipText, isolate } from '../src/plain.js';
 
 test('overall counts disagreeing checks, not findings', () => {
   const items = [
@@ -67,4 +67,33 @@ test('automatic group IDs can never clash with user groups or their lines', () =
   }
   // The same holds for shadows S1, reflections R1, perspective areas P1 and grain areas G1.
   for (const p of 'SRPG') for (let k = 1; k < 100; k++) assert.ok(!user.has(`${p}${k}`), `${p}${k}`);
+});
+
+test('text from a file loses control and bidi characters', () => {
+  // A right-to-left override would turn the rest of the app's sentence around.
+  assert.equal(cleanText('photo\u202Egpj.exe'), 'photogpj.exe');
+  assert.equal(cleanText('\u2066a\u2069 \u202Ab\u202C \u200Fc'), 'a b c');
+  assert.equal(cleanText('bell\u0007esc\u001b[31m nul\u0000end'), 'bell esc [31m nul end');
+  assert.equal(cleanText('C1\u0085\u009b'), 'C1  ');
+  assert.equal(cleanText('line\nbreak\ttab'), 'line\nbreak\ttab');
+  assert.equal(cleanText('lone \ud83d high'), 'lone \ufffd high');
+  assert.equal(cleanText('<img src=x onerror=alert(1)>'), '<img src=x onerror=alert(1)>');
+  assert.equal(cleanText('東京 مرحبا 👨‍👩‍👧‍👦'), '東京 مرحبا 👨‍👩‍👧‍👦');
+  assert.equal(cleanText(null), '');
+});
+
+test('clipping never splits an emoji', () => {
+  const family = '👨‍👩‍👧‍👦';
+  assert.equal(clipText('short', 10), 'short');
+  const c = clipText(`ab${family}${family}cd`, 4);
+  assert.equal(c, `ab${family}…`);
+  assert.equal(clipText('x'.repeat(500), 400).length, 400);
+  assert.ok(clipText('x'.repeat(500), 400).endsWith('…'));
+});
+
+test('right-to-left file text is isolated when quoted, other text is not', () => {
+  assert.equal(isolate('Canon EOS R3'), 'Canon EOS R3');
+  assert.equal(isolate('東京'), '東京');
+  assert.equal(isolate('שלום Photoshop'), '\u2068שלום Photoshop\u2069');
+  assert.equal(isolate('مرحبا'), '\u2068مرحبا\u2069');
 });
