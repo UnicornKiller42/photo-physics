@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { detectSegments } from '../src/segments.js';
 import { groupByVanishingPoint, autoHorizon, vpAngle } from '../src/vanish.js';
 import { analyzeGrain } from '../src/grain.js';
+import { shrinker } from '../src/auto.js';
+import { readFileSync } from 'node:fs';
 
 // Render anti-aliased-free test images directly into a grey buffer.
 function canvas(w, h, bg = 128) {
@@ -134,4 +136,25 @@ test('upright edges seen from above count as vertical even where they lean', () 
   const groups = groupByVanishingPoint([...segs, ...wide], 800, 600, { minSupport: 100, minCount: 3 });
   assert.ok(groups.length >= 1);
   assert.equal(groups[0].vertical, true);
+});
+
+// The app shrinks images itself before line detection, as Pillow's LANCZOS
+// does, because the checks were tuned on images shrunk that way.
+test('the working-size grey image matches Pillow LANCZOS to the bit, fed in strips', () => {
+  const fixture = JSON.parse(readFileSync(new URL('fixtures/pil-lanczos.json', import.meta.url)));
+  for (const c of fixture.cases) {
+    const rgba = new Uint8Array(c.w * c.h * 4);
+    for (let i = 0; i < c.w * c.h; i++) {
+      rgba.set(c.rgb.slice(i * 3, i * 3 + 3), i * 4);
+      rgba[i * 4 + 3] = 255;
+    }
+    for (const strip of [1, 5, c.h]) {
+      const s = shrinker(c.w, c.h, c.ow, c.oh);
+      for (let y = 0; y < c.h; y += strip) {
+        const n = Math.min(strip, c.h - y);
+        s.rows(rgba.subarray(y * c.w * 4, (y + n) * c.w * 4), y, n);
+      }
+      assert.deepEqual([...s.result()], c.gray, `${c.w}x${c.h} -> ${c.ow}x${c.oh}, strips of ${strip}`);
+    }
+  }
 });

@@ -24,6 +24,102 @@ function pixels(img, w, h) {
 }
 
 /**
+ * Shrinks an image to lw x lh grey with a Lanczos-3 filter widened to the
+ * shrink ratio, computed as Pillow's LANCZOS resize does it (8-bit fixed
+ * point, colour channels apart, across first, rounded between the passes),
+ * then turned grey. The thresholds of the line checks were tuned on images
+ * shrunk that way, and line detection is sensitive to small differences in
+ * the shrunk image, so the app does not use the browser's canvas downscale,
+ * which differs between browsers and from other tools. Rows are fed in
+ * strips, so the full-size image never has to be held at once.
+ * @param {number} w full width
+ * @param {number} h full height
+ * @param {number} lw output width
+ * @param {number} lh output height
+ * @returns {{rows: (rgba: ArrayLike<number>, y0: number, n: number) => void, result: () => Float32Array}}
+ */
+export function shrinker(w, h, lw, lh) {
+  const BITS = 22; // Pillow's PRECISION_BITS for 8-bit images
+  const ONE = 2 ** BITS, HALF = 2 ** (BITS - 1);
+  const sinc = (x) => (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x));
+  const lanczos = (x) => (x >= -3 && x < 3 ? sinc(x) * sinc(x / 3) : 0);
+  const clip8 = (v) => Math.min(255, Math.max(0, Math.floor(v / ONE)));
+  // Taps for each output pixel along one axis: first source index and
+  // fixed-point weights.
+  const taps = (n, m) => {
+    const scale = n / m, f = Math.max(1, scale), support = 3 * f;
+    const first = new Int32Array(m), wts = [];
+    for (let i = 0; i < m; i++) {
+      const c = (i + 0.5) * scale;
+      const x0 = Math.max(0, Math.trunc(c - support + 0.5)), x1 = Math.min(n, Math.trunc(c + support + 0.5));
+      const k = new Float64Array(x1 - x0);
+      let sum = 0;
+      for (let x = x0; x < x1; x++) sum += (k[x - x0] = lanczos((x - c + 0.5) / f));
+      for (let j = 0; j < k.length; j++) {
+        const v = sum ? k[j] / sum : k[j];
+        k[j] = Math.trunc(v < 0 ? v * ONE - 0.5 : v * ONE + 0.5);
+      }
+      first[i] = x0;
+      wts.push(k);
+    }
+    return { first, wts };
+  };
+  const tx = taps(w, lw), ty = taps(h, lh);
+  // Grey in single precision, step by step, so the result is the same to the bit everywhere.
+  const f32 = Math.fround, R = f32(0.299), G = f32(0.587), B = f32(0.114);
+  const mid = new Uint8Array(h * lw * 3); // rows filtered across, not yet down
+  return {
+    rows(rgba, y0, n) {
+      for (let r = 0; r < n; r++) {
+        const src = r * w * 4, o = (y0 + r) * lw * 3;
+        for (let i = 0; i < lw; i++) {
+          const k = tx.wts[i];
+          let a0 = HALF, a1 = HALF, a2 = HALF;
+          for (let j = 0, p = src + tx.first[i] * 4; j < k.length; j++, p += 4) {
+            a0 += k[j] * rgba[p]; a1 += k[j] * rgba[p + 1]; a2 += k[j] * rgba[p + 2];
+          }
+          mid[o + i * 3] = clip8(a0); mid[o + i * 3 + 1] = clip8(a1); mid[o + i * 3 + 2] = clip8(a2);
+        }
+      }
+    },
+    result() {
+      const out = new Float32Array(lw * lh);
+      const row = lw * 3;
+      for (let i = 0; i < lh; i++) {
+        const k = ty.wts[i], y0 = ty.first[i];
+        for (let x = 0; x < lw; x++) {
+          let a0 = HALF, a1 = HALF, a2 = HALF;
+          for (let j = 0, p = y0 * row + x * 3; j < k.length; j++, p += row) {
+            a0 += k[j] * mid[p]; a1 += k[j] * mid[p + 1]; a2 += k[j] * mid[p + 2];
+          }
+          out[i * lw + x] = f32(f32(f32(R * clip8(a0)) + f32(G * clip8(a1))) + f32(B * clip8(a2)));
+        }
+      }
+      return out;
+    },
+  };
+}
+
+/** The working-size grey image for line detection: the full-size pixels,
+ *  read in strips at 1:1 (no resampling by the browser), then shrunk. */
+function lineGray(img, w, h, lw, lh) {
+  const shrink = shrinker(w, h, lw, lh);
+  const strip = Math.max(1, Math.min(h, Math.floor(4e6 / w)));
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = strip;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingEnabled = false;
+  for (let y0 = 0; y0 < h; y0 += strip) {
+    const n = Math.min(strip, h - y0);
+    g.clearRect(0, 0, w, strip);
+    g.drawImage(img, 0, y0, w, n, 0, 0, w, n);
+    shrink.rows(g.getImageData(0, 0, w, n).data, y0, n);
+  }
+  return shrink.result();
+}
+
+/**
  * @param {HTMLImageElement} img
  * @param {number} w natural width
  * @param {number} h natural height
@@ -35,7 +131,7 @@ export async function runAuto(img, w, h, onStep = () => {}) {
   const k = Math.min(1, LINE_SIDE / Math.max(w, h));
   const lw = Math.max(1, Math.round(w * k));
   const lh = Math.max(1, Math.round(h * k));
-  const small = toGray(pixels(img, lw, lh), lw, lh);
+  const small = lineGray(img, w, h, lw, lh);
   const found = detectSegments(small, lw, lh);
 
   onStep('Measuring lens distortion and grouping lines…');

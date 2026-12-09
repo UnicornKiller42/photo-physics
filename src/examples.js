@@ -99,7 +99,7 @@ export const EXAMPLES = [
       box: [600, 500, 1440, 1139],
       sel: { kind: 'line', g: 2, i: 0 },
       title: 'A crate drawn for another camera',
-      text: "This copy was edited on purpose: the wooden crate on the right was drawn by computer and pasted onto the paving. Groups A and B are the street's own lines, C and D the crate's edges. Each group is straight on its own, and the crate's edges across the street (D) meet on the street's horizon. But its edges along the street (C) meet far above it, so the four groups cannot all lie flat on one ground, and C is named as the odd one out. The automatic checks miss it: the local check needs two of an object's edge directions off the horizon, and here only one is.",
+      text: "This copy was edited on purpose: the wooden crate on the right was drawn by computer and pasted onto the paving. Groups A and B are the street's own lines, C and D the crate's edges. Each group is straight on its own, and the crate's edges across the street (D) meet on the street's horizon. But its edges along the street (C) meet far above it, so the four groups cannot all lie flat on one ground, and C is named as the odd one out. The automatic face check finds it too, as an area lead: the top and bottom edges of the crate's left face meet 8° off the horizon, while its other edges meet on it. Its margin is thin.",
     },
   },
   {
