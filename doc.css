@@ -31,17 +31,23 @@ html:has(body.doc-page) { overscroll-behavior: auto; }
 .doc svg .t { fill: var(--text-2); font: 11px var(--sans); }
 .doc svg .pt circle { fill: var(--text); }
 .doc svg .pt.hi circle { fill: var(--green); }
-.verdicts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+/* Three result boxes: side by side when there is room, stacked otherwise. */
+.verdicts { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 18px 0; }
+@media (min-width: 900px) { .verdicts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
 .verdicts > * { background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); padding: 16px 18px; }
+.verdicts p { font-size: 15px; margin: 0; color: var(--text-2); }
 .verdicts h3 { font-size: 17px; font-weight: 600; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
-.verdicts h3::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--gray); }
+.verdicts h3::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gray); }
 .verdicts h3.bad::before { background: var(--red); }
+.verdicts h3.lead::before { background: var(--orange); }
+.verdicts h3.ok::before { background: var(--green); }
+@media (forced-colors: active) { .verdicts h3::before { forced-color-adjust: none; } }
 .foot { color: var(--text-2); font-size: 13px !important; margin-top: 24px; }
 @media (max-width: 760px) {
   .doc { grid-template-columns: 1fr; gap: 24px; padding: 24px 16px 64px; }
   .toc { position: static; flex-direction: row; flex-wrap: wrap; gap: 4px 6px; }
   .toc a { background: var(--fill); }
-  .doc dl, .verdicts { grid-template-columns: 1fr; gap: 6px; }
+  .doc dl { grid-template-columns: 1fr; gap: 6px; }
   .doc dd { margin-bottom: 10px; }
   .doc-page .fname { display: none; }
 }

@@ -21,18 +21,20 @@
     <nav class="toc" aria-label="On this page">
       <a href="#shadows">Shadows</a>
       <a href="#perspective">Perspective</a>
+      <a href="#grain">Grain</a>
       <a href="#reflections">Reflections</a>
       <a href="#file">File</a>
       <a href="#ai">AI generation</a>
       <a href="#meaning">What a result means</a>
       <a href="#limits">Limits</a>
+      <a href="#offline">Offline</a>
       <a href="#refs">References</a>
     </nav>
 
     <main>
       <h1>How the checks work</h1>
-      <p class="lede">When you open a photo, the perspective, grain and file checks run on their own. Shadows, reflections and your own lines use a few marks you make under <em>Mark it yourself</em>. The geometric checks turn those lines and marks into a yes-or-no question you can verify by hand. Nothing leaves your device.</p>
-      <p>The app leads with one answer, then a card per check. Opening a card zooms the photo to the area it is about and explains the finding in plain words; the exact numbers and the original technical wording are under <em>Details</em>. This page explains what sits behind those cards.</p>
+      <p class="lede">When you open a photo, the perspective, grain and file checks run on their own. Shadows, reflections and lines of your own need a few marks you make under <em>Mark it yourself</em>. The geometric checks turn those marks into a yes-or-no question you can verify by hand. Your photo never leaves your device.</p>
+      <p>Beside the photo, a summary card gives one answer first. Below it is one card per check: Perspective, Grain, File and AI check, plus Shadows, Your lines or Reflections once you mark any. Opening a card zooms the photo to the area it is about, shows only that finding's marks and explains it in plain words; the exact numbers and the original technical wording are under <em>Details</em>. <em>Findings</em> takes you back. This page explains what sits behind those cards.</p>
 
       <section id="shadows">
         <h2>Shadows</h2>
@@ -74,6 +76,12 @@
         <p>An object pasted in from another photo tends to bring its own perspective, and generated images often get these rules only roughly right.</p>
       </section>
 
+      <section id="grain">
+        <h2>Grain</h2>
+        <p>Camera sensors add fine noise, or grain, everywhere in a photo. It is easiest to measure where the scene itself is smooth: sky, walls, plain surfaces. When you open a photo, the tool finds such areas and measures their grain with Immerkær's fast noise estimator: a small filter cancels smooth shading and keeps the pixel-to-pixel noise, and the average size of what is left gives the noise level σ. The <em>Grain</em> card dims the photo and shows the clean areas in blue.</p>
+        <p>Very little grain is common in generated images, but also in photos that were denoised, resized or strongly compressed, so on its own it is only a hint. A smooth area with far less grain than similar areas in the same image is a stronger lead and is outlined: it may have been pasted, generated or retouched.</p>
+      </section>
+
       <section id="reflections">
         <h2>Reflections</h2>
         <p>In a flat mirror or still water, the line joining a point to its reflection is perpendicular to the surface. All such lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges. Photo Physics fits that point and flags reflections that miss it.</p>
@@ -99,24 +107,29 @@
 
       <section id="ai">
         <h2>AI generation</h2>
-        <p>The <em>AI check</em> card always says whether the check ran. It uses a trained model, Community Forensics (ViT-S/384, CVPR 2025, MIT licence), that has learned the traces thousands of image generators leave. The first run is your choice (<em>Check now</em>), because the model downloads about 100&nbsp;MB; after that it stays in the browser's cache and runs on every image you open, on this device.</p>
+        <p>The <em>AI check</em> card always says whether the check ran. It uses a trained model, Community Forensics (ViT-S/384, CVPR 2025, MIT licence), that has learned the traces thousands of image generators leave. The first run is your choice: tap <em>Check now</em> on the card, because the model downloads about 100&nbsp;MB once. After that it stays in the browser's cache and runs on every image you open, on this device.</p>
         <p>At a score of 0.5 or more the finding is a lead. Below that it is only a note and says nothing about authenticity: the tool never says an image looks real. In our test on 80 Wikimedia Commons images, all re-saved as JPEG, it caught 24 of 40 AI images and flagged none of 40 genuine photos, but it caught only 2 of 6 GPT Image files and 1 of 4 from Midjourney. It has scored a heavily processed press photo above the threshold, and every JPEG re-save weakens what it sees.</p>
         <p>We also tried a check without a trained model: generators that decode through a VAE or upsampler often leave a faint periodic grid in the noise, visible as peaks in its Fourier spectrum. It is not in the tool. It fired on 2 of the 17 genuine photos in our set that were still at their original size (a phone photo and an edited one), because phones and editors resample images the same way, and resizing or recompression wipes the grid out.</p>
       </section>
 
       <section id="meaning">
         <h2>What a result means</h2>
+        <p>The summary card at the top gives one of three answers, from the most serious finding. Each finding card below it carries its own coloured mark, so you can see which check the answer comes from.</p>
         <div class="verdicts">
           <div>
             <h3 class="bad">Doesn’t add up</h3>
             <p>The marks as drawn cannot all belong to one scene with one point light and one camera. Either a mark is wrong, the scene has several lights, the "parallel" or "flat" things are not, or something in the picture was added or altered.</p>
           </div>
           <div>
-            <h3>Nothing stood out</h3>
+            <h3 class="lead">Worth a closer look</h3>
+            <p>A lead from the automatic checks, the file or the AI check. Edits and generators often cause it, but genuine photos sometimes do too. The card shows where to look; it is not proof.</p>
+          </div>
+          <div>
+            <h3 class="ok">Nothing stood out</h3>
             <p>Exactly that. It is <strong>not</strong> proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.</p>
           </div>
         </div>
-        <p>Between the two sits <em>Worth a closer look</em>: a lead from the automatic checks, the file or the AI check. Edits and generators often cause it, but genuine photos sometimes do too. The card shows where to look; it is not proof.</p>
+        <p>A card that only reports something, such as missing metadata or a lens that bends lines, is marked <em>Note</em>. Notes never change the answer.</p>
       </section>
 
       <section id="limits">
@@ -133,11 +146,16 @@
         </ul>
       </section>
 
+      <section id="offline">
+        <h2>Install and offline use</h2>
+        <p>Photo Physics is a web page that can be installed: use <em>Share → Add to Home Screen</em> on an iPhone or <em>Install</em> in Chrome or Edge. It then opens like an app and works without a network, this page included. The AI check is the exception until its model has been downloaded once. When a newer version is ready, a small <em>Updated, reload</em> pill appears; without a tap, the new version takes over the next time you open the app.</p>
+      </section>
+
       <section id="refs">
         <h2>References</h2>
         <ol>
           <li>E. Kee, J. F. O'Brien, H. Farid. <a href="https://farid.berkeley.edu/downloads/publications/tog13/tog13.pdf">Exposing photo manipulation with inconsistent shadows.</a> ACM Transactions on Graphics 32(3), 2013.</li>
-          <li>J. F. O'Brien, H. Farid. <a href="https://farid.berkeley.edu/downloads/publications/tog12/tog12.pdf">Exposing photo manipulation with inconsistent reflections.</a> ACM Transactions on Graphics 31(1), 2012.</li>
+          <li>J. F. O'Brien, H. Farid. <a href="https://doi.org/10.1145/2077341.2077345">Exposing photo manipulation with inconsistent reflections.</a> ACM Transactions on Graphics 31(1), 2012.</li>
           <li>A. W. Fitzgibbon. <a href="https://doi.org/10.1109/CVPR.2001.990465">Simultaneous linear estimation of multiple view geometry and lens distortion.</a> CVPR 2001 (the division model).</li>
         </ol>
         <p class="foot"><a href="https://github.com/UnicornKiller42/photo-physics">Source code</a> · MIT licence · the solver is dependency-free JavaScript in <code>src/</code>.</p>
