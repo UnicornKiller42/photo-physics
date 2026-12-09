@@ -1,0 +1,58 @@
+{
+  "format": "photo-physics/1",
+  "created": "2026-12-09T00:00:00.000Z",
+  "image": {
+    "name": "tsov-er.jpg",
+    "width": 1920,
+    "height": 1280,
+    "sha256": "bad3a901736d90ab9352a31f668a54f03ee854fbac42c3a21243bc8e6e213b6a"
+  },
+  "shadows": [],
+  "lineGroups": [],
+  "reflections": [
+    {
+      "object": {
+        "x": 565,
+        "y": 352
+      },
+      "reflection": {
+        "x": 557,
+        "y": 962
+      },
+      "tolerance": 1.5
+    },
+    {
+      "object": {
+        "x": 227,
+        "y": 600
+      },
+      "reflection": {
+        "x": 225,
+        "y": 767
+      },
+      "tolerance": 1.5
+    },
+    {
+      "object": {
+        "x": 445,
+        "y": 462
+      },
+      "reflection": {
+        "x": 442,
+        "y": 602
+      },
+      "tolerance": 1.5
+    },
+    {
+      "object": {
+        "x": 1125,
+        "y": 332
+      },
+      "reflection": {
+        "x": 1120,
+        "y": 747
+      },
+      "tolerance": 1.5
+    }
+  ]
+}

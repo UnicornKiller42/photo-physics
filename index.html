@@ -24,7 +24,7 @@
     </nav>
 
     <div class="actions">
-      <button class="btn" id="demo" type="button">Sample case</button>
+      <button class="btn" id="demo" type="button">Examples</button>
       <button class="btn ghost" id="clear" type="button" disabled>Clear</button>
       <label class="btn primary" for="file">Open image</label>
       <input id="file" type="file" accept="image/*" hidden>
@@ -38,8 +38,18 @@
         <div class="drop">
           <p class="drop-title">Drop an image, paste it, or <label for="file" class="link">open a file</label></p>
           <p class="drop-sub">Analysis runs on this device. Nothing is uploaded.</p>
-          <button class="link" id="demo2" type="button">Load the sample case</button>
+          <button class="link" id="demo2" type="button">Browse worked examples</button>
         </div>
+      </div>
+      <div class="gallery" id="gallery" hidden aria-labelledby="h-gal">
+        <div class="gal-head">
+          <div>
+            <h2 class="label" id="h-gal">Examples</h2>
+            <p class="gal-sub">Real photographs with worked analyses. All photos are public domain (CC0).</p>
+          </div>
+          <button class="btn ghost small" id="galClose" type="button">Back to image</button>
+        </div>
+        <ul class="gal-grid" id="galGrid"></ul>
       </div>
       <div class="zoom" aria-label="Zoom">
         <button class="icon" id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)">
@@ -57,11 +67,12 @@
     <aside class="inspector">
       <section class="sect tour" id="tour" hidden aria-labelledby="h-tour" aria-live="polite">
         <div class="label" id="h-tour">
-          <span>Walkthrough <span class="hint" id="tourCount"></span></span>
+          <span><span id="tourLabel">Walkthrough</span> <span class="hint" id="tourCount"></span></span>
           <button class="del" id="tourClose" type="button" aria-label="Close walkthrough">&times;</button>
         </div>
         <h3 class="tour-title" id="tourTitle"></h3>
         <p class="tour-text" id="tourText"></p>
+        <p class="tour-credit" id="tourCredit" hidden></p>
         <div class="tour-nav">
           <button class="btn ghost small" id="tourBack" type="button">Back</button>
           <button class="btn primary small" id="tourNext" type="button">Next</button>

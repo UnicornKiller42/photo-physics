@@ -42,6 +42,20 @@ Drag any point to adjust it. Drag empty space to pan; scroll or pinch to zoom. `
 
 The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough (arrow keys step through it). It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 
+## Worked examples
+
+[Examples](https://unicornkiller42.github.io/photo-physics/?examples) opens a gallery of real photographs, each with a saved analysis and short notes:
+
+| Example | Check | Result | What it shows |
+| --- | --- | --- | --- |
+| Stone bollards, Moscow | Shadows | Consistent | Three cast shadows and one attached shadow agree on a sun behind the photographer. |
+| Stone bollards, doctored | Shadows | Inconsistent | A bollard was copied, mirrored and pasted for the demo. Its shadow falls the wrong way. |
+| Stone bollards, wrong pairing | Shadows | Inconsistent | The untouched photo, with one shadow corner paired to the wrong corner of the cap. One bad pairing is enough to flag a genuine image. |
+| Rue Monge, Beaune | Lines | Consistent | Gutter edges and shopfronts along the street, and paving joints across it. |
+| Tsov Er lake, Armenia | Reflections | Consistent | Stumps and trees reflected in still water. |
+
+Every example is a normal analysis file in [`examples/`](examples/), so the files also document the format. The tests re-run each one and check its verdict.
+
 ## Sharing a result
 
 Under the findings:
@@ -109,7 +123,8 @@ npm test
 
 ## Roadmap
 
-- An example gallery of real, openly licensed photographs, with worked analyses.
+- More real examples, including a perspective forgery and an AI-generated image.
+- A lens-distortion correction for wide-angle photos.
 
 ## References
 
@@ -120,4 +135,4 @@ npm test
 
 ## License
 
-MIT
+Code: MIT. Example photos from Wikimedia Commons, all CC0: bollards by Retired electrician, Rue Monge by Benoît Prieur, Tsov Er lake by Mar Mkrtchyan. The doctored bollard image is an edit of the first.

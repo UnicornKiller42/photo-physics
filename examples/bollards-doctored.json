@@ -1,0 +1,86 @@
+{
+  "format": "photo-physics/1",
+  "created": "2026-12-09T00:00:00.000Z",
+  "image": {
+    "name": "bollards-doctored.jpg",
+    "width": 1920,
+    "height": 1278,
+    "sha256": "a1d7b8901fce29db6762ecbe5bf36306c231aa321066b4ca124c9b3d35d70aaf"
+  },
+  "shadows": [
+    {
+      "kind": "cast",
+      "shadow": {
+        "x": 1100,
+        "y": 480
+      },
+      "object": {
+        "x": 832,
+        "y": 195
+      },
+      "tolerance": 2
+    },
+    {
+      "kind": "cast",
+      "shadow": {
+        "x": 960,
+        "y": 427
+      },
+      "object": {
+        "x": 660,
+        "y": 150
+      },
+      "tolerance": 2
+    },
+    {
+      "kind": "cast",
+      "shadow": {
+        "x": 1882,
+        "y": 790
+      },
+      "object": {
+        "x": 1877,
+        "y": 487
+      },
+      "tolerance": 2
+    },
+    {
+      "kind": "attached",
+      "point": {
+        "x": 640,
+        "y": 450
+      },
+      "litSide": {
+        "x": 600,
+        "y": 470
+      },
+      "tolerance": 15
+    },
+    {
+      "kind": "cast",
+      "shadow": {
+        "x": 1307,
+        "y": 244
+      },
+      "object": {
+        "x": 1494.6,
+        "y": 44.5
+      },
+      "tolerance": 2
+    },
+    {
+      "kind": "cast",
+      "shadow": {
+        "x": 1405,
+        "y": 206.9
+      },
+      "object": {
+        "x": 1615,
+        "y": 13
+      },
+      "tolerance": 2
+    }
+  ],
+  "lineGroups": [],
+  "reflections": []
+}

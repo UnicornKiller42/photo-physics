@@ -2,6 +2,7 @@ import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { renderDemo } from './demo.js';
 import { serialize, parseAnalysis, renderReport, download, baseName, sha256 } from './report.js';
+import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
@@ -202,7 +203,7 @@ function renderVerdict() {
   sub.className = 'summary-sub';
   if (!state.img) {
     summary.textContent = 'No image';
-    sub.textContent = 'Open an image or load the sample case.';
+    sub.textContent = 'Open an image, or browse the worked examples.';
   } else if (!items.length) {
     summary.textContent = 'Nothing marked yet';
     sub.textContent = {
@@ -1107,8 +1108,9 @@ function defaultHint() {
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
   const r = stageRect();
+  if (e.key === 'Escape' && !$('gallery').hidden) { hideGallery(); return; }
   if (tourStep >= 0 && !state.pending) {
-    if (e.key === 'ArrowRight') { tourStep === TOUR.length - 1 ? closeTour() : tourGo(tourStep + 1); return; }
+    if (e.key === 'ArrowRight') { tourStep === steps.length - 1 ? closeTour() : tourGo(tourStep + 1); return; }
     if (e.key === 'ArrowLeft') { tourGo(tourStep - 1); return; }
     if (e.key === 'Escape') { closeTour(); return; }
   }
@@ -1167,6 +1169,8 @@ const TOUR = [
     text: 'Open your own image and mark at least three items per check. Choose points you can identify with certainty, and raise the tolerance where a shadow is soft or an edge is blurry.',
   },
 ];
+let steps = TOUR; // the walkthrough, or one case's notes
+let stepsMeta = { label: 'Walkthrough', credit: null };
 let tourStep = -1;
 let pendingTour = false;
 
@@ -1183,8 +1187,8 @@ function zoomToBox(box) {
 }
 
 function tourGo(i) {
-  tourStep = Math.max(0, Math.min(TOUR.length - 1, i));
-  const st = TOUR[tourStep];
+  tourStep = Math.max(0, Math.min(steps.length - 1, i));
+  const st = steps[tourStep];
   if (st.sel?.kind === 'line') state.activeGroup = st.sel.g;
   setMode(st.mode);
   state.selected = st.sel;
@@ -1202,14 +1206,31 @@ function renderTour() {
   const el = $('tour');
   el.hidden = tourStep < 0;
   if (tourStep < 0) return;
-  const st = TOUR[tourStep];
-  $('tourCount').textContent = `${tourStep + 1} / ${TOUR.length}`;
+  const st = steps[tourStep];
+  const multi = steps.length > 1;
+  $('tourLabel').textContent = stepsMeta.label;
+  $('tourCount').textContent = multi ? `${tourStep + 1} / ${steps.length}` : '';
+  $('tourBack').parentElement.hidden = !multi;
+  const credit = $('tourCredit');
+  credit.hidden = !stepsMeta.credit;
+  credit.textContent = '';
+  if (stepsMeta.credit) {
+    const c = stepsMeta.credit;
+    if (c.href) {
+      const a = document.createElement('a');
+      a.href = c.href;
+      a.textContent = c.text;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      credit.append(a, ', via Wikimedia Commons');
+    } else credit.textContent = c.text;
+  }
   $('tourTitle').textContent = st.title;
   const body = $('tourText');
   body.textContent = '';
   appendWithIds(body, st.text);
   $('tourBack').disabled = tourStep === 0;
-  $('tourNext').textContent = tourStep === TOUR.length - 1 ? 'Done' : 'Next';
+  $('tourNext').textContent = tourStep === steps.length - 1 ? 'Done' : 'Next';
 }
 
 // ---------- export ----------
@@ -1334,7 +1355,7 @@ function applyMarks(preset) {
   state.reflections = (preset?.reflections || []).map((k) => ({ a: copy(k.a), b: copy(k.b), deg: k.deg ?? REFL_DEG }));
 }
 
-function loadImage(url, name, preset = null, bytes = null) {
+function loadImage(url, name, preset = null, bytes = null, hint = null) {
   const img = new Image();
   state.hash = null;
   state.hashPromise = bytes
@@ -1355,7 +1376,7 @@ function loadImage(url, name, preset = null, bytes = null) {
     $('dims').textContent = `${state.w} × ${state.h}`;
     fit();
     setMode(state.mode);
-    if (preset) setHint('Sample case: three things in this scene were faked.');
+    if (hint) setHint(hint);
     if (pendingTour) { pendingTour = false; tourGo(0); }
   };
   img.onerror = () => setHint('That file could not be opened as an image.');
@@ -1367,6 +1388,7 @@ function loadFile(file) {
     setHint('Please choose an image file.');
     return;
   }
+  hideGallery();
   closeTour();
   loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer());
 }
@@ -1374,19 +1396,101 @@ function loadFile(file) {
 $('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
 $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnalysisFile(e.target.files[0]); e.target.value = ''; });
 $('expPng').addEventListener('click', exportReport);
-$('tourNext').addEventListener('click', () => (tourStep === TOUR.length - 1 ? closeTour() : tourGo(tourStep + 1)));
+$('tourNext').addEventListener('click', () => (tourStep === steps.length - 1 ? closeTour() : tourGo(tourStep + 1)));
 $('tourBack').addEventListener('click', () => tourGo(tourStep - 1));
 $('tourClose').addEventListener('click', closeTour);
 for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', demo);
 $('expJson').addEventListener('click', exportAnalysis);
 
 function demo() {
+  hideGallery();
+  closeTour();
   const d = renderDemo();
+  steps = TOUR;
+  stepsMeta = { label: 'Walkthrough', credit: null };
   pendingTour = true;
-  loadImage(d.url, d.name, d, fetch(d.url).then((r) => r.arrayBuffer()));
+  loadImage(d.url, d.name, d, fetch(d.url).then((r) => r.arrayBuffer()), 'Sample case: three things in this scene were faked.');
 }
-$('demo').addEventListener('click', demo);
-$('demo2').addEventListener('click', demo);
+
+// ---------- example gallery ----------
+
+const VERDICT_WORD = { ok: 'Consistent', bad: 'Inconsistent' };
+let galleryBuilt = false;
+
+function buildGallery() {
+  if (galleryBuilt) return;
+  galleryBuilt = true;
+  const grid = $('galGrid');
+  for (const c of EXAMPLES) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'case';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.src = c.id === 'sample' ? renderDemo().url : thumbUrl(c);
+    const title = document.createElement('span');
+    title.className = 'case-title';
+    title.textContent = c.title;
+    const meta = document.createElement('span');
+    meta.className = 'case-meta';
+    meta.textContent = c.meta;
+    const verdict = document.createElement('span');
+    verdict.className = `case-verdict ${c.verdict}`;
+    verdict.textContent = VERDICT_WORD[c.verdict];
+    const credit = document.createElement('span');
+    credit.className = 'case-credit';
+    credit.textContent = c.credit.text;
+    b.append(img, title, meta, verdict, credit);
+    b.addEventListener('click', () => openCase(c));
+    li.append(b);
+    grid.append(li);
+  }
+}
+
+function showGallery() {
+  buildGallery();
+  $('gallery').hidden = false;
+  $('empty').hidden = true;
+  $('galClose').hidden = !state.img;
+  stage.classList.add('browsing');
+  setHint('Choose an example to open it with its analysis.');
+}
+
+function hideGallery() {
+  if ($('gallery').hidden) return;
+  $('gallery').hidden = true;
+  stage.classList.remove('browsing');
+  if (!state.img) $('empty').hidden = false;
+  setHint(state.img ? defaultHint() : 'Open an image to begin.');
+}
+
+async function openCase(c) {
+  if (c.id === 'sample') { demo(); return; }
+  hideGallery();
+  closeTour();
+  setHint(`Loading ${c.title}…`);
+  let preset;
+  try {
+    const res = await fetch(analysisUrl(c));
+    if (!res.ok) throw new Error(res.statusText);
+    preset = parseAnalysis(await res.json());
+  } catch {
+    setHint('This example could not be loaded. Check your connection and try again.');
+    return;
+  }
+  const url = imageUrl(c);
+  steps = [{ mode: c.note.mode, box: c.note.box || null, sel: c.note.sel || null, title: c.note.title, text: c.note.text }];
+  stepsMeta = { label: 'Case notes', credit: c.credit };
+  pendingTour = true;
+  loadImage(url, c.title, preset, fetch(url).then((r) => r.arrayBuffer()), `Example: ${c.title}.`);
+}
+
+$('demo').addEventListener('click', () => ($('gallery').hidden ? showGallery() : hideGallery()));
+$('demo2').addEventListener('click', showGallery);
+$('galClose').addEventListener('click', hideGallery);
 
 $('clear').addEventListener('click', () => {
   state.constraints = [];
@@ -1444,3 +1548,4 @@ renderVerdict();
 const params = new URLSearchParams(location.search);
 if (['lines', 'reflect'].includes(params.get('mode'))) state.mode = params.get('mode');
 if (params.has('demo')) demo();
+else if (params.has('examples')) showGallery();
