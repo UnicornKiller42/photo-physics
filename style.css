@@ -172,7 +172,7 @@ kbd {
 }
 
 .brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1; }
-.wordmark { font: 600 17px/1 var(--display); letter-spacing: -0.02em; white-space: nowrap; color: var(--text); }
+.wordmark { margin: 0; font: 600 17px/1 var(--display); letter-spacing: -0.02em; white-space: nowrap; color: var(--text); }
 a.wordmark { color: var(--text); }
 .fname {
   display: flex;

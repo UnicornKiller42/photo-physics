@@ -18,6 +18,21 @@ import { createSheet } from './sheet.js';
 hydrateGlyphs();
 
 const $ = (id) => document.getElementById(id);
+
+// One polite live region speaks results and short messages to screen
+// readers. Messages within a moment of each other are read as one.
+let sayQueue = [];
+let sayTimer = 0;
+function announce(text) {
+  if (!text) return;
+  sayQueue.push(text);
+  clearTimeout(sayTimer);
+  $('announce').textContent = '';
+  sayTimer = setTimeout(() => {
+    $('announce').textContent = sayQueue.join(' ');
+    sayQueue = [];
+  }, 150);
+}
 const canvas = $('canvas');
 let ctx = canvas.getContext('2d');
 const stage = $('stage');
@@ -573,7 +588,28 @@ function renderVerdict() {
   renderSummary(items);
   renderCards(cards);
   if (ui.view === 'detail') renderDetail();
+  labelCanvas();
   sheet?.refresh(true);
+}
+
+// The photo and its marks are pixels on a canvas, so it says in words what
+// it shows. The marks themselves are listed as text (IDs like S1, A2) in the
+// finding's Details and under Mark it yourself.
+function labelCanvas() {
+  if (!state.img) {
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.removeAttribute('aria-label');
+    return;
+  }
+  const n = state.constraints.length + state.reflections.length +
+    state.groups.reduce((s, g) => s + g.segments.length, 0);
+  const c = ui.view === 'detail' ? ui.cards.find((x) => x.id === ui.check) : null;
+  let t = state.name || 'The photo';
+  if (c) t += `, showing the ${c.title} finding${c.box ? ', zoomed to where it applies' : ''}. Its marks are listed under Details.`;
+  else if (n) t += `, with ${n === 1 ? '1 mark' : `${n} marks`} drawn on it. They are listed under Mark it yourself.`;
+  else t += '.';
+  canvas.removeAttribute('aria-hidden');
+  if (canvas.getAttribute('aria-label') !== t) canvas.setAttribute('aria-label', t);
 }
 
 function statusTile(status, name, cls = 'tile') {
@@ -602,17 +638,37 @@ function stepState(id) {
   return 'wait';
 }
 
+// What the summary last said out loud, so a re-render with the same answer
+// stays quiet and only a new answer is announced. Answers that replace each
+// other within half a second (a preset's result, then "Checking") are not
+// read; only the one that stays is.
+let summarySaid = '';
+let summaryNext = '';
+let summaryTimer = 0;
+function sayResult(text) {
+  summaryNext = text;
+  clearTimeout(summaryTimer);
+  summaryTimer = setTimeout(() => {
+    if (summaryNext === summarySaid) return;
+    summarySaid = summaryNext;
+    announce(summaryNext);
+  }, 500);
+}
+
 function renderSummary(items) {
   const el = $('summary');
   const running = !!state.auto?.running;
   el.dataset.peek = '';
-  if (!state.img) { el.replaceChildren(); return; }
+  el.setAttribute('aria-busy', String(running));
+  if (!state.img) { el.replaceChildren(); clearTimeout(summaryTimer); summarySaid = ''; return; }
   if (running) {
+    sayResult('Checking the photo.');
     // A short, honest progress moment: each check ticks off as it finishes.
     let list = el.querySelector('.checklist');
     if (!list) {
       const h = document.createElement('h2');
       h.className = 'sum-title';
+      h.id = 'sumTitle';
       h.textContent = 'Checking the photo';
       const sub = document.createElement('p');
       sub.className = 'sum-sub';
@@ -630,7 +686,10 @@ function renderSummary(items) {
         t.textContent = s.label;
         const note = document.createElement('span');
         note.className = 'step-note';
-        li.append(mark, t, note);
+        // The tick is drawn; screen readers get the state as words.
+        const said = document.createElement('span');
+        said.className = 'vh';
+        li.append(mark, t, said, note);
         list.append(li);
       }
       el.className = 'summary running';
@@ -640,6 +699,7 @@ function renderSummary(items) {
       const st = stepState(li.dataset.step);
       li.className = st;
       li.querySelector('.step-note').textContent = st === 'skip' ? 'Not checked' : '';
+      li.querySelector('.vh').textContent = { done: ', done', active: ', checking', wait: ', waiting' }[st] || '';
     }
     return;
   }
@@ -650,12 +710,14 @@ function renderSummary(items) {
   const tile = statusTile(o.status, o.status === 'ok' ? 'ok' : o.status, 'sum-glyph');
   const h = document.createElement('h2');
   h.className = 'sum-title';
+  h.id = 'sumTitle';
   h.textContent = o.title;
   const sub = document.createElement('p');
   sub.className = 'sum-sub';
   sub.textContent = o.sub;
   el.className = `summary ${o.status}`;
   el.replaceChildren(tile, h, sub);
+  sayResult(`${o.title}. ${o.sub}`);
 }
 
 function renderCards(cards) {
@@ -757,6 +819,7 @@ function renderDetail() {
     ol.append(li);
   }
   ol.hidden = !ol.children.length;
+  labelCanvas();
 }
 
 // ---------- views ----------
@@ -801,10 +864,13 @@ function showView(name, { animate = true, dir = 1 } = {}) {
   for (const [k, id] of Object.entries(VIEWS)) $(id).hidden = k !== name;
   $('panelNav').hidden = name === 'home';
   $('navTitle').textContent = name === 'mark' ? 'Mark it yourself' : '';
+  // An empty title would still be read as a heading; hide it, keep its space.
+  $('navTitle').style.visibility = name === 'mark' ? '' : 'hidden';
   $('navDone').hidden = name !== 'mark';
   $('navBack').style.visibility = name === 'mark' ? 'hidden' : '';
   $('panel').dataset.view = name;
   $('panelScroll').scrollTop = 0;
+  labelCanvas();
   if (animate && !reducedMotion.matches) {
     // A short push: the new page slides in a little from the side it comes from.
     $(VIEWS[name]).animate(
@@ -2236,6 +2302,9 @@ function setHint(text) {
   if (coarse.matches) t = t.replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap');
   el.textContent = t;
   el.hidden = false;
+  // The pill appears and disappears, which live regions miss, so the
+  // message goes to the shared one. The standing marking hint stays quiet.
+  if (text) announce(t);
   if (!ui.mark || !state.img) hintTimer = setTimeout(() => { if (!ui.mark) el.hidden = true; }, 3600);
 }
 
@@ -2657,6 +2726,7 @@ function resetAi(img) {
 function maybeAutoAi() {
   if (!aiOk || !ai.cached || !state.img || ai.img !== state.img || ai.status !== 'idle') return;
   if (!state.auto || state.auto.running) return;
+  ai.auto = true;
   runAi();
 }
 
@@ -2669,12 +2739,22 @@ const STAGE_TEXT = (p) => ({
 
 function aiProgress(p) {
   const bar = $('aiBar');
+  const track = $('aiBarTrack');
   const determinate = p.stage === 'model' && p.total;
-  bar.parentElement.classList.toggle('indet', !determinate);
+  track.classList.toggle('indet', !determinate);
   bar.style.width = determinate ? `${(100 * p.loaded) / p.total}%` : '';
   ai.stage = STAGE_TEXT(p) || '';
   const t = ai.stage.charAt(0).toUpperCase() + ai.stage.slice(1);
   $('aiProgText').textContent = t;
+  // Without a value the progress bar reads as busy (indeterminate).
+  if (determinate) track.setAttribute('aria-valuenow', String(Math.round((100 * p.loaded) / p.total)));
+  else track.removeAttribute('aria-valuenow');
+  track.setAttribute('aria-valuetext', t);
+  // Each stage is said once, not every megabyte.
+  if (ai.saidStage !== 'quiet' && p.stage !== ai.saidStage) {
+    ai.saidStage = p.stage;
+    announce(`AI check: ${ai.stage}`);
+  }
   for (const el of document.querySelectorAll('.ai-find-prog')) el.textContent = ai.stage;
   for (const el of document.querySelectorAll('[data-ai-summary]')) el.textContent = `Checking… ${ai.stage}`;
 }
@@ -2765,6 +2845,8 @@ function renderAiCard() {
 }
 
 async function runAi() {
+  const auto = ai.auto;
+  ai.auto = false;
   if (!aiOk || !state.img || ai.running) return;
   const img = state.img;
   ai.running = true;
@@ -2773,6 +2855,10 @@ async function runAi() {
   ai.error = '';
   ai.stage = '';
   $('aiResult').replaceChildren();
+  // A run the user asked for says each stage; one that starts on its own
+  // only says its result.
+  ai.saidStage = auto ? 'quiet' : '';
+  $('aiCard').setAttribute('aria-busy', 'true');
   $('aiProg').hidden = false;
   aiProgress({ stage: 'runtime' });
   renderAiCard();
@@ -2795,7 +2881,11 @@ async function runAi() {
     setHint('The AI generation check could not run.');
   } finally {
     ai.running = false;
+    $('aiCard').removeAttribute('aria-busy');
     if (state.img === img) {
+      if (ai.status === 'done') {
+        announce(`AI check: ${ai.score >= AI_THRESHOLD ? 'signs of AI generation' : 'no signs detected'}, score ${fmtScore(ai.score)}.`);
+      }
       renderAiCard();
       renderVerdict();
     } else if (state.img && ai.img !== state.img) {
@@ -3123,6 +3213,7 @@ function undoClear() {
   hideUndo();
   setHint(null);
   analyze();
+  announce('Marks restored.');
   return true;
 }
 
@@ -3131,7 +3222,6 @@ function showUndo() {
   if (!undoPill) {
     undoPill = document.createElement('div');
     undoPill.className = 'undo-pill';
-    undoPill.setAttribute('role', 'status');
     const t = document.createElement('span');
     t.className = 'undo-text';
     const b = document.createElement('button');
@@ -3148,7 +3238,10 @@ function showUndo() {
   }
   const m = cleared.marks;
   const n = m.constraints.length + m.reflections.length + m.groups.reduce((s, g) => s + g.segments.length, 0);
-  undoPill.querySelector('.undo-text').textContent = n === 1 ? '1 mark cleared' : `${n} marks cleared`;
+  const said = n === 1 ? '1 mark cleared' : `${n} marks cleared`;
+  undoPill.querySelector('.undo-text').textContent = said;
+  // The pill is new or was hidden, so a live region on it would be missed.
+  announce(`${said}. Undo is above the photo for a few seconds.`);
   // Sit just below the hint pill when it shows, so neither covers the other.
   const h = $('hint');
   undoPill.style.top = h.hidden ? '' : `${h.offsetTop + h.offsetHeight + 8}px`;
@@ -3214,6 +3307,7 @@ sheet = createSheet($('panel'), {
   grip: $('gripWrap'),
   header: $('panelNav'),
   scroller: $('panelScroll'),
+  announce,
   // The peek shows the top of the current page: the answer, or the finding's title.
   peek: () => {
     const view = $(VIEWS[ui.view]);

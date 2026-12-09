@@ -11,7 +11,7 @@ const ORDER = ['peek', 'half', 'full'];
  * @param {HTMLElement} el the sheet
  * @param {{grip:HTMLElement, header:HTMLElement, scroller:HTMLElement,
  *   peek:()=>number, onMove?:(visible:number)=>void, onTarget?:(detent:string)=>void,
- *   onSettle?:(detent:string)=>void}} o
+ *   onSettle?:(detent:string)=>void, announce?:(text:string)=>void}} o
  */
 export function createSheet(el, o) {
   let enabled = false;
@@ -50,6 +50,10 @@ export function createSheet(el, o) {
     gripBtn.setAttribute('aria-label', GRIP_LABEL[detent]);
     gripBtn.setAttribute('aria-expanded', String(detent === 'full'));
   }
+  // After the grip is used, say where the panel went: the button's new name
+  // alone is not always read out again.
+  const SAID = { peek: 'Findings panel lowered', half: 'Findings panel at half height', full: 'Findings panel fully open' };
+  const say = (d) => o.announce?.(SAID[d]);
 
   function settle(d, { animate = true, velocity = 0 } = {}) {
     detent = d;
@@ -233,6 +237,7 @@ export function createSheet(el, o) {
     if (!enabled) return;
     const next = detent === 'peek' ? 'half' : detent === 'half' ? 'full' : 'peek';
     settle(next, { animate: e.detail !== 0 }); // no animation for the keyboard
+    say(next);
   });
 
   // Keyboard on the grip: Up and Down step one detent (Enter and Space cycle).
@@ -244,7 +249,7 @@ export function createSheet(el, o) {
     e.preventDefault();
     e.stopPropagation();
     const d = ORDER[Math.max(0, Math.min(ORDER.length - 1, to))];
-    if (d !== detent) settle(d, { animate: false });
+    if (d !== detent) { settle(d, { animate: false }); say(d); }
   });
 
   // Tabbing (or a screen reader) into content the sheet hides below the

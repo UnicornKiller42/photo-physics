@@ -32,7 +32,7 @@
 <body class="no-img">
   <header class="topbar" id="topbar">
     <div class="brand">
-      <span class="wordmark">Photo Physics</span>
+      <h1 class="wordmark">Photo Physics</h1>
       <span class="fname" id="fname"></span>
     </div>
     <div class="actions">
@@ -44,14 +44,14 @@
 
   <main class="workspace">
     <section class="stage" id="stage" aria-label="Photo">
-      <canvas id="canvas"></canvas>
+      <canvas id="canvas" role="img" aria-hidden="true"></canvas>
 
       <div class="empty" id="empty">
         <div class="hero">
           <span class="hero-mark" aria-hidden="true">
             <svg viewBox="0 0 64 64"><path d="M6 25h52"/><path d="M12 56 32 25l20 31"/><path d="M24 56l8-31 8 31"/><circle cx="48" cy="12" r="4"/></svg>
           </span>
-          <h1 class="hero-title">Check a photo</h1>
+          <h2 class="hero-title">Check a photo</h2>
           <p class="hero-text">See whether its perspective, shadows, grain and file hold together. Everything runs on this device. Nothing is uploaded.</p>
           <div class="hero-actions">
             <label class="btn fill" for="file">Open a Photo</label>
@@ -61,7 +61,7 @@
         </div>
       </div>
 
-      <p class="hint-pill" id="hint" role="status" aria-live="polite" hidden></p>
+      <p class="hint-pill" id="hint" hidden></p>
 
       <div class="zoom" role="group" aria-label="Zoom">
         <button class="zbtn" id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)"><i data-glyph="plus"></i></button>
@@ -83,7 +83,7 @@
 
         <!-- Home: one answer first, then the findings -->
         <div class="view" id="vHome">
-          <section class="summary" id="summary" aria-live="polite"></section>
+          <section class="summary" id="summary" aria-labelledby="sumTitle"></section>
 
           <h3 class="group-label" id="h-cards">Findings</h3>
           <ul class="cards" id="cards" aria-labelledby="h-cards"></ul>
@@ -155,10 +155,10 @@
           <div class="d-body" id="dBody"></div>
 
           <section class="ai-box" id="aiCard" data-for="ai" aria-label="AI check">
-            <div class="ai-result" id="aiResult" aria-live="polite"></div>
+            <div class="ai-result" id="aiResult"></div>
             <div class="ai-prog" id="aiProg" hidden>
-              <div class="ai-bar" aria-hidden="true"><span id="aiBar"></span></div>
-              <p class="ai-prog-text" id="aiProgText" aria-live="polite"></p>
+              <div class="ai-bar" id="aiBarTrack" role="progressbar" aria-label="AI check" aria-valuemin="0" aria-valuemax="100"><span id="aiBar"></span></div>
+              <p class="ai-prog-text" id="aiProgText"></p>
             </div>
             <button class="btn fill" id="aiRun" type="button" disabled>Check now</button>
             <p class="ai-cost" id="aiCost">About 100 MB, downloaded once. Runs on this device.</p>
@@ -308,6 +308,9 @@
       <dt><kbd>?</kbd></dt><dd>This list</dd>
     </dl>
   </dialog>
+
+  <!-- Results and short messages, read out by screen readers -->
+  <p class="vh" id="announce" role="status" aria-live="polite"></p>
 
   <script type="module" src="src/app.js"></script>
   <script type="module" src="src/pwa.js"></script>
