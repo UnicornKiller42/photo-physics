@@ -2572,6 +2572,8 @@ const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 /** The image with the given checks' overlays, sized for the report. Marks are
  * drawn as on a phone-width photo (z), so they stay legible when shared. */
 function renderFigure(show) {
+  // A camera spring still running would keep writing to the view this replaces.
+  stopViewAnim();
   // Very tall photos are capped by area too, as Safari refuses canvases above about 16.7 MP.
   const k = Math.min(2, FIGURE_WIDTH / state.w, fitCanvas(state.w, state.h).scale);
   const fw = Math.max(1, Math.round(state.w * k));
