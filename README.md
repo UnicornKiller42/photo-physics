@@ -8,6 +8,11 @@ A free, open tool for fact-checkers, journalists and anyone handed a suspicious 
 
 Your photo never leaves your device. There is no upload, no account, no tracking, and nothing to install.
 
+<p>
+  <img src="images/desktop.jpg" width="620" alt="The crate example with its Perspective finding open: the photo is zoomed to the crate, its outline is marked, and the panel explains in plain words that the crate's edges do not line up with the rest of the street.">
+  <img src="images/phone.jpg" width="180" alt="The same example on a phone: the photo on top, and below it a sheet that leads with the answer, One thing doesn't add up, followed by the findings.">
+</p>
+
 ## Why
 
 Composited images and many generated images get light wrong. An object pasted in from another photo keeps the shadow it had there, and image generators often draw shadows that look plausible one at a time but disagree with each other. Checking this by eye is unreliable. Checking it with geometry is not.
@@ -16,15 +21,17 @@ Professional forensic suites can run this test, but they are expensive desktop s
 
 ## How to use it
 
-Open a photo: drop it on the page, paste it, or use **Open image**. The automatic checks run at once; the findings appear on the right.
+Open a photo: drop it on the page, paste it, or use **Open**. The automatic checks run at once. Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). Open a card and the photo zooms to the area it is about and shows only that finding's marks; the plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back.
+
+On a phone the findings sit in a sheet under the photo. Drag it, or tap its handle, between three heights: just the answer, half the screen, or the whole screen.
 
 **Perspective (automatic)**
 
 Straight edges are detected (a simplified version of the LSD line segment detector) and grouped by vanishing point with RANSAC. Edges that are level in the real world, in any direction, have vanishing points on one horizon, so a group far off the horizon that the others share is reported as a **lead**.
 
-The tool cannot know which edges are level: roofs, ramps, awnings and leaning objects honestly point off the horizon. So it only tests when the photo has upright structure (a vertical group) and the other groups pin the horizon down well, and it only speaks up for misses of more than 6°, well beyond its own measured uncertainty. Genuine photos are full of lines that are not level, so a miss also has to survive three checks. The others' horizon must run square to the upright edges, since level lines meet on a horizon at right angles to the direction in which upright edges converge; a horizon fixed by roof pitches, vaulted ceilings, rolling streets, clothing stripes or a mesh fails this. The odd group must not share its heading (seen from above) with a level group, because a heading seen both level and sloped is a ramp, a rising street or a roof, and the lines cannot say which one slopes. And every other substantial level group must sit on the horizon: if two miss, the level structure is not reliable and nothing is reported. Tick **On ground** for detected groups you know lie level to turn the lead into a strict test.
+The tool cannot know which edges are level: roofs, ramps, awnings and leaning objects honestly point off the horizon. So it only tests when the photo has upright structure (a vertical group) and the other groups pin the horizon down well, and it only speaks up for misses of more than 6°, well beyond its own measured uncertainty. Genuine photos are full of lines that are not level, so a miss also has to survive three checks. The others' horizon must run square to the upright edges, since level lines meet on a horizon at right angles to the direction in which upright edges converge; a horizon fixed by roof pitches, vaulted ceilings, rolling streets, clothing stripes or a mesh fails this. The odd group must not share its heading (seen from above) with a level group, because a heading seen both level and sloped is a ramp, a rising street or a roof, and the lines cannot say which one slopes. And every other substantial level group must sit on the horizon: if two miss, the level structure is not reliable and nothing is reported. In **Mark it yourself**, under **Lines**, tick **On ground** for detected groups you know lie level to turn the lead into a strict test.
 
-A pasted object is often too small for a group of its own, so compact areas are also checked on their own (an **area lead**, outlined in the Perspective view). An area is outlined when its edges run in two directions whose vanishing points both miss the horizon on the same side, or when one upright face does not fit: an upright edge whose top and bottom edges run off together to a point more than 6° (and three bootstrap sigmas) off the horizon, from at least five distinct edges, while the same object's other level direction sits on the horizon. A real upright face has level top and bottom edges, so they meet on the horizon. Ramps and roofs do not match, because their sloped edges end on level ones. A face is not reported when one of the scene's strong line groups lies on the object's own horizon, since then the scene's horizon may be the wrong one (this keeps the genuine bollards photo, whose horizon is poorly fixed, free of leads). A face is also not reported when the upright edge runs on past the corner: edges that stop at an object's outline, such as a background line passing behind a lectern, end there without making a corner. An upright panel that really slopes, such as a stair railing, would still be reported. The face check is new and its margins are thin: on the crate example it fires or not depending on how the image was shrunk before line detection. The app therefore shrinks the image itself, with the same Lanczos filter, to the bit, as the Pillow copies the checks were tuned on, rather than with the browser's canvas filter, so it gives the same result in every browser and in the tests. With the canvas filter the crate is missed: scene lines near the crate then outweigh its own edges in the other direction, and one of the street's line groups lies close to the crate's horizon.
+A pasted object is often too small for a group of its own, so compact areas are also checked on their own (an **area lead**, outlined on the photo when you open the Perspective finding). An area is outlined when its edges run in two directions whose vanishing points both miss the horizon on the same side, or when one upright face does not fit: an upright edge whose top and bottom edges run off together to a point more than 6° (and three bootstrap sigmas) off the horizon, from at least five distinct edges, while the same object's other level direction sits on the horizon. A real upright face has level top and bottom edges, so they meet on the horizon. Ramps and roofs do not match, because their sloped edges end on level ones. A face is not reported when one of the scene's strong line groups lies on the object's own horizon, since then the scene's horizon may be the wrong one (this keeps the genuine bollards photo, whose horizon is poorly fixed, free of leads). A face is also not reported when the upright edge runs on past the corner: edges that stop at an object's outline, such as a background line passing behind a lectern, end there without making a corner. An upright panel that really slopes, such as a stair railing, would still be reported. The face check is new and its margins are thin: on the crate example it fires or not depending on how the image was shrunk before line detection. The app therefore shrinks the image itself, with the same Lanczos filter, to the bit, as the Pillow copies the checks were tuned on, rather than with the browser's canvas filter, so it gives the same result in every browser and in the tests. With the canvas filter the crate is missed: scene lines near the crate then outweigh its own edges in the other direction, and one of the street's line groups lies close to the crate's horizon.
 
 How often this speaks up on genuine photos: on 239 CC0 and public-domain photos from Wikimedia Commons, 4 (1.7%) got a perspective lead, down from 25 (10.5%) before the checks above. The rules were tuned on half of the set; on the other 120 photos, which were not used for tuning, 2 got a lead (1.7%, down from 10, 8.3%). Only 72 of the 239 photos got a horizon verdict at all; the rest had too few level directions or no reliable horizon. On 99 AI-generated images the rate was 3%, so a lead is a reason to look closer, not a sign of generation, and no lead proves nothing.
 
@@ -36,17 +43,21 @@ We tested it on a street photo (Rue Monge, Beaune) warped with known barrel and 
 
 **Grain (automatic)**
 
-Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. The **Grain** view (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated.
+Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated.
 
 Very clean smooth areas alone prove nothing. We tested this on public-domain images: three AI-generated images measured σ ≈ 0.4 in smooth areas, but so did a genuine F-35 photo, and a genuine F-16 photo that had been processed measured almost zero. Denoising, resizing and compression remove grain from real photos, and some generators add it.
+
+**Mark it yourself**
+
+Shadows, reflections and your own lines are marked by hand. Choose **Mark it yourself** under the findings, then **Shadows**, **Lines** or **Reflections** at the top (keys `S`, `L` and `R`). **How to mark** at the bottom repeats the steps below. When you go back, what you marked appears as a finding card of its own.
 
 **Your own lines**
 
 The automatic groups do not stop you from checking edges by hand:
 
 1. Find edges that are parallel in the real world: the two sides of a road, rows of tiles, window ledges, the top and bottom edges of a box.
-2. Click both ends of each edge. Edges that run the same way go in one **group**; use at least three per group.
-3. Tick **flat on the ground** for groups that lie on the floor or ground. Their vanishing points must all sit on one horizon.
+2. Click both ends of each edge. Edges that run the same way go in one **group** (**New group** starts another); use at least three per group.
+3. Tick **On ground** for groups that lie on the floor or ground. Their vanishing points must all sit on one horizon.
 
 Shadows and reflections stay manual on purpose. Deciding which shadow belongs to which object needs an understanding of the scene, and one wrong pairing is enough to flag a genuine photo (see the worked examples).
 
@@ -55,8 +66,8 @@ Shadows and reflections stay manual on purpose. Deciding which shadow belongs to
 1. Click a sharp point on a **shadow**, such as the tip of a post's shadow or the shadow of a roof corner.
 2. Click the point on the **object** that casts it.
 3. Repeat for three or more objects, ideally spread across the picture.
-4. If a shadow is soft or you are unsure of the match, widen its angle with the slider.
-5. No crisp cast shadow? Switch to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click towards the lit side.
+4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider.
+5. No crisp cast shadow? Switch from **Cast shadow** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click towards the lit side.
 
 **Reflections**
 
@@ -64,22 +75,24 @@ Shadows and reflections stay manual on purpose. Deciding which shadow belongs to
 2. Click a sharp point on an object, then the same point in its reflection.
 3. Repeat for at least three objects reflected in that surface.
 
-Drag any point to adjust it. Drag empty space to pan; scroll or pinch to zoom. `P`, `G`, `S` and `R` switch between the views, `Esc` cancels a half-made match or line, `Delete` removes the selected one, and `0` fits the photo to the view.
+Drag any point to adjust it; on a touch screen, touch and hold to aim with a magnifier. **Snap to edges** (key `E`) moves points to the nearest strong edge. Drag empty space to pan; scroll or pinch to zoom.
 
-The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough (arrow keys step through it). It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
+Keyboard: `P`, `G` and `F` open the Perspective, Grain and File findings; `S`, `L` and `R` open marking for shadows, lines or reflections. `Esc` cancels a half-made match or line, and otherwise goes back. `Delete` removes the selected mark, `+`, `−` and `0` zoom in, out and fit, and `?` lists every shortcut.
+
+The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough in the findings (arrow keys step through it; **Play the walkthrough** under **How to mark** starts it again). It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 
 ## Worked examples
 
-[Examples](https://unicornkiller42.github.io/photo-physics/?examples) opens a gallery of real photographs, two doctored copies and two generated images, each with a saved analysis and short notes. The generated ones show what the automatic checks find on them, and what they miss:
+**Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery of real photographs, two doctored copies and two generated images, each with a saved analysis and short notes. The generated ones show what the automatic checks find on them, and what they miss:
 
 | Example | Check | Result | What it shows |
 | --- | --- | --- | --- |
-| Stone bollards, Moscow | Shadows | Consistent | Three cast shadows and one attached shadow agree on a sun behind the photographer. |
-| Stone bollards, doctored | Shadows | Inconsistent | A bollard was copied, mirrored and pasted for the demo. Its shadow falls the wrong way. |
-| Stone bollards, wrong pairing | Shadows | Inconsistent | The untouched photo, with one shadow corner paired to the wrong corner of the cap. One bad pairing is enough to flag a genuine image. |
-| Rue Monge, Beaune | Lines | Consistent | Gutter edges and shopfronts along the street, and paving joints across it. |
-| Rue Monge, with a crate | Lines | Inconsistent | A computer-drawn wooden crate was pasted onto the paving for the demo. Its edges along the street meet far above the horizon that the street's lines and the crate's other edges share, so its group is named as the odd one out. The face check below also outlines the crate's left face as an area lead, but its margin is thin: on a copy shrunk with the browser's own canvas filter it does not fire. |
-| Tsov Er lake, Armenia | Reflections | Consistent | Stumps and trees reflected in still water. |
+| Stone bollards, Moscow | Shadows | Nothing stood out | Three cast shadows and one attached shadow agree on a sun behind the photographer. |
+| Stone bollards, doctored | Shadows | Doesn't add up | A bollard was copied, mirrored and pasted for the demo. Its shadow falls the wrong way. |
+| Stone bollards, wrong pairing | Shadows | Doesn't add up | The untouched photo, with one shadow corner paired to the wrong corner of the cap. One bad pairing is enough to flag a genuine image. |
+| Rue Monge, Beaune | Lines | Nothing stood out | Gutter edges and shopfronts along the street, and paving joints across it. |
+| Rue Monge, with a crate | Lines | Doesn't add up | A computer-drawn wooden crate was pasted onto the paving for the demo. Its edges along the street meet far above the horizon that the street's lines and the crate's other edges share, so its group is named as the odd one out. The face check below also outlines the crate's left face as an area lead, but its margin is thin: on a copy shrunk with the browser's own canvas filter it does not fire. |
+| Tsov Er lake, Armenia | Reflections | Nothing stood out | Stumps and trees reflected in still water. |
 | Generated tailor's shop (FLUX) | Automatic | No manual marks | Grain is very clean, a hint but no proof, and perspective gives no lead. The checks miss what the eye sees: scissors with blades at both ends, unreadable signs. |
 | Generated lakeside city (Gemini) | Automatic | No manual marks | Grain looks ordinary and no horizon can be fixed; one thin strip of sky has far less grain than the rest. Kept at full size, because saving it smaller or at lower JPEG quality makes the sky read as very clean. |
 
@@ -87,16 +100,16 @@ Every example is a normal analysis file in [`examples/`](examples/), so the file
 
 ## Sharing a result
 
-Under the findings:
+Under **Save**, below the findings:
 
-- **Report (PNG)** saves a one-page report: the file name, image size, the image's SHA-256 fingerprint, the time, the marked image with every overlay, and the numbered findings. It is made for attaching to a fact-check or filing with a story.
-- **Analysis (JSON)** saves every mark and tolerance in a small, versioned file (`photo-physics/1`). **Open analysis** loads it back onto the same image so you or a colleague can check and continue the work. If the fingerprint does not match the open image, the tool says so.
+- **Save report** saves a PNG: a one-page report with the file name, image size, the image's SHA-256 fingerprint, the time, the marked image with every overlay, and the numbered findings. It is made for attaching to a fact-check or filing with a story.
+- **Save analysis** saves every mark and tolerance in a small, versioned JSON file (`photo-physics/1`). **Open a saved analysis** loads it back onto the same image so you or a colleague can check and continue the work. If the fingerprint does not match the open image, the tool says so.
 
 Both are created in the browser. Nothing is sent anywhere.
 
 ## The file itself
 
-Opening an image also reads the file's own bytes, with a small parser in [`src/metadata.js`](src/metadata.js) (no libraries, nothing uploaded). The **File** section in the inspector shows what they say, and the findings list gains a line or two:
+Opening an image also reads the file's own bytes, with a small parser in [`src/metadata.js`](src/metadata.js) (no libraries, nothing uploaded). The **File** finding (key `F`) says in plain words what they mean, and its **Details** list every field:
 
 - **JPEG quality:** the quantization tables give an estimated quality, and whether they are the standard tables most software libraries write or custom ones, as cameras and some editors use.
 - **EXIF:** camera make and model, Software, date taken and last saved, orientation, and the pixel size the camera recorded.
@@ -112,7 +125,7 @@ We ran it over 440 test images (193 generated, 247 genuine). The metadata named 
 
 ## AI generation (optional model)
 
-The findings list always has an **AI generation** line. The first time, it says "not checked" and offers **Check now**: a trained model, [Community Forensics](https://arxiv.org/abs/2411.04125) (ViT-S/384, Park and Owens, CVPR 2025, MIT licence), downloads about 100 MB once and then runs on this device. After that the model sits in the browser's Cache API, and the check runs by itself on every image you open, once the automatic checks are done. The **AI signal** section in the inspector shows the same result.
+The findings always include an **AI check** card. The first time, it says the check has not run and offers **Check now**: a trained model, [Community Forensics](https://arxiv.org/abs/2411.04125) (ViT-S/384, Park and Owens, CVPR 2025, MIT licence), downloads about 100 MB once and then runs on this device. After that the model sits in the browser's Cache API, and the check runs by itself on every image you open, once the automatic checks are done.
 
 - A score of 0.5 or more is a **lead**: the model takes the image for generated.
 - Below 0.5 it is only a note, and it says nothing about authenticity. The tool never says "looks real".
@@ -150,8 +163,9 @@ In a flat mirror, each point and its reflection are joined by a line perpendicul
 
 ## What a result means
 
-- **Inconsistent** means the matches and lines as drawn cannot all belong to one scene with one point light and one camera. Either a match or line is wrong, the scene has more than one light, the "parallel" or "flat" things are not, or something in the picture was added or altered.
-- **No inconsistency found** means exactly that. It is **not** proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.
+- **Doesn't add up** means the matches and lines as drawn cannot all belong to one scene with one point light and one camera. Either a match or line is wrong, the scene has more than one light, the "parallel" or "flat" things are not, or something in the picture was added or altered.
+- **Worth a closer look** means a lead: an automatic check, the file or the AI check found something that edits and generators often cause, but genuine photos sometimes do too. The finding shows where to look. It is not proof.
+- **Nothing stood out** means exactly that. It is **not** proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.
 
 ## When the check can mislead
 

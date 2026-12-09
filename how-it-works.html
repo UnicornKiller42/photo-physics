@@ -31,7 +31,8 @@
 
     <main>
       <h1>How the checks work</h1>
-      <p class="lede">Each check turns a few marks you make into a yes-or-no geometric question. Nothing is guessed from pixels, and nothing leaves your device. Every step is plain geometry you can verify by hand.</p>
+      <p class="lede">When you open a photo, the perspective, grain and file checks run on their own. Shadows, reflections and your own lines use a few marks you make under <em>Mark it yourself</em>. The geometric checks turn those lines and marks into a yes-or-no question you can verify by hand. Nothing leaves your device.</p>
+      <p>The app leads with one answer, then a card per check. Opening a card zooms the photo to the area it is about and explains the finding in plain words; the exact numbers and the original technical wording are under <em>Details</em>. This page explains what sits behind those cards.</p>
 
       <section id="shadows">
         <h2>Shadows</h2>
@@ -65,8 +66,8 @@
 
       <section id="perspective">
         <h2>Perspective</h2>
-        <p>Lines that are parallel in the world meet at one <em>vanishing point</em> in the image. You draw a group of such lines, for example the edges of a building. Photo Physics finds the point that fits them best (a least-squares fit in homogeneous coordinates, on centred and scaled coordinates for numerical stability) and reports how many degrees each line misses it by. Lines beyond their tolerance, 1° by default, are marked.</p>
-        <p>Directions lying in one plane share a line of vanishing points. For the ground, that line is the <em>horizon</em>. With three or more groups marked flat, the tool checks that their vanishing points are collinear, measured as an angle from the image centre. With four or more it can name the group that does not belong and draw the horizon the others agree on.</p>
+        <p>Lines that are parallel in the world meet at one <em>vanishing point</em> in the image. When you open a photo, straight edges are found and grouped this way automatically; under <em>Mark it yourself</em> you can also draw a group of your own, for example the edges of a building. Photo Physics finds the point that fits them best (a least-squares fit in homogeneous coordinates, on centred and scaled coordinates for numerical stability) and reports how many degrees each line misses it by. Lines beyond their tolerance, 1° by default, are marked.</p>
+        <p>Directions lying in one plane share a line of vanishing points. For the ground, that line is the <em>horizon</em>. With three or more groups marked <em>On ground</em>, the tool checks that their vanishing points are collinear, measured as an angle from the image centre. With four or more it can name the group that does not belong and draw the horizon the others agree on.</p>
         <h3>Lens distortion</h3>
         <p>Wide-angle lenses bend straight lines, and bent lines move vanishing points. Before the automatic perspective check, detected edges that continue one another are linked into long chains and located on the image to a fraction of a pixel. A one-parameter lens model (the division model, centred on the image) is fitted by finding the bend that makes those chains straightest. Each chain's misfit is capped, so a few edges that are curved in the world cannot steer the result, and resampling the chains gives its uncertainty.</p>
         <p>When at least six long edges agree on a clear bend, the edges are straightened before they are grouped, and the tool says so: its perspective leads are then less exact than in an undistorted photo. Distortion is a property of the lens, not a sign of editing, so it is only ever reported as a note. Lines you draw yourself are not corrected. Most photos have too few long edges to measure; the tool says so only when a perspective lead depends on it.</p>
@@ -98,7 +99,7 @@
 
       <section id="ai">
         <h2>AI generation</h2>
-        <p>The findings list always says whether the AI check ran. It uses a trained model, Community Forensics (ViT-S/384, CVPR 2025, MIT licence), that has learned the traces thousands of image generators leave. The first run is your choice, because the model downloads about 100&nbsp;MB; after that it stays in the browser's cache and runs on every image you open, on this device.</p>
+        <p>The <em>AI check</em> card always says whether the check ran. It uses a trained model, Community Forensics (ViT-S/384, CVPR 2025, MIT licence), that has learned the traces thousands of image generators leave. The first run is your choice (<em>Check now</em>), because the model downloads about 100&nbsp;MB; after that it stays in the browser's cache and runs on every image you open, on this device.</p>
         <p>At a score of 0.5 or more the finding is a lead. Below that it is only a note and says nothing about authenticity: the tool never says an image looks real. In our test on 80 Wikimedia Commons images, all re-saved as JPEG, it caught 24 of 40 AI images and flagged none of 40 genuine photos, but it caught only 2 of 6 GPT Image files and 1 of 4 from Midjourney. It has scored a heavily processed press photo above the threshold, and every JPEG re-save weakens what it sees.</p>
         <p>We also tried a check without a trained model: generators that decode through a VAE or upsampler often leave a faint periodic grid in the noise, visible as peaks in its Fourier spectrum. It is not in the tool. It fired on 2 of the 17 genuine photos in our set that were still at their original size (a phone photo and an edited one), because phones and editors resample images the same way, and resizing or recompression wipes the grid out.</p>
       </section>
@@ -115,6 +116,7 @@
             <p>Exactly that. It is <strong>not</strong> proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.</p>
           </div>
         </div>
+        <p>Between the two sits <em>Worth a closer look</em>: a lead from the automatic checks, the file or the AI check. Edits and generators often cause it, but genuine photos sometimes do too. The card shows where to look; it is not proof.</p>
       </section>
 
       <section id="limits">
