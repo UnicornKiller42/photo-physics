@@ -29,6 +29,8 @@ Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones 
 
 To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge. It then opens like an app and works offline: the AI check needs its one download first, and the full-size example photos are kept once you have opened them. Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs.
 
+It runs in current Chrome, Edge, Firefox and Safari, and in Safari on iOS and iPadOS 16.0 or newer. The AI check needs WebAssembly SIMD and OffscreenCanvas, which Safari has from 16.4; in an older browser its card says so, nothing is downloaded, and the other checks work as usual.
+
 **Perspective (automatic)**
 
 Straight edges are detected (a simplified version of the LSD line segment detector) and grouped by vanishing point with RANSAC. Edges that are level in the real world, in any direction, have vanishing points on one horizon, so a group far off the horizon that the others share is reported as a **lead**. Automatic groups are named V1, V2, … (V for vanishing point).
@@ -89,6 +91,14 @@ Keyboard: `P`, `G` and `F` open the Perspective, Grain and File findings; `S`, `
 
 The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough in the findings (arrow keys step through it; **Play the walkthrough** under **How to mark** starts it again). It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 
+## Accessibility
+
+The photo and its marks are pixels on a canvas, so a screen reader gets them in words instead: the photo is named, along with the finding it is showing, and the marks are listed as text (S1, A2 and so on) under the finding's **Details** and under **Mark it yourself**. The answer, the AI check's progress and result, and short messages such as cleared marks are read out as they change, without moving focus. Placing marks needs a pointer or touch, but reading the findings, opening cards and saving a report or analysis work from the keyboard.
+
+In a phone-sized window (narrower than 760 pixels) the findings sheet can sit at its lowest height, where only the top of the panel, such as the answer or a finding's title, is on screen. What lies below it is then out of reach for `Tab` and screen readers, so focus never lands on something hidden. The sheet's handle is the way in: it is a button, `Enter` or `Space` moves it to the next height, and the up and down arrow keys raise or lower it one step, with the new height read out. At half height, tabbing to something below the screen opens the sheet fully.
+
+With reduced motion turned on, zooming to a finding fades instead of moving, the sheet settles without a spring, and buttons no longer move when pressed. With increased contrast, text, borders and focus rings are stronger and the bars and sheet are solid, as they are with reduced transparency.
+
 ## Worked examples
 
 **Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, real photographs, two doctored copies and two generated images, each with a saved analysis and short notes. The generated ones show what the automatic checks find on them, and what they miss:
@@ -125,6 +135,8 @@ Opening an image also reads the file's own bytes, with a small parser in [`src/m
 - **XMP** CreatorTool and edit history, **JPEG comments**, and **PNG text chunks**, where Stable Diffusion, ComfyUI and other generators write their settings.
 - **Content credentials (C2PA):** detected and shown as "present, not verified". The signature is not checked.
 
+Whoever made the file also wrote this text, and the file name. Before any of it is shown, control characters and the characters that change text direction are removed, so a right-to-left override cannot turn a sentence around or disguise a file's extension, and very long values are cut short.
+
 A Software or CreatorTool field naming an editor, a thumbnail that disagrees with the image, or generator text in the metadata is a **lead**. Missing metadata is only a note: platforms and messaging apps strip it routinely.
 
 We ran it over 440 test images (193 generated, 247 genuine). The metadata named a generator for 47 generated images and for no genuine photo. Five genuine photos were flagged for an editor (Lightroom, Photoshop, GIMP), which is true and harmless. Only 17 genuine photos still named a camera: most files in that set, like the photos in [`examples/`](examples/), are re-encoded copies whose metadata was stripped. Of 25 files with an EXIF thumbnail, every matching thumbnail scored 0.11 or less (lead above 0.35); two genuine phone photos were flagged by shape, which a crop after capture explains.
@@ -135,7 +147,7 @@ On iPhone, the photo picker in the browser usually hands the page a JPEG convert
 
 ## AI generation (optional model)
 
-The findings always include an **AI check** card. The first time, it says the check has not run and offers **Check now**: a trained model, [Community Forensics](https://arxiv.org/abs/2411.04125) (ViT-S/384, Park and Owens, CVPR 2025, MIT licence), downloads once and then runs on this device. The download is about 100 MB: 87 MB for the model and 15 MB for the WebAssembly runtime that runs it. After that both sit in the browser's Cache API, and the check runs by itself on every image you open, once the automatic checks are done.
+The findings always include an **AI check** card. The first time, it says the check has not run and offers **Check now**: a trained model, [Community Forensics](https://arxiv.org/abs/2411.04125) (ViT-S/384, Park and Owens, CVPR 2025, MIT licence), downloads once and then runs on this device. The download is about 100 MB: 87 MB for the model and 15 MB for the WebAssembly runtime that runs it. After that both sit in the browser's Cache API, and the check runs by itself on every image you open, once the automatic checks are done. When the browser will not keep them, as in some private browsing modes or when storage is full, the check still runs and adds a note that the model will download again on your next visit. Every file is checked against its known size, and the model against its SHA-256 hash; a damaged saved copy is thrown away and downloaded again. If the check cannot finish, its card says why in plain words, such as a download that stopped, a device that ran out of memory, or a model that would not start in this browser.
 
 - A score of 0.5 or more is a **lead**: the model takes the image for generated.
 - Below 0.5 it is only a note, and it says nothing about authenticity. The tool never says "looks real".
@@ -200,6 +212,8 @@ Run the tests (Node 20 or newer):
 ```bash
 npm test
 ```
+
+There is no build step, so the browser runs the source as written. One test scans `src/` and `sw.js` for syntax and built-ins that Safari 16.0 lacks, such as regex lookbehind, and names the file and line of each.
 
 ## Roadmap
 
