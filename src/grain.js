@@ -1,0 +1,117 @@
+// Grain in smooth areas.
+//
+// Camera sensors add fine noise ("grain") everywhere, and it is easiest to
+// see where the scene itself is smooth: sky, walls, plain surfaces. This
+// module finds such areas and measures the noise in them with Immerkaer's
+// fast estimator (Computer Vision and Image Understanding 64(2), 1996): the
+// image is filtered with a kernel that cancels smooth shading and keeps
+// pixel-to-pixel noise, and the mean absolute response gives sigma.
+//
+// What it can and cannot tell:
+// - Very low grain is common in AI-generated images, but also in photos that
+//   were denoised, resized or strongly compressed. On its own it proves nothing.
+// - A smooth area with much less grain than similar areas in the same image
+//   is a stronger lead: it may have been pasted, generated or retouched.
+
+export const BLOCK = 32;
+const STRUCTURE_MAX = 2.0; // mean 4-pixel slope (levels per pixel) for "smooth"
+const C = Math.sqrt(Math.PI / 2) / 6;
+
+/**
+ * @param {Float32Array} gray luminance 0..255, native resolution
+ * @param {number} w
+ * @param {number} h
+ * @returns {{blocks: Array<{x,y,sigma,mean}>, cols:number, rows:number, measured:number,
+ *   total:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array}}
+ */
+export function analyzeGrain(gray, w, h) {
+  const cols = Math.floor((w - 6) / BLOCK);
+  const rows = Math.floor((h - 6) / BLOCK);
+  const blocks = [];
+  let total = 0;
+  for (let by = 0; by < rows; by++) {
+    for (let bx = 0; bx < cols; bx++) {
+      const x0 = 1 + bx * BLOCK, y0 = 1 + by * BLOCK;
+      let sum = 0, mean = 0, slope = 0;
+      for (let y = y0; y < y0 + BLOCK; y++) {
+        const r = y * w;
+        for (let x = x0; x < x0 + BLOCK; x++) {
+          const i = r + x;
+          const v = gray[i];
+          mean += v;
+          // 3x3 kernel [1 -2 1; -2 4 -2; 1 -2 1]
+          const k = gray[i - w - 1] - 2 * gray[i - w] + gray[i - w + 1]
+            - 2 * gray[i - 1] + 4 * v - 2 * gray[i + 1]
+            + gray[i + w - 1] - 2 * gray[i + w] + gray[i + w + 1];
+          sum += Math.abs(k);
+          // Structure: slope over 4 pixels, which averages noise away.
+          slope += (Math.abs(gray[i + 4] - v) + Math.abs(gray[i + 4 * w] - v)) / 8;
+        }
+      }
+      const n = BLOCK * BLOCK;
+      mean /= n;
+      slope /= n;
+      if (mean < 12 || mean > 243) continue; // clipped: no grain survives
+      total++;
+      if (slope >= STRUCTURE_MAX) continue;
+      blocks.push({ x: bx, y: by, sigma: (C * sum) / n, mean });
+    }
+  }
+  const measured = blocks.length;
+  const sig = blocks.map((b) => b.sigma).sort((a, b) => a - b);
+  const median = measured ? sig[Math.floor(measured / 2)] : null;
+  let level = 'none';
+  if (measured >= Math.max(8, total * 0.03)) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
+  return { blocks, cols, rows, measured, total, median, level, patches: findPatches(blocks) };
+}
+
+/**
+ * Smooth areas whose grain is far below that of smooth areas of similar
+ * brightness elsewhere in the image. Returns connected patches of at least
+ * six such blocks, largest first.
+ */
+export function findPatches(blocks) {
+  if (blocks.length < 24) return [];
+  // Reference grain per brightness band (10 levels wide), from all smooth blocks.
+  const bands = new Map();
+  for (const b of blocks) {
+    const k = Math.floor(b.mean / 10);
+    if (!bands.has(k)) bands.set(k, []);
+    bands.get(k).push(b.sigma);
+  }
+  const ref = new Map();
+  for (const [k, v] of bands) {
+    if (v.length < 12) continue;
+    v.sort((p, q) => p - q);
+    ref.set(k, v[Math.floor(v.length / 2)]);
+  }
+  const odd = new Set();
+  for (const b of blocks) {
+    const r = ref.get(Math.floor(b.mean / 10));
+    if (r !== undefined && r >= 0.6 && b.sigma < r * 0.4) odd.add(`${b.x},${b.y}`);
+  }
+  // Connected components (4-neighbourhood).
+  const seen = new Set();
+  const patches = [];
+  for (const key of odd) {
+    if (seen.has(key)) continue;
+    const comp = [];
+    const stack = [key];
+    seen.add(key);
+    while (stack.length) {
+      const k = stack.pop();
+      comp.push(k);
+      const [x, y] = k.split(',').map(Number);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nk = `${x + dx},${y + dy}`;
+        if (odd.has(nk) && !seen.has(nk)) { seen.add(nk); stack.push(nk); }
+      }
+    }
+    if (comp.length >= 6) {
+      const xs = comp.map((k) => +k.split(',')[0]);
+      const ys = comp.map((k) => +k.split(',')[1]);
+      patches.push({ blocks: comp.length, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs) + 1, y1: Math.max(...ys) + 1 });
+    }
+  }
+  return patches.sort((a, b) => b.blocks - a.blocks);
+}

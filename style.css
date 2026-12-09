@@ -351,6 +351,7 @@ details[open] > summary.label::after { content: "\2212"; }
 }
 .summary.bad::before { background: var(--red); }
 .summary.ok::before { background: var(--green); }
+.summary.lead::before { background: var(--amber); }
 .summary-sub { margin: 0 0 12px 13px; color: var(--text-2); }
 
 .findings { list-style: none; margin: 0; padding: 0; counter-reset: f; }
@@ -373,6 +374,7 @@ details[open] > summary.label::after { content: "\2212"; }
 .glyph.bad { background: rgba(255, 91, 79, 0.14); color: var(--red); }
 .glyph.ok { background: rgba(63, 214, 143, 0.12); color: var(--green); }
 .glyph.info { background: var(--raised-2); color: var(--text-2); }
+.glyph.lead { background: rgba(242, 193, 78, 0.14); color: var(--amber); }
 .findings p { margin: 0; }
 .id {
   font: 11px/1 var(--mono);
@@ -540,6 +542,53 @@ details[open] > summary.label::after { content: "\2212"; }
 
 @media (max-width: 480px) {
   .fname { display: none; }
+  .actions { flex-wrap: wrap; gap: 6px; }
   .actions .btn { padding: 5px 9px; }
+  .actions kbd { display: none; }
+  #clear { display: none; }
 }
 .btn.ghost[aria-pressed="true"] { color: var(--text); }
+
+/* ---------- automatic analysis ---------- */
+
+/* Indeterminate hairline under the top bar while the automatic pass runs. */
+body.analysing::after {
+  content: "";
+  position: fixed;
+  top: 44px;
+  left: 0;
+  width: 30%;
+  height: 1px;
+  background: var(--cyan);
+  animation: sweep 1.2s linear infinite;
+  pointer-events: none;
+}
+@keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { body.analysing::after { animation: none; width: 100%; opacity: 0.5; } }
+
+#autoNote { margin: 0 0 8px; }
+.sublabel {
+  margin: 14px 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+#autoGroups:empty { display: none; }
+
+.stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+}
+.stats dt { color: var(--text-2); }
+.stats dd { margin: 0; text-align: right; font: 11px/1.8 var(--mono); }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; color: var(--text-2); font-size: 12px; }
+.legend li { display: flex; align-items: center; gap: 8px; }
+.key { width: 12px; height: 12px; border-radius: 2px; flex: none; }
+.k-low { background: rgba(82, 199, 255, 0.4); }
+.k-none { background: rgba(82, 199, 255, 0.8); }
+.k-dim { background: #3a3b3e; }
+.k-odd { border: 1.5px solid var(--red); }

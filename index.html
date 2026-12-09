@@ -18,8 +18,9 @@
     </div>
 
     <nav class="tools" role="group" aria-label="Check">
+      <button type="button" data-mode="lines" aria-pressed="false">Perspective <kbd>P</kbd></button>
+      <button type="button" data-mode="grain" aria-pressed="false">Grain <kbd>G</kbd></button>
       <button type="button" data-mode="shadow" aria-pressed="true">Shadows <kbd>S</kbd></button>
-      <button type="button" data-mode="lines" aria-pressed="false">Lines <kbd>L</kbd></button>
       <button type="button" data-mode="reflect" aria-pressed="false">Reflections <kbd>R</kbd></button>
     </nav>
 
@@ -102,9 +103,23 @@
       </section>
 
       <section class="sect" id="groupCard" hidden aria-labelledby="h-groups">
-        <h2 class="label" id="h-groups">Line groups</h2>
+        <h2 class="label" id="h-groups">Detected lines <button class="link label-link" id="redetect" type="button">Detect again</button></h2>
+        <p class="note" id="autoNote"></p>
+        <ul class="rows" id="autoGroups"></ul>
+        <h3 class="sublabel">Your own groups</h3>
         <ul class="rows" id="groups"></ul>
         <button class="btn small" id="newGroup" type="button">New group</button>
+      </section>
+
+      <section class="sect" id="grainCard" hidden aria-labelledby="h-grain">
+        <h2 class="label" id="h-grain">Grain</h2>
+        <dl class="stats" id="grainStats"></dl>
+        <ul class="legend">
+          <li><span class="key k-low"></span>little grain (σ 0.3–1)</li>
+          <li><span class="key k-none"></span>almost none (σ &lt; 0.3)</li>
+          <li><span class="key k-odd"></span>far less than similar areas</li>
+          <li><span class="key k-dim"></span>grainy, or too textured to measure</li>
+        </ul>
       </section>
 
       <section class="sect" id="reflCard" hidden aria-labelledby="h-refl">
@@ -124,12 +139,20 @@
 
       <section class="sect" id="linesHelp" hidden aria-labelledby="h-li">
         <h2 class="label" id="h-li">Method <button class="link label-link" type="button" data-tour>Walkthrough</button></h2>
+        <p class="note">Straight edges are found and grouped by vanishing point automatically. Edges that are level in the real world, in any direction, must have vanishing points on one horizon. The tool cannot tell which edges are level, so a group off the horizon is a lead, not a verdict: tick "On ground" for groups you know lie flat to test them strictly.</p>
+        <p class="note">To check edges by hand instead:</p>
         <ol class="steps">
           <li>Find edges that are <strong>parallel in the real world</strong>: road sides, tile joints, window ledges, box edges.</li>
           <li>Click both ends of each edge. Edges running the same way share a <strong>group</strong>; three or more per group.</li>
           <li>Mark groups that lie <strong>flat on the ground</strong>. Their vanishing points must share one horizon.</li>
         </ol>
         <p class="note">Long, sharp edges near the centre work best. Wide-angle lenses bend lines near the edges.</p>
+      </section>
+
+      <section class="sect" id="grainHelp" hidden aria-labelledby="h-gr">
+        <h2 class="label" id="h-gr">Method</h2>
+        <p class="note">Camera sensors leave fine grain everywhere, most visible in smooth areas such as sky and plain walls. The tool finds those areas and measures the grain in them (Immerkær's noise estimator).</p>
+        <p class="note">Little grain is common in AI-generated images, but denoising, resizing and compression remove it from real photos too. A smooth area with far less grain than similar areas in the same image is the stronger lead: it may have been retouched, pasted or generated.</p>
       </section>
 
       <section class="sect" id="reflectHelp" hidden aria-labelledby="h-re">

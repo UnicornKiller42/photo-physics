@@ -2,7 +2,7 @@
 
 **Do the shadows, perspective and reflections in this photo add up?**
 
-A free, open tool for fact-checkers, journalists and anyone handed a suspicious picture. Match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections, and it tells you whether the picture obeys the physics of a single scene: one light source, one set of vanishing points, one horizon, one mirror. If not, it marks what cannot all be true and names the likeliest odd one out.
+A free, open tool for fact-checkers, journalists and anyone handed a suspicious picture. Open a photo and two checks run on their own: straight edges are found and tested against one set of vanishing points and one horizon, and the grain in smooth areas such as sky is measured and mapped. For shadows and reflections, match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections, and it tells you whether the picture obeys the physics of a single scene: one light source, one set of vanishing points, one horizon, one mirror. If not, it marks what cannot all be true and names the likeliest odd one out.
 
 **Try it:** https://unicornkiller42.github.io/photo-physics/ · [open the demo scene](https://unicornkiller42.github.io/photo-physics/?demo)
 
@@ -16,7 +16,29 @@ Professional forensic suites can run this test, but they are expensive desktop s
 
 ## How to use it
 
-Open a photo: drop it on the page, paste it, or use **Open photo**. Then pick a check.
+Open a photo: drop it on the page, paste it, or use **Open image**. The automatic checks run at once; the findings appear on the right.
+
+**Perspective (automatic)**
+
+Straight edges are detected (a simplified version of the LSD line segment detector) and grouped by vanishing point with RANSAC. Edges that are level in the real world, in any direction, have vanishing points on one horizon, so a group far off the horizon that the others share is reported as a **lead**.
+
+The tool cannot know which edges are level: roofs, ramps, awnings and leaning objects honestly point off the horizon. So it only tests when the photo has upright structure (a vertical group) and the other groups pin the horizon down well, and it only speaks up for misses of more than 6°, well beyond its own measured uncertainty. Tick **On ground** for detected groups you know lie level to turn the lead into a strict test.
+
+**Grain (automatic)**
+
+Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. The **Grain** view (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated.
+
+Very clean smooth areas alone prove nothing. We tested this on public-domain images: three AI-generated images measured σ ≈ 0.4 in smooth areas, but so did a genuine F-35 photo, and a genuine F-16 photo that had been processed measured almost zero. Denoising, resizing and compression remove grain from real photos, and some generators add it.
+
+**Your own lines**
+
+The automatic groups do not stop you from checking edges by hand:
+
+1. Find edges that are parallel in the real world: the two sides of a road, rows of tiles, window ledges, the top and bottom edges of a box.
+2. Click both ends of each edge. Edges that run the same way go in one **group**; use at least three per group.
+3. Tick **flat on the ground** for groups that lie on the floor or ground. Their vanishing points must all sit on one horizon.
+
+Shadows and reflections stay manual on purpose. Deciding which shadow belongs to which object needs an understanding of the scene, and one wrong pairing is enough to flag a genuine photo (see the worked examples).
 
 **Shadows**
 
@@ -26,19 +48,13 @@ Open a photo: drop it on the page, paste it, or use **Open photo**. Then pick a 
 4. If a shadow is soft or you are unsure of the match, widen its angle with the slider.
 5. No crisp cast shadow? Switch to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click towards the lit side.
 
-**Lines (perspective)**
-
-1. Find edges that are parallel in the real world: the two sides of a road, rows of tiles, window ledges, the top and bottom edges of a box.
-2. Click both ends of each edge. Edges that run the same way go in one **group**; use at least three per group.
-3. Tick **flat on the ground** for groups that lie on the floor or ground. Their vanishing points must all sit on one horizon.
-
 **Reflections**
 
 1. Pick one flat reflecting surface: a mirror, a shop window, or still water.
 2. Click a sharp point on an object, then the same point in its reflection.
 3. Repeat for at least three objects reflected in that surface.
 
-Drag any point to adjust it. Drag empty space to pan; scroll or pinch to zoom. `S`, `L` and `R` switch between the checks, `Esc` cancels a half-made match or line, `Delete` removes the selected one, and `0` fits the photo to the view.
+Drag any point to adjust it. Drag empty space to pan; scroll or pinch to zoom. `P`, `G`, `S` and `R` switch between the views, `Esc` cancels a half-made match or line, `Delete` removes the selected one, and `0` fits the photo to the view.
 
 The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough (arrow keys step through it). It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 
@@ -132,6 +148,8 @@ npm test
 - A. Sarkar, H. Mai, A. Mahapatra, S. Lazebnik, D. A. Forsyth, A. Bhattad. [Shadows Don't Lie and Lines Can't Bend! Generative Models don't know Projective Geometry…for now](https://arxiv.org/abs/2311.17138). CVPR 2024.
 - J. F. O'Brien, H. Farid. [Exposing Photo Manipulation with Inconsistent Reflections](https://farid.berkeley.edu/downloads/publications/tog12/tog12.pdf). ACM Transactions on Graphics 31(1), 2012.
 - H. Farid. [Perspective (In)consistency of Paint by Text](https://arxiv.org/abs/2206.14617). 2022.
+- R. Grompone von Gioi, J. Jakubowicz, J.-M. Morel, G. Randall. [LSD: a Fast Line Segment Detector with a False Detection Control](https://doi.org/10.1109/TPAMI.2008.300). IEEE TPAMI 32(4), 2010.
+- J. Immerkær. [Fast Noise Variance Estimation](https://doi.org/10.1006/cviu.1996.0060). Computer Vision and Image Understanding 64(2), 1996.
 
 ## License
 

@@ -4,6 +4,8 @@ import { renderDemo } from './demo.js';
 import { serialize, parseAnalysis, renderReport, download, baseName, sha256 } from './report.js';
 import { toGray, snapToEdge } from './snap.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
+import { runAuto } from './auto.js';
+import { BLOCK } from './grain.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
@@ -34,7 +36,7 @@ const state = {
   hashPromise: null,
   w: 0,
   h: 0,
-  mode: 'shadow', // 'shadow' | 'lines' | 'reflect'
+  mode: 'shadow', // 'lines' | 'grain' | 'shadow' | 'reflect'
   shadowKind: 'cast', // 'cast' | 'attached'
   constraints: [], // shadow matches: {s, o, deg}
   groups: [], // {name, color, flat, segments: [{a, b, deg}]}
@@ -49,6 +51,9 @@ const state = {
   groupResults: [],
   horizonResult: null,
   reflResult: null,
+  auto: null, // automatic pass: {running} or {groups, horizon, grain, segCount}
+  autoRun: 0,
+  autoStrict: null, // horizon test over detected groups the user marked as on the ground
 };
 
 const REFL_DEG = 2;
@@ -104,6 +109,111 @@ function compute() {
     }
     state.horizonResult = { ...hr, groups: flat.map((x) => x.i) };
   }
+  state.autoStrict = null;
+  const ag = state.auto?.groups || [];
+  const aflat = ag.map((g, i) => ({ g, i })).filter((x) => x.g.flat);
+  if (aflat.length >= 2) {
+    state.autoStrict = { ...analyzeHorizon(aflat.map((x) => x.g.vph), state.w, state.h), groups: aflat.map((x) => x.i) };
+  }
+}
+
+// ---------- automatic pass ----------
+
+const AUTO_VERTICAL = '#8c8f95';
+
+function startAuto() {
+  const run = ++state.autoRun;
+  state.auto = { running: true };
+  document.body.classList.add('analysing');
+  renderVerdict();
+  runAuto(state.img, state.w, state.h, (step) => { if (run === state.autoRun) setHint(step); })
+    .then((res) => {
+      if (run !== state.autoRun) return;
+      let c = 0;
+      res.groups = res.groups.map((g, i) => ({
+        ...g,
+        name: `D${i + 1}`,
+        color: g.vertical ? AUTO_VERTICAL : GROUP_COLORS[c++ % GROUP_COLORS.length],
+        flat: false,
+        flagged: res.horizon.flagged.includes(i),
+      }));
+      state.auto = res;
+      setHint(defaultHint());
+    })
+    .catch(() => {
+      if (run !== state.autoRun) return;
+      state.auto = { failed: true };
+      setHint('The automatic analysis could not run on this image.');
+    })
+    .finally(() => {
+      if (run !== state.autoRun) return;
+      document.body.classList.remove('analysing');
+      analyze();
+    });
+}
+
+function autoItems() {
+  const items = [];
+  const a = state.auto;
+  if (!a || a.running || a.failed) return items;
+  const groups = a.groups;
+  const level = groups.filter((g) => !g.vertical);
+  if (!groups.length) {
+    items.push({ status: 'info', text: 'Perspective (automatic): no straight-line structure found. This check needs buildings, roads, furniture or other straight edges.' });
+  } else {
+    const strict = state.autoStrict;
+    const names = (ix) => joinList(ix.map((i) => groups[i].name));
+    if (strict && strict.status !== 'need-more') {
+      if (strict.status === 'ok') items.push({ status: 'ok', text: `Perspective: the groups you marked as on the ground (${names(strict.groups)}) share one horizon.` });
+      else {
+        let t = `Perspective: the groups you marked as on the ground (${names(strict.groups)}) cannot share one horizon.`;
+        if (strict.outliers.length) t += ` Without ${groups[strict.groups[strict.outliers[0]]].name}, the others agree.`;
+        items.push({ status: 'bad', text: t });
+      }
+    } else {
+      const hz = a.horizon;
+      if (hz.flagged.length) {
+        const g = groups[hz.flagged[0]];
+        const e = hz.errors[hz.flat.indexOf(hz.flagged[0])];
+        const others = hz.flat.filter((i) => i !== hz.flagged[0]);
+        items.push({
+          status: 'lead',
+          text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${names(others)} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick "On ground" for the groups that lie level to test this strictly.`,
+        });
+      } else if (hz.status === 'ok') {
+        const worst = Math.max(...hz.errors.filter((e, j) => Number.isFinite(hz.sigmas[j])));
+        items.push({ status: 'ok', text: `Perspective (automatic): no line group points far off the common horizon (largest miss ${worst.toFixed(1)}°).` });
+      } else {
+        const why = hz.reason === 'no-vertical'
+          ? 'there is no upright structure (buildings, posts, frames), so the tool cannot tell which lines are level.'
+          : hz.reason === 'weak-horizon'
+            ? 'the vanishing points are too close together to fix a horizon.'
+            : 'it needs three level directions.';
+        items.push({ status: 'info', text: `Perspective (automatic): found ${groups.length} line group${groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. No horizon test: ${why}` });
+      }
+    }
+  }
+
+  const gr = a.grain;
+  const sig = gr.median?.toFixed(1);
+  if (gr.level === 'none') {
+    items.push({ status: 'info', text: 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.' });
+  } else if (gr.level === 'grainy') {
+    items.push({ status: 'info', text: `Grain: smooth areas show ordinary camera grain (σ ${sig}).` });
+  } else {
+    items.push({
+      status: 'info',
+      text: `Grain: smooth areas are ${gr.level === 'clean' ? 'very clean' : 'fairly clean'} (σ ${sig}). AI-generated images often look like this, but so do photos that were denoised, resized or compressed. On its own, this proves nothing.`,
+    });
+  }
+  if (gr.patches.length) {
+    const p = gr.patches[0];
+    items.push({
+      status: 'lead',
+      text: `Lead: one smooth area (${p.blocks} blocks, outlined in the Grain view) has far less grain than similar areas in the same image. It may have been retouched, pasted or generated.`,
+    });
+  }
+  return items;
 }
 
 function analyze() {
@@ -128,7 +238,7 @@ function joinList(a) {
 }
 
 function verdictItems() {
-  const items = []; // {status:'ok'|'bad'|'info', text}
+  const items = autoItems(); // {status:'ok'|'bad'|'lead'|'info', text}
   const sr = state.shadowResult;
   const n = state.constraints.length;
   if (n === 1) {
@@ -198,6 +308,7 @@ function renderVerdict() {
   el.innerHTML = '';
   const items = verdictItems();
   const nBad = items.filter((x) => x.status === 'bad').length;
+  const nLead = items.filter((x) => x.status === 'lead').length;
   const summary = document.createElement('p');
   summary.className = 'summary';
   const sub = document.createElement('p');
@@ -205,21 +316,32 @@ function renderVerdict() {
   if (!state.img) {
     summary.textContent = 'No image';
     sub.textContent = 'Open an image, or browse the worked examples.';
+  } else if (state.auto?.running) {
+    summary.textContent = 'Analysing…';
+    sub.textContent = 'Finding straight edges and measuring grain. Nothing leaves this device.';
   } else if (!items.length) {
     summary.textContent = 'Nothing marked yet';
     sub.textContent = {
       shadow: 'Pair points on shadows with the points that cast them.',
       lines: 'Trace edges that are parallel in the real world.',
+      grain: 'No smooth areas to measure.',
       reflect: 'Pair points on objects with the same points in a reflection.',
     }[state.mode];
   } else if (nBad) {
     summary.classList.add('bad');
     summary.textContent = `${nBad} inconsistenc${nBad === 1 ? 'y' : 'ies'}`;
     sub.textContent = 'These marks cannot all belong to one physical scene.';
+  } else if (nLead) {
+    summary.classList.add('lead');
+    summary.textContent = `${nLead} lead${nLead === 1 ? '' : 's'} to check`;
+    sub.textContent = 'Worth a closer look. Leads are not proof.';
   } else if (items.some((x) => x.status === 'ok')) {
     summary.classList.add('ok');
     summary.textContent = 'No inconsistency found';
     sub.textContent = 'Within the tolerances you set.';
+  } else if (state.auto && !state.auto.running && !items.some((x) => x.status === 'info' && /^(Lines|Shadows|Reflections)/.test(x.text))) {
+    summary.textContent = 'No leads found';
+    sub.textContent = 'The automatic checks found nothing unusual.';
   } else {
     summary.textContent = 'Not enough marks yet';
     sub.textContent = 'Each check needs at least three marks to mean anything.';
@@ -229,13 +351,13 @@ function renderVerdict() {
 
   const ul = document.createElement('ol');
   ul.className = 'findings';
-  const rank = { bad: 0, ok: 1, info: 2 };
+  const rank = { bad: 0, lead: 1, ok: 2, info: 3 };
   for (const it of [...items].sort((a, b) => rank[a.status] - rank[b.status])) {
     const li = document.createElement('li');
     const g = document.createElement('span');
     g.className = `glyph ${it.status}`;
-    g.textContent = { bad: '×', ok: '✓', info: '–' }[it.status];
-    g.setAttribute('aria-label', { bad: 'Inconsistent', ok: 'Consistent', info: 'Note' }[it.status]);
+    g.textContent = { bad: '×', lead: '!', ok: '✓', info: '–' }[it.status];
+    g.setAttribute('aria-label', { bad: 'Inconsistent', lead: 'Lead', ok: 'Consistent', info: 'Note' }[it.status]);
     const p = document.createElement('p');
     appendWithIds(p, it.text);
     li.append(g, p);
@@ -246,7 +368,9 @@ function renderVerdict() {
   foot.className = 'foot';
   foot.textContent = nBad
     ? 'Check the marked items first. A wrong pairing, a second light, or a surface that is not flat can also cause this.'
-    : 'A clean result does not prove the image is genuine.';
+    : nLead
+      ? 'Leads show where to look. Sloped surfaces, retouching for print or web, and lens distortion can also cause them.'
+      : 'A clean result does not prove the image is genuine.';
   el.append(foot);
 }
 
@@ -268,6 +392,7 @@ function appendWithIds(el, text) {
 // ---------- side lists ----------
 
 function renderLists() {
+  renderGrainCard();
   updateExportButtons();
   renderShadowList();
   renderGroupList();
@@ -346,9 +471,84 @@ function renderShadowList() {
   markLists();
 }
 
+function renderAutoGroups() {
+  const wrap = $('autoGroups');
+  wrap.innerHTML = '';
+  const a = state.auto;
+  $('autoNote').textContent = !a ? '' : a.running ? 'Detecting…' : a.failed ? 'Detection failed on this image.'
+    : a.groups.length ? `${a.groups.length} group${a.groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. Tick the ones that lie level, such as floors, roads and the tops of walls.`
+      : 'No straight-line structure found.';
+  if (!a?.groups) return;
+  a.groups.forEach((g, gi) => {
+    const li = document.createElement('li');
+    li.className = 'group';
+    const pick = document.createElement('button');
+    pick.type = 'button';
+    pick.className = 'gpick';
+    pick.style.setProperty('--g', g.color);
+    const selected = state.selected?.kind === 'auto' && state.selected.g === gi;
+    pick.setAttribute('aria-pressed', String(selected));
+    pick.setAttribute('aria-label', `Highlight group ${g.name}`);
+    const sw = document.createElement('span');
+    sw.className = 'gswatch';
+    const nm = document.createElement('span');
+    nm.className = 'gname';
+    nm.textContent = g.name;
+    const txt = document.createElement('span');
+    txt.className = 'gtxt';
+    txt.textContent = `${g.segments.length} lines${g.vertical ? ' · vertical' : ''}`;
+    pick.append(sw, nm, txt);
+    pick.addEventListener('click', () => {
+      state.selected = selected ? null : { kind: 'auto', g: gi };
+      renderAutoGroups();
+      draw();
+    });
+    li.append(pick);
+    if (!g.vertical) {
+      const flat = document.createElement('label');
+      flat.className = 'gflat';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = g.flat;
+      cb.addEventListener('change', () => { g.flat = cb.checked; analyze(); });
+      flat.append(cb, document.createTextNode('On ground'));
+      li.append(flat);
+    } else {
+      li.append(document.createElement('span'));
+    }
+    li.append(deleteButton(`Remove group ${g.name}`, () => {
+      a.groups.splice(gi, 1);
+      state.selected = null;
+      analyze();
+    }));
+    wrap.append(li);
+  });
+}
+
+function renderGrainCard() {
+  const gr = state.auto?.grain;
+  const el = $('grainStats');
+  el.textContent = '';
+  if (!gr) { el.textContent = state.auto?.running ? 'Measuring…' : 'Open an image to measure its grain.'; return; }
+  const rows = [
+    ['Smooth areas', gr.level === 'none' ? 'too few to measure' : `${Math.round((gr.measured / Math.max(1, gr.total)) * 100)}% of the image`],
+    ['Typical grain', gr.median == null || gr.level === 'none' ? '–' : `σ ${gr.median.toFixed(2)}`],
+    ['Odd areas', String(gr.patches.length)],
+  ];
+  if (gr.reduced) rows.push(['Measured at', `${Math.round(gr.scale * 100)}% size`]);
+  for (const [k, v] of rows) {
+    const dt = document.createElement('dt');
+    dt.textContent = k;
+    const dd = document.createElement('dd');
+    dd.textContent = v;
+    el.append(dt, dd);
+  }
+}
+
 function renderGroupList() {
   const wrap = $('groups');
   $('groupCard').hidden = state.mode !== 'lines';
+  renderAutoGroups();
   wrap.innerHTML = '';
   state.groups.forEach((g, gi) => {
     const li = document.createElement('li');
@@ -461,9 +661,12 @@ function setMode(mode) {
   $('shadowHelp').hidden = mode !== 'shadow';
   $('linesHelp').hidden = mode !== 'lines';
   $('reflectHelp').hidden = mode !== 'reflect';
+  $('grainHelp').hidden = mode !== 'grain';
+  $('grainCard').hidden = mode !== 'grain';
   if (mode === 'lines' && !state.groups.length) addGroup();
   if (state.img) {
     if (mode === 'lines') setLinesHint();
+    else if (mode === 'grain') setHint('Blue: smooth areas with little grain. Red outline: much less grain than similar areas.');
     else if (mode === 'reflect') setHint('Click a point on an object, then the same point in its reflection.');
     else setHint('Click a sharp point on a shadow to start.');
   }
@@ -540,6 +743,9 @@ function draw() {
   const dimShadows = state.mode !== 'shadow';
   ctx.globalAlpha = dimShadows ? 0.3 : 1;
   drawShadows();
+  ctx.globalAlpha = 1;
+  if (state.mode === 'grain') drawGrain();
+  if (state.mode === 'lines') drawAuto();
   ctx.globalAlpha = state.mode !== 'lines' ? 0.3 : 1;
   drawLines();
   ctx.globalAlpha = state.mode !== 'reflect' ? 0.3 : 1;
@@ -650,6 +856,88 @@ function drawAttached(k, i, bad, sel, behind, base) {
   handle(p, 'circle', color, sel, isHover('shadow', i, 'p'));
   handle(q, 'square', color, sel, isHover('shadow', i, 'n'), 4);
   tag(p, `S${i + 1}`, color);
+}
+
+function drawAuto() {
+  const a = state.auto;
+  if (!a?.groups) return;
+  const rr = stageRect();
+  // Horizon from the detected level groups, unless the user's own groups draw one.
+  const line = state.autoStrict?.line || a.horizon.line;
+  if (line && !state.horizonResult?.drawLine) {
+    const seg = horizonSegment(line, state.w, state.h);
+    if (seg) {
+      const p = toScreen(seg[0]);
+      const q = toScreen(seg[1]);
+      ctx.setLineDash([10, 6]);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = COLORS.horizon;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  a.groups.forEach((g, gi) => {
+    const flagged = g.flagged && !state.autoStrict;
+    const bad = state.autoStrict?.status === 'bad' && state.autoStrict.outliers.length && state.autoStrict.groups[state.autoStrict.outliers[0]] === gi;
+    const col = flagged || bad ? COLORS.bad : g.color;
+    const sel = state.selected?.kind === 'auto' && state.selected.g === gi;
+    ctx.strokeStyle = col;
+    ctx.lineWidth = sel ? 2.5 : flagged || bad ? 1.75 : 1.25;
+    const manual = state.groups.some((mg) => mg.segments.length);
+    ctx.globalAlpha = (state.selected?.kind === 'auto' && !sel) || manual ? 0.35 : 0.9;
+    ctx.beginPath();
+    for (const sg of g.segments) {
+      const p = toScreen(sg.a);
+      const q = toScreen(sg.b);
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    if (!g.vp.infinite) {
+      const q = toScreen(g.vp);
+      if (q.x > 0 && q.x < rr.width && q.y > 0 && q.y < rr.height) {
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
+        ctx.stroke();
+        tag({ x: q.x + 4, y: q.y + 2 }, g.name, col);
+      }
+    }
+    // Name tag on the longest line of the group.
+    const longest = g.segments.reduce((m, s) => (s.length > m.length ? s : m), g.segments[0]);
+    const mid = toScreen({ x: (longest.a.x + longest.b.x) / 2, y: (longest.a.y + longest.b.y) / 2 });
+    tag(mid, g.name, col);
+  });
+}
+
+function drawGrain() {
+  const gr = state.auto?.grain;
+  if (!gr) return;
+  const k = gr.scale;
+  const size = (BLOCK / k) * state.view.scale;
+  // Dim the photo so the measured areas read on bright skies too.
+  const o = toScreen({ x: 0, y: 0 });
+  ctx.fillStyle = 'rgba(13, 14, 16, 0.6)';
+  ctx.fillRect(o.x, o.y, state.w * state.view.scale, state.h * state.view.scale);
+  for (const b of gr.blocks) {
+    if (b.sigma >= 1) continue;
+    const p = toScreen({ x: (1 + b.x * BLOCK) / k, y: (1 + b.y * BLOCK) / k });
+    const x0 = Math.round(p.x), y0 = Math.round(p.y);
+    ctx.fillStyle = b.sigma < 0.3 ? 'rgba(82, 199, 255, 0.8)' : 'rgba(82, 199, 255, 0.4)';
+    ctx.fillRect(x0, y0, Math.round(p.x + size) - x0, Math.round(p.y + size) - y0);
+  }
+  ctx.strokeStyle = COLORS.bad;
+  ctx.lineWidth = 1.5;
+  gr.patches.forEach((pt, i) => {
+    const p = toScreen({ x: (1 + pt.x0 * BLOCK) / k, y: (1 + pt.y0 * BLOCK) / k });
+    const q = toScreen({ x: (1 + pt.x1 * BLOCK) / k, y: (1 + pt.y1 * BLOCK) / k });
+    ctx.strokeRect(p.x, p.y, q.x - p.x, q.y - p.y);
+    tag({ x: p.x, y: p.y - 4 }, `G${i + 1}`, COLORS.bad);
+  });
 }
 
 function drawLines() {
@@ -1072,6 +1360,7 @@ function refine(p) {
 }
 
 function addPoint(p) {
+  if (state.mode === 'grain') return;
   p = refine(p);
   if (!state.pending) {
     state.pending = p;
@@ -1125,9 +1414,11 @@ function setHint(text) {
 
 function defaultHint() {
   if (!state.img) return 'Open an image to begin.';
+  if (state.mode === 'grain') return 'Blue: smooth areas with little grain. Red outline: much less grain than similar areas.';
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
-    return g ? `Group ${g.name}: click both ends of a straight edge.` : 'Click both ends of a straight edge.';
+    const add = g ? `To add your own lines to group ${g.name}, click both ends of an edge.` : 'To add your own lines, click both ends of an edge.';
+    return state.auto?.groups?.length ? `Detected lines are drawn by group. ${add}` : add;
   }
   if (state.mode === 'reflect') return 'Click a point on an object, then the same point in its reflection.';
   if (state.shadowKind === 'attached') return 'Click a point where light turns to shade on an object, then towards the lit side.';
@@ -1159,8 +1450,10 @@ window.addEventListener('keydown', (e) => {
     fit();
   } else if (e.key === 's') {
     setMode('shadow');
-  } else if (e.key === 'l') {
+  } else if (e.key === 'l' || e.key === 'p') {
     setMode('lines');
+  } else if (e.key === 'g') {
+    setMode('grain');
   } else if (e.key === 'r') {
     setMode('reflect');
   } else if (e.key === 'e') {
@@ -1266,13 +1559,15 @@ function renderTour() {
 
 // ---------- export ----------
 
-const RANK = { bad: 0, ok: 1, info: 2 };
+const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 const sortedItems = () => [...verdictItems()].sort((a, b) => RANK[a.status] - RANK[b.status]);
 
 function summaryFor(items) {
   const nBad = items.filter((x) => x.status === 'bad').length;
   if (!items.length) return { cls: 'info', title: 'Nothing marked', sub: 'No checks were run on this image.' };
   if (nBad) return { cls: 'bad', title: `${nBad} inconsistenc${nBad === 1 ? 'y' : 'ies'}`, sub: 'These marks cannot all belong to one physical scene.' };
+  const nLead = items.filter((x) => x.status === 'lead').length;
+  if (nLead) return { cls: 'lead', title: `${nLead} lead${nLead === 1 ? '' : 's'} to check`, sub: 'Worth a closer look. Leads are not proof.' };
   if (items.some((x) => x.status === 'ok')) return { cls: 'ok', title: 'No inconsistency found', sub: 'Within the tolerances set by the analyst.' };
   return { cls: 'info', title: 'Not enough marks', sub: 'Each check needs at least three marks to mean anything.' };
 }
@@ -1406,7 +1701,9 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
     $('fname').textContent = name;
     $('dims').textContent = `${state.w} × ${state.h}`;
     fit();
+    requestAnimationFrame(fit);
     setMode(state.mode);
+    startAuto();
     if (hint) setHint(hint);
     if (pendingTour) { pendingTour = false; tourGo(0); }
   };
@@ -1421,6 +1718,7 @@ function loadFile(file) {
   }
   hideGallery();
   closeTour();
+  state.mode = 'lines';
   loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer());
 }
 
@@ -1534,6 +1832,7 @@ $('clear').addEventListener('click', () => {
   analyze();
 });
 
+$('redetect').addEventListener('click', () => { if (state.img) startAuto(); });
 $('newGroup').addEventListener('click', () => {
   addGroup();
   state.pending = null;

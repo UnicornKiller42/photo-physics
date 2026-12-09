@@ -6,3 +6,4 @@ AGENTS.md
 .cursor/
 .cursorrules
 *.log
+.scratch/

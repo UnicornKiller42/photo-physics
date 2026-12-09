@@ -15,6 +15,8 @@ const PAPER = {
   green: '#1f9d63',
   greenTint: '#e6f5ee',
   infoTint: '#f0f1f4',
+  amber: '#a36a00',
+  amberTint: '#fdf3dc',
 };
 const SANS = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
@@ -157,7 +159,7 @@ export function renderReport(figure, meta) {
 
   // Summary.
   const s = meta.summary;
-  g.fillStyle = s.cls === 'bad' ? PAPER.red : s.cls === 'ok' ? PAPER.green : PAPER.ink3;
+  g.fillStyle = s.cls === 'bad' ? PAPER.red : s.cls === 'lead' ? PAPER.amber : s.cls === 'ok' ? PAPER.green : PAPER.ink3;
   g.fillRect(M, y, 4, 52);
   g.fillStyle = PAPER.ink;
   g.font = `600 24px ${SANS}`;
@@ -171,14 +173,14 @@ export function renderReport(figure, meta) {
   findings.forEach((f) => {
     g.fillStyle = PAPER.line;
     g.fillRect(M, y, inner, 1);
-    const tint = { bad: PAPER.redTint, ok: PAPER.greenTint, info: PAPER.infoTint }[f.status];
-    const ink = { bad: PAPER.red, ok: PAPER.green, info: PAPER.ink2 }[f.status];
+    const tint = { bad: PAPER.redTint, lead: PAPER.amberTint, ok: PAPER.greenTint, info: PAPER.infoTint }[f.status];
+    const ink = { bad: PAPER.red, lead: PAPER.amber, ok: PAPER.green, info: PAPER.ink2 }[f.status];
     g.fillStyle = tint;
     roundRect(g, M, y + 12, 22, 22, 4);
     g.fill();
     g.fillStyle = ink;
     g.font = `700 13px ${MONO}`;
-    const glyph = { bad: '×', ok: '✓', info: '–' }[f.status];
+    const glyph = { bad: '×', lead: '!', ok: '✓', info: '–' }[f.status];
     g.fillText(glyph, M + 11 - g.measureText(glyph).width / 2, y + 28);
     drawRich(g, f.lines, M + 40, y + 28);
     y += f.lines.length * 24 + 20;
@@ -190,7 +192,7 @@ export function renderReport(figure, meta) {
   g.fillRect(M, y, inner, 1);
   g.fillStyle = PAPER.ink2;
   g.font = `14px ${SANS}`;
-  g.fillText('A clean result does not prove the image is genuine. A wrong pairing, a second light, or a surface that is not flat can also cause an inconsistency.', M, y + 30);
+  g.fillText('A clean result does not prove the image is genuine. Wrong pairings, several lights, sloped surfaces and image processing can also cause findings.', M, y + 30);
   g.fillStyle = PAPER.ink3;
   g.font = `13px ${SANS}`;
   g.fillText("Methods: Kee, O'Brien & Farid, ACM TOG 2013 (shadows); O'Brien & Farid, ACM TOG 2012 (reflections); vanishing-point geometry.", M, y + 56);
