@@ -743,7 +743,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid color-mix(in srgb, var(-
 .d-head .tile { width: 52px; height: 52px; border-radius: 14px; }
 .d-head .tile .gl { width: 30px; height: 30px; }
 .d-head-text { min-width: 0; }
-.d-title { margin: 0; font: 700 28px/1.1 var(--display); letter-spacing: -0.03em; outline: none; overflow-wrap: anywhere; hyphens: auto; }
+.d-title { margin: 0; font: 700 28px/1.1 var(--display); letter-spacing: -0.03em; outline: none; overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
 .d-status { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: var(--gray); }
 .d-status.ok { color: var(--green); }
 .d-status.lead { color: var(--orange); }

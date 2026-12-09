@@ -137,28 +137,49 @@ function lineGray(img, w, h, lw, lh) {
  * @param {(step:string)=>void} [onStep] progress callback
  */
 export async function runAuto(img, w, h, onStep = () => {}) {
+  // Each stage fails on its own: a failed grain pass keeps the line results,
+  // and the other way round. Only when both fail does runAuto reject.
   onStep('Finding straight edges…');
   await tick();
-  const k = Math.min(1, LINE_SIDE / Math.max(w, h));
-  const lw = Math.max(1, Math.round(w * k));
-  const lh = Math.max(1, Math.round(h * k));
-  const small = lineGray(img, w, h, lw, lh);
-  const found = detectSegments(small, lw, lh);
+  let lines = null, linesError = null;
+  try {
+    const k = Math.min(1, LINE_SIDE / Math.max(w, h));
+    const lw = Math.max(1, Math.round(w * k));
+    const lh = Math.max(1, Math.round(h * k));
+    const small = lineGray(img, w, h, lw, lh);
+    const found = detectSegments(small, lw, lh);
 
-  onStep('Measuring lens distortion and grouping lines…');
-  await tick();
-  const { segs, lens, groups, horizon } = analyzeLines(found, small, lw, lh, w, h);
+    onStep('Measuring lens distortion and grouping lines…');
+    await tick();
+    lines = analyzeLines(found, small, lw, lh, w, h);
+  } catch (err) {
+    linesError = err;
+  }
 
   onStep('Measuring grain in smooth areas…');
   await tick();
-  const gk = Math.min(1, Math.sqrt(MAX_GRAIN_PIXELS / (w * h)));
-  const gw = Math.round(w * gk);
-  const gh = Math.round(h * gk);
-  const grain = analyzeGrain(toGray(pixels(img, gw, gh), gw, gh), gw, gh);
-  grain.scale = gk;
-  grain.reduced = gk < 1;
+  let grain = null, grainError = null;
+  try {
+    const fit = fitCanvas(w, h, MAX_GRAIN_PIXELS);
+    grain = analyzeGrain(toGray(pixels(img, fit.w, fit.h), fit.w, fit.h), fit.w, fit.h);
+    grain.scale = fit.scale; // nominal, for "measured at N% size"
+    grain.sx = fit.sx; // exact per axis: photo x = grain x / sx
+    grain.sy = fit.sy;
+    grain.reduced = fit.scale < 1;
+  } catch (err) {
+    grainError = err;
+  }
 
-  return { segCount: segs.length, groups, horizon, grain, lens };
+  if (linesError && grainError) throw linesError;
+  return {
+    segCount: lines ? lines.segs.length : 0,
+    groups: lines ? lines.groups : [],
+    horizon: lines ? lines.horizon : { status: 'none', flagged: [], flat: [], errors: [], regions: [], line: null },
+    lens: lines ? lines.lens : null,
+    grain,
+    linesFailed: !!linesError,
+    grainFailed: !!grainError,
+  };
 }
 
 /**

@@ -66,6 +66,9 @@ export function parseAnalysis(obj) {
   };
 }
 
+/** How long a download's blob URL is kept, in ms (FileSaver.js uses 40 s). */
+export const REVOKE_DELAY = 60000;
+
 /** Trigger a download of a Blob under a file name. */
 export function download(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -75,7 +78,8 @@ export function download(blob, filename) {
   document.body.append(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  // iOS Safari asks before it downloads; the URL must outlive that prompt.
+  setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY);
 }
 
 export function baseName(name) {

@@ -1,16 +1,17 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { renderDemo } from './demo.js';
-import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns, SITE } from './report.js';
+import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns } from './report.js';
 import { toGray, snapToEdge } from './snap.js';
+import { fitCanvas, snapWindow } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { runAuto } from './auto.js';
 import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
-import { runAiSignal, modelCached, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
+import { runAiSignal, modelCached, aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
 import { readFileInfo, fileFindings, fileRows, compareThumb } from './metadata.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName } from './plain.js';
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 
@@ -72,6 +73,9 @@ const state = {
 
 // AI signal state (see the AI signal section below).
 const ai = { running: false, img: null, status: 'idle', score: null, error: '', cached: false, stage: '' };
+// Checked once, before anything downloads: old browsers (iOS before 16.4)
+// get a plain "can't run here" instead of a 100 MB download that then fails.
+const aiOk = aiSupport().ok;
 const MB = (n) => Math.round(n / 1e6);
 const ACC = AI_ACCURACY;
 
@@ -247,7 +251,9 @@ function autoItems() {
   if (!a || a.running || a.failed) return items;
   const groups = a.groups;
   const level = groups.filter((g) => !g.vertical);
-  if (!groups.length) {
+  if (a.linesFailed) {
+    // The line pass failed on its own; the Perspective card says so.
+  } else if (!groups.length) {
     items.push({ check: 'perspective', key: 'none', status: 'info', text: 'Perspective (automatic): no straight-line structure found. This check needs buildings, roads, furniture or other straight edges.' });
   } else {
     const strict = state.autoStrict;
@@ -301,6 +307,7 @@ function autoItems() {
   });
 
   const gr = a.grain;
+  if (!gr) return items; // the grain pass failed on its own; the Grain card says so
   const sig = gr.median?.toFixed(1);
   if (gr.level === 'none') {
     items.push({ check: 'grain', key: 'level-none', status: 'info', text: 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.' });
@@ -505,9 +512,11 @@ function shadowBox(ix) {
   const ks = ix ? ix.map((i) => state.constraints[i]) : state.constraints;
   return bboxOf(ks.flatMap((k) => (k.type === 'attached' ? [k.p, k.n] : [k.s, k.o])));
 }
+/** Grain-canvas → photo scale per axis (the grain pass may run on a reduced copy). */
+const grainScale = (gr) => [gr?.sx || gr?.scale || 1, gr?.sy || gr?.scale || 1];
 function grainBox(p) {
-  const k = state.auto?.grain?.scale || 1;
-  return [(1 + p.x0 * BLOCK) / k, (1 + p.y0 * BLOCK) / k, (1 + p.x1 * BLOCK) / k, (1 + p.y1 * BLOCK) / k];
+  const [kx, ky] = grainScale(state.auto?.grain);
+  return [(1 + p.x0 * BLOCK) / kx, (1 + p.y0 * BLOCK) / ky, (1 + p.x1 * BLOCK) / kx, (1 + p.y1 * BLOCK) / ky];
 }
 
 function cardsModel() {
@@ -527,7 +536,7 @@ function cardsModel() {
     if (['shadows', 'lines', 'reflections', 'ai'].includes(id) && !its.length) continue;
     const pc = plainCard(id, its, {
       running: !!a?.running,
-      failed: !!a?.failed,
+      failed: !!a?.failed || (id === 'perspective' && !!a?.linesFailed) || (id === 'grain' && !!a?.grainFailed),
       count: state.constraints.length,
       stage: ai.stage,
       reading: id === 'file' && !state.file,
@@ -571,7 +580,7 @@ function stepState(id) {
   if (id === 'lens' || id === 'persp') return p >= 3 ? 'done' : p >= 1 ? 'active' : 'wait';
   if (id === 'grain') return p >= 4 ? 'done' : p >= 3 ? 'active' : 'wait';
   if (id === 'file') return state.file || state.fileRun === 0 ? 'done' : 'active';
-  if (id === 'ai') return ai.cached ? 'wait' : 'skip';
+  if (id === 'ai') return aiOk && ai.cached ? 'wait' : 'skip';
   return 'wait';
 }
 
@@ -1095,7 +1104,7 @@ function renderAutoGroups() {
   const wrap = $('autoGroups');
   wrap.innerHTML = '';
   const a = state.auto;
-  $('autoNote').textContent = !a ? '' : a.running ? 'Detecting…' : a.failed ? 'Detection failed on this image.'
+  $('autoNote').textContent = !a ? '' : a.running ? 'Detecting…' : a.failed || a.linesFailed ? 'Detection failed on this image.'
     : a.groups.length ? `${a.groups.length} group${a.groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. Tick the ones that lie level, such as floors, roads and the tops of walls.`
       : 'No straight-line structure found.';
   if (!a?.groups) return;
@@ -1149,7 +1158,11 @@ function renderGrainCard() {
   const gr = state.auto?.grain;
   const el = $('grainStats');
   el.textContent = '';
-  if (!gr) { el.textContent = state.auto?.running ? 'Measuring…' : 'Open an image to measure its grain.'; return; }
+  if (!gr) {
+    el.textContent = state.auto?.running ? 'Measuring…'
+      : state.auto?.grainFailed || state.auto?.failed ? "Grain couldn't be measured on this photo." : 'Open an image to measure its grain.';
+    return;
+  }
   const rows = [
     ['Smooth areas', gr.level === 'none' ? 'too few to measure' : `${Math.round((gr.measured / Math.max(1, gr.total)) * 100)}% of the image`],
     ['Typical grain', gr.median == null || gr.level === 'none' ? '–' : `σ ${gr.median.toFixed(2)}`],
@@ -1658,24 +1671,24 @@ function drawRegions() {
 function drawGrain() {
   const gr = state.auto?.grain;
   if (!gr) return;
-  const k = gr.scale;
-  const size = (BLOCK / k) * state.view.scale;
+  const [kx, ky] = grainScale(gr);
+  const sw = (BLOCK / kx) * state.view.scale, sh = (BLOCK / ky) * state.view.scale;
   // Dim the photo so the measured areas read on bright skies too.
   const o = toScreen({ x: 0, y: 0 });
   ctx.fillStyle = 'rgba(13, 14, 16, 0.6)';
   ctx.fillRect(o.x, o.y, state.w * state.view.scale, state.h * state.view.scale);
   for (const b of gr.blocks) {
     if (b.sigma >= 1) continue;
-    const p = toScreen({ x: (1 + b.x * BLOCK) / k, y: (1 + b.y * BLOCK) / k });
+    const p = toScreen({ x: (1 + b.x * BLOCK) / kx, y: (1 + b.y * BLOCK) / ky });
     const x0 = Math.round(p.x), y0 = Math.round(p.y);
     ctx.fillStyle = b.sigma < 0.3 ? 'rgba(82, 199, 255, 0.8)' : 'rgba(82, 199, 255, 0.4)';
-    ctx.fillRect(x0, y0, Math.round(p.x + size) - x0, Math.round(p.y + size) - y0);
+    ctx.fillRect(x0, y0, Math.round(p.x + sw) - x0, Math.round(p.y + sh) - y0);
   }
   ctx.strokeStyle = COLORS.bad;
   ctx.lineWidth = 1.5;
   gr.patches.forEach((pt, i) => {
-    const p = toScreen({ x: (1 + pt.x0 * BLOCK) / k, y: (1 + pt.y0 * BLOCK) / k });
-    const q = toScreen({ x: (1 + pt.x1 * BLOCK) / k, y: (1 + pt.y1 * BLOCK) / k });
+    const p = toScreen({ x: (1 + pt.x0 * BLOCK) / kx, y: (1 + pt.y0 * BLOCK) / ky });
+    const q = toScreen({ x: (1 + pt.x1 * BLOCK) / kx, y: (1 + pt.y1 * BLOCK) / ky });
     ctx.strokeRect(p.x, p.y, q.x - p.x, q.y - p.y);
     tag({ x: p.x, y: p.y - 4 }, `G${i + 1}`, COLORS.bad);
   });
@@ -2125,18 +2138,22 @@ canvas.addEventListener('wheel', (e) => {
   zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
 }, { passive: false });
 
-let grayCache = null;
+// Snapping reads only the pixels around the point, at full resolution: a
+// canvas the size of the photo fails in Safari above about 16.7 MP.
+let snapCanvas = null;
 function refine(p) {
   if (!state.snap || !state.img) return p;
   try {
-    if (!grayCache || grayCache.img !== state.img) {
-      const c = document.createElement('canvas');
-      c.width = state.w; c.height = state.h;
-      const cx = c.getContext('2d', { willReadFrequently: true });
-      cx.drawImage(state.img, 0, 0);
-      grayCache = { img: state.img, g: toGray(cx.getImageData(0, 0, state.w, state.h).data, state.w, state.h) };
-    }
-    return snapToEdge(grayCache.g, state.w, state.h, p, Math.max(3, Math.round(8 / state.view.scale)));
+    const r = Math.max(3, Math.round(8 / state.view.scale));
+    const win = snapWindow(p, r, state.w, state.h);
+    snapCanvas ||= document.createElement('canvas');
+    snapCanvas.width = win.w; snapCanvas.height = win.h;
+    const cx = snapCanvas.getContext('2d', { willReadFrequently: true });
+    cx.clearRect(0, 0, win.w, win.h);
+    cx.drawImage(state.img, win.x, win.y, win.w, win.h, 0, 0, win.w, win.h);
+    const g = toGray(cx.getImageData(0, 0, win.w, win.h).data, win.w, win.h);
+    const s = snapToEdge(g, win.w, win.h, { x: p.x - win.x, y: p.y - win.y }, r);
+    return s.x === p.x - win.x && s.y === p.y - win.y ? p : { x: s.x + win.x, y: s.y + win.y };
   } catch { return p; } // tainted canvas: leave the point as clicked
 }
 
@@ -2439,9 +2456,10 @@ const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 /** The image with the given checks' overlays, sized for the report. Marks are
  * drawn as on a phone-width photo (z), so they stay legible when shared. */
 function renderFigure(show) {
-  const k = Math.min(2, FIGURE_WIDTH / state.w);
-  const fw = Math.round(state.w * k);
-  const fh = Math.round(state.h * k);
+  // Very tall photos are capped by area too, as Safari refuses canvases above about 16.7 MP.
+  const k = Math.min(2, FIGURE_WIDTH / state.w, fitCanvas(state.w, state.h).scale);
+  const fw = Math.max(1, Math.round(state.w * k));
+  const fh = Math.max(1, Math.round(state.h * k));
   const cv = document.createElement('canvas');
   cv.width = fw;
   cv.height = fh;
@@ -2532,11 +2550,9 @@ async function shareReport() {
     readyShare = null;
     if (!r) r = await buildReport();
     if (!r) { setHint('The report could not be created.'); return; }
-    const data = {
-      files: [new File([r.blob], r.filename, { type: 'image/png' })],
-      title: 'Photo Physics report',
-      text: `Checked with Photo Physics: ${r.headline}\n${SITE}`,
-    };
+    // Only the file: WebKit drops the file, or the "Save Image" option, when
+    // text or a title comes with it. The headline and link are in the PNG.
+    const data = { files: [new File([r.blob], r.filename, { type: 'image/png' })] };
     if (!navigator.canShare?.(data)) {
       download(r.blob, r.filename);
       setHint('This browser could not share the report, so it was saved instead.');
@@ -2621,7 +2637,7 @@ function resetAi(img) {
 // Runs the model on its own once it is cached, after the automatic pass so
 // the two do not compete for the processor.
 function maybeAutoAi() {
-  if (!ai.cached || !state.img || ai.img !== state.img || ai.status !== 'idle') return;
+  if (!aiOk || !ai.cached || !state.img || ai.img !== state.img || ai.status !== 'idle') return;
   if (!state.auto || state.auto.running) return;
   runAi();
 }
@@ -2650,6 +2666,7 @@ const fmtScore = (s) => (s < 0.01 ? 'below 0.01' : s.toFixed(2));
 /** The findings line for the AI signal, or null when no image is open. */
 function aiItem() {
   if (!state.img || ai.img !== state.img) return null;
+  if (!aiOk) return { check: 'ai', key: 'unsupported', status: 'info', text: `AI generation: not checked. ${AI_UNSUPPORTED.short}` };
   const tested = `In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`;
   if (ai.status === 'running') {
     return { check: 'ai', key: 'running', status: 'info', text: 'AI generation: checking with a trained model: ', progress: ai.stage || 'starting…' };
@@ -2683,6 +2700,17 @@ function aiItem() {
 
 function renderAiCard() {
   const el = $('aiResult');
+  if (!aiOk) {
+    $('aiRun').hidden = true;
+    $('aiRun').disabled = true;
+    $('aiCost').hidden = true;
+    $('aiProg').hidden = true;
+    const p = document.createElement('p');
+    p.className = 'ai-err';
+    p.textContent = AI_UNSUPPORTED.short;
+    el.replaceChildren(p);
+    return;
+  }
   $('aiRun').disabled = !state.img || ai.running;
   $('aiRun').textContent = ai.status === 'error' ? 'Try again' : ai.cached ? 'Run again' : 'Check now';
   $('aiCost').hidden = ai.cached || ai.status === 'done';
@@ -2719,7 +2747,7 @@ function renderAiCard() {
 }
 
 async function runAi() {
-  if (!state.img || ai.running) return;
+  if (!aiOk || !state.img || ai.running) return;
   const img = state.img;
   ai.running = true;
   ai.img = img;

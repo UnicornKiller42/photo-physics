@@ -41,6 +41,14 @@ export const CHECKS = {
   },
 };
 
+// Shown instead of "Check now" when the browser lacks what the AI check
+// needs (WebAssembly SIMD and OffscreenCanvas). Nothing is downloaded then.
+export const AI_UNSUPPORTED = {
+  summary: "This browser can't run the AI check.",
+  body: 'The AI check needs a newer browser: iOS 16.4 or newer on iPhone and iPad, or a current Chrome, Edge, Firefox or Safari. Nothing was downloaded. The other checks work as usual.',
+  short: "This browser can't run the AI check. It needs iOS 16.4 or newer, or a current Chrome, Edge, Firefox or Safari. Nothing was downloaded.",
+};
+
 export const ORDER = ['perspective', 'shadows', 'lines', 'reflections', 'grain', 'file', 'ai'];
 export const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 
@@ -205,6 +213,7 @@ export function plainCard(check, items, ctx = {}) {
   }
 
   if (check === 'ai') {
+    if (f('unsupported')) return { status: 'info', summary: AI_UNSUPPORTED.summary, body: [AI_UNSUPPORTED.body] };
     if (f('running')) return { status: 'info', summary: `Checking… ${ctx.stage || ''}`.trim(), body: ['The model is running on this device.'] };
     if (f('hit')) {
       p.summary = 'A trained model thinks this may be generated.';
