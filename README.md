@@ -25,7 +25,9 @@ Open a photo: drop it on the page, paste it, or use **Open**. The automatic chec
 
 On a phone the findings sit in a sheet under the photo. Drag it, or tap its handle, between three heights: just the answer, half the screen, or the whole screen.
 
-To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge; it then opens like an app and works offline (the AI check needs one download first).
+To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge; it then opens like an app and works offline (the AI check needs one download first). Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs.
+
+Photos larger than 16 megapixels, such as the 24 MP photos recent iPhones take, are too big for one canvas in Safari, so some checks work on a reduced copy. The AI check scores a copy reduced to 16 MP, which it shrinks much further for the model anyway. Grain is measured on a reduced copy, and its **Details** say at what size. Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
 
 **Perspective (automatic)**
 
@@ -126,6 +128,8 @@ A Software or CreatorTool field naming an editor, a thumbnail that disagrees wit
 We ran it over 440 test images (193 generated, 247 genuine). The metadata named a generator for 47 generated images and for no genuine photo. Five genuine photos were flagged for an editor (Lightroom, Photoshop, GIMP), which is true and harmless. Only 17 genuine photos still named a camera: most files in that set, like the photos in [`examples/`](examples/), are re-encoded copies whose metadata was stripped. Of 25 files with an EXIF thumbnail, every matching thumbnail scored 0.11 or less (lead above 0.35); two genuine phone photos were flagged by shape, which a crop after capture explains.
 
 **Limits:** metadata is trivial to edit, copy from another file, or remove. Its absence proves nothing, and its presence proves little: a matching thumbnail only shows that nothing changed after the thumbnail was last written, and many editors rewrite it.
+
+On iPhone, the photo picker in the browser usually hands the page a JPEG converted from the HEIC original, not the camera's own file. The **File** findings then describe that converted copy.
 
 ## AI generation (optional model)
 
