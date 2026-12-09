@@ -39,7 +39,7 @@ Open a photo: drop it on the page, paste it, or use **Open photo**. Then pick a 
 
 Drag any point to adjust it. Drag empty space to pan; scroll or pinch to zoom. `S`, `L` and `R` switch between the checks, `Esc` cancels a half-made match or line, `Delete` removes the selected one, and `0` fits the photo to the view.
 
-The [demo scene](https://unicornkiller42.github.io/photo-physics/?demo) hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
+The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough (arrow keys step through it). It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 
 ## Sharing a result
 
@@ -107,7 +107,7 @@ npm test
 
 ## Roadmap
 
-- A guided tutorial and an example gallery.
+- An example gallery of real, openly licensed photographs, with worked analyses.
 
 ## References
 

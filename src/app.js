@@ -1053,6 +1053,11 @@ function defaultHint() {
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
   const r = stageRect();
+  if (tourStep >= 0 && !state.pending) {
+    if (e.key === 'ArrowRight') { tourStep === TOUR.length - 1 ? closeTour() : tourGo(tourStep + 1); return; }
+    if (e.key === 'ArrowLeft') { tourGo(tourStep - 1); return; }
+    if (e.key === 'Escape') { closeTour(); return; }
+  }
   if (e.key === 'Escape' && state.pending) {
     state.pending = null;
     setHint(null);
@@ -1075,6 +1080,81 @@ window.addEventListener('keydown', (e) => {
     setMode('reflect');
   }
 });
+
+// ---------- walkthrough ----------
+
+// A guided tour of the sample case. Boxes are in sample-image pixels.
+const TOUR = [
+  {
+    mode: 'shadow', box: null, sel: null,
+    title: 'Three things here were faked',
+    text: 'This sample scene was drawn with one light and one camera, then three things were altered. The findings already name them. Step through to see how each check catches one.',
+  },
+  {
+    mode: 'shadow', box: null, sel: { kind: 'shadow', i: 3 },
+    title: 'Shadows',
+    text: 'Each faint wedge is where the light could be, judged from one post and its shadow. S1, S2, S3 and S5 agree on a light far to the upper right. S4 cannot: that post was lit from the left.',
+  },
+  {
+    mode: 'lines', box: [250, 600, 1600, 1000], sel: { kind: 'line', g: 2, i: 0 },
+    title: 'Perspective',
+    text: 'Paving joints (groups A and B) and painted lines (group D) lie flat, so their vanishing points sit on one horizon. The crate edges C1 to C3 meet far above it: the crate was drawn from another camera.',
+  },
+  {
+    mode: 'reflect', box: [60, 440, 560, 570], sel: { kind: 'refl', i: 3 },
+    title: 'Reflections',
+    text: 'In still water each reflection lies straight below its object, so every object-to-reflection line points the same way. R4 is slanted: that reflection was moved.',
+  },
+  {
+    mode: 'shadow', box: null, sel: null,
+    title: 'Your turn',
+    text: 'Open your own image and mark at least three items per check. Choose points you can identify with certainty, and raise the tolerance where a shadow is soft or an edge is blurry.',
+  },
+];
+let tourStep = -1;
+let pendingTour = false;
+
+function zoomToBox(box) {
+  if (!box) { fit(); return; }
+  const r = stageRect();
+  const pad = 32;
+  const [x0, y0, x1, y1] = box;
+  const s = Math.min(4, (r.width - pad * 2) / (x1 - x0), (r.height - pad * 2) / (y1 - y0));
+  state.view.scale = s;
+  state.view.tx = r.width / 2 - ((x0 + x1) / 2) * s;
+  state.view.ty = r.height / 2 - ((y0 + y1) / 2) * s;
+  draw();
+}
+
+function tourGo(i) {
+  tourStep = Math.max(0, Math.min(TOUR.length - 1, i));
+  const st = TOUR[tourStep];
+  if (st.sel?.kind === 'line') state.activeGroup = st.sel.g;
+  setMode(st.mode);
+  state.selected = st.sel;
+  markLists();
+  zoomToBox(st.box);
+  renderTour();
+}
+
+function closeTour() {
+  tourStep = -1;
+  renderTour();
+}
+
+function renderTour() {
+  const el = $('tour');
+  el.hidden = tourStep < 0;
+  if (tourStep < 0) return;
+  const st = TOUR[tourStep];
+  $('tourCount').textContent = `${tourStep + 1} / ${TOUR.length}`;
+  $('tourTitle').textContent = st.title;
+  const body = $('tourText');
+  body.textContent = '';
+  appendWithIds(body, st.text);
+  $('tourBack').disabled = tourStep === 0;
+  $('tourNext').textContent = tourStep === TOUR.length - 1 ? 'Done' : 'Next';
+}
 
 // ---------- export ----------
 
@@ -1217,7 +1297,8 @@ function loadImage(url, name, preset = null, bytes = null) {
     $('dims').textContent = `${state.w} × ${state.h}`;
     fit();
     setMode(state.mode);
-    if (preset) setHint('Demo: three things in this scene were faked. Try Shadows, Lines and Reflections to find them.');
+    if (preset) setHint('Sample case: three things in this scene were faked.');
+    if (pendingTour) { pendingTour = false; tourGo(0); }
   };
   img.onerror = () => setHint('That file could not be opened as an image.');
   img.src = url;
@@ -1228,16 +1309,22 @@ function loadFile(file) {
     setHint('Please choose an image file.');
     return;
   }
+  closeTour();
   loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer());
 }
 
 $('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
 $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnalysisFile(e.target.files[0]); e.target.value = ''; });
 $('expPng').addEventListener('click', exportReport);
+$('tourNext').addEventListener('click', () => (tourStep === TOUR.length - 1 ? closeTour() : tourGo(tourStep + 1)));
+$('tourBack').addEventListener('click', () => tourGo(tourStep - 1));
+$('tourClose').addEventListener('click', closeTour);
+for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', demo);
 $('expJson').addEventListener('click', exportAnalysis);
 
 function demo() {
   const d = renderDemo();
+  pendingTour = true;
   loadImage(d.url, d.name, d, fetch(d.url).then((r) => r.arrayBuffer()));
 }
 $('demo').addEventListener('click', demo);

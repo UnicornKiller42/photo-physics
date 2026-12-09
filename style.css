@@ -101,7 +101,7 @@ kbd {
   white-space: nowrap;
   transition: color 100ms ease, background-color 100ms ease;
 }
-.tools button[aria-pressed="true"] { background: var(--raised-2); color: var(--text); }
+.tools button[aria-pressed="true"] { background: #2e3137; color: #ffffff; box-shadow: inset 0 0 0 1px #3a3d44; }
 .tools button[aria-pressed="true"] kbd { color: var(--text-2); }
 
 .actions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
@@ -310,6 +310,15 @@ details[open] > summary.label::after { content: "\2212"; }
   border-top: 1px solid var(--line);
 }
 .export .btn.small { margin-top: 0; }
+
+.tour { background: var(--raised); }
+.tour .label { margin-bottom: 6px; align-items: center; }
+.tour .label .del { margin-right: -4px; }
+.tour-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+.tour-text { margin: 0; color: var(--text); }
+.tour-nav { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
+.tour-nav .btn.small { margin-top: 0; min-width: 64px; }
+.label-link { font-size: 11px; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--text-2); }
 .small-link { margin-left: auto; font-size: 12px; color: var(--text-2); }
 
 /* Item rows */
