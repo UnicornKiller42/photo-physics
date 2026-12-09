@@ -41,6 +41,15 @@ Drag any point to adjust it. Drag empty space to pan; scroll or pinch to zoom. `
 
 The [demo scene](https://unicornkiller42.github.io/photo-physics/?demo) hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 
+## Sharing a result
+
+Under the findings:
+
+- **Report (PNG)** saves a one-page report: the file name, image size, the image's SHA-256 fingerprint, the time, the marked image with every overlay, and the numbered findings. It is made for attaching to a fact-check or filing with a story.
+- **Analysis (JSON)** saves every mark and tolerance in a small, versioned file (`photo-physics/1`). **Open analysis** loads it back onto the same image so you or a colleague can check and continue the work. If the fingerprint does not match the open image, the tool says so.
+
+Both are created in the browser. Nothing is sent anywhere.
+
 ## How it works
 
 In the image, a point on a cast shadow, the point on the object that casts it, and the projected light source lie on one straight line. That holds for any camera position and any light, including the sun.
@@ -98,7 +107,6 @@ npm test
 
 ## Roadmap
 
-- A shareable report: annotated image plus a file that reloads the exact analysis.
 - A guided tutorial and an example gallery.
 
 ## References

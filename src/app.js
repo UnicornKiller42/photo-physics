@@ -1,10 +1,11 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { renderDemo } from './demo.js';
+import { serialize, parseAnalysis, renderReport, download, baseName, sha256 } from './report.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
-const ctx = canvas.getContext('2d');
+let ctx = canvas.getContext('2d');
 const stage = $('stage');
 
 // Overlay colours carry meaning; see the design brief.
@@ -26,6 +27,9 @@ const GROUP_NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 const state = {
   img: null,
+  name: '',
+  hash: null, // SHA-256 of the opened file
+  hashPromise: null,
   w: 0,
   h: 0,
   mode: 'shadow', // 'shadow' | 'lines'
@@ -51,7 +55,9 @@ const REFL_COLOR = '#6fe3d8';
 
 const toScreen = (p) => ({ x: p.x * state.view.scale + state.view.tx, y: p.y * state.view.scale + state.view.ty });
 const toImage = (x, y) => ({ x: (x - state.view.tx) / state.view.scale, y: (y - state.view.ty) / state.view.scale });
-const stageRect = () => stage.getBoundingClientRect();
+// While rendering a report, drawing targets an offscreen canvas of this size.
+let rectOverride = null;
+const stageRect = () => rectOverride || stage.getBoundingClientRect();
 
 function fit() {
   if (!state.img) return;
@@ -259,6 +265,7 @@ function appendWithIds(el, text) {
 // ---------- side lists ----------
 
 function renderLists() {
+  updateExportButtons();
   renderShadowList();
   renderGroupList();
   renderReflList();
@@ -1069,29 +1076,143 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
+// ---------- export ----------
+
+const RANK = { bad: 0, ok: 1, info: 2 };
+const sortedItems = () => [...verdictItems()].sort((a, b) => RANK[a.status] - RANK[b.status]);
+
+function summaryFor(items) {
+  const nBad = items.filter((x) => x.status === 'bad').length;
+  if (!items.length) return { cls: 'info', title: 'Nothing marked', sub: 'No checks were run on this image.' };
+  if (nBad) return { cls: 'bad', title: `${nBad} inconsistenc${nBad === 1 ? 'y' : 'ies'}`, sub: 'These marks cannot all belong to one physical scene.' };
+  if (items.some((x) => x.status === 'ok')) return { cls: 'ok', title: 'No inconsistency found', sub: 'Within the tolerances set by the analyst.' };
+  return { cls: 'info', title: 'Not enough marks', sub: 'Each check needs at least three marks to mean anything.' };
+}
+
+/** The image with every overlay at full strength, sized for the report. */
+function renderFigure() {
+  const k = Math.min(2, 1472 / state.w);
+  const fw = Math.round(state.w * k);
+  const fh = Math.round(state.h * k);
+  const cv = document.createElement('canvas');
+  cv.width = fw;
+  cv.height = fh;
+  const saved = { ctx, view: { ...state.view }, sel: state.selected, hover: state.hover, pending: state.pending };
+  ctx = cv.getContext('2d');
+  state.view = { scale: k, tx: 0, ty: 0 };
+  rectOverride = { width: fw, height: fh, left: 0, top: 0 };
+  state.selected = null;
+  state.hover = null;
+  state.pending = null;
+  try {
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(state.img, 0, 0, fw, fh);
+    ctx.globalAlpha = 1;
+    drawShadows();
+    drawLines();
+    drawReflections();
+  } finally {
+    ctx = saved.ctx;
+    state.view = saved.view;
+    rectOverride = null;
+    state.selected = saved.sel;
+    state.hover = saved.hover;
+    state.pending = saved.pending;
+  }
+  return cv;
+}
+
+async function exportReport() {
+  if (!state.img) return;
+  const hash = await state.hashPromise;
+  const items = sortedItems();
+  const page = renderReport(renderFigure(), {
+    name: state.name,
+    w: state.w,
+    h: state.h,
+    hash,
+    items,
+    summary: summaryFor(items),
+    date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
+  });
+  page.toBlob((blob) => {
+    if (!blob) { setHint('The report could not be created.'); return; }
+    download(blob, `${baseName(state.name)}-photo-physics-report.png`);
+    setHint('Report saved.');
+  }, 'image/png');
+}
+
+async function exportAnalysis() {
+  if (!state.img) return;
+  const hash = await state.hashPromise;
+  const data = serialize({ name: state.name, w: state.w, h: state.h, hash, constraints: state.constraints, groups: state.groups, reflections: state.reflections });
+  download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${baseName(state.name)}-analysis.json`);
+  setHint('Analysis saved. Open it later on the same image to continue.');
+}
+
+async function loadAnalysisFile(file) {
+  if (!state.img) {
+    setHint('Open the image first, then load its analysis.');
+    return;
+  }
+  let preset;
+  try {
+    preset = parseAnalysis(JSON.parse(await file.text()));
+  } catch (err) {
+    setHint(err instanceof SyntaxError ? 'That file is not valid JSON.' : err.message);
+    return;
+  }
+  const hash = await state.hashPromise;
+  applyMarks(preset);
+  state.activeGroup = 0;
+  state.selected = null;
+  state.pending = null;
+  analyze();
+  const warnings = [];
+  if (preset.image.sha256 && hash && preset.image.sha256 !== hash) warnings.push('it was made on a different file');
+  else if (preset.image.width && (preset.image.width !== state.w || preset.image.height !== state.h)) warnings.push('the image size differs');
+  setHint(warnings.length
+    ? `Analysis loaded, but ${warnings.join(' and ')}. Check that the marks line up.`
+    : 'Analysis loaded. The file matches.');
+}
+
+function updateExportButtons() {
+  $('expPng').disabled = !state.img;
+  $('expJson').disabled = !state.img;
+}
+
 // ---------- loading ----------
 
-function loadImage(url, name, preset = null) {
+function applyMarks(preset) {
+  const copy = (p) => ({ x: p.x, y: p.y });
+  state.constraints = (preset?.shadows || []).map((k) => ({ s: copy(k.s), o: copy(k.o), deg: k.deg }));
+  state.groups = [];
+  for (const g of preset?.groups || []) {
+    addGroup();
+    const ng = state.groups[state.groups.length - 1];
+    ng.flat = !!g.flat;
+    ng.segments = g.segments.map((sg) => ({ a: copy(sg.a), b: copy(sg.b), deg: sg.deg ?? LINE_DEG }));
+  }
+  state.reflections = (preset?.reflections || []).map((k) => ({ a: copy(k.a), b: copy(k.b), deg: k.deg ?? REFL_DEG }));
+}
+
+function loadImage(url, name, preset = null, bytes = null) {
   const img = new Image();
+  state.hash = null;
+  state.hashPromise = bytes
+    ? bytes.then(sha256).then((h) => { state.hash = h; return h; }).catch(() => null)
+    : Promise.resolve(null);
   img.onload = () => {
     state.img = img;
     state.w = img.naturalWidth;
     state.h = img.naturalHeight;
-    const copy = (p) => ({ x: p.x, y: p.y });
-    state.constraints = (preset?.shadows || []).map((k) => ({ s: copy(k.s), o: copy(k.o), deg: k.deg }));
-    state.groups = [];
-    for (const g of preset?.groups || []) {
-      addGroup();
-      const ng = state.groups[state.groups.length - 1];
-      ng.flat = !!g.flat;
-      ng.segments = g.segments.map((sg) => ({ a: copy(sg.a), b: copy(sg.b), deg: sg.deg ?? LINE_DEG }));
-    }
-    state.reflections = (preset?.reflections || []).map((k) => ({ a: copy(k.a), b: copy(k.b), deg: k.deg ?? REFL_DEG }));
+    applyMarks(preset);
     state.activeGroup = 0;
     state.pending = null;
     state.selected = null;
     $('empty').hidden = true;
     document.title = `${name} – Photo Physics`;
+    state.name = name;
     $('fname').textContent = name;
     $('dims').textContent = `${state.w} × ${state.h}`;
     fit();
@@ -1107,14 +1228,17 @@ function loadFile(file) {
     setHint('Please choose an image file.');
     return;
   }
-  loadImage(URL.createObjectURL(file), file.name);
+  loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer());
 }
 
 $('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
+$('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnalysisFile(e.target.files[0]); e.target.value = ''; });
+$('expPng').addEventListener('click', exportReport);
+$('expJson').addEventListener('click', exportAnalysis);
 
 function demo() {
   const d = renderDemo();
-  loadImage(d.url, d.name, d);
+  loadImage(d.url, d.name, d, fetch(d.url).then((r) => r.arrayBuffer()));
 }
 $('demo').addEventListener('click', demo);
 $('demo2').addEventListener('click', demo);
@@ -1150,7 +1274,9 @@ stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
 stage.addEventListener('drop', (e) => {
   e.preventDefault();
   stage.classList.remove('drag');
-  loadFile(e.dataTransfer.files[0]);
+  const f = e.dataTransfer.files[0];
+  if (f && (f.type === 'application/json' || /\.json$/i.test(f.name))) loadAnalysisFile(f);
+  else loadFile(f);
 });
 window.addEventListener('paste', (e) => {
   const item = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));

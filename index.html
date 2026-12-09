@@ -58,6 +58,12 @@
       <section class="sect" aria-labelledby="h-findings">
         <h2 class="label" id="h-findings">Findings</h2>
         <div class="verdict" id="verdict" aria-live="polite"></div>
+        <div class="export" role="group" aria-label="Export">
+          <button class="btn small" id="expPng" type="button" disabled>Report (PNG)</button>
+          <button class="btn small" id="expJson" type="button" disabled>Analysis (JSON)</button>
+          <label class="link small-link" for="anaFile">Open analysis</label>
+          <input id="anaFile" type="file" accept="application/json,.json" hidden>
+        </div>
       </section>
 
       <section class="sect" id="listCard" hidden aria-labelledby="h-shadows">
