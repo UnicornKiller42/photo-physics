@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How it works · Photo Physics</title>
+  <meta name="description" content="The geometry behind the shadow, perspective and reflection checks in Photo Physics, and what a result does and does not mean.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0d0e10">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="doc.css">
+</head>
+<body class="doc-page">
+  <header class="topbar">
+    <div class="brand"><a class="wordmark" href="./">Photo Physics</a><span class="fname">How it works</span></div>
+    <div class="actions"><a class="btn primary" href="./">Open the tool</a></div>
+  </header>
+
+  <div class="doc">
+    <nav class="toc" aria-label="On this page">
+      <a href="#shadows">Shadows</a>
+      <a href="#perspective">Perspective</a>
+      <a href="#reflections">Reflections</a>
+      <a href="#meaning">What a result means</a>
+      <a href="#limits">Limits</a>
+      <a href="#refs">References</a>
+    </nav>
+
+    <main>
+      <h1>How the checks work</h1>
+      <p class="lede">Each check turns a few marks you make into a yes-or-no geometric question. Nothing is guessed from pixels, and nothing leaves your device. Every step is plain geometry you can verify by hand.</p>
+
+      <section id="shadows">
+        <h2>Shadows</h2>
+        <p>A point on a cast shadow, the point on the object that casts it, and the light source all lie on one straight line. In a photo, that line is the same line seen through the camera, so it holds for the sun and for any camera position.</p>
+        <figure>
+          <svg viewBox="0 0 560 200" role="img" aria-label="Two wedges opening from shadow points through object points and overlapping at the light source">
+            <g fill="none" stroke-width="1">
+              <path d="M70 170 L520 40 L520 78 Z" fill="#52c7ff" fill-opacity=".10" stroke="#52c7ff" stroke-opacity=".6"/>
+              <path d="M150 178 L520 60 L520 98 Z" fill="#52c7ff" fill-opacity=".10" stroke="#52c7ff" stroke-opacity=".6"/>
+            </g>
+            <g class="pt"><circle cx="70" cy="170" r="3"/><circle cx="150" cy="178" r="3"/></g>
+            <g class="pt hi"><circle cx="520" cy="66" r="4"/></g>
+            <text x="70" y="192" class="t">shadow tip A</text>
+            <text x="150" y="196" class="t" dx="10">shadow tip B</text>
+            <text x="430" y="30" class="t">light must be here</text>
+          </svg>
+          <figcaption>Each match is a wedge, not a line, because nobody clicks two points perfectly. The light must lie inside every wedge.</figcaption>
+        </figure>
+        <p>Each wedge is the intersection of two half-planes, so asking whether one spot lies inside all of them is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square, about ten million pixels across so that even the sun's distant projection fits, against every half-plane. If a polygon remains, that is the region where the light can be. If nothing remains, the shadows cannot all come from one light.</p>
+        <dl>
+          <dt>Light behind the camera</dt>
+          <dd>Its projection lands on the opposite side and flips every wedge. The photo counts as consistent if either the normal or the flipped wedges share a point.</dd>
+          <dt>Smallest conflict</dt>
+          <dd>When nothing remains, a deletion filter drops matches one at a time as long as the rest still conflict. What is left is a set where every match is needed for the contradiction. It is drawn in red.</dd>
+          <dt>Attached shadows</dt>
+          <dd>Where light turns to shade on an object's own surface, the surface faces at right angles to the light. That puts the light on the lit side of that boundary: one half-plane. With a tolerance the boundary may turn a few degrees either way, so the solver tries both extremes.</dd>
+          <dt>Odd one out</dt>
+          <dd>The tool also leaves out each match alone. If exactly one removal makes everything agree, that match is named as the likeliest culprit.</dd>
+        </dl>
+      </section>
+
+      <section id="perspective">
+        <h2>Perspective</h2>
+        <p>Lines that are parallel in the world meet at one <em>vanishing point</em> in the image. You draw a group of such lines, for example the edges of a building. Photo Physics finds the point that fits them best (a least-squares fit in homogeneous coordinates, on centred and scaled coordinates for numerical stability) and reports how many degrees each line misses it by. Lines beyond their tolerance, 1° by default, are marked.</p>
+        <p>Directions lying in one plane share a line of vanishing points. For the ground, that line is the <em>horizon</em>. With three or more groups marked flat, the tool checks that their vanishing points are collinear, measured as an angle from the image centre. With four or more it can name the group that does not belong and draw the horizon the others agree on.</p>
+        <p>An object pasted in from another photo tends to bring its own perspective, and generated images often get these rules only roughly right.</p>
+      </section>
+
+      <section id="reflections">
+        <h2>Reflections</h2>
+        <p>In a flat mirror or still water, the line joining a point to its reflection is perpendicular to the surface. All such lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges. Photo Physics fits that point and flags reflections that miss it.</p>
+      </section>
+
+      <section id="meaning">
+        <h2>What a result means</h2>
+        <div class="verdicts">
+          <div>
+            <h3 class="bad">Inconsistent</h3>
+            <p>The marks as drawn cannot all belong to one scene with one point light and one camera. Either a mark is wrong, the scene has several lights, the "parallel" or "flat" things are not, or something in the picture was added or altered.</p>
+          </div>
+          <div>
+            <h3>No inconsistency found</h3>
+            <p>Exactly that. It is <strong>not</strong> proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="limits">
+        <h2>When a check can mislead</h2>
+        <ul>
+          <li><b>More than one light.</b> Lamps plus daylight, or flash plus a window.</li>
+          <li><b>Soft or overcast light.</b> Shadows have no clear tip. Use wide tolerances or skip them.</li>
+          <li><b>Wrong matches.</b> Pairing a shadow point with the wrong object point can make a real photo look fake. Pick corners and tips you can identify with certainty.</li>
+          <li><b>Uneven surfaces.</b> Shadows across steps, walls or curbs bend.</li>
+          <li><b>Lens distortion.</b> Wide-angle and fisheye images bend straight lines. Prefer edges near the centre.</li>
+          <li><b>Not really parallel or flat.</b> Old buildings, sagging roofs and sloping streets break the rules honestly.</li>
+          <li><b>Cropped photos.</b> The horizon test assumes the image centre is the optical centre. Give it some slack.</li>
+        </ul>
+      </section>
+
+      <section id="refs">
+        <h2>References</h2>
+        <ol>
+          <li>E. Kee, J. F. O'Brien, H. Farid. <a href="https://farid.berkeley.edu/downloads/publications/tog13/tog13.pdf">Exposing photo manipulation with inconsistent shadows.</a> ACM Transactions on Graphics 32(3), 2013.</li>
+          <li>J. F. O'Brien, H. Farid. <a href="https://farid.berkeley.edu/downloads/publications/tog12/tog12.pdf">Exposing photo manipulation with inconsistent reflections.</a> ACM Transactions on Graphics 31(1), 2012.</li>
+        </ol>
+        <p class="foot"><a href="https://github.com/UnicornKiller42/photo-physics">Source code</a> · MIT licence · the solver is dependency-free JavaScript in <code>src/</code>.</p>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

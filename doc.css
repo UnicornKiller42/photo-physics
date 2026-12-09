@@ -1,0 +1,38 @@
+/* Long-form page. Shares tokens with style.css. */
+body.doc-page { height: auto; overflow: auto; display: block; }
+.doc-page .topbar { position: sticky; top: 0; z-index: 5; }
+.doc-page a.wordmark { color: var(--text); text-decoration: none; }
+.doc { max-width: 920px; margin: 0 auto; padding: 40px 24px 96px; display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 48px; }
+.toc { position: sticky; top: 76px; align-self: start; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.toc a { color: var(--text-2); text-decoration: none; padding: 5px 0 5px 10px; border-left: 1px solid var(--line); }
+.toc a:hover { color: var(--text); border-left-color: var(--text-2); }
+.doc h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 12px; }
+.doc h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); font-weight: 600; margin: 0 0 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.doc section { margin-top: 44px; scroll-margin-top: 72px; }
+.doc p, .doc li, .doc dd { font-size: 14px; line-height: 1.6; color: var(--text); max-width: 64ch; }
+.doc .lede { color: var(--text-2); font-size: 15px; margin-top: 0; }
+.doc a { color: var(--cyan); text-underline-offset: 2px; }
+.doc ul, .doc ol { padding-left: 18px; }
+.doc li { margin-bottom: 6px; }
+.doc li b { font-weight: 600; }
+.doc code { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); }
+.doc dl { margin: 18px 0 0; display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px 20px; }
+.doc dt { font-size: 13px; font-weight: 600; color: var(--text); }
+.doc dd { margin: 0; color: var(--text-2); }
+.doc figure { margin: 20px 0; padding: 12px; border: 1px solid var(--line); background: var(--panel); border-radius: 4px; }
+.doc figure svg { width: 100%; height: auto; display: block; }
+.doc figcaption { font-size: 12px; color: var(--text-2); margin-top: 8px; }
+.doc svg .t { fill: var(--text-2); font: 11px var(--sans); }
+.doc svg .pt circle { fill: var(--text); }
+.doc svg .pt.hi circle { fill: var(--green); }
+.verdicts { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.verdicts h3 { font-size: 13px; font-weight: 600; margin: 0 0 6px; padding-left: 8px; border-left: 3px solid var(--text-3); }
+.verdicts h3.bad { border-left-color: var(--red); }
+.foot { color: var(--text-2); font-size: 12px !important; margin-top: 24px; }
+@media (max-width: 760px) {
+  .doc { grid-template-columns: 1fr; gap: 24px; padding: 24px 16px 64px; }
+  .toc { position: static; flex-direction: row; flex-wrap: wrap; gap: 4px 14px; }
+  .toc a { border: 0; padding: 2px 0; }
+  .doc dl, .verdicts { grid-template-columns: 1fr; gap: 6px; }
+  .doc dd { margin-bottom: 10px; }
+}
