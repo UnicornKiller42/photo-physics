@@ -67,6 +67,35 @@ export const AI_NOTES = {
   nocache: "This browser doesn't let the page keep the model (private browsing often does this), so it downloads again on your next visit.",
 };
 
+// Why a picked file didn't open, by what its first bytes say it is (see
+// sniffFormat in src/metadata.js). One short line each, for the hint pill.
+export const OPEN_ERRORS = {
+  empty: 'This file is empty. Nothing to check.',
+  heic: "This browser can't open HEIC photos. Export it as JPEG first, or open it in Safari.",
+  avif: "This browser can't open AVIF pictures. Export it as JPEG or PNG first.",
+  tiff: "This browser can't open TIFF pictures. Export it as JPEG or PNG first.",
+  damaged: "This picture is damaged, so the browser can't open it. Try the original file.",
+  notImage: "This file isn't a picture this browser can open.",
+  tooBig: 'This picture is too large for this browser to open. Try a smaller copy.',
+};
+
+/**
+ * The line to show when a file fails to open.
+ * @param {string|null} sniffed sniffFormat() of the bytes, or null if unknown
+ * @param {string} [name] file name, used when the bytes could not be read
+ * @param {{w?:number, h?:number}} [size] pixel size from the header, if read
+ */
+export function openError(sniffed, name = '', size = {}) {
+  if (sniffed === 'empty') return OPEN_ERRORS.empty;
+  if (sniffed === 'heic' || (!sniffed && /\.hei[cf]$/i.test(name))) return OPEN_ERRORS.heic;
+  if (sniffed === 'avif') return OPEN_ERRORS.avif;
+  if (sniffed === 'tiff') return OPEN_ERRORS.tiff;
+  // Browsers give up on pictures of a few hundred megapixels.
+  if (size.w * size.h > 2.5e8) return OPEN_ERRORS.tooBig;
+  if (sniffed) return OPEN_ERRORS.damaged;
+  return OPEN_ERRORS.notImage;
+}
+
 export const ORDER = ['perspective', 'shadows', 'lines', 'reflections', 'grain', 'file', 'ai'];
 export const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 
@@ -80,6 +109,8 @@ export function fileKey(text) {
   if (/content credentials/.test(text)) return 'c2pa';
   if (/saved again|re-saved|standard library tables/.test(text)) return 'resaved';
   if (/EXIF says/.test(text)) return 'resized';
+  if (/file ends early/.test(text)) return 'truncated';
+  if (/SVG drawing/.test(text)) return 'svg';
   return 'other';
 }
 
@@ -211,9 +242,15 @@ export function plainCard(check, items, ctx = {}) {
     if (keys.includes('generator')) {
       p.summary = 'The file says an image generator made it.';
       p.body.push('The metadata names an image generator. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint, not proof.');
+    } else if (keys.includes('truncated')) {
+      p.summary = 'The file is cut off. Part of the picture is missing.';
+      p.body.push('The file ends early, as when a download or copy stops halfway. The browser fills the missing part with grey or leaves it blank. The checks only see what is there; the original file may be complete.');
     } else if (keys.includes('thumb')) {
       p.summary = "The built-in preview doesn't match the photo.";
       p.body.push('Many cameras store a small preview inside the file. Here it shows a different picture or shape, so the photo may have been edited or cropped after it was taken. Both are shown under Details.');
+    } else if (keys.includes('svg')) {
+      p.summary = 'A drawing, not a photo.';
+      p.body.push('SVG files hold shapes and text, not camera pixels. The checks look at the picture as the browser draws it, but grain and camera data say nothing here.');
     } else if (keys.includes('editor')) {
       p.summary = 'The file names an editing app.';
       p.body.push('The metadata says the image passed through editing software. That is normal for many photos and says nothing about what was changed.');

@@ -4,8 +4,9 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import {
   readFileInfo, fileFindings, fileRows, estimateQuality, ijgTable, IJG_LUMA, IJG_CHROMA, ZIGZAG,
-  compareThumb, trimBars, generatorIn, editorIn, ROW_MAX,
+  compareThumb, trimBars, generatorIn, editorIn, ROW_MAX, sniffFormat,
 } from '../src/metadata.js';
+import { openError, OPEN_ERRORS, plainCard, fileKey } from '../src/plain.js';
 
 // ---------- building files in code ----------
 
@@ -203,6 +204,117 @@ test('damaged files do not throw', async () => {
   assert.equal(info.format, 'other');
 });
 
+test('a JPEG cut off in its image data is flagged; a complete one is not', async () => {
+  const good = cameraJpeg();
+  const whole = await readFileInfo(good);
+  assert.equal(whole.truncated, false);
+  assert.ok(!fileFindings(whole).some((x) => /ends early/.test(x.text)));
+  // Drop the end marker: the scan data stops without FF D9.
+  const cut = await readFileInfo(good.slice(0, good.length - 2));
+  assert.equal(cut.truncated, true);
+  const items = fileFindings(cut, { w: 4000, h: 3000 });
+  const t = items.find((x) => /ends early/.test(x.text));
+  assert.equal(t?.status, 'info');
+  assert.equal(fileKey(t.text), 'truncated');
+  assert.match(fileRows(cut).find(([k]) => k === 'Format')[1], /cut off/);
+  assert.match(plainCard('file', items.map((x) => ({ ...x, key: fileKey(x.text) }))).summary, /cut off/);
+  // Trailing bytes after the end marker (some phones append data) are fine.
+  const tail = await readFileInfo(Uint8Array.from([...good, 1, 2, 3, 4]));
+  assert.equal(tail.truncated, false);
+});
+
+test('an APP1 segment whose length runs past the file stops the walk without throwing', async () => {
+  const good = [...cameraJpeg()];
+  const at = good.findIndex((v, i) => v === 0xff && good[i + 1] === 0xe1);
+  const bad = Uint8Array.from(good);
+  bad[at + 2] = 0xff; bad[at + 3] = 0xf0; // 65,520 bytes, far past the end
+  const info = await readFileInfo(bad);
+  assert.equal(info.exif, null);
+  assert.equal(info.width, 0); // the frame header after it is not reached
+  assert.equal(info.truncated, false, 'the file still ends with FF D9');
+  noBad(fileFindings(info, { w: 4000, h: 3000 }));
+});
+
+test('an APP1 segment that is too short does not read the thumbnail as the photo', async () => {
+  const good = [...cameraJpeg()];
+  const at = good.findIndex((v, i) => v === 0xff && good[i + 1] === 0xe1);
+  const bad = Uint8Array.from(good);
+  bad[at + 2] = 0; bad[at + 3] = 12; // the walk resumes inside the EXIF data
+  const info = await readFileInfo(bad);
+  assert.equal(info.exif, null);
+  // The walk must not take the embedded thumbnail (160 x 120, its own
+  // tables) for the photo.
+  assert.notEqual(info.width, 160);
+  assert.equal(info.quality, null);
+  noBad(fileFindings(info, { w: 4000, h: 3000 }));
+});
+
+test('damaged length fields in DQT and SOF stay inside their segment', async () => {
+  // A DQT that claims 16-bit precision but holds only 8-bit values, and a
+  // SOF that claims 200 components in a 17-byte segment.
+  const bad = Uint8Array.from([0xff, 0xd8, ...seg(0xdb, [0x10, ...new Array(64).fill(1)]),
+    ...seg(0xc0, [8, ...be16(10), ...be16(20), 200, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1]), ...sos(), 0, 0xff, 0xd9]);
+  const info = await readFileInfo(bad);
+  assert.equal(info.tables.length, 0);
+  assert.equal(info.width, 20);
+  assert.equal(info.subsampling, '4:2:0');
+});
+
+test('a PNG without IEND is flagged as cut off', async () => {
+  const whole = png([]);
+  assert.equal((await readFileInfo(whole)).truncated, false);
+  assert.equal((await readFileInfo(whole.slice(0, whole.length - 12))).truncated, true);
+});
+
+test('sniffFormat names files by their bytes, not their name', () => {
+  const b = (s) => Uint8Array.from(Buffer.from(s, 'latin1'));
+  const ftyp = (brands) => b(`\0\0\0\x18ftyp${brands}`);
+  assert.equal(sniffFormat(new Uint8Array(0)), 'empty');
+  assert.equal(sniffFormat(cameraJpeg()), 'jpeg');
+  assert.equal(sniffFormat(png([])), 'png');
+  assert.equal(sniffFormat(b('RIFF\0\0\0\0WEBPVP8 ')), 'webp');
+  assert.equal(sniffFormat(b('GIF89a')), 'gif');
+  assert.equal(sniffFormat(b('BM\0\0')), 'bmp');
+  assert.equal(sniffFormat(b('II*\0')), 'tiff');
+  assert.equal(sniffFormat(b('MM\0*')), 'tiff');
+  assert.equal(sniffFormat(ftyp('heic\0\0\0\0mif1heic')), 'heic');
+  assert.equal(sniffFormat(ftyp('mif1\0\0\0\0mif1miaf')), 'heic');
+  assert.equal(sniffFormat(ftyp('avif\0\0\0\0avifmif1')), 'avif');
+  assert.equal(sniffFormat(ftyp('isom\0\0\0\0isomavc1')), null, 'an MP4 is not a picture');
+  assert.equal(sniffFormat(b('<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg"/>')), 'svg');
+  assert.equal(sniffFormat(b('\ufeff<svg width="1"></svg>')), null, 'a BOM read as latin1 is not UTF-8');
+  assert.equal(sniffFormat(Uint8Array.from([0xef, 0xbb, 0xbf, ...b('<svg width="1"></svg>')])), 'svg');
+  assert.equal(sniffFormat(b('hello, this is not a picture\n')), null);
+  assert.equal(sniffFormat(b('<html><body><svg></svg></body></html>')), null, 'HTML with an inline SVG');
+  assert.equal(sniffFormat(b('%PDF-1.7')), null);
+  // A huge ftyp size never reads the whole file.
+  assert.equal(sniffFormat(Uint8Array.from([0xff, 0xff, 0xff, 0xff, ...b('ftypheic')])), 'heic');
+});
+
+test('openError says why a file did not open, in plain words', () => {
+  assert.equal(openError('empty', 'a.jpg'), OPEN_ERRORS.empty);
+  assert.equal(openError(null, 'notes.jpg'), OPEN_ERRORS.notImage);
+  assert.equal(openError('jpeg', 'a.jpg'), OPEN_ERRORS.damaged);
+  assert.equal(openError('heic', 'IMG_1.jpg'), OPEN_ERRORS.heic, 'by bytes, whatever the name');
+  assert.equal(openError(null, 'IMG_1.HEIC'), OPEN_ERRORS.heic, 'by name when the bytes are unknown');
+  assert.equal(openError('tiff'), OPEN_ERRORS.tiff);
+  assert.equal(openError('avif'), OPEN_ERRORS.avif);
+  assert.equal(openError('jpeg', 'scan.jpg', { w: 30000, h: 20000 }), OPEN_ERRORS.tooBig);
+  assert.equal(openError('jpeg', 'a.jpg', { w: 0, h: 0 }), OPEN_ERRORS.damaged);
+  for (const t of Object.values(OPEN_ERRORS)) assert.ok(t.length < 100 && /[.]$/.test(t), t);
+});
+
+test('GIF and SVG files are named in the File rows; an SVG is noted as a drawing', async () => {
+  const gif = await readFileInfo(Uint8Array.from(Buffer.from('GIF89a\x01\0\x01\0', 'latin1')));
+  assert.equal(gif.format, 'other');
+  assert.match(fileRows(gif)[0][1], /^GIF/);
+  const svg = await readFileInfo(Uint8Array.from(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>')));
+  assert.match(fileRows(svg)[0][1], /^SVG/);
+  const items = fileFindings(svg);
+  assert.ok(items.some((x) => fileKey(x.text) === 'svg'));
+  assert.equal(plainCard('file', items).summary, 'A drawing, not a photo.');
+});
+
 // ---------- PNG ----------
 
 test('PNG text chunks: Stable Diffusion parameters, zTXt and iTXt are read', async () => {
@@ -285,7 +397,8 @@ test('black bars around a 3:2 picture in a 4:3 thumbnail are not a shape change'
 // ---------- real files ----------
 
 const ROOT = new URL('../', import.meta.url).pathname;
-const HOME = '/Users/erikeicke/.weekly-repo/';
+// Optional local photo sets, outside the repo: set PHOTO_SETS to their folder.
+const HOME = process.env.PHOTO_SETS ? `${process.env.PHOTO_SETS.replace(/\/$/, '')}/` : '/nonexistent/';
 const listImages = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => /\.(jpe?g|png|webp)$/i.test(f) || /^(ai|real)-/.test(f)).map((f) => `${dir}/${f}`) : []);
 
 test('examples: re-encoded JPEGs with standard tables and no camera metadata', async () => {

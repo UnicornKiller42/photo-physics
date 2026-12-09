@@ -111,11 +111,24 @@ export function shrinker(w, h, lw, lh) {
   };
 }
 
+// Longest stretch the strip loop runs before it lets the page respond.
+const SLICE_MS = 40;
+// A message, not a timer: hidden tabs slow chained timers to one a second.
+const yieldTask = () => new Promise((resolve) => {
+  if (typeof MessageChannel !== 'function') { setTimeout(resolve, 0); return; }
+  const ch = new MessageChannel();
+  ch.port1.onmessage = () => { ch.port1.close(); resolve(); };
+  ch.port2.postMessage(0);
+});
+
 /** The working-size grey image for line detection: the full-size pixels,
- *  read in strips at 1:1 (no resampling by the browser), then shrunk. */
-function lineGray(img, w, h, lw, lh) {
+ *  read in strips at 1:1 (no resampling by the browser), then shrunk. A
+ *  60 MP photo takes about a second of work here, so the loop hands the
+ *  page back every SLICE_MS instead of freezing it until done. */
+async function lineGray(img, w, h, lw, lh, stale = () => false) {
   const shrink = shrinker(w, h, lw, lh);
-  const strip = Math.max(1, Math.min(h, Math.floor(4e6 / w)));
+  const strip = Math.max(1, Math.min(h, Math.floor(2.5e5 / w)));
+  let since = Date.now();
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = strip;
@@ -126,6 +139,11 @@ function lineGray(img, w, h, lw, lh) {
     g.clearRect(0, 0, w, strip);
     g.drawImage(img, 0, y0, w, n, 0, 0, w, n);
     shrink.rows(g.getImageData(0, 0, w, n).data, y0, n);
+    if (Date.now() - since > SLICE_MS) {
+      await yieldTask();
+      if (stale()) throw new Error('superseded');
+      since = Date.now();
+    }
   }
   return shrink.result();
 }
@@ -135,8 +153,10 @@ function lineGray(img, w, h, lw, lh) {
  * @param {number} w natural width
  * @param {number} h natural height
  * @param {(step:string)=>void} [onStep] progress callback
+ * @param {()=>boolean} [stale] true once the result is no longer wanted
+ *   (another photo opened); the work then stops early and runAuto rejects.
  */
-export async function runAuto(img, w, h, onStep = () => {}) {
+export async function runAuto(img, w, h, onStep = () => {}, stale = () => false) {
   // Each stage fails on its own: a failed grain pass keeps the line results,
   // and the other way round. Only when both fail does runAuto reject.
   onStep('Finding straight edges…');
@@ -146,7 +166,7 @@ export async function runAuto(img, w, h, onStep = () => {}) {
     const k = Math.min(1, LINE_SIDE / Math.max(w, h));
     const lw = Math.max(1, Math.round(w * k));
     const lh = Math.max(1, Math.round(h * k));
-    const small = lineGray(img, w, h, lw, lh);
+    const small = await lineGray(img, w, h, lw, lh, stale);
     const found = detectSegments(small, lw, lh);
 
     onStep('Measuring lens distortion and grouping lines…');
@@ -156,12 +176,19 @@ export async function runAuto(img, w, h, onStep = () => {}) {
     linesError = err;
   }
 
+  if (stale()) throw new Error('superseded');
   onStep('Measuring grain in smooth areas…');
   await tick();
   let grain = null, grainError = null;
   try {
     const fit = fitCanvas(w, h, MAX_GRAIN_PIXELS);
-    grain = analyzeGrain(toGray(pixels(img, fit.w, fit.h), fit.w, fit.h), fit.w, fit.h);
+    // Three steps of up to half a second each on a large photo: let the
+    // page respond between them.
+    const rgba = pixels(img, fit.w, fit.h);
+    await yieldTask();
+    const gray = toGray(rgba, fit.w, fit.h);
+    await yieldTask();
+    grain = analyzeGrain(gray, fit.w, fit.h);
     grain.scale = fit.scale; // nominal, for "measured at N% size"
     grain.sx = fit.sx; // exact per axis: photo x = grain x / sx
     grain.sy = fit.sy;

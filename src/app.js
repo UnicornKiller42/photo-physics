@@ -3,15 +3,15 @@ import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspe
 import { renderDemo, demoThumbUrl } from './demo.js';
 import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns, chipIds } from './report.js';
 import { toGray, snapToEdge } from './snap.js';
-import { fitCanvas, snapWindow } from './canvas.js';
+import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { runAuto } from './auto.js';
 import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
 import { runAiSignal, modelCached, aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
-import { readFileInfo, fileFindings, fileRows, compareThumb } from './metadata.js';
+import { readFileInfo, fileFindings, fileRows, compareThumb, sniffFormat } from './metadata.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, cleanText, clipText } from './plain.js';
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, cleanText, clipText, openError } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 
@@ -55,6 +55,7 @@ const MONO = '500 11px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
 
 const state = {
   img: null,
+  preview: null, // reduced copy of a very large photo, for drawing on screen
   src: '', // URL of the opened file, for the AI signal
   name: '',
   hash: null, // SHA-256 of the opened file
@@ -275,7 +276,7 @@ function startAuto() {
     // runAuto reports: straight edges, then lens and grouping, then grain.
     ui.progress = /grain/i.test(step) ? 3 : /lens|group/i.test(step) ? 1 : 0;
     renderSummary([]);
-  })
+  }, () => run !== state.autoRun)
     .then((res) => {
       if (run !== state.autoRun) return;
       let c = 0;
@@ -1485,6 +1486,32 @@ function checkerTile() {
   return checker;
 }
 
+// A very large photo (a 60 MP scan, a panorama) is decoded again for every
+// draw once the browser drops its decoded copy, half a second each time.
+// The screen is drawn from a reduced copy made once; the full photo is still
+// used for analysis, snapping and close zoom.
+const PREVIEW_PIXELS = 8e6;
+function makePreview(img, w, h) {
+  if (w * h <= MAX_CANVAS_PIXELS) return null;
+  try {
+    const f = fitCanvas(w, h, PREVIEW_PIXELS);
+    const cv = document.createElement('canvas');
+    cv.width = f.w;
+    cv.height = f.h;
+    const g = cv.getContext('2d');
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, f.w, f.h);
+    return cv;
+  } catch {
+    return null;
+  }
+}
+/** What to draw the photo from when it fills `px` device pixels across. */
+function photoFor(px) {
+  const p = state.preview;
+  return p && px <= p.width * 1.01 ? p : state.img;
+}
+
 function draw() {
   const r = stageRect();
   ctx.clearRect(0, 0, r.width, r.height);
@@ -1496,7 +1523,7 @@ function draw() {
   // vanish into the dark stage. Opaque photos cover it completely.
   ctx.fillStyle = ctx.createPattern(checkerTile(), 'repeat');
   ctx.fillRect(v.tx, v.ty, state.w * v.scale, state.h * v.scale);
-  ctx.drawImage(state.img, v.tx, v.ty, state.w * v.scale, state.h * v.scale);
+  ctx.drawImage(photoFor(state.w * v.scale * (window.devicePixelRatio || 1)), v.tx, v.ty, state.w * v.scale, state.h * v.scale);
 
   if (ui.mark) {
     // Marking by hand: the current check at full strength, the others faint.
@@ -2592,7 +2619,7 @@ function renderFigure(show) {
   state.pending = null;
   try {
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(state.img, 0, 0, fw / z, fh / z);
+    ctx.drawImage(photoFor(fw), 0, 0, fw / z, fh / z);
     ctx.globalAlpha = 1;
     if (show.has('perspective')) drawAuto();
     if (show.has('perspective') || show.has('regions')) drawRegions();
@@ -3010,6 +3037,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     });
     if (mode) state.mode = mode;
     state.img = img;
+    state.preview = makePreview(img, img.naturalWidth, img.naturalHeight);
     state.src = url;
     // A new photo is announced even when its verdict reads like the last one's.
     clearTimeout(summaryTimer);
@@ -3051,22 +3079,26 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       renderTour();
     }
   };
-  img.onerror = () => {
+  img.onerror = async () => {
     if (owned) URL.revokeObjectURL(url);
     if (seq !== loadSeq) return;
-    setHint(/hei[cf]$/i.test(name)
-      ? 'This browser cannot open HEIC photos. Export it as JPEG first.'
-      : 'That file could not be opened as an image.');
+    // Say why from the bytes: empty, not a picture, a format this browser
+    // lacks, or a damaged picture.
+    const head = bytes ? await bytes.then((b) => sniffFormat(b), () => null) : null;
+    const info = infoP ? await infoP : null;
+    if (seq !== loadSeq) return;
+    setHint(openError(head, name, { w: info?.width, h: info?.height }));
   };
   img.src = url;
 }
 
-// Some systems hand over photos without a MIME type; trust the extension then.
+// Some systems hand over photos without a MIME type, or as
+// application/octet-stream; trust the extension then.
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|hei[cf])$/i;
 
 function loadFile(file) {
-  if (!file || !(file.type.startsWith('image/') || (!file.type && IMAGE_EXT.test(file.name)))) {
-    setHint('Please choose an image file.');
+  if (!file || !(file.type.startsWith('image/') || IMAGE_EXT.test(file.name))) {
+    setHint(file ? openError(null) : 'Please choose an image file.');
     return;
   }
   hideGallery();

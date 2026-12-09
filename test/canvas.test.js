@@ -109,3 +109,20 @@ test('an unsupported browser gets a plain card, no download offer', () => {
 test('download blob URLs outlive the iOS download prompt', () => {
   assert.ok(REVOKE_DELAY >= 40000);
 });
+
+test('odd shapes: tiny, thin strips and very large photos stay inside the cap', () => {
+  for (const [w, h] of [[1, 1], [2, 4000], [12000, 100], [9000, 6700], [100000, 1], [1, 100000], [60000, 400]]) {
+    const f = fitCanvas(w, h);
+    assert.ok(f.w >= 1 && f.h >= 1, `${w}x${h}: at least one pixel each way`);
+    assert.ok(f.w <= w && f.h <= h, `${w}x${h}: never larger than the photo`);
+    assert.ok(f.w * f.h <= MAX_CANVAS_PIXELS, `${w}x${h}: under the cap`);
+    assert.ok(Number.isInteger(f.w) && Number.isInteger(f.h));
+  }
+  // A 60 MP scan is reduced to the cap, keeping its shape.
+  const big = fitCanvas(9000, 6700);
+  assert.ok(big.w * big.h > 0.99 * MAX_CANVAS_PIXELS);
+  assert.ok(Math.abs(big.w / big.h - 9000 / 6700) < 0.001);
+  // The on-screen copy of a very large photo uses a smaller cap.
+  const screen = fitCanvas(9000, 6700, 8e6);
+  assert.ok(screen.w * screen.h <= 8e6 && screen.w > 3000);
+});

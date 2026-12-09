@@ -353,7 +353,8 @@ const PNG_GEN_KEYS = {
 
 function parseSof(u8, p, len, marker) {
   const comps = [];
-  const nc = u8[p + 9];
+  // A damaged count must not read past the segment (8 bytes + 3 per component).
+  const nc = Math.min(u8[p + 9] || 0, Math.max(0, Math.floor((len - 8) / 3)));
   for (let c = 0; c < nc; c++) {
     const o = p + 10 + c * 3;
     comps.push({ id: u8[o], h: u8[o + 1] >> 4, v: u8[o + 1] & 15, tq: u8[o + 2] });
@@ -380,23 +381,40 @@ function subsampling(comps) {
   return `${y.h}x${y.v},${cb.h}x${cb.v}`;
 }
 
+/** Whether an FF D9 (end of image) marker sits anywhere from `from` on. */
+function hasEnd(u8, from) {
+  for (let i = u8.length - 2; i >= from; i--) if (u8[i] === 0xff && u8[i + 1] === 0xd9) return true;
+  return false;
+}
+
 /** Walk the segments of a JPEG up to the first scan. */
 export function parseJpeg(u8, { nested = false } = {}) {
   const out = {
     format: 'jpeg', width: 0, height: 0, progressive: false, subsampling: null,
     tables: [], quality: null, exif: null, xmpRaw: null, comments: [], jumbf: [], adobe: false, jfif: false, mpf: false, icc: null,
+    truncated: false,
   };
   if (u8[0] !== 0xff || u8[1] !== 0xd8) return null;
   let p = 2;
   let comps = null;
+  let lost = false; // a segment length did not end on a marker
   while (p + 4 <= u8.length) {
-    if (u8[p] !== 0xff) { p++; continue; } // tolerate padding
+    if (u8[p] !== 0xff) { lost = true; p++; continue; } // tolerate padding
     const m = u8[p + 1];
     if (m === 0xff) { p++; continue; }
+    // Out of step after a damaged length, a start-of-image marker is an
+    // embedded picture (the EXIF thumbnail), not this one: stop rather than
+    // read its size and tables as the photo's.
+    if (lost && m === 0xd8) break;
     if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { p += 2; continue; }
     if (m === 0xd9) break;
     const len = u16be(u8, p + 2);
-    if (len < 2 || p + 2 + len > u8.length) break;
+    if (len < 2) break;
+    if (p + 2 + len > u8.length) {
+      // A segment longer than the file: cut off, or a damaged length.
+      if (!nested) out.truncated = !hasEnd(u8, p + 4);
+      break;
+    }
     const s = p + 4; // payload start
     const e = p + 2 + len; // payload end
     if (m === 0xdb) {
@@ -404,6 +422,7 @@ export function parseJpeg(u8, { nested = false } = {}) {
       while (q < e) {
         const pq = u8[q] >> 4;
         const id = u8[q] & 15;
+        if (q + 1 + 64 * (pq ? 2 : 1) > e) break; // damaged length: no partial table
         const t = new Array(64);
         for (let k = 0; k < 64; k++) t[ZIGZAG[k]] = pq ? u16be(u8, q + 1 + 2 * k) : u8[q + 1 + k];
         out.tables.push({ id, precision: pq ? 16 : 8, q: t });
@@ -417,7 +436,11 @@ export function parseJpeg(u8, { nested = false } = {}) {
       comps = sof.components;
       out.subsampling = subsampling(comps);
     } else if (m === 0xda) {
-      break; // entropy-coded data follows; everything we read comes before it
+      // Entropy-coded data follows; everything we read comes before it. A
+      // complete file has an end marker after it: inside the scan a 0xFF byte
+      // is always followed by 0x00 or a restart marker, so FF D9 is the end.
+      if (!nested) out.truncated = !hasEnd(u8, e);
+      break;
     } else if (m === 0xe0 && ascii(u8, s, s + 5) === 'JFIF\0') {
       out.jfif = true;
     } else if (m === 0xe1 && !nested) {
@@ -463,7 +486,7 @@ async function inflate(bytes) {
 const TEXT_LIMIT = 200_000;
 
 async function parsePng(u8) {
-  const out = { format: 'png', width: 0, height: 0, text: [], exif: null, xmpRaw: null, c2pa: null, time: null };
+  const out = { format: 'png', width: 0, height: 0, text: [], exif: null, xmpRaw: null, c2pa: null, time: null, truncated: true };
   let p = 8;
   while (p + 12 <= u8.length) {
     const len = u32be(u8, p);
@@ -506,6 +529,7 @@ async function parsePng(u8) {
       const y = u16be(u8, s);
       out.time = `${y}-${String(u8[s + 2]).padStart(2, '0')}-${String(u8[s + 3]).padStart(2, '0')} ${String(u8[s + 4]).padStart(2, '0')}:${String(u8[s + 5]).padStart(2, '0')}`;
     } else if (type === 'IEND') {
+      out.truncated = false;
       break;
     }
     p = e + 4;
@@ -550,6 +574,34 @@ function parseWebp(u8) {
 // ---------- entry point ----------
 
 /**
+ * What kind of file the first bytes say this is, whatever its name: 'empty',
+ * an image format (jpeg, png, webp, gif, bmp, tiff, heic, avif, svg), or
+ * null for anything else (text, PDF, video, random data).
+ * @param {ArrayBuffer|Uint8Array} input
+ */
+export function sniffFormat(input) {
+  const u8 = toU8(input);
+  if (!u8.length) return 'empty';
+  if (u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) return 'jpeg';
+  if (u8[0] === 0x89 && ascii(u8, 1, 4) === 'PNG') return 'png';
+  if (ascii(u8, 0, 4) === 'RIFF' && ascii(u8, 8, 12) === 'WEBP') return 'webp';
+  if (ascii(u8, 0, 4) === 'GIF8') return 'gif';
+  if (ascii(u8, 0, 2) === 'BM') return 'bmp';
+  if (ascii(u8, 0, 4) === 'II*\0' || ascii(u8, 0, 4) === 'MM\0*') return 'tiff';
+  if (ascii(u8, 4, 8) === 'ftyp') {
+    const brands = ascii(u8, 8, Math.min(u8.length, 8 + Math.min(64, Math.max(8, u32be(u8, 0) - 8))));
+    if (/avi[fs]/.test(brands)) return 'avif';
+    if (/hei[cfsx]|hev[cx]|mif1|msf1/.test(brands)) return 'heic';
+    return null; // MP4, MOV and other ISO media
+  }
+  // SVG is text: look for the root element near the start, after an XML
+  // declaration, comments or a byte-order mark.
+  const head = utf8(u8, 0, Math.min(u8.length, 1024));
+  if (/<svg[\s>]/i.test(head) && /^\s*(\ufeff)?\s*(<\?xml|<!--|<!doctype svg|<svg)/i.test(head)) return 'svg';
+  return null;
+}
+
+/**
  * Read everything the File check needs from a file's bytes.
  * @param {ArrayBuffer|Uint8Array} input
  */
@@ -559,7 +611,8 @@ export async function readFileInfo(input) {
   if (u8[0] === 0xff && u8[1] === 0xd8) info = parseJpeg(u8);
   else if (u8[0] === 0x89 && ascii(u8, 1, 4) === 'PNG') info = await parsePng(u8);
   else if (ascii(u8, 0, 4) === 'RIFF' && ascii(u8, 8, 12) === 'WEBP') info = parseWebp(u8);
-  if (!info) return { format: 'other', bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
+  // Formats without a reader here (GIF, SVG, ...) still get their name shown.
+  if (!info) return { format: 'other', kind: sniffFormat(u8), bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
   info.bytes = u8.length;
   info.text = info.text || [];
 
@@ -912,6 +965,16 @@ export function fileFindings(info, ctx = {}) {
     items.push({ status: 'info', text: `File: EXIF names a camera, but the image uses standard library tables (quality ${mq.quality}). Many cameras use their own tables, so it may have been re-saved by software or a platform.` });
   }
 
+  // A drawing, not a photo: the photo checks have little to go on.
+  if (info.kind === 'svg') {
+    items.push({ status: 'info', text: 'File: an SVG drawing (vector graphics), not a photo. The checks look at it as the browser draws it; grain and camera data do not apply.' });
+  }
+
+  // A cut-off file: the browser shows what arrived and fills the rest.
+  if (info.truncated) {
+    items.push({ status: 'info', text: `File: the ${fmt || 'image'} file ends early, so part of the picture is missing; browsers fill it with grey or leave it blank. The checks only see what is there. The original file may be complete.` });
+  }
+
   // Content credentials.
   if (info.c2pa) {
     const gen = info.c2pa.generator ? ` The claim names ${q(info.c2pa.generator)}.` : '';
@@ -919,6 +982,8 @@ export function fileFindings(info, ctx = {}) {
   }
   return items;
 }
+
+const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEIC', avif: 'AVIF' };
 
 /** Longest value a File row shows, in characters. */
 export const ROW_MAX = 120;
@@ -928,10 +993,11 @@ export function fileRows(info, ctx = {}) {
   if (!info) return [];
   const rows = [];
   const ex = info.exif;
-  const fmt = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP' }[info.format] || 'Other';
+  const fmt = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP' }[info.format] || KIND_NAME[info.kind] || 'Other';
   const kb = info.bytes >= 1e6 ? `${(info.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(info.bytes / 1e3))} KB`;
   let f = `${fmt} · ${kb}`;
   if (info.format === 'jpeg') f = `${fmt}${info.progressive ? ' prog.' : ''}${info.subsampling ? ` · ${info.subsampling}` : ''} · ${kb}`;
+  if (info.truncated) f += ' · cut off';
   rows.push(['Format', f]);
   if (info.quality) rows.push(['Quality', qualityText(info.quality)]);
   if (ex?.make || ex?.model) {
