@@ -695,6 +695,9 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid color-mix(in srgb, var(-
 .row-sub { font-size: 13px; color: var(--text-2); }
 .row .chev { width: 15px; height: 15px; color: var(--text-3); stroke-width: 2.2; transition: transform 200ms var(--ease-out); }
 .row kbd { margin-left: auto; }
+.list > li[hidden] + li::before { display: none; }
+.row.primary .row-title { color: var(--tint); font-weight: 600; }
+.row.primary .row-icon { background: var(--tint); color: #fff; }
 .row.destructive { color: var(--red); }
 .row.destructive .row-icon { background: var(--red-fill); color: var(--red); }
 .row-details[open] > summary .chev { transform: rotate(90deg); }

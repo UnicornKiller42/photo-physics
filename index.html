@@ -110,8 +110,9 @@
             </button></li>
           </ul>
 
-          <h3 class="group-label">Save</h3>
+          <h3 class="group-label" id="saveLabel">Save</h3>
           <ul class="list">
+            <li id="expShareItem" hidden><button class="row primary" id="expShare" type="button" disabled><span class="row-icon"><i data-glyph="share"></i></span><span class="row-text"><span class="row-title">Share</span><span class="row-sub">The report with the findings and a link</span></span></button></li>
             <li><button class="row" id="expPng" type="button" disabled><span class="row-icon"><i data-glyph="save"></i></span><span class="row-text"><span class="row-title">Save report</span><span class="row-sub">PNG with the marked photo and findings</span></span></button></li>
             <li><button class="row" id="expJson" type="button" disabled><span class="row-icon"><i data-glyph="save"></i></span><span class="row-text"><span class="row-title">Save analysis</span><span class="row-sub">JSON, to continue later</span></span></button></li>
             <li><label class="row" for="anaFile"><span class="row-icon"><i data-glyph="open"></i></span><span class="row-text"><span class="row-title">Open a saved analysis</span></span></label><input id="anaFile" class="vh" type="file" accept="application/json,.json"></li>

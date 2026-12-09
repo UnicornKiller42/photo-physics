@@ -1,7 +1,7 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { renderDemo } from './demo.js';
-import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns } from './report.js';
+import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns, SITE } from './report.js';
 import { toGray, snapToEdge } from './snap.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { runAuto } from './auto.js';
@@ -2474,11 +2474,13 @@ function renderFigure(show) {
   return cv;
 }
 
-async function exportReport() {
-  if (!state.img) return;
+/** The report page as a PNG blob, with its file name and headline. */
+async function buildReport() {
+  const img = state.img;
   const hash = await state.hashPromise;
   const { items, cards } = cardsModel();
   const manual = state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length;
+  const summary = overall(items, { manual });
   const page = renderReport(renderFigure(figureChecks(cards)), {
     name: state.name,
     w: state.w,
@@ -2486,14 +2488,76 @@ async function exportReport() {
     hash,
     cards,
     ids: currentIds(),
-    summary: overall(items, { manual }),
+    summary,
     date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
   });
-  page.toBlob((blob) => {
-    if (!blob) { setHint('The report could not be created.'); return; }
-    download(blob, `${baseName(state.name)}-photo-physics-report.png`);
-    setHint('Report saved.');
-  }, 'image/png');
+  const blob = await new Promise((resolve) => page.toBlob(resolve, 'image/png'));
+  if (!blob) return null;
+  return { img, blob, filename: `${baseName(state.name)}-photo-physics-report.png`, headline: summary.title, at: Date.now() };
+}
+
+async function exportReport() {
+  if (!state.img) return;
+  const r = await buildReport();
+  if (!r) { setHint('The report could not be created.'); return; }
+  download(r.blob, r.filename);
+  setHint('Report saved.');
+}
+
+// ---------- share ----------
+// Where the browser can share files (phones, some desktops), Share is the main
+// action and opens the system share sheet with the report PNG; Save report
+// stays below it. Elsewhere only Save report shows.
+
+/** Whether this browser's share sheet takes a PNG file. */
+function canShareFiles() {
+  try {
+    return typeof navigator.share === 'function' && typeof navigator.canShare === 'function'
+      && navigator.canShare({ files: [new File([new Uint8Array(1)], 'report.png', { type: 'image/png' })] });
+  } catch {
+    return false;
+  }
+}
+
+// A report built for a share the browser then refused for lack of a fresh
+// tap (rendering can outlast it); the next tap shares this copy at once.
+let readyShare = null;
+let sharing = false;
+
+async function shareReport() {
+  if (!state.img || sharing) return;
+  sharing = true;
+  try {
+    let r = readyShare && readyShare.img === state.img && Date.now() - readyShare.at < 30000 ? readyShare : null;
+    readyShare = null;
+    if (!r) r = await buildReport();
+    if (!r) { setHint('The report could not be created.'); return; }
+    const data = {
+      files: [new File([r.blob], r.filename, { type: 'image/png' })],
+      title: 'Photo Physics report',
+      text: `Checked with Photo Physics: ${r.headline}\n${SITE}`,
+    };
+    if (!navigator.canShare?.(data)) {
+      download(r.blob, r.filename);
+      setHint('This browser could not share the report, so it was saved instead.');
+      return;
+    }
+    try {
+      await navigator.share(data);
+    } catch (e) {
+      if (e?.name === 'AbortError') return; // the user closed the share sheet
+      if (e?.name === 'NotAllowedError') {
+        readyShare = r;
+        setHint('The report is ready. Tap Share again to send it.');
+        return;
+      }
+      throw e;
+    }
+  } catch {
+    setHint('The report could not be shared. Save report still works.');
+  } finally {
+    sharing = false;
+  }
 }
 
 async function exportAnalysis() {
@@ -2701,6 +2765,10 @@ async function runAi() {
 $('aiRun').addEventListener('click', runAi);
 
 function updateExportButtons() {
+  const share = canShareFiles();
+  $('expShareItem').hidden = !share;
+  $('saveLabel').textContent = share ? 'Share and save' : 'Save';
+  $('expShare').disabled = !state.img;
   $('expPng').disabled = !state.img;
   $('expJson').disabled = !state.img;
 }
@@ -2824,6 +2892,8 @@ function loadFile(file) {
 
 $('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
 $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnalysisFile(e.target.files[0]); e.target.value = ''; });
+$('expShare').addEventListener('click', shareReport);
+updateExportButtons();
 $('expPng').addEventListener('click', exportReport);
 $('tourNext').addEventListener('click', (e) => tourNext(e.detail !== 0));
 $('tourBack').addEventListener('click', (e) => tourGo(tourStep - 1, e.detail !== 0));
