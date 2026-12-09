@@ -81,6 +81,11 @@
 
       <section class="sect" id="listCard" hidden aria-labelledby="h-shadows">
         <h2 class="label" id="h-shadows">Shadow matches <span class="hint">tolerance</span></h2>
+        <div class="kind" role="group" aria-label="Kind of shadow to mark">
+          <button type="button" data-kind="cast" aria-pressed="true">Cast</button>
+          <button type="button" data-kind="attached" aria-pressed="false">Attached <kbd>A</kbd></button>
+        </div>
+        <p class="note" id="listEmpty">No matches yet. <strong>Cast</strong>: a shadow on the ground or a wall, paired with what casts it. <strong>Attached</strong>: where light turns to shade on the object itself.</p>
         <ul class="rows" id="list"></ul>
       </section>
 

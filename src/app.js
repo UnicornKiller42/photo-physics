@@ -32,7 +32,8 @@ const state = {
   hashPromise: null,
   w: 0,
   h: 0,
-  mode: 'shadow', // 'shadow' | 'lines'
+  mode: 'shadow', // 'shadow' | 'lines' | 'reflect'
+  shadowKind: 'cast', // 'cast' | 'attached'
   constraints: [], // shadow matches: {s, o, deg}
   groups: [], // {name, color, flat, segments: [{a, b, deg}]}
   reflections: [], // {a: object point, b: its reflection, deg}
@@ -309,13 +310,15 @@ function renderReflList() {
 
 function renderShadowList() {
   const list = $('list');
-  $('listCard').hidden = state.mode !== 'shadow' || state.constraints.length === 0;
+  $('listCard').hidden = state.mode !== 'shadow';
+  $('listEmpty').hidden = state.constraints.length > 0;
   list.innerHTML = '';
   state.constraints.forEach((k, i) => {
     const li = document.createElement('li');
     const id = document.createElement('span');
     id.className = 'tid';
-    id.textContent = `S${i + 1}`;
+    id.textContent = k.type === 'attached' ? `S${i + 1} att` : `S${i + 1}`;
+    if (k.type === 'attached') id.title = 'Attached shadow';
     const range = document.createElement('input');
     range.type = 'range';
     range.min = '0.5';
@@ -552,6 +555,7 @@ function drawShadows() {
   const base = ctx.globalAlpha;
 
   state.constraints.forEach((k, i) => {
+    if (k.type === 'attached') return;
     const poly = clipToView(wedgePolygon(k, behind, reach));
     if (poly.length < 3) return;
     pathPoly(poly);
@@ -561,8 +565,9 @@ function drawShadows() {
 
   if (res && res.consistent && state.constraints.length >= 2) {
     const region = res.front.length ? res.front : res.behind;
-    const vis = clipToView(region);
-    if (vis.length >= 3) {
+    for (const piece of res.front.length ? res.frontAll : res.behindAll) {
+      const vis = clipToView(piece);
+      if (vis.length < 3) continue;
       pathPoly(vis);
       ctx.fillStyle = COLORS.region;
       ctx.fill();
@@ -576,6 +581,7 @@ function drawShadows() {
   state.constraints.forEach((k, i) => {
     const bad = conflict.has(i);
     const sel = state.selected?.kind === 'shadow' && state.selected.i === i;
+    if (k.type === 'attached') { drawAttached(k, i, bad, sel, behind, base); return; }
     const s = toScreen(k.s);
     const o = toScreen(k.o);
     ctx.lineWidth = sel ? 2.5 : 1.5;
@@ -601,6 +607,47 @@ function drawShadows() {
     handle(o, 'circle', bad ? COLORS.bad : COLORS.pt, sel, isHover('shadow', i, 'o'));
     tag(o, `S${i + 1}`, bad ? COLORS.bad : COLORS.axis);
   });
+}
+
+// An attached shadow: a tick along the terminator, an arrow towards the lit
+// side, and the half-plane boundary as a faint dashed line.
+function drawAttached(k, i, bad, sel, behind, base) {
+  const p = toScreen(k.p);
+  const q = toScreen(k.n);
+  let dx = q.x - p.x;
+  let dy = q.y - p.y;
+  const L = Math.hypot(dx, dy) || 1;
+  dx /= L; dy /= L;
+  const color = bad ? COLORS.bad : COLORS.axis;
+  ctx.setLineDash([3, 5]);
+  ctx.globalAlpha = base * 0.5;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(p.x - dy * 4000, p.y + dx * 4000);
+  ctx.lineTo(p.x + dy * 4000, p.y - dx * 4000);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.globalAlpha = base;
+  ctx.lineWidth = sel ? 3 : 2;
+  ctx.beginPath();
+  ctx.moveTo(p.x - dy * 14, p.y + dx * 14);
+  ctx.lineTo(p.x + dy * 14, p.y - dx * 14);
+  ctx.moveTo(p.x, p.y);
+  ctx.lineTo(p.x + dx * 28, p.y + dy * 28);
+  ctx.stroke();
+  const hx = p.x + dx * 30;
+  const hy = p.y + dy * 30;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(hx, hy);
+  ctx.lineTo(hx - dx * 8 - dy * 5, hy - dy * 8 + dx * 5);
+  ctx.lineTo(hx - dx * 8 + dy * 5, hy - dy * 8 - dx * 5);
+  ctx.closePath();
+  ctx.fill();
+  handle(p, 'circle', color, sel, isHover('shadow', i, 'p'));
+  handle(q, 'square', color, sel, isHover('shadow', i, 'n'), 4);
+  tag(p, `S${i + 1}`, color);
 }
 
 function drawLines() {
@@ -882,7 +929,7 @@ function hitTest(sx, sy) {
     return null;
   }
   for (let i = state.constraints.length - 1; i >= 0; i--) {
-    for (const which of ['o', 's']) {
+    for (const which of state.constraints[i].type === 'attached' ? ['n', 'p'] : ['o', 's']) {
       const p = toScreen(state.constraints[i][which]);
       if (Math.hypot(p.x - sx, p.y - sy) <= R) return { kind: 'shadow', i, which };
     }
@@ -1007,7 +1054,9 @@ function addPoint(p) {
   if (!state.pending) {
     state.pending = p;
     setHint({
-      shadow: 'Now click the matching point on the object that casts this shadow.',
+      shadow: state.shadowKind === 'attached'
+        ? 'Now click a little way towards the lit side.'
+        : 'Now click the matching point on the object that casts this shadow.',
       lines: 'Now click the other end of the edge.',
       reflect: 'Now click the same point in the reflection.',
     }[state.mode]);
@@ -1020,6 +1069,10 @@ function addPoint(p) {
     state.reflections.push({ a: state.pending, b: p, deg: REFL_DEG });
     state.selected = { kind: 'refl', i: state.reflections.length - 1 };
     setHint(state.reflections.length < 3 ? 'Good. Pick another object and its reflection in the same surface.' : null);
+  } else if (state.mode === 'shadow' && state.shadowKind === 'attached') {
+    state.constraints.push({ type: 'attached', p: state.pending, n: p, deg: 5 });
+    state.selected = { kind: 'shadow', i: state.constraints.length - 1 };
+    setHint(null);
   } else if (state.mode === 'shadow') {
     state.constraints.push({ s: state.pending, o: p, deg: 3 });
     state.selected = { kind: 'shadow', i: state.constraints.length - 1 };
@@ -1047,6 +1100,7 @@ function defaultHint() {
     return g ? `Group ${g.name}: click both ends of a straight edge.` : 'Click both ends of a straight edge.';
   }
   if (state.mode === 'reflect') return 'Click a point on an object, then the same point in its reflection.';
+  if (state.shadowKind === 'attached') return 'Click a point where light turns to shade on an object, then towards the lit side.';
   return 'Click a sharp point on a shadow, then the point that casts it.';
 }
 
@@ -1078,6 +1132,8 @@ window.addEventListener('keydown', (e) => {
     setMode('lines');
   } else if (e.key === 'r') {
     setMode('reflect');
+  } else if (e.key === 'a' && state.mode === 'shadow') {
+    setShadowKind(state.shadowKind === 'cast' ? 'attached' : 'cast');
   }
 });
 
@@ -1265,7 +1321,9 @@ function updateExportButtons() {
 
 function applyMarks(preset) {
   const copy = (p) => ({ x: p.x, y: p.y });
-  state.constraints = (preset?.shadows || []).map((k) => ({ s: copy(k.s), o: copy(k.o), deg: k.deg }));
+  state.constraints = (preset?.shadows || []).map((k) => (k.type === 'attached'
+    ? { type: 'attached', p: copy(k.p), n: copy(k.n), deg: k.deg }
+    : { s: copy(k.s), o: copy(k.o), deg: k.deg }));
   state.groups = [];
   for (const g of preset?.groups || []) {
     addGroup();
@@ -1351,6 +1409,15 @@ $('newGroup').addEventListener('click', () => {
 for (const b of document.querySelectorAll('[data-mode]')) {
   b.addEventListener('click', () => setMode(b.dataset.mode));
 }
+
+function setShadowKind(kind) {
+  state.shadowKind = kind;
+  state.pending = null;
+  for (const b of document.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
+  setHint(null);
+  draw();
+}
+for (const b of document.querySelectorAll('[data-kind]')) b.addEventListener('click', () => setShadowKind(b.dataset.kind));
 
 $('zin').addEventListener('click', () => { const r = stageRect(); zoomAt(r.width / 2, r.height / 2, 1.25); });
 $('zout').addEventListener('click', () => { const r = stageRect(); zoomAt(r.width / 2, r.height / 2, 0.8); });

@@ -34,7 +34,9 @@ export function serialize({ name, w, h, hash, constraints, groups, reflections }
     format: FORMAT,
     created: new Date().toISOString(),
     image: { name, width: w, height: h, sha256: hash || null },
-    shadows: constraints.map((k) => ({ shadow: pt(k.s), object: pt(k.o), tolerance: k.deg })),
+    shadows: constraints.map((k) => (k.type === 'attached'
+      ? { kind: 'attached', point: pt(k.p), litSide: pt(k.n), tolerance: k.deg }
+      : { kind: 'cast', shadow: pt(k.s), object: pt(k.o), tolerance: k.deg })),
     lineGroups: groups.map((g) => ({
       name: g.name,
       flat: !!g.flat,
@@ -64,7 +66,9 @@ export function parseAnalysis(obj) {
       height: Number(obj.image?.height) || 0,
       sha256: typeof obj.image?.sha256 === 'string' ? obj.image.sha256 : null,
     },
-    shadows: arr(obj.shadows).map((k) => ({ s: P(k.shadow), o: P(k.object), deg: D(k.tolerance, 3) })),
+    shadows: arr(obj.shadows).map((k) => (k.kind === 'attached'
+      ? { type: 'attached', p: P(k.point), n: P(k.litSide), deg: D(k.tolerance, 5) }
+      : { s: P(k.shadow), o: P(k.object), deg: D(k.tolerance, 3) })),
     groups: arr(obj.lineGroups).map((g) => ({
       flat: !!g.flat,
       segments: arr(g.lines).map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1) })),

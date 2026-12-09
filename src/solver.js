@@ -104,42 +104,100 @@ export function polygonArea(poly) {
 }
 
 /**
- * Where the light can be, given a list of shadow constraints.
- * @param {Array<{s:{x,y}, o:{x,y}, deg:number}>} constraints
- * @param {boolean} flip true for a light behind the camera
- * @param {{x:number,y:number}} [center] centre of the search area
- * @returns {Array<{x,y}>} the feasible polygon, empty if there is none
+ * Attached shadows (Kee, O'Brien & Farid 2013, section 4): at a point p on a
+ * terminator, the light lies on the lit side, i.e. in the half-plane
+ * n . (L - p) >= 0, where n points from p towards the lit side. With an
+ * angular tolerance the normal can turn by up to +-deg. Every such
+ * half-plane lies inside the union of the two extreme ones, so the
+ * tolerant constraint is exactly that union of two half-planes.
+ * @param {{p:{x,y}, n:{x,y}, deg:number}} k  n is a point towards the lit side
+ * @returns {Array} two half-planes; the light must satisfy at least one
  */
-export function feasibleRegion(constraints, flip = false, center = { x: 0, y: 0 }) {
+export function attachedHalfPlanes(k, flip = false) {
+  let nx = k.n.x - k.p.x;
+  let ny = k.n.y - k.p.y;
+  if (flip) { nx = -nx; ny = -ny; }
+  const len = Math.hypot(nx, ny);
+  if (len < 1e-9) return [];
+  nx /= len; ny /= len;
+  const t = (clampDeg(k.deg) * Math.PI) / 180;
+  return [t, -t].map((a) => {
+    const rx = nx * Math.cos(a) - ny * Math.sin(a);
+    const ry = nx * Math.sin(a) + ny * Math.cos(a);
+    // n . L >= n . p   <=>   (-n) . L <= -(n . p)
+    return { nx: -rx, ny: -ry, c: -(rx * k.p.x + ry * k.p.y) };
+  });
+}
+
+const isAttached = (k) => k.type === 'attached';
+
+/**
+ * All pieces of the feasible light region. Cast shadows intersect convex
+ * wedges; each attached shadow splits the search in two (its union of two
+ * half-planes), so the result is a list of convex polygons.
+ */
+export function feasibleRegions(constraints, flip = false, center = { x: 0, y: 0 }) {
   let poly = bigBox(center.x, center.y);
   for (const k of constraints) {
+    if (isAttached(k)) continue;
     for (const h of wedgeHalfPlanes(k.s, k.o, k.deg, flip)) {
       poly = clipPolygon(poly, h);
       if (poly.length < 3) return [];
     }
   }
-  // A sliver thinner than about a thousandth of a pixel is numerical noise.
-  return polygonArea(poly) > 1e-3 ? poly : [];
+  const attached = constraints.filter(isAttached);
+  const out = [];
+  const walk = (pg, j) => {
+    if (pg.length < 3 || polygonArea(pg) <= 1e-3) return;
+    if (j === attached.length) { out.push(pg); return; }
+    const hs = attachedHalfPlanes(attached[j], flip);
+    if (!hs.length) { walk(pg, j + 1); return; }
+    for (const h of hs) walk(clipPolygon(pg, h), j + 1);
+  };
+  walk(poly, 0);
+  return out;
+}
+
+/**
+ * Where the light can be, given a list of shadow constraints.
+ * @param {Array} constraints cast {s, o, deg} or attached {type:'attached', p, n, deg}
+ * @param {boolean} flip true for a light behind the camera
+ * @param {{x:number,y:number}} [center] centre of the search area
+ * @returns {Array<{x,y}>} the largest feasible polygon, empty if there is none
+ */
+export function feasibleRegion(constraints, flip = false, center = { x: 0, y: 0 }) {
+  const all = feasibleRegions(constraints, flip, center);
+  if (!all.length) return [];
+  return all.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a));
 }
 
 /**
  * Check a whole set of shadow constraints.
- * @returns {{consistent:boolean, front:Array, behind:Array, conflict:number[]|null}}
- *   front / behind: feasible regions for a light in front of or behind the
- *   camera. conflict: indices of a smallest set of constraints that cannot
- *   all hold together (null when consistent).
+ * @returns {{consistent:boolean, front:Array, behind:Array, frontAll:Array, behindAll:Array,
+ *   conflict:number[]|null, outliers:number[]}}
+ *   front / behind: largest feasible region for a light in front of or
+ *   behind the camera (frontAll / behindAll: every piece). conflict: indices
+ *   of a smallest set of constraints that cannot all hold together.
  */
 export function analyzeShadows(constraints, center = { x: 0, y: 0 }) {
-  const front = feasibleRegion(constraints, false, center);
-  const behind = feasibleRegion(constraints, true, center);
-  const consistent = constraints.length === 0 || front.length > 0 || behind.length > 0;
+  const frontAll = feasibleRegions(constraints, false, center);
+  const behindAll = feasibleRegions(constraints, true, center);
+  const pick = (all) => (all.length ? all.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a)) : []);
+  const consistent = constraints.length === 0 || frontAll.length > 0 || behindAll.length > 0;
   return {
     consistent,
-    front,
-    behind,
+    front: pick(frontAll),
+    behind: pick(behindAll),
+    frontAll,
+    behindAll,
     conflict: consistent ? null : minimalConflict(constraints, center),
     outliers: consistent ? [] : outliers(constraints, center),
   };
+}
+
+function feasibleEither(list, center) {
+  return feasibleRegions(list, false, center).length > 0 ||
+    feasibleRegions(list, true, center).length > 0;
 }
 
 /**
@@ -156,10 +214,6 @@ export function outliers(constraints, center = { x: 0, y: 0 }) {
   return out;
 }
 
-function feasibleEither(list, center) {
-  return feasibleRegion(list, false, center).length > 0 ||
-    feasibleRegion(list, true, center).length > 0;
-}
 
 /**
  * Deletion filter: drop each constraint in turn, and keep it out if the rest

@@ -49,3 +49,10 @@ test('sha256 matches a known digest', async () => {
   const h = await sha256(new TextEncoder().encode('abc').buffer);
   assert.equal(h, 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });
+
+test('attached shadows survive a save and load round trip', () => {
+  const withAttached = { ...sample, constraints: [...sample.constraints, { type: 'attached', p: { x: 1, y: 2 }, n: { x: 3, y: 4 }, deg: 5 }] };
+  const p = parseAnalysis(JSON.parse(JSON.stringify(serialize(withAttached))));
+  assert.deepEqual(p.shadows[1], { type: 'attached', p: { x: 1, y: 2 }, n: { x: 3, y: 4 }, deg: 5 });
+  assert.equal(p.shadows[0].type, undefined);
+});

@@ -24,6 +24,7 @@ Open a photo: drop it on the page, paste it, or use **Open photo**. Then pick a 
 2. Click the point on the **object** that casts it.
 3. Repeat for three or more objects, ideally spread across the picture.
 4. If a shadow is soft or you are unsure of the match, widen its angle with the slider.
+5. No crisp cast shadow? Switch to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click towards the lit side.
 
 **Lines (perspective)**
 
@@ -58,6 +59,7 @@ Because no one can click two points perfectly, each match becomes a **wedge**: t
 
 - **Light behind the camera.** Its projection lands on the opposite side, which flips every wedge. The photo is consistent if either the normal or the flipped wedges share a point.
 - **Smallest conflict.** When there is no common point, a deletion filter removes matches one at a time while the rest still conflict. What remains is a set in which every match is needed for the contradiction. These are drawn in red.
+- **Attached shadows.** Where light turns to shade on an object's own surface, the surface faces at right angles to the light, so the light must lie on the lit side of that boundary: a half-plane. With a tolerance, the boundary may turn by a few degrees either way; the union of those half-planes is exactly the union of the two extreme ones, so each attached shadow splits the search in two and the solver checks every combination.
 - **Odd one out.** The tool also tries leaving out each match alone. If exactly one removal makes everything agree, that match is named as the likeliest culprit.
 
 The solver is plain JavaScript with no dependencies ([`src/solver.js`](src/solver.js)) and has unit tests.

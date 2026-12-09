@@ -124,3 +124,47 @@ test('search area is centred where asked', () => {
   assert.equal((b[0].y + b[2].y) / 2, 7);
   assert.ok(feasibleRegion([], false).length === 4);
 });
+
+// Attached shadow at p whose lit side faces a given light (normal points
+// from p towards the light, turned by `turn` degrees).
+function attachedTowards(light, p, deg = 5, turn = 0) {
+  const a = Math.atan2(light.y - p.y, light.x - p.x) + (turn * Math.PI) / 180;
+  return { type: 'attached', p, n: { x: p.x + Math.cos(a) * 20, y: p.y + Math.sin(a) * 20 }, deg };
+}
+
+test('attached shadows agree with cast shadows from the same light', () => {
+  const L = { x: 900, y: -400 };
+  const cs = [
+    towards(L, { x: 100, y: 600 }),
+    towards(L, { x: 700, y: 650 }),
+    attachedTowards(L, { x: 400, y: 300 }, 5, 60), // terminator normals need not point straight at the light
+    attachedTowards(L, { x: 1200, y: 500 }, 5, -70),
+  ];
+  const r = analyzeShadows(cs);
+  assert.equal(r.consistent, true);
+});
+
+test('an attached shadow lit from the wrong side is caught', () => {
+  const L = { x: 900, y: -400 };
+  const cs = [
+    towards(L, { x: 100, y: 600 }),
+    towards(L, { x: 400, y: 700 }),
+    towards(L, { x: 700, y: 650 }),
+    // Lit side faces away from the light: impossible with this light.
+    attachedTowards(L, { x: 500, y: 300 }, 5, 180),
+  ];
+  const r = analyzeShadows(cs);
+  assert.equal(r.consistent, false);
+  assert.ok(r.conflict.includes(3));
+  assert.deepEqual(r.outliers, [3]);
+});
+
+test('attached tolerance widens the allowed side', () => {
+  const L = { x: 1000, y: 300 };
+  const p = { x: 0, y: 300 };
+  // Normal turned 95 degrees from the light: just outside the half-plane.
+  const tight = [attachedTowards(L, p, 2, 95), towards(L, { x: 500, y: 900 }), towards(L, { x: 600, y: -300 })];
+  assert.equal(analyzeShadows(tight).consistent, false);
+  const loose = [attachedTowards(L, p, 10, 95), towards(L, { x: 500, y: 900 }), towards(L, { x: 600, y: -300 })];
+  assert.equal(analyzeShadows(loose).consistent, true);
+});
