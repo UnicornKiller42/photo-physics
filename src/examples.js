@@ -1,5 +1,6 @@
 // Worked examples on public-domain images: real photographs, two generated
-// images (automatic checks only, no manual marks), and two cautionary cases.
+// images (automatic checks only, no manual marks), two doctored copies, and a
+// cautionary case.
 // Each case has an image and a saved analysis in examples/, in the normal
 // photo-physics/1 format.
 
@@ -85,6 +86,20 @@ export const EXAMPLES = [
       sel: { kind: 'shadow', i: 4 },
       title: 'A pasted bollard',
       text: 'This copy was edited on purpose: the middle bollard was copied, mirrored, shrunk and pasted onto the road at the top right. At a glance it fits. But its shadow, marked S5 and S6, falls the wrong way, and no single light can satisfy S5, S6 and S3 together.',
+    },
+  },
+  {
+    id: 'beaune-crate',
+    title: 'Rue Monge, with a crate',
+    meta: 'Lines · 13 marks',
+    verdict: 'bad',
+    credit: { text: 'Edited for this demo from a photo by Benoît Prieur, CC0', href: `${COMMONS}Rue_Monge_à_Beaune_(janvier_2021).jpg` },
+    note: {
+      mode: 'lines',
+      box: [600, 500, 1440, 1139],
+      sel: { kind: 'line', g: 2, i: 0 },
+      title: 'A crate drawn for another camera',
+      text: "This copy was edited on purpose: the wooden crate on the right was drawn by computer and pasted onto the paving. Groups A and B are the street's own lines, C and D the crate's edges. Each group is straight on its own, and the crate's edges across the street (D) meet on the street's horizon. But its edges along the street (C) meet far above it, so the four groups cannot all lie flat on one ground, and C is named as the odd one out. The automatic checks miss it: the local check needs two of an object's edge directions off the horizon, and here only one is.",
     },
   },
   {
