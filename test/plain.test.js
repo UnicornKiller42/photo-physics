@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overall, plainCard, splitName, groupName, autoGroupName, RESERVED_LETTERS, cleanText, clipText, isolate } from '../src/plain.js';
+import { overall, plainCard, splitName, groupName, autoGroupName, RESERVED_LETTERS, cleanText, clipText, isolate, AI_ERRORS, AI_NOTES } from '../src/plain.js';
 
 test('overall counts disagreeing checks, not findings', () => {
   const items = [
@@ -96,4 +96,16 @@ test('right-to-left file text is isolated when quoted, other text is not', () =>
   assert.equal(isolate('東京'), '東京');
   assert.equal(isolate('שלום Photoshop'), '\u2068שלום Photoshop\u2069');
   assert.equal(isolate('مرحبا'), '\u2068مرحبا\u2069');
+});
+
+test('the AI card names why the check stopped, and says when the model could not be kept', () => {
+  const err = plainCard('ai', [{ check: 'ai', key: 'error', status: 'info' }], { aiError: AI_ERRORS.network });
+  assert.deepEqual(err.body, [AI_ERRORS.network]);
+  assert.deepEqual(plainCard('ai', [{ check: 'ai', key: 'error', status: 'info' }]).body, ['The check could not run in this browser.']);
+  const done = plainCard('ai', [{ check: 'ai', key: 'clean', status: 'info' }], { aiNote: AI_NOTES.quota });
+  assert.equal(done.body.at(-1), AI_NOTES.quota);
+  // Short, plain sentences: no codes, no HTTP, no stack traces.
+  for (const m of [...Object.values(AI_ERRORS), ...Object.values(AI_NOTES)]) {
+    assert.ok(m.length < 130 && /[.]$/.test(m) && !/HTTP|wasm|undefined|Error/.test(m), m);
+  }
 });

@@ -49,6 +49,24 @@ export const AI_UNSUPPORTED = {
   short: "This browser can't run the AI check. It needs iOS 16.4 or newer, or a current Chrome, Edge, Firefox or Safari. Nothing was downloaded.",
 };
 
+// Why the AI check stopped, by the code src/detector.js reports. Shown after
+// "The check could not run." Each says what happened and what to do next.
+export const AI_ERRORS = {
+  network: 'The download stopped before it finished. Check the connection, then try again.',
+  http: "The model couldn't be downloaded just now. Try again in a while.",
+  incomplete: 'The download arrived incomplete and was thrown away. Try again.',
+  memory: 'This device ran out of memory for the model. Close other tabs or apps, then try again.',
+  runtime: "The model couldn't start in this browser. Try again, or reload the page.",
+  image: "This photo couldn't be prepared for the model.",
+  failed: 'Something went wrong. Try again.',
+};
+
+// Shown with a result when the model ran but could not be kept on this device.
+export const AI_NOTES = {
+  quota: "There wasn't room to keep the model on this device, so it downloads again on your next visit.",
+  nocache: "This browser doesn't let the page keep the model (private browsing often does this), so it downloads again on your next visit.",
+};
+
 export const ORDER = ['perspective', 'shadows', 'lines', 'reflections', 'grain', 'file', 'ai'];
 export const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 
@@ -223,13 +241,14 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('The model scored this image below its threshold. It misses many generated images, so this does not mean the photo is genuine.');
     } else if (f('error')) {
       p.summary = "Couldn't run. Try again.";
-      p.body.push('The check could not run in this browser.');
+      p.body.push(ctx.aiError || 'The check could not run in this browser.');
     } else if (f('wait')) {
       p.summary = 'Waiting for the other checks…';
     } else {
       p.summary = 'Not checked. Needs a one-time 100 MB download.';
       p.body.push('The model is downloaded once and then runs on this device for every photo. Nothing is uploaded.');
     }
+    if (ctx.aiNote && (f('hit') || f('clean'))) p.body.push(ctx.aiNote);
     return p;
   }
   return p;

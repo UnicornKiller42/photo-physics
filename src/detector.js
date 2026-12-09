@@ -13,8 +13,12 @@
 //
 // The runtime (onnxruntime-web, wasm only) and the model are served from this site.
 // Both are kept in the Cache API, so later runs do not download them again.
+// Every file is checked against its known size, and the model against its
+// SHA-256, before it is used or stored; failures reach the page as a code
+// whose plain wording lives in plain.js (AI_ERRORS, AI_NOTES).
 
 import { fitCanvas } from './canvas.js';
+import { AI_ERRORS, AI_NOTES } from './plain.js';
 
 export const CROP = 384;
 export const RESIZE = 440;
@@ -25,12 +29,14 @@ export const THRESHOLD = 0.5;
 export const MODEL = {
   name: 'Community Forensics ViT-S/384',
   parts: ['models/commfor-384/model.onnx.part-a', 'models/commfor-384/model.onnx.part-b'],
+  sizes: [44000000, 43346817],
   bytes: 87346817,
   sha256: 'e48ef09c7c752efec8602aca2bcdb6a32d6fa540b070c6db3ec43e5c7e55aa08',
 };
 export const RUNTIME = {
   module: 'vendor/onnxruntime-web/ort.wasm.bundle.min.mjs',
   wasm: 'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm',
+  bytes: 14848852, // of the wasm file
 };
 const CACHE_NAME = 'photo-physics-ai-v1';
 
@@ -69,14 +75,16 @@ export const ACCURACY = {
 };
 
 /**
- * True when the runtime and both model parts are already in the Cache API, so
- * running the model costs no download. Never throws.
+ * True when running the model costs no download: the worker already holds it,
+ * or the runtime and both model parts are in the Cache API. Never throws.
+ * `env` defaults to the global scope and can be swapped for a stub in tests.
  */
-export async function modelCached(base = new URL('../', import.meta.url).href) {
+export async function modelCached(base = new URL('../', import.meta.url).href, env = globalThis) {
+  if (ready) return true;
   try {
-    if (typeof caches === 'undefined') return false;
-    if (!(await caches.has(CACHE_NAME))) return false;
-    const cache = await caches.open(CACHE_NAME);
+    if (!env.caches) return false;
+    if (!(await env.caches.has(CACHE_NAME))) return false;
+    const cache = await env.caches.open(CACHE_NAME);
     for (const p of [RUNTIME.wasm, ...MODEL.parts]) {
       if (!(await cache.match(new URL(p, base).href))) return false;
     }
@@ -250,32 +258,57 @@ export const sigmoid = (z) => 1 / (1 + Math.exp(-z));
 let worker = null;
 let nextId = 1;
 const pending = new Map();
+// True while the worker holds a loaded model, so the next check costs no
+// download even when the model could not be stored on this device.
+let ready = false;
+
+/** An Error with the plain wording for `code` (see AI_ERRORS in plain.js). */
+export function aiError(code) {
+  const known = Object.prototype.hasOwnProperty.call(AI_ERRORS, code);
+  const err = new Error(known ? AI_ERRORS[code] : AI_ERRORS.failed);
+  err.code = known ? code : 'failed';
+  return err;
+}
+
+/** Ends the worker, which frees the runtime and the model with it. */
+function dropWorker(err) {
+  if (worker) worker.terminate();
+  worker = null;
+  ready = false;
+  for (const p of pending.values()) p.reject(err);
+  pending.clear();
+}
 
 function getWorker() {
   if (worker) return worker;
-  worker = new Worker(new URL('./detector.js', import.meta.url), { type: 'module', name: 'ai-signal' });
-  worker.onmessage = (e) => {
-    const p = pending.get(e.data.id);
+  const w = new Worker(new URL('./detector.js', import.meta.url), { type: 'module', name: 'ai-signal' });
+  worker = w;
+  w.onmessage = (e) => {
+    if (worker !== w) return;
+    const d = e.data;
+    // A failed load can leave the runtime half set up: start over next time.
+    if (d.type === 'error' && d.fatal) { dropWorker(aiError(d.code)); return; }
+    const p = pending.get(d.id);
     if (!p) return;
-    if (e.data.type === 'progress') p.onProgress?.(e.data);
+    if (d.type === 'progress') p.onProgress?.(d);
     else {
-      pending.delete(e.data.id);
-      if (e.data.type === 'result') p.resolve(e.data);
-      else p.reject(new Error(e.data.message));
+      pending.delete(d.id);
+      if (d.type === 'result') { ready = true; p.resolve(d); }
+      else p.reject(aiError(d.code));
     }
   };
-  worker.onerror = (e) => {
-    for (const p of pending.values()) p.reject(new Error(e.message || 'The worker failed.'));
-    pending.clear();
-    worker = null;
-  };
-  return worker;
+  // The worker itself crashed (on iPhone often for lack of memory).
+  w.onerror = (e) => { if (worker === w) dropWorker(aiError(isOutOfMemory(e) ? 'memory' : 'failed')); };
+  return w;
 }
 
 /**
  * Score one image. `blob` is the image file; `onProgress` receives
  * {stage: 'runtime'|'model'|'prepare'|'infer', loaded, total, cached}.
- * Resolves to {score, timings: {load, infer}, cached}.
+ * Resolves to {score, timings: {load, infer}, cached, saved, note}; `note` is
+ * plain text for the person when the model could not be kept on this device.
+ * Rejects with an Error whose message is plain text and whose `code` is a key
+ * of AI_ERRORS.
  */
 export function runAiSignal(blob, onProgress) {
   const id = nextId++;
@@ -287,130 +320,208 @@ export function runAiSignal(blob, onProgress) {
 
 // ---------- worker side ----------
 
+/** True when an error reads like the device ran out of memory. */
+export function isOutOfMemory(err) {
+  const m = `${err?.name || ''} ${err?.message ?? err ?? ''}`;
+  return /out of memory|allocat|enlarge memory|\boom\b/i.test(m);
+}
+
+class AiError extends Error {
+  constructor(code) {
+    super(AI_ERRORS[code]);
+    this.code = code;
+  }
+}
+
 /**
- * Streams a response body straight into `dest` from `offset`, so a model part
- * is never held twice. Returns the number of bytes written; throws when the
- * body is larger than the space left.
+ * Streams a response body straight into `dest` from `offset`, so a file is
+ * never held twice. Returns the number of bytes written; throws 'incomplete'
+ * when the body runs past `end`.
  */
-async function readInto(res, dest, offset, onChunk) {
+async function readInto(res, dest, offset, end, onBytes) {
   let o = offset;
   const put = (c) => {
-    if (o + c.length > dest.length) throw new RangeError('more bytes than expected');
+    if (o + c.length > end) throw new AiError('incomplete');
     dest.set(c, o);
     o += c.length;
-    onChunk(c.length);
+    onBytes(o - offset);
   };
-  if (!res.body) put(new Uint8Array(await res.arrayBuffer()));
-  else {
-    const reader = res.body.getReader();
+  if (!res.body) {
+    put(new Uint8Array(await res.arrayBuffer()));
+    return o - offset;
+  }
+  const reader = res.body.getReader();
+  try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
       put(value);
     }
+  } catch (err) {
+    reader.cancel().catch(() => {});
+    throw err;
   }
   return o - offset;
 }
 
-async function readBody(res, onChunk) {
-  if (!res.body) {
-    const buf = new Uint8Array(await res.arrayBuffer());
-    onChunk(buf.length);
-    return buf;
+/**
+ * Where the files are kept between visits. `cache` is null when the browser
+ * has no Cache API (some private modes, plain http); `why` then says
+ * 'nocache'. It turns to 'quota' when the cache refuses a file (storage full,
+ * common on iPhone); nothing more is stored after that.
+ */
+async function openStore(env) {
+  try {
+    if (!env.caches) return { cache: null, why: 'nocache' };
+    return { cache: await env.caches.open(CACHE_NAME), why: '' };
+  } catch {
+    return { cache: null, why: 'nocache' };
   }
-  const len = Number(res.headers.get('content-length')) || 0;
-  const reader = res.body.getReader();
-  const chunks = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    n += value.length;
-    onChunk(value.length);
+}
+
+async function forget(store, url) {
+  try { if (store.cache) await store.cache.delete(url); } catch { /* nothing to free */ }
+}
+
+async function keep(store, url, bytes) {
+  if (!store.cache || store.why) return;
+  try {
+    await store.cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
+  } catch {
+    store.why = 'quota';
   }
-  if (len && chunks.length === 1 && chunks[0].length === len) return chunks[0];
-  const out = new Uint8Array(n);
-  let o = 0;
-  for (const c of chunks) { out.set(c, o); o += c.length; }
-  return out;
 }
 
-async function openCache() {
-  try { return await caches.open(CACHE_NAME); } catch { return null; }
-}
-
-/** A response from the Cache API, else from the network. Returns {res, cached}. */
-async function openCached(cache, url) {
-  let res = cache ? await cache.match(url) : null;
-  const cached = !!res;
-  if (!res) {
-    res = await fetch(url);
-    if (!res.ok) throw new Error(`Could not download ${url.split('/').pop()} (HTTP ${res.status}).`);
+/**
+ * Reads one file of `size` bytes into `dest` at `offset`: from the cache when
+ * it holds a copy of exactly that size, else from the network. A cached copy
+ * of the wrong size is deleted and the file downloaded again. A download of
+ * the wrong size throws 'incomplete' and stores nothing. Returns whether the
+ * bytes came from the cache.
+ */
+async function loadFile(env, store, url, dest, offset, size, useCache, onBytes) {
+  if (store.cache && useCache) {
+    let res = null;
+    try { res = await store.cache.match(url); } catch { res = null; }
+    if (res) {
+      let n = -1;
+      try {
+        n = await readInto(res, dest, offset, offset + size, (k) => onBytes(k, true));
+      } catch (err) {
+        if (isOutOfMemory(err)) throw err;
+      }
+      if (n === size) return true;
+      await forget(store, url);
+    }
   }
-  return { res, cached };
-}
-
-async function putCache(cache, url, bytes) {
-  try { await cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } })); } catch { /* quota: just do not cache */ }
-}
-
-/** Fetch through the Cache API. Returns {bytes, cached}. */
-async function fetchCached(cache, url, onChunk) {
-  const { res, cached } = await openCached(cache, url);
-  const bytes = await readBody(res, (n) => onChunk(n, cached));
-  if (!cached && cache) await putCache(cache, url, bytes);
-  return { bytes, cached };
+  const res = await env.fetch(url);
+  if (!res.ok) throw new AiError('http');
+  const n = await readInto(res, dest, offset, offset + size, (k) => onBytes(k, false));
+  if (n !== size) throw new AiError('incomplete');
+  await keep(store, url, dest.subarray(offset, offset + size));
+  return false;
 }
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
+async function sha256Hex(bytes) {
+  const subtle = globalThis.crypto?.subtle;
+  // Missing outside secure contexts (plain http); the sizes are still checked.
+  if (!subtle) return null;
+  return hex(await subtle.digest('SHA-256', bytes));
+}
+
+/**
+ * Loads the runtime and the model and starts a session. `deps` swaps the
+ * browser pieces (fetch, caches, importRuntime, digest, model, runtime,
+ * threads) for stubs in tests. Resolves to {ort, session, cached, saved, note};
+ * rejects with an error whose `code` is a key of AI_ERRORS.
+ */
+export async function loadSession(base, progress, deps = {}) {
+  const env = {
+    fetch: (u) => fetch(u),
+    caches: globalThis.caches,
+    importRuntime: (u) => import(u),
+    digest: sha256Hex,
+    model: MODEL,
+    runtime: RUNTIME,
+    threads: globalThis.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1,
+    ...deps,
+  };
+  const M = env.model;
+  const R = env.runtime;
+  const url = (p) => new URL(p, base).href;
+  const store = await openStore(env);
+  let stage = 'download';
+  let ort = null;
+  let wasm = null;
+  let model = null;
+  try {
+    progress({ stage: 'runtime', loaded: 0, total: 0 });
+    ort = await env.importRuntime(url(R.module));
+    wasm = new Uint8Array(R.bytes);
+    const wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, true, () => {});
+    // The parts stream straight into one buffer of the model's size: no part
+    // is kept separately, so the model is held once (iOS closes tabs that use
+    // too much memory). The cache keeps the parts under their old names.
+    model = new Uint8Array(M.bytes);
+    let cached = false;
+    for (let attempt = 0; ; attempt++) {
+      let o = 0;
+      let some = false;
+      cached = wasmCached;
+      for (let i = 0; i < M.parts.length; i++) {
+        const start = o;
+        const c = await loadFile(env, store, url(M.parts[i]), model, start, M.sizes[i], attempt === 0,
+          (k, fromCache) => progress({ stage: 'model', loaded: start + k, total: M.bytes, cached: fromCache }));
+        some ||= c;
+        cached &&= c;
+        o += M.sizes[i];
+      }
+      const sum = await env.digest(model);
+      if (sum === null || sum === M.sha256) break;
+      // Right sizes, wrong bytes: none of these copies can be trusted.
+      for (const p of M.parts) await forget(store, url(p));
+      // A damaged copy on this device is fetched again once; a damaged download is not.
+      if (!some || attempt > 0) throw new AiError('incomplete');
+    }
+    stage = 'start';
+    progress({ stage: 'prepare', loaded: M.bytes, total: M.bytes });
+    ort.env.wasm.wasmBinary = wasm;
+    ort.env.wasm.numThreads = env.threads;
+    ort.env.wasm.proxy = false;
+    const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+    return { ort, session, cached, saved: !store.why, note: store.why ? AI_NOTES[store.why] : '' };
+  } catch (err) {
+    if (err instanceof AiError) throw err;
+    if (isOutOfMemory(err)) throw new AiError('memory');
+    throw new AiError(stage === 'download' ? 'network' : 'runtime');
+  } finally {
+    // The runtime has copied the model and its binary into its own memory, or
+    // failed: either way drop ours.
+    model = null;
+    wasm = null;
+    if (ort?.env?.wasm) ort.env.wasm.wasmBinary = undefined;
+    // Storage refused part of it: free what did fit rather than keep half a model.
+    if (store.why === 'quota') {
+      try { await env.caches.delete(CACHE_NAME); } catch { /* nothing to free */ }
+    }
+  }
+}
+
 let sessionPromise = null;
 
-async function loadSession(base, progress) {
-  const cache = await openCache();
-  const url = (p) => new URL(p, base).href;
-  progress({ stage: 'runtime', loaded: 0, total: 0 });
-  const ort = await import(url(RUNTIME.module));
-  const wasm = await fetchCached(cache, url(RUNTIME.wasm), () => {});
-  ort.env.wasm.wasmBinary = wasm.bytes;
-  ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
-  ort.env.wasm.proxy = false;
-  // The parts stream straight into one buffer of the model's size: no part
-  // is kept separately, so the model is held once (iOS closes tabs that use
-  // too much memory). The cache keeps the parts under their old names.
-  let model = new Uint8Array(MODEL.bytes);
-  let o = 0;
-  let allCached = true;
-  const incomplete = async () => {
-    if (cache) for (const p of MODEL.parts) await cache.delete(url(p));
-    return new Error('The model download was incomplete. Please try again.');
-  };
-  for (const p of MODEL.parts) {
-    const { res, cached } = await openCached(cache, url(p));
-    let n, got = 0;
-    try {
-      n = await readInto(res, model, o, (k) => { got += k; progress({ stage: 'model', loaded: o + got, total: MODEL.bytes, cached }); });
-    } catch (err) {
-      if (err instanceof RangeError) throw await incomplete();
-      throw err;
-    }
-    if (!cached && cache) await putCache(cache, url(p), model.subarray(o, o + n));
-    o += n;
-    allCached &&= cached;
-  }
-  if (o !== MODEL.bytes || hex(await crypto.subtle.digest('SHA-256', model)) !== MODEL.sha256) throw await incomplete();
-  progress({ stage: 'prepare', loaded: MODEL.bytes, total: MODEL.bytes });
-  let session;
-  try {
-    session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-  } finally {
-    // The runtime has copied the model into its own memory; drop ours, and
-    // the runtime binary, which is only read when the runtime starts.
-    model = null;
-    ort.env.wasm.wasmBinary = undefined;
-  }
-  return { ort, session, cached: allCached && wasm.cached };
+/**
+ * The one session of this worker. A request that comes while a load runs
+ * waits for that load instead of starting a second download; a failed load
+ * is forgotten so the next request tries again.
+ */
+export function sharedSession(base, progress, deps) {
+  if (sessionPromise) return { fresh: false, ready: sessionPromise };
+  const p = loadSession(base, progress, deps);
+  sessionPromise = p;
+  p.catch(() => { if (sessionPromise === p) sessionPromise = null; });
+  return { fresh: true, ready: p };
 }
 
 async function pixels(blob) {
@@ -429,21 +540,27 @@ async function pixels(blob) {
 
 async function handle({ id, blob, base }) {
   const progress = (p) => self.postMessage({ id, type: 'progress', ...p });
+  let stage = 'load';
   try {
     const t0 = performance.now();
-    const fresh = !sessionPromise;
-    if (fresh) sessionPromise = loadSession(base, progress).catch((err) => { sessionPromise = null; throw err; });
-    const { ort, session, cached } = await sessionPromise;
+    const { fresh, ready: loading } = sharedSession(base, progress);
+    const { ort, session, cached, saved, note } = await loading;
     const t1 = performance.now();
     progress({ stage: 'infer', loaded: 0, total: 0 });
+    stage = 'image';
     const px = await pixels(blob);
     const input = new ort.Tensor('float32', preprocess(px.data, px.w, px.h), [1, 3, CROP, CROP]);
+    stage = 'run';
     const out = await session.run({ [session.inputNames[0]]: input });
     const logit = out[session.outputNames[0]].data[0];
     const t2 = performance.now();
-    self.postMessage({ id, type: 'result', score: sigmoid(logit), logit, cached: !fresh || cached, timings: { load: t1 - t0, infer: t2 - t1 } });
+    self.postMessage({ id, type: 'result', score: sigmoid(logit), logit, cached: !fresh || cached, saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
   } catch (err) {
-    self.postMessage({ id, type: 'error', message: err?.message || String(err) });
+    const code = err instanceof AiError ? err.code : isOutOfMemory(err) ? 'memory' : stage === 'image' ? 'image' : 'runtime';
+    // Anything but an unreadable photo may leave the runtime unusable: the
+    // page then ends this worker, which frees its memory, and the next try
+    // starts clean.
+    self.postMessage({ id, type: 'error', code, fatal: stage !== 'image' || code === 'memory' });
   }
 }
 
