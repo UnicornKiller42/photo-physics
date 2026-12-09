@@ -314,11 +314,13 @@ export function createSheet(el, o) {
     visibleOf,
     /** Re-apply what is reachable at this detent, e.g. after the page changed. */
     sync,
-    enable(on) {
+    /** Turn the sheet on or off; `animate` raises it from below the screen. */
+    enable(on, { animate = false } = {}) {
       enabled = on;
       stopAnim();
       if (on) {
-        settle(detent, { animate: false });
+        if (animate && !reducedMotion.matches) write(full());
+        settle(detent, { animate });
       } else {
         el.style.transform = '';
         o.scroller.style.overflowY = '';

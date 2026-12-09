@@ -158,11 +158,16 @@ function fit() {
 
 // Zoom to a finding with a spring, from wherever the view is now.
 let viewAnim = null;
+// Where the + and − buttons are heading, so quick taps add up.
+let zoomGoal = null;
 function stopViewAnim() {
+  zoomGoal = null;
   if (viewAnim) { viewAnim.stop(); viewAnim = null; }
 }
 
-function animateViewTo(t, animate = true) {
+function animateViewTo(t, animate = true, { response = 0.55 } = {}) {
+  // A new target keeps the speed the view already has.
+  const vel = viewAnim ? viewAnim.velocity() : null;
   stopViewAnim();
   if (!animate || reducedMotion.matches) {
     Object.assign(state.view, t);
@@ -189,7 +194,7 @@ function animateViewTo(t, animate = true) {
     v.tx = cx - x * s;
     v.ty = cy - y * s;
     draw();
-  }, { response: 0.55, damping: 1, precision: [px, px, 0.0005], onDone: () => { viewAnim = null; } });
+  }, { response, damping: 1, velocity: vel || undefined, precision: [px, px, 0.0005], onDone: () => { viewAnim = null; zoomGoal = null; } });
 }
 
 function fitView(animate = true) {
@@ -208,6 +213,22 @@ function zoomAt(sx, sy, f) {
   v.scale = ns;
   autoFit = false;
   draw();
+}
+
+// The + and − buttons: the same zoom as zoomAt around the middle of the
+// visible part of the photo, sprung, and based on where a running zoom is
+// heading so rapid taps compound.
+function zoomStep(f) {
+  const vr = visibleRect();
+  const cx = vr.x + vr.w / 2;
+  const cy = vr.y + vr.h / 2;
+  const v = zoomGoal || state.view;
+  const ns = Math.min(40, Math.max(0.02, v.scale * f));
+  const k = ns / v.scale;
+  const goal = { scale: ns, tx: cx - (cx - v.tx) * k, ty: cy - (cy - v.ty) * k };
+  autoFit = false;
+  animateViewTo(goal, true, { response: 0.3 });
+  if (viewAnim) zoomGoal = goal;
 }
 
 // ---------- analysis ----------
@@ -2750,8 +2771,13 @@ function aiProgress(p) {
   const bar = $('aiBar');
   const track = $('aiBarTrack');
   const determinate = p.stage === 'model' && p.total;
+  // Leaving the sweep for a value jumps there: easing from the sweep's 30%
+  // would slide backwards (CSS covers the other direction).
+  const jump = determinate && track.classList.contains('indet');
+  if (jump) bar.style.transition = 'none';
   track.classList.toggle('indet', !determinate);
   bar.style.width = determinate ? `${(100 * p.loaded) / p.total}%` : '';
+  if (jump) { void bar.offsetWidth; bar.style.transition = ''; }
   ai.stage = STAGE_TEXT(p) || '';
   const t = ai.stage.charAt(0).toUpperCase() + ai.stage.slice(1);
   $('aiProgText').textContent = t;
@@ -3001,8 +3027,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     ui.check = null;
     setMarking(false);
     if (ui.view !== 'home') showView('home', { animate: false });
-    layout();
-    sheet?.to('peek', { animate: false });
+    const rose = layout(true);
+    sheet?.to('peek', { animate: rose });
     // The name comes from the file: no control or bidi characters on screen.
     state.name = cleanText(name);
     document.title = `${state.name} – Photo Physics`;
@@ -3308,9 +3334,16 @@ function setShadowKind(kind) {
 }
 for (const b of document.querySelectorAll('[data-kind]')) b.addEventListener('click', () => setShadowKind(b.dataset.kind));
 
-$('zin').addEventListener('click', () => { const r = stageRect(); zoomAt(r.width / 2, r.height / 2, 1.25); });
-$('zout').addEventListener('click', () => { const r = stageRect(); zoomAt(r.width / 2, r.height / 2, 0.8); });
-$('zfit').addEventListener('click', fit);
+// A pointer press springs; keyboard activation (detail 0) stays instant.
+$('zin').addEventListener('click', (e) => {
+  if (e.detail !== 0) { zoomStep(1.25); return; }
+  const r = stageRect(); zoomAt(r.width / 2, r.height / 2, 1.25);
+});
+$('zout').addEventListener('click', (e) => {
+  if (e.detail !== 0) { zoomStep(0.8); return; }
+  const r = stageRect(); zoomAt(r.width / 2, r.height / 2, 0.8);
+});
+$('zfit').addEventListener('click', (e) => fitView(e.detail !== 0));
 
 stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });
 stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
@@ -3353,10 +3386,13 @@ sheet = createSheet($('panel'), {
   },
 });
 
-function layout() {
+// `rise`: the first photo just opened, so the sheet springs up from below.
+function layout(rise = false) {
   const on = phone.matches && !!state.img;
-  if (on !== sheet.enabled) sheet.enable(on);
+  const changed = on !== sheet.enabled;
+  if (changed) sheet.enable(on, { animate: rise && on });
   document.body.classList.toggle('sheet-on', on);
+  return changed && on;
 }
 phone.addEventListener('change', () => { layout(); if (state.img) fit(); });
 
