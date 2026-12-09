@@ -3320,9 +3320,18 @@ async function openCase(c) {
   hideGallery();
   closeTour();
   setHint(`Loading ${c.title}…`);
-  let preset;
+  // A newer request (another example, a file) wins over this one.
+  const seq = ++loadSeq;
+  let preset, blob;
   const reportP = loadReport();
   reportP.catch(() => {});
+  // The photo is fetched once, alongside its analysis: the same bytes give
+  // the hash and the metadata and, through an object URL, the image itself.
+  const photoP = fetch(imageUrl(c)).then((r) => {
+    if (!r.ok) throw new Error(r.statusText);
+    return r.blob();
+  });
+  photoP.catch(() => {});
   try {
     const res = await fetch(analysisUrl(c));
     if (!res.ok) throw new Error(res.statusText);
@@ -3330,15 +3339,17 @@ async function openCase(c) {
     let report;
     try { report = await reportP; } catch { setHint(MODULE_ERROR); return; }
     preset = report.parseAnalysis(data);
+    blob = await photoP;
   } catch {
-    setHint('This example could not be loaded. Check your connection and try again.');
+    if (seq === loadSeq) setHint('This example could not be loaded. Check your connection and try again.');
     return;
   }
-  const url = imageUrl(c);
+  // Another photo was opened while this one loaded.
+  if (seq !== loadSeq) return;
   steps = [{ mode: c.note.mode, box: c.note.box || null, sel: c.note.sel || null, title: c.note.title, text: c.note.text }];
   stepsMeta = { label: 'Case notes', credit: c.credit };
   pendingTour = true;
-  loadImage(url, c.title, preset, fetch(url).then((r) => r.arrayBuffer()));
+  loadImage(URL.createObjectURL(blob), c.title, preset, blob.arrayBuffer(), null, { owned: true });
 }
 
 $('demo').addEventListener('click', (e) => ($('gallery').hidden ? showGallery(e) : hideGallery(e)));
@@ -3518,6 +3529,12 @@ sheet = createSheet($('panel'), {
     // Both rectangles move with the sheet, so their difference is the layout offset.
     const bottom = anchor.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top;
     return Math.max(112, Math.min(window.innerHeight * 0.46, (view.hidden ? 160 : bottom) + 14 + safeBottom()));
+  },
+  // The update pill (src/pwa.js) steps aside while the sheet's top is up
+  // where the pill sits, so a tap meant for the grip never reloads the page.
+  onMove: (visible) => {
+    const pill = document.querySelector('.pwa-pill');
+    if (pill) document.body.classList.toggle('sheet-over-pill', window.innerHeight - visible < pill.getBoundingClientRect().bottom + 8);
   },
   // As the sheet heads for a detent, the photo moves into the space it leaves.
   onTarget: (d) => {

@@ -1309,3 +1309,12 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 
 /* Sit below the app's own hint when both are showing. */
 body:has(#hint:not([hidden])) .pwa-pill { top: calc(var(--bar-h) + 60px); }
+
+/* On a phone the sheet rises into the pill's place (at full height its grip
+   sits there), so the pill fades out while the sheet is that high and comes
+   back when it goes down. src/app.js sets .sheet-over-pill as the sheet moves. */
+body.sheet-on .pwa-pill {
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), visibility 200ms;
+}
+body.sheet-on.sheet-over-pill .pwa-pill,
+body.sheet-on:has(#panel[data-detent="full"]) .pwa-pill { opacity: 0; visibility: hidden; pointer-events: none; }
