@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { serialize, parseAnalysis, baseName, sha256, FORMAT, idRuns, wrapRich } from '../src/report.js';
+import { serialize, parseAnalysis, baseName, sha256, FORMAT, idRuns, wrapRich, figureChecks, reportFindings, SITE } from '../src/report.js';
+import { plainCard, CHECKS, STATUS_WORD } from '../src/plain.js';
 
 const sample = {
   name: 'street.jpg',
@@ -89,4 +90,50 @@ test('wrapped report lines keep chips whole and draw metadata as plain words', (
     const w = words.reduce((s, t) => s + (t.id ? t.text.length * 8 + 10 : t.text.length * 8), 0);
     assert.ok(w <= 200 || line.length === 1);
   }
+});
+
+// ---------- the PNG report ----------
+
+const cardOf = (id, items, ctx) => ({ id, ...CHECKS[id], ...plainCard(id, items, ctx), items });
+
+test('the report photo shows your marks, and automatic checks only when they found something', () => {
+  const cards = [
+    cardOf('shadows', [{ check: 'shadows', key: 'ok', status: 'ok', text: 'Shadows: all 4 agree.' }], { count: 4 }),
+    cardOf('perspective', [{ check: 'perspective', key: 'ok', status: 'ok', text: 'Perspective: fine.' }]),
+    cardOf('grain', [{ check: 'grain', key: 'patch', status: 'lead', box: [1, 2, 3, 4], text: 'Lead: one smooth area.' }]),
+    cardOf('file', [{ check: 'file', status: 'lead', text: 'Lead: the embedded EXIF thumbnail differs.' }]),
+  ];
+  assert.deepEqual([...figureChecks(cards)].sort(), ['grain', 'shadows']);
+  assert.deepEqual([...figureChecks([])], []);
+});
+
+test('an area lead outlines the area without drawing every detected line', () => {
+  const region = cardOf('perspective', [
+    { check: 'perspective', key: 'ok', status: 'ok', text: 'ok' },
+    { check: 'perspective', key: 'region', status: 'lead', box: [0, 0, 1, 1], text: 'Lead: in area P1.' },
+  ]);
+  assert.deepEqual([...figureChecks([region])], ['regions']);
+  const flag = cardOf('perspective', [{ check: 'perspective', key: 'flag', status: 'lead', data: { err: 9 }, text: 'Lead: lines in D2.' }]);
+  assert.deepEqual([...figureChecks([flag])], ['perspective']);
+});
+
+test('report findings use the plain copy, worst first, with the technical wording beneath', () => {
+  const cards = [
+    cardOf('grain', [{ check: 'grain', key: 'level-grainy', status: 'info', text: 'Grain: ordinary.' }]),
+    cardOf('lines', [
+      { check: 'lines', key: 'ok', status: 'ok', text: 'Lines A: all 3 meet.' },
+      { check: 'lines', key: 'hz-bad', status: 'bad', text: 'Horizon: groups A and B cannot both lie flat.' },
+    ]),
+  ];
+  const f = reportFindings(cards);
+  assert.deepEqual(f.map((x) => x.id), ['lines', 'grain']);
+  assert.equal(f[0].title, CHECKS.lines.title);
+  assert.equal(f[0].word, STATUS_WORD.bad);
+  assert.equal(f[0].summary, plainCard('lines', cards[1].items).summary);
+  assert.deepEqual(f[0].detail, ['Horizon: groups A and B cannot both lie flat.', 'Lines A: all 3 meet.']);
+  assert.equal(f[1].glyph, 'grain');
+});
+
+test('the report footer links the published site', () => {
+  assert.equal(SITE, 'https://unicornkiller42.github.io/photo-physics/');
 });

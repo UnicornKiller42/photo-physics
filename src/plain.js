@@ -164,7 +164,10 @@ export function plainCard(check, items, ctx = {}) {
 
   if (check === 'reflections') {
     if (f('bad')) {
-      p.summary = "One reflection doesn't match the others.";
+      // Only name a single odd one out when the analysis found exactly one.
+      p.summary = f('bad').data?.outliers === 1
+        ? "One reflection doesn't match the others."
+        : "The reflections don't meet at one point.";
       p.body.push('In a flat mirror or still water, every line from an object to its reflection meets at one point. These don’t. A reflection may have been moved, or the surface is curved or rippled.');
     } else if (f('ok')) {
       p.summary = 'Reflections fit one flat mirror.';
@@ -225,8 +228,11 @@ export function plainCard(check, items, ctx = {}) {
 
 /** The one answer at the top. */
 export function overall(items, { manual = false } = {}) {
-  const nBad = items.filter((x) => x.status === 'bad').length;
-  const nLead = items.filter((x) => x.status === 'lead').length;
+  // Count findings the way the cards show them: one per check, so thirty
+  // marked line groups that disagree are one thing, not thirty.
+  const count = (status) => new Set(items.filter((x) => x.status === status).map((x, i) => x.check ?? `#${i}`)).size;
+  const nBad = count('bad');
+  const nLead = count('lead');
   const things = (n) => `${n === 1 ? 'One thing' : `${n} things`}`;
   if (nBad) {
     return {
@@ -246,6 +252,38 @@ export function overall(items, { manual = false } = {}) {
     return { status: 'info', title: 'Not enough marks yet', sub: 'Each check needs at least three marks to mean anything.' };
   }
   return { status: 'ok', title: 'Nothing stood out', sub: "That doesn't prove the photo is genuine." };
+}
+
+/**
+ * Split a file name for middle truncation: the head may be cut, the tail
+ * (the last few characters and the extension) always shows. Never splits
+ * an emoji or other multi-code-point character.
+ * @returns {[string, string]}
+ */
+export function splitName(name, keep = 10) {
+  const seg = typeof Intl !== 'undefined' && Intl.Segmenter
+    ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(String(name))].map((x) => x.segment)
+    : Array.from(String(name));
+  const dot = seg.lastIndexOf('.');
+  const ext = dot > 0 && seg.length - dot <= 6 ? seg.length - dot : 0;
+  const cut = Math.max(0, seg.length - ext - keep);
+  // Short names are not split at all.
+  if (cut < 4) return [seg.join(''), ''];
+  return [seg.slice(0, cut).join(''), seg.slice(cut).join('')];
+}
+
+/** Name of the i-th marked line group: A to Z, then AA, AB, … like
+ * spreadsheet columns, so a name never ends in a digit and line IDs
+ * (A1, AA1) stay unambiguous. */
+export function groupName(i) {
+  let n = i + 1;
+  let s = '';
+  while (n > 0) {
+    const r = (n - 1) % 26;
+    s = String.fromCharCode(65 + r) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
 }
 
 export const STATUS_WORD = { bad: "Doesn't add up", lead: 'Worth a closer look', ok: 'Looks consistent', info: 'Note' };

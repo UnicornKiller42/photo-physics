@@ -170,13 +170,16 @@ kbd {
 .wordmark { font: 600 17px/1 var(--display); letter-spacing: -0.02em; white-space: nowrap; color: var(--text); }
 a.wordmark { color: var(--text); }
 .fname {
+  display: flex;
   font-size: 13px;
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   min-width: 0;
 }
+/* Cut long names in the middle: the start may shrink, the end always shows. */
+.fn-head { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.fn-tail { flex: none; }
 body.no-img .fname { display: none; }
 
 .actions { display: flex; gap: 6px; align-items: center; flex: none; }

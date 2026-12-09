@@ -1,7 +1,7 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { renderDemo } from './demo.js';
-import { serialize, parseAnalysis, renderReport, download, baseName, sha256, idRuns } from './report.js';
+import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns } from './report.js';
 import { toGray, snapToEdge } from './snap.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { runAuto } from './auto.js';
@@ -10,7 +10,7 @@ import { BLOCK } from './grain.js';
 import { runAiSignal, modelCached, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
 import { readFileInfo, fileFindings, fileRows, compareThumb } from './metadata.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD } from './plain.js';
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 
@@ -36,7 +36,6 @@ const COLORS = {
 };
 const GROUP_COLORS = ['#b48cff', '#4fd1c5', '#f0a35e', '#e57aa8', '#a3cf6a', '#7cb4ff'];
 const MONO = '500 11px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
-const GROUP_NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
 const state = {
   img: null,
@@ -451,7 +450,7 @@ function verdictItems() {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. A flat mirror or water surface cannot produce this.`;
       if (rr.outliers.length) t += ` The likeliest odd one out is R${rr.outliers[0] + 1}.`;
-      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])) });
+      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: rr.outliers.length } });
     }
   }
 
@@ -737,8 +736,34 @@ function renderDetail() {
 
 const VIEWS = { home: 'vHome', detail: 'vDetail', mark: 'vMark' };
 
+// The browser's Back (and Android's back gesture) leaves a finding page for
+// the findings, as the in-app Back does, instead of leaving the app. One
+// history entry covers the finding and mark pages together.
+let popSkip = 0; // our own history.back() calls still to arrive
+let pushed = false; // whether our entry is on top of the history
+function syncHistory(name) {
+  if (name !== 'home' && !pushed) {
+    history.pushState({ ppView: 'sub' }, '');
+    pushed = true;
+  } else if (name === 'home' && pushed) {
+    // Every back() pairs with one pushState, so this never leaves the app.
+    pushed = false;
+    popSkip++;
+    history.back();
+  }
+}
+window.addEventListener('popstate', () => {
+  if (popSkip) {
+    popSkip--;
+    return;
+  }
+  pushed = false;
+  if (ui.view !== 'home') goHome();
+});
+
 function showView(name, { animate = true, dir = 1 } = {}) {
   ui.view = name;
+  syncHistory(name);
   for (const [k, id] of Object.entries(VIEWS)) $(id).hidden = k !== name;
   $('panelNav').hidden = name === 'home';
   $('navTitle').textContent = name === 'mark' ? 'Mark it yourself' : '';
@@ -1228,7 +1253,7 @@ function removeSelected(sel = state.selected) {
 function addGroup() {
   const i = state.groups.length;
   state.groups.push({
-    name: GROUP_NAMES[i % 26] + (i >= 26 ? String(Math.floor(i / 26)) : ''),
+    name: groupName(i),
     color: GROUP_COLORS[i % GROUP_COLORS.length],
     flat: false,
     segments: [],
@@ -1310,6 +1335,20 @@ function wedgePolygon(k, flip, reach) {
   return [k.s, { x: k.s.x + a.x * reach, y: k.s.y + a.y * reach }, { x: k.s.x + b.x * reach, y: k.s.y + b.y * reach }];
 }
 
+let checker = null;
+function checkerTile() {
+  if (checker) return checker;
+  checker = document.createElement('canvas');
+  checker.width = checker.height = 16;
+  const g = checker.getContext('2d');
+  g.fillStyle = '#3a3a3c';
+  g.fillRect(0, 0, 16, 16);
+  g.fillStyle = '#48484a';
+  g.fillRect(0, 0, 8, 8);
+  g.fillRect(8, 8, 8, 8);
+  return checker;
+}
+
 function draw() {
   const r = stageRect();
   ctx.clearRect(0, 0, r.width, r.height);
@@ -1317,6 +1356,10 @@ function draw() {
   $('zoomPct').textContent = `${Math.round(state.view.scale * 100)}%`;
   const v = state.view;
   ctx.imageSmoothingQuality = 'high';
+  // A checkerboard under the photo, so transparent parts of a PNG don't
+  // vanish into the dark stage. Opaque photos cover it completely.
+  ctx.fillStyle = ctx.createPattern(checkerTile(), 'repeat');
+  ctx.fillRect(v.tx, v.ty, state.w * v.scale, state.h * v.scale);
   ctx.drawImage(state.img, v.tx, v.ty, state.w * v.scale, state.h * v.scale);
 
   if (ui.mark) {
@@ -2375,21 +2418,11 @@ function tourNext(animate) {
 // ---------- export ----------
 
 const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
-const sortedItems = () => [...verdictItems()].sort((a, b) => RANK[a.status] - RANK[b.status]);
 
-function summaryFor(items) {
-  const nBad = items.filter((x) => x.status === 'bad').length;
-  if (!items.length) return { cls: 'info', title: 'Nothing marked', sub: 'No checks were run on this image.' };
-  if (nBad) return { cls: 'bad', title: `${nBad} inconsistenc${nBad === 1 ? 'y' : 'ies'}`, sub: 'These marks cannot all belong to one physical scene.' };
-  const nLead = items.filter((x) => x.status === 'lead').length;
-  if (nLead) return { cls: 'lead', title: `${nLead} lead${nLead === 1 ? '' : 's'} to check`, sub: 'Worth a closer look. Leads are not proof.' };
-  if (items.some((x) => x.status === 'ok')) return { cls: 'ok', title: 'No inconsistency found', sub: 'Within the tolerances set by the analyst.' };
-  return { cls: 'info', title: 'Not enough marks', sub: 'Each check needs at least three marks to mean anything.' };
-}
-
-/** The image with every overlay at full strength, sized for the report. */
-function renderFigure() {
-  const k = Math.min(2, 1472 / state.w);
+/** The image with the given checks' overlays, sized for the report. Marks are
+ * drawn as on a phone-width photo (z), so they stay legible when shared. */
+function renderFigure(show) {
+  const k = Math.min(2, FIGURE_WIDTH / state.w);
   const fw = Math.round(state.w * k);
   const fh = Math.round(state.h * k);
   const cv = document.createElement('canvas');
@@ -2397,18 +2430,22 @@ function renderFigure() {
   cv.height = fh;
   const saved = { ctx, view: { ...state.view }, sel: state.selected, hover: state.hover, pending: state.pending };
   ctx = cv.getContext('2d');
-  state.view = { scale: k, tx: 0, ty: 0 };
-  rectOverride = { width: fw, height: fh, left: 0, top: 0 };
+  const z = Math.max(1, fw / 400);
+  ctx.scale(z, z);
+  state.view = { scale: k / z, tx: 0, ty: 0 };
+  rectOverride = { width: fw / z, height: fh / z, left: 0, top: 0 };
   state.selected = null;
   state.hover = null;
   state.pending = null;
   try {
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(state.img, 0, 0, fw, fh);
+    ctx.drawImage(state.img, 0, 0, fw / z, fh / z);
     ctx.globalAlpha = 1;
-    drawShadows();
-    drawLines();
-    drawReflections();
+    if (show.has('perspective')) drawAuto();
+    if (show.has('perspective') || show.has('regions')) drawRegions();
+    if (show.has('shadows')) drawShadows();
+    if (show.has('lines')) drawLines();
+    if (show.has('reflections')) drawReflections();
   } finally {
     ctx = saved.ctx;
     state.view = saved.view;
@@ -2423,15 +2460,16 @@ function renderFigure() {
 async function exportReport() {
   if (!state.img) return;
   const hash = await state.hashPromise;
-  const items = sortedItems();
-  const page = renderReport(renderFigure(), {
+  const { items, cards } = cardsModel();
+  const manual = state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length;
+  const page = renderReport(renderFigure(figureChecks(cards)), {
     name: state.name,
     w: state.w,
     h: state.h,
     hash,
-    items,
+    cards,
     ids: currentIds(),
-    summary: summaryFor(items),
+    summary: overall(items, { manual }),
     date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
   });
   page.toBlob((blob) => {
@@ -2667,24 +2705,45 @@ function applyMarks(preset) {
   state.reflections = (preset?.reflections || []).map((k) => ({ a: copy(k.a), b: copy(k.b), deg: k.deg ?? REFL_DEG }));
 }
 
-function loadImage(url, name, preset = null, bytes = null, hint = null) {
+// Each open request gets a number. Only the newest may take over the screen,
+// and only once it has decoded: a file that fails, or a slow one overtaken by
+// a newer pick, leaves the photo on screen and its findings untouched.
+let loadSeq = 0;
+
+// Long names are cut in the middle, so the end that tells files apart
+// (IMG_4021-final-v12.jpg) stays readable. The full name is in the tooltip.
+function setFileName(name) {
+  const el = $('fname');
+  const [head, tail] = splitName(name);
+  const h = Object.assign(document.createElement('span'), { className: 'fn-head', textContent: head });
+  const t = Object.assign(document.createElement('span'), { className: 'fn-tail', textContent: tail });
+  el.replaceChildren(h, t);
+  el.title = name;
+}
+let ownedUrl = null; // object URL of the opened file, revoked when replaced
+
+function loadImage(url, name, preset = null, bytes = null, hint = null, { mode = null, owned = false } = {}) {
   const img = new Image();
-  state.hash = null;
-  state.hashPromise = bytes
-    ? bytes.then(sha256).then((h) => { state.hash = h; return h; }).catch(() => null)
-    : Promise.resolve(null);
-  const fileRun = ++state.fileRun;
-  state.file = null;
-  state.fileThumb = null;
-  if (bytes) {
-    bytes.then(readFileInfo).then((info) => {
-      if (fileRun !== state.fileRun) return;
+  const seq = ++loadSeq;
+  // Start reading the bytes now; the results are only used if the image opens.
+  const hashP = bytes ? bytes.then(sha256).catch(() => null) : Promise.resolve(null);
+  const infoP = bytes ? bytes.then(readFileInfo).catch(() => null) : null;
+  img.onload = () => {
+    if (seq !== loadSeq) { if (owned) URL.revokeObjectURL(url); return; }
+    if (ownedUrl && ownedUrl !== url) URL.revokeObjectURL(ownedUrl);
+    ownedUrl = owned ? url : null;
+    const fileRun = ++state.fileRun;
+    state.hash = null;
+    state.hashPromise = hashP.then((h) => { if (fileRun === state.fileRun) state.hash = h; return h; });
+    state.file = null;
+    state.fileThumb = null;
+    infoP?.then((info) => {
+      if (!info || fileRun !== state.fileRun) return;
       state.file = info;
       checkThumb(fileRun);
       if (state.img) analyze();
-    }).catch(() => {});
-  }
-  img.onload = () => {
+    });
+    if (mode) state.mode = mode;
     state.img = img;
     state.src = url;
     resetAi(img);
@@ -2706,7 +2765,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
     sheet?.to('peek', { animate: false });
     document.title = `${name} – Photo Physics`;
     state.name = name;
-    $('fname').textContent = name;
+    setFileName(name);
     $('dims').textContent = `${state.w} × ${state.h}`;
     fit();
     requestAnimationFrame(fit);
@@ -2723,19 +2782,27 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
       renderTour();
     }
   };
-  img.onerror = () => setHint('That file could not be opened as an image.');
+  img.onerror = () => {
+    if (owned) URL.revokeObjectURL(url);
+    if (seq !== loadSeq) return;
+    setHint(/hei[cf]$/i.test(name)
+      ? 'This browser cannot open HEIC photos. Export it as JPEG first.'
+      : 'That file could not be opened as an image.');
+  };
   img.src = url;
 }
 
+// Some systems hand over photos without a MIME type; trust the extension then.
+const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|hei[cf])$/i;
+
 function loadFile(file) {
-  if (!file || !file.type.startsWith('image/')) {
+  if (!file || !(file.type.startsWith('image/') || (!file.type && IMAGE_EXT.test(file.name)))) {
     setHint('Please choose an image file.');
     return;
   }
   hideGallery();
   closeTour();
-  state.mode = 'lines';
-  loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer());
+  loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer(), null, { mode: 'lines', owned: true });
 }
 
 $('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
