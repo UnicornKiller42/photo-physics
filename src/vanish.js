@@ -38,7 +38,14 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
   const minCount = opt.minCount ?? 4;
   const rand = rng(12345);
 
-  let pool = segs.map((s) => ({ ...s, line: lineThrough(N.to(s.a), N.to(s.b)) }));
+  // Per-segment values for the inner loop, computed once. The loop compares
+  // squared cosines instead of angles (angleToVP), which decides the same.
+  let pool = segs.map((s) => {
+    const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
+    return { ...s, line: lineThrough(N.to(s.a), N.to(s.b)), mx: (s.a.x + s.b.x) / 2, my: (s.a.y + s.b.y) / 2, dx, dy, dd: dx * dx + dy * dy };
+  });
+  const COS2 = Math.cos((inlierDeg * Math.PI) / 180) ** 2;
+  const strip = ({ line, mx, my, dx, dy, dd, ...s }) => s;
   const groups = [];
   while (groups.length < maxGroups && pool.length >= minCount) {
     // Sample longer segments more often: they constrain the point better.
@@ -60,7 +67,11 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
       if (Math.hypot(...v) < 1e-12) continue;
       const vp = N.from(v);
       let support = 0;
-      for (const s of pool) if (angleToVP(s, vp) <= inlierDeg) support += s.length;
+      for (const s of pool) {
+        const ux = vp.infinite ? vp.dx : vp.x - s.mx, uy = vp.infinite ? vp.dy : vp.y - s.my;
+        const dot = s.dx * ux + s.dy * uy;
+        if (dot * dot >= COS2 * s.dd * (ux * ux + uy * uy)) support += s.length;
+      }
       if (!best || support > best.support) best = { v, support };
     }
     if (!best || best.support < minSupport) break;
@@ -80,7 +91,7 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
     const set = new Set(members);
     pool = pool.filter((s) => !set.has(s));
     groups.push({
-      segments: members.map(({ line, ...s }) => s),
+      segments: members.map(strip),
       vph,
       vp,
       support,
@@ -90,7 +101,7 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
   const out = mergeClose(groups, N, opt.mergeDeg ?? 3);
   // Segments no group took, for the local (one object) check in autoHorizon.
   // Not enumerable, so the array still looks and serialises like before.
-  Object.defineProperty(out, 'unassigned', { value: pool.map(({ line, ...s }) => s), enumerable: false });
+  Object.defineProperty(out, 'unassigned', { value: pool.map(strip), enumerable: false });
   return out;
 }
 
@@ -241,7 +252,9 @@ function consensus(idx, groups) {
  *   lines are not level: roofs, rolling ground, patterns, or a wrong upright);
  * - no other level group has the same heading (seen from above): a heading
  *   seen both level and sloped is a ramp, a rising street or a roof;
- * - every other substantial level group sits on that horizon.
+ * - every other substantial level group sits on that horizon, and on the
+ *   horizon the remaining groups give without it (and without the accused);
+ * - the two groups that fix the horizon are themselves substantial.
  * @param {Array} groups output of groupByVanishingPoint
  * @returns {{status:'need-more'|'ok'|'bad'|'no-test', reason, detail, line:number[]|null, flat:number[], flagged:number[], errors:number[], sigmas:number[], regions:Array}}
  */
@@ -303,15 +316,20 @@ export function autoHorizon(groups, w, h, opt = {}) {
     // Only a substantial group may raise a lead: a handful of short edges
     // from differently turned objects can meet near one point by chance.
     const strongest = Math.max(...flat.map((i) => groups[i].support));
-    const solid = groups[gi].segments.length >= (opt.minLeadLines ?? 20) && groups[gi].support >= 0.3 * strongest;
-    if (!solid || e <= minDeg || e <= k * sigma) return;
+    const isSolid = (i) => groups[i].segments.length >= (opt.minLeadLines ?? 20) && groups[i].support >= 0.3 * strongest;
+    if (!isSolid(gi) || e <= minDeg || e <= k * sigma) return;
+    const why = (r, x = {}) => { if (opt.horizonDebug) (opt.horizonDebug.why ||= []).push({ gi, why: r, ...x }); };
+    // The pair of groups that fixes the horizon must be as substantial as a
+    // group has to be to raise a lead: a strong group is not outvoted by a
+    // few short edges (light flares, a handful of logs) that happen to meet.
+    if (!rest.slice(0, 2).every(isSolid)) { why('weak horizon'); return; }
     // The same heading seen level and sloped (a street and a ramp along it,
     // gable edges and the roof above them): one of the two slopes, and the
     // lines cannot say which.
     const vert = upright && upright.vph;
     const heading = (vph) => cross(vert, vph);
     if (vert && flat.some((j) => j !== gi && vpAngle(heading(groups[j].vph), heading(groups[gi].vph)) < (opt.headingDeg ?? 10))) {
-      if (opt.horizonDebug) (opt.horizonDebug.why ||= []).push({ gi, why: 'same heading' });
+      why('same heading');
       return;
     }
     // A lead needs the other level directions to agree on their horizon. If
@@ -320,10 +338,25 @@ export function autoHorizon(groups, w, h, opt = {}) {
     const others = flat.filter((j) => j !== gi && groups[j].support >= 0.3 * strongest);
     const misses = others.filter((j) => {
       const ej = offHorizon(groups[j].vph, line);
-      return ej > minDeg && ej > k * sd(samples[flat.indexOf(j)].map((v) => offHorizon(v, line)));
+      if (ej > minDeg && ej > k * sd(samples[flat.indexOf(j)].map((v) => offHorizon(v, line)))) return true;
+      // A group that helped fit that horizon sits on it by construction (two
+      // groups always fit exactly), so each is also judged against the
+      // horizon of the groups left without it and without the accused one,
+      // when they give one.
+      const r2 = consensus(flat.filter((i) => i !== gi && i !== j), groups);
+      if (!r2) return false;
+      const l2 = fitHorizon(r2.map((i) => groups[i].vph));
+      if (!level(l2, upright)) return false;
+      const e2 = offHorizon(groups[j].vph, l2);
+      const own2 = samples[flat.indexOf(j)].map((v) => offHorizon(v, l2));
+      const rs2 = [];
+      for (let b = 0; b < 40; b++) rs2.push(offHorizon(groups[j].vph, fitHorizon(r2.map((i) => samples[flat.indexOf(i)][b]))));
+      const s2 = Math.hypot(sd(own2), sd(rs2));
+      if (opt.horizonDebug) (opt.horizonDebug.loo ||= []).push({ gi, j, rest: r2, error: e2, sigma: s2 });
+      return e2 > minDeg && e2 > k * s2;
     });
     if (misses.length) {
-      if (opt.horizonDebug) (opt.horizonDebug.why ||= []).push({ gi, why: 'others miss too', misses });
+      why('others miss too', { misses });
       return;
     }
     flagged.push(gi);

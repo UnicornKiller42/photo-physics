@@ -7,11 +7,22 @@ import { toGray, detectSegments } from './segments.js';
 import { groupByVanishingPoint, autoHorizon } from './vanish.js';
 import { analyzeGrain } from './grain.js';
 import { measureDistortion, undistortSegments, distort } from './lens.js';
+import { fitCanvas, MAX_CANVAS_PIXELS } from './canvas.js';
 
 const LINE_SIDE = 1024; // working size for line detection
-const MAX_GRAIN_PIXELS = 24e6; // larger images are measured on a reduced copy
+// Larger images are measured on a reduced copy: Safari refuses bigger canvases.
+const MAX_GRAIN_PIXELS = MAX_CANVAS_PIXELS;
 
-const tick = () => new Promise((r) => setTimeout(r, 0));
+// Let the checklist paint before the next stage: wait for a frame, then a
+// task after it, as setTimeout(0) alone may run before anything is drawn.
+// requestAnimationFrame does not fire in hidden tabs, so a plain timer takes
+// over after 100 ms.
+const tick = () => new Promise((resolve) => {
+  let done = false, timer = 0;
+  const go = () => { if (done) return; done = true; clearTimeout(timer); setTimeout(resolve, 0); };
+  timer = setTimeout(go, 100);
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
+});
 
 function pixels(img, w, h) {
   const cv = document.createElement('canvas');
