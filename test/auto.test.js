@@ -115,3 +115,23 @@ test('a smooth patch with far less grain than the rest is outlined', () => {
   const none = analyzeGrain(grainImage(640, 480, 2), 640, 480);
   assert.equal(none.patches.length, 0);
 });
+
+test('upright edges seen from above count as vertical even where they lean', () => {
+  // A camera looking down: upright edges converge far below the frame, and
+  // near the sides they lean by 30 degrees or more.
+  const vp = { x: 400, y: 2200 };
+  const segs = [-500, -300, 300, 500, -420, 420].map((dx) => {
+    const a = { x: 400 + dx, y: 100 };
+    const t = 0.15;
+    return { a, b: { x: a.x + (vp.x - a.x) * t, y: a.y + (vp.y - a.y) * t }, length: 300 };
+  });
+  const lean = Math.atan2(500 * 0.15, 2100 * 0.15) * (180 / Math.PI);
+  assert.ok(lean > 10);
+  const wide = [-1400, -1200, 1200, 1400].map((dx) => {
+    const a = { x: 400 + dx * 0.25, y: 80 };
+    return { a, b: { x: a.x + (vp.x - a.x) * 0.2, y: a.y + (vp.y - a.y) * 0.2 }, length: 400 };
+  });
+  const groups = groupByVanishingPoint([...segs, ...wide], 800, 600, { minSupport: 100, minCount: 3 });
+  assert.ok(groups.length >= 1);
+  assert.equal(groups[0].vertical, true);
+});

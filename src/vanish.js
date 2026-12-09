@@ -34,8 +34,8 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
   const iterations = opt.iterations ?? 600;
   const N = normalizer(w, h);
   const diag = Math.hypot(w, h);
-  const minSupport = opt.minSupport ?? diag * 0.6; // total line length a group needs
-  const minCount = opt.minCount ?? 5;
+  const minSupport = opt.minSupport ?? diag * 0.3; // total line length a group needs
+  const minCount = opt.minCount ?? 4;
   const rand = rng(12345);
 
   let pool = segs.map((s) => ({ ...s, line: lineThrough(N.to(s.a), N.to(s.b)) }));
@@ -84,7 +84,7 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
       vph,
       vp,
       support,
-      vertical: isVertical(members),
+      vertical: isVertical(members, vp, w, h),
     });
   }
   return mergeClose(groups, N, opt.mergeDeg ?? 3);
@@ -109,13 +109,24 @@ function mergeClose(groups, N, deg) {
     near.vph = vanishingPointH(near.segments, N);
     near.vp = N.from(near.vph);
     near.support += g.support;
-    near.vertical = isVertical(near.segments);
+    near.vertical = isVertical(near.segments, near.vp, N.cx * 2, N.cy * 2);
   }
   return out.sort((a, b) => b.support - a.support);
 }
 
-/** A group is vertical if its lines are, on average, within 20 degrees of upright. */
-function isVertical(members) {
+/** A group is vertical if its vanishing point lies far above or below the
+ *  image centre (a camera tilted up or down makes upright edges converge
+ *  there, and near the frame's sides they can lean well past 20 degrees),
+ *  or, failing that, if its lines are on average within 20 degrees of upright. */
+function isVertical(members, vp, w, h) {
+  const T = Math.tan((20 * Math.PI) / 180);
+  if (vp && w && h) {
+    if (vp.infinite) { if (Math.abs(vp.dx) < T * Math.abs(vp.dy)) return true; }
+    else {
+      const rx = vp.x - w / 2, ry = vp.y - h / 2;
+      if (Math.abs(rx) < T * Math.abs(ry) && Math.abs(ry) > 0.6 * Math.max(w, h)) return true;
+    }
+  }
   let sum = 0, wsum = 0;
   for (const s of members) {
     const a = Math.atan2(Math.abs(s.b.x - s.a.x), Math.abs(s.b.y - s.a.y)); // 0 = upright
@@ -201,14 +212,21 @@ export function autoHorizon(groups, w, h, opt = {}) {
   const sigmas = [];
   const flagged = [];
   flat.forEach((gi, a) => {
-    const rest = flat.filter((_, b) => b !== a);
-    // The others must pin the horizon down: two of them far apart as seen
-    // from the camera, and (with three or more) agreeing among themselves.
-    let span = 0;
-    for (let p = 0; p < rest.length; p++) for (let q = p + 1; q < rest.length; q++) span = Math.max(span, vpAngle(groups[rest[p]].vph, groups[rest[q]].vph));
+    // The horizon this group is judged against comes from the strongest other
+    // level groups: the first pair (by line support) far enough apart, as seen
+    // from the camera, to fix the horizon's direction, plus any further strong
+    // groups that agree with that pair.
+    const others = flat.filter((_, b) => b !== a).slice(0, 5);
+    let pair = null;
+    for (let p = 0; p < others.length && !pair; p++) {
+      for (let q = p + 1; q < others.length; q++) {
+        if (vpAngle(groups[others[p]].vph, groups[others[q]].vph) >= 30) { pair = [others[p], others[q]]; break; }
+      }
+    }
+    if (!pair) { errors.push(0); sigmas.push(Infinity); return; }
+    const base = fitHorizon(pair.map((i) => groups[i].vph));
+    const rest = [...pair, ...others.filter((i) => !pair.includes(i) && offHorizon(groups[i].vph, base) <= 1.5)];
     const line = fitHorizon(rest.map((i) => groups[i].vph));
-    const restFit = Math.max(...rest.map((i) => offHorizon(groups[i].vph, line)));
-    if (span < 30 || restFit > 1.5) { errors.push(0); sigmas.push(Infinity); return; }
     const e = offHorizon(groups[gi].vph, line);
     // Spread of this group's point, and of the others' horizon, relative to each other.
     const own = samples[a].map((v) => offHorizon(v, line));
@@ -221,7 +239,11 @@ export function autoHorizon(groups, w, h, opt = {}) {
     const sigma = Math.hypot(sd(own), sd(rs));
     errors.push(e);
     sigmas.push(sigma);
-    if (e > minDeg && e > k * sigma) flagged.push(gi);
+    // Only a substantial group may raise a lead: a handful of short edges
+    // from differently turned objects can meet near one point by chance.
+    const strongest = Math.max(...flat.map((i) => groups[i].support));
+    const solid = groups[gi].segments.length >= (opt.minLeadLines ?? 20) && groups[gi].support >= 0.3 * strongest;
+    if (solid && e > minDeg && e > k * sigma) flagged.push(gi);
   });
   // If every group "misses" the others, there is no common horizon to speak
   // of (for example, no level structure at all); report only the worst one

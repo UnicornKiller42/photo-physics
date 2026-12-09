@@ -67,12 +67,18 @@ const toImage = (x, y) => ({ x: (x - state.view.tx) / state.view.scale, y: (y - 
 let rectOverride = null;
 const stageRect = () => rectOverride || stage.getBoundingClientRect();
 
+// True while the view is the automatic fit; zooming or panning ends it.
+let autoFit = true;
+
 function fit() {
   if (!state.img) return;
   const r = stageRect();
   const pad = 24;
-  const s = Math.min((r.width - pad * 2) / state.w, (r.height - pad * 2) / state.h);
+  // Before layout settles the stage can be tiny; keep a sane scale and
+  // refit when it resizes (see resize()).
+  const s = Math.max(0.01, Math.min((r.width - pad * 2) / state.w, (r.height - pad * 2) / state.h));
   state.view.scale = s;
+  autoFit = true;
   state.view.tx = (r.width - state.w * s) / 2;
   state.view.ty = (r.height - state.h * s) / 2;
   draw();
@@ -85,6 +91,7 @@ function zoomAt(sx, sy, f) {
   v.tx = sx - (sx - v.tx) * k;
   v.ty = sy - (sy - v.ty) * k;
   v.scale = ns;
+  autoFit = false;
   draw();
 }
 
@@ -181,8 +188,7 @@ function autoItems() {
           text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${names(others)} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick "On ground" for the groups that lie level to test this strictly.`,
         });
       } else if (hz.status === 'ok') {
-        const worst = Math.max(...hz.errors.filter((e, j) => Number.isFinite(hz.sigmas[j])));
-        items.push({ status: 'ok', text: `Perspective (automatic): no line group points far off the common horizon (largest miss ${worst.toFixed(1)}°).` });
+        items.push({ status: 'ok', text: `Perspective (automatic): no large line group points far off the horizon the main directions share. Small groups of a few edges are not judged; they can meet by chance.` });
       } else {
         const why = hz.reason === 'no-vertical'
           ? 'there is no upright structure (buildings, posts, frames), so the tool cannot tell which lines are level.'
@@ -674,8 +680,7 @@ function setMode(mode) {
 }
 
 function setLinesHint() {
-  const g = state.groups[state.activeGroup];
-  if (g) setHint(`Drawing group ${g.name}: click both ends of a straight edge.`);
+  setHint(defaultHint());
 }
 
 // ---------- drawing ----------
@@ -686,7 +691,8 @@ function resize() {
   canvas.width = Math.round(r.width * dpr);
   canvas.height = Math.round(r.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  draw();
+  if (state.img && autoFit) fit();
+  else draw();
 }
 
 function viewPolygon(margin = 200) {
@@ -1276,6 +1282,7 @@ canvas.addEventListener('pointermove', (e) => {
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     state.view.tx += mid.x - drag.mid.x;
+    autoFit = false;
     state.view.ty += mid.y - drag.mid.y;
     zoomAt(mid.x, mid.y, dist / (drag.dist || dist));
     drag.dist = dist;
@@ -1288,6 +1295,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (Math.hypot(dx, dy) > 4) drag.moved = true;
     if (drag.moved) {
       state.view.tx = drag.tx + dx;
+      autoFit = false;
       state.view.ty = drag.ty + dy;
       canvas.classList.add('grab');
     }
@@ -1506,6 +1514,7 @@ function zoomToBox(box) {
   const s = Math.min(4, (r.width - pad * 2) / (x1 - x0), (r.height - pad * 2) / (y1 - y0));
   state.view.scale = s;
   state.view.tx = r.width / 2 - ((x0 + x1) / 2) * s;
+  autoFit = false;
   state.view.ty = r.height / 2 - ((y0 + y1) / 2) * s;
   draw();
 }
@@ -1828,7 +1837,7 @@ $('clear').addEventListener('click', () => {
   if (state.mode === 'lines') addGroup();
   state.pending = null;
   state.selected = null;
-  setHint(state.img ? (state.mode === 'shadow' ? 'Click a sharp point on a shadow to start.' : 'Click both ends of a straight edge.') : null);
+  setHint(state.img ? defaultHint() : null);
   analyze();
 });
 
