@@ -24,18 +24,34 @@ export function blur(src, w, h, sigma) {
   for (let i = 0; i < k.length; i++) k[i] /= sum;
   const tmp = new Float32Array(w * h);
   const out = new Float32Array(w * h);
+  // Edges are clamped (repeat the border pixel); the interior needs no clamp.
+  // Same products in the same order either way, so the output is identical.
   for (let y = 0; y < h; y++) {
+    const row = y * w;
     for (let x = 0; x < w; x++) {
       let a = 0;
-      for (let i = -r; i <= r; i++) a += k[i + r] * src[y * w + Math.min(w - 1, Math.max(0, x + i))];
-      tmp[y * w + x] = a;
+      if (x >= r && x < w - r) {
+        for (let i = -r, p = row + x - r; i <= r; i++, p++) a += k[i + r] * src[p];
+      } else {
+        for (let i = -r; i <= r; i++) a += k[i + r] * src[row + Math.min(w - 1, Math.max(0, x + i))];
+      }
+      tmp[row + x] = a;
     }
   }
   for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let a = 0;
-      for (let i = -r; i <= r; i++) a += k[i + r] * tmp[Math.min(h - 1, Math.max(0, y + i)) * w + x];
-      out[y * w + x] = a;
+    const row = y * w;
+    if (y >= r && y < h - r) {
+      for (let x = 0; x < w; x++) {
+        let a = 0;
+        for (let i = -r, p = row - r * w + x; i <= r; i++, p += w) a += k[i + r] * tmp[p];
+        out[row + x] = a;
+      }
+    } else {
+      for (let x = 0; x < w; x++) {
+        let a = 0;
+        for (let i = -r; i <= r; i++) a += k[i + r] * tmp[Math.min(h - 1, Math.max(0, y + i)) * w + x];
+        out[row + x] = a;
+      }
     }
   }
   return out;
