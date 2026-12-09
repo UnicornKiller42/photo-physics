@@ -156,10 +156,38 @@ test('edges that stop at an outline running on past them are not a face', () => 
   assert.deepEqual(horizon.regions.filter((r) => r.kind === 'face'), []);
 });
 
-test('a slightly tilted face that cannot be measured firmly raises nothing', () => {
-  const { segs } = scene({ x: 2400, y: 200 }, { x: -1700, y: HORIZON });
+test('a face less than 6 degrees off the horizon raises nothing', () => {
+  const { segs } = scene({ x: 2400, y: 250 }, { x: -1700, y: HORIZON });
   const { horizon } = run(segs);
   assert.deepEqual(horizon.regions, []);
+});
+
+test('a face just over 6 degrees off, from a few clean edges, is measured firmly', () => {
+  // Six clean edges meet about 7 degrees above the horizon. Resampling them
+  // used to draw sets of only one or two different edges, which say nothing
+  // about where the edges meet, and that noise hid the face.
+  const { segs } = scene({ x: 2400, y: 200 }, { x: -1700, y: HORIZON });
+  const { horizon } = run(segs);
+  assert.equal(horizon.regions.length, 1, JSON.stringify(horizon.regions.map(({ groups, ...r }) => r)));
+  const r = horizon.regions[0];
+  assert.equal(r.kind, 'face');
+  assert.ok(r.errors[0] > 6 && r.errors[0] < 8, JSON.stringify(r.errors));
+  assert.ok(r.errors[0] > 3 * r.sigmas[0], JSON.stringify(r.sigmas));
+});
+
+test('a face whose edges point at one of the scene\'s own points is not a lead', () => {
+  // The face is reported while its edges miss the scene's points on the
+  // horizon by sceneMiss degrees (median edge). With a looser idea of what
+  // the scene explains, the same edges count as a scene direction fitted
+  // badly, and nothing is reported.
+  const { segs } = scene({ x: 2400, y: 0 }, { x: -1700, y: HORIZON });
+  const groups = groupByVanishingPoint(segs, W, H);
+  const face = autoHorizon(groups, W, H).regions.find((r) => r.kind === 'face');
+  assert.ok(face && face.sceneMiss > 2, JSON.stringify(face && face.sceneMiss));
+  const loose = autoHorizon(groups, W, H, { regionExplainDeg: face.sceneMiss + 0.1 });
+  assert.deepEqual(loose.regions.filter((r) => r.kind === 'face'), []);
+  const tight = autoHorizon(groups, W, H, { regionExplainDeg: face.sceneMiss - 0.1 });
+  assert.equal(tight.regions.filter((r) => r.kind === 'face').length, 1);
 });
 
 test('a ramp (sloped edges ending on level ones) is not a lead', () => {

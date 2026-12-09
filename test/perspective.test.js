@@ -119,6 +119,52 @@ test('with four flat groups, the tilted one is named', () => {
   assert.equal(r.outliers[0], 3);
 });
 
+// The odd-one-out search used to run again inside each leave-one-out fit,
+// so its cost grew factorially: 11 flat groups took 11 s, 15 froze the page.
+test('the horizon check stays fast with 20 flat groups', () => {
+  // Points scattered off any one line, so every nested fit is 'bad' too
+  // (the worst case for the old recursion).
+  const vphs = Array.from({ length: 20 }, (_, i) => [Math.cos(i * 2.4) * 2, Math.sin(i * 1.7) * 0.6, 1]);
+  const t0 = performance.now();
+  const r = analyzeHorizon(vphs, W, H);
+  const ms = performance.now() - t0;
+  assert.equal(r.status, 'bad');
+  assert.ok(ms < 200, `${ms.toFixed(0)} ms`);
+});
+
+test('the faster horizon check gives the same results on small cases', () => {
+  // The old recursive search, kept here as the reference.
+  const old = (vphs) => {
+    const r = analyzeHorizon(vphs, W, H, 1.5, { outliers: false });
+    if (r.status !== 'bad' || vphs.length < 4) return { ...r, outliers: [] };
+    const cand = [];
+    for (let i = 0; i < vphs.length; i++) {
+      const sub = old(vphs.filter((_, j) => j !== i));
+      if (sub.status !== 'ok') continue;
+      const v = vphs[i], n = Math.hypot(...v), [a, b, c] = sub.line;
+      cand.push({ i, miss: Math.asin(Math.min(1, Math.abs(a * v[0] + b * v[1] + c * v[2]) / n / (Math.hypot(a, b, c) || 1))) });
+    }
+    return { ...r, outliers: cand.sort((p, q) => q.miss - p.miss).map((x) => x.i) };
+  };
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
+  let named = 0;
+  for (let t = 0; t < 60; t++) {
+    const n = 3 + (t % 5); // 3 to 7 groups
+    // Mostly on one horizon (y = 0.1), with one or two groups knocked off it.
+    const vphs = Array.from({ length: n }, () => [rnd() * 6, 0.1 + rnd() * 0.004, 1]);
+    vphs[t % n][1] += 0.3 * Math.sign(rnd() || 1);
+    if (t % 3 === 0) vphs[(t + 1) % n][1] -= 0.2;
+    const now = analyzeHorizon(vphs, W, H), ref = old(vphs);
+    assert.equal(now.status, ref.status);
+    assert.deepEqual(now.line, ref.line);
+    assert.deepEqual(now.errors, ref.errors);
+    assert.deepEqual(now.outliers, ref.outliers);
+    if (now.outliers.length) named++;
+  }
+  assert.ok(named > 10, `only ${named} cases named an odd one out`);
+});
+
 test('angle to a vanishing point ignores line direction', () => {
   const sg = { a: { x: 0, y: 0 }, b: { x: 10, y: 0 } };
   assert.ok(angleToVP(sg, { x: 1000, y: 0 }) < 1e-9);

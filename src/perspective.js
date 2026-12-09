@@ -182,9 +182,13 @@ const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
  * ground) fall on one line, the horizon.
  * @param {number[][]} vphs normalized homogeneous vanishing points
  * @param {number} [tolDeg] allowed angular miss, as seen from the image centre
- * @returns {{status:'need-more'|'ok'|'bad', line:number[]|null, errors:number[]}}
+ * @param {{outliers?: boolean}} [opt] outliers: false skips the odd-one-out
+ *   search (the leave-one-out fits below only need status and line; running
+ *   the search inside them too made the cost grow factorially with the
+ *   number of groups, and froze the page at about 15)
+ * @returns {{status:'need-more'|'ok'|'bad', line:number[]|null, errors:number[], outliers?: number[]}}
  */
-export function analyzeHorizon(vphs, w, h, tolDeg = 1.5) {
+export function analyzeHorizon(vphs, w, h, tolDeg = 1.5, opt = {}) {
   if (vphs.length < 2) return { status: 'need-more', line: null, errors: [] };
   const unit = vphs.map((v) => {
     const n = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -210,11 +214,11 @@ export function analyzeHorizon(vphs, w, h, tolDeg = 1.5) {
   // horizon is a candidate odd one out (three points can still disagree, so
   // the test means something). Ranked by how far each misses the others' line.
   let outliers = [];
-  if (status === 'bad' && unit.length >= 4) {
+  if (status === 'bad' && unit.length >= 4 && opt.outliers !== false) {
     const cand = [];
     for (let i = 0; i < unit.length; i++) {
       const rest = vphs.filter((_, j) => j !== i);
-      const r = analyzeHorizon(rest, w, h, tolDeg);
+      const r = analyzeHorizon(rest, w, h, tolDeg, { outliers: false });
       if (r.status === 'ok') {
         const [a, b, c] = r.line;
         const v = unit[i];

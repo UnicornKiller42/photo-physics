@@ -619,8 +619,12 @@ export function findRegions(groups, line, hboot, w, h, opt = {}) {
  * an edge leaving to the same side, the two meeting far off the horizon.
  * Such a face is reported when
  * - at least minLines (5) distinct edges nearby meet at its point, more than
- *   minDeg (6) and 3 bootstrap sigmas off the horizon, and not at one of the
- *   scene's own points;
+ *   minDeg (6) and 3 bootstrap sigmas off the horizon (draws of fewer than 3
+ *   different edges are redrawn), and not at one of the scene's own points;
+ * - the edges do not, for the most part, point at one of the scene's own
+ *   level vanishing points on the horizon: the median edge must miss every one by
+ *   more than 2 degrees. A face is a lead only if its direction disagrees
+ *   both with the horizon and with the scene's own point for it;
  * - the object's other level direction is seen too (at least 3 distinct
  *   edges, 2 of them touching the face's edges) and is not itself off the
  *   horizon, so the horizon is right at this object;
@@ -635,7 +639,9 @@ export function findRegions(groups, line, hboot, w, h, opt = {}) {
  * Upright panels that really slope (stair railings) would; none of the
  * genuine photos we tried has one.
  * @returns {Array} regions in the format of findRegions, with kind 'face'
- *   and one group; shift and shiftSigma are null.
+ *   and one group; shift and shiftSigma are null; sceneMiss is the median
+ *   angle (degrees) by which the face's edges miss the nearest of the
+ *   scene's own level vanishing points.
  */
 export function findFaces(groups, line, hboot, w, h, opt = {}) {
   const N = normalizer(w, h);
@@ -648,10 +654,15 @@ export function findFaces(groups, line, hboot, w, h, opt = {}) {
   const sepPx = Math.max(3, diag * 0.004);
   const cornerPx = Math.max(4, diag * 0.008);
   const minUp = 0.03 * diag; // upright edge of the face
+  const explainDeg = opt.regionExplainDeg ?? 2;
+  const median = (xs) => { const t = [...xs].sort((a, b) => a - b); return t[(t.length - 1) >> 1]; };
   const level = groups.filter((g) => !g.vertical);
   if (!level.length) return [];
   const strongest = Math.max(...level.map((g) => g.support));
   const strong = level.filter((g) => g.support >= 0.3 * strongest);
+  // The scene's own level points: groups on its horizon. A level group off
+  // it may be the object's own edges, numerous enough to form a group.
+  const onHorizon = level.filter((g) => offHorizon(g.vph, line) <= leadDeg);
   const globals = groups.filter((g) => g.vertical || offHorizon(g.vph, line) <= leadDeg).map((g) => g.vph);
   const verts = groups.filter((g) => g.vertical).map((g) => g.vp);
   if (!verts.length) return [];
@@ -727,9 +738,23 @@ export function findFaces(groups, line, hboot, w, h, opt = {}) {
       const rec = { up: u, vp: N.from(vph), n: inl.length, e };
       if (debug) debug.push(rec);
       if (e <= leadDeg || isGlobal(vph)) continue;
+      // The scene's own point for this direction: if most of the face's
+      // edges point at one of the scene's level vanishing points (within
+      // explainDeg, as edges the scene explains in findRegions), the face's
+      // point is that scene direction fitted badly from a few short edges.
+      rec.explained = Math.min(Infinity, ...onHorizon.map((g) => median(inl.map((s) => angleToVP(s, g.vp)))));
+      if (rec.explained <= explainDeg) { rec.why = 'scene direction'; continue; }
+      // Uncertainty by resampling the edges. A face has few edges, and a
+      // draw of only one or two different edges does not test whether they
+      // meet at one point (two lines always do); such draws only add noise
+      // that hid the crate on some copies, so they are drawn again.
       const own = [], hs = [];
       for (let b = 0; b < 40; b++) {
-        const s = inl.map(() => inl[Math.floor(rand() * inl.length)]);
+        let s;
+        for (let t = 0; t < 20; t++) {
+          s = inl.map(() => inl[Math.floor(rand() * inl.length)]);
+          if (new Set(s).size >= 3) break;
+        }
         own.push(offHorizon(vanishingPointH(s, N), line));
         if (hboot.length) hs.push(offHorizon(vph, hboot[b]));
       }
@@ -765,7 +790,7 @@ export function findFaces(groups, line, hboot, w, h, opt = {}) {
       found.push({
         x0: Math.min(...segs.map((s) => Math.min(s.a.x, s.b.x))), y0: Math.min(...segs.map((s) => Math.min(s.a.y, s.b.y))),
         x1: Math.max(...segs.map((s) => Math.max(s.a.x, s.b.x))), y1: Math.max(...segs.map((s) => Math.max(s.a.y, s.b.y))),
-        inl, vph, e, sigma, score: inl.reduce((a, s) => a + s.length, 0),
+        inl, vph, e, sigma, explained: rec.explained, score: inl.reduce((a, s) => a + s.length, 0),
       });
     }
   }
@@ -777,7 +802,7 @@ export function findFaces(groups, line, hboot, w, h, opt = {}) {
     out.push({
       kind: 'face', x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1,
       groups: [{ segments: f.inl.map(strip), vph: f.vph, vp: N.from(f.vph), support: f.score }],
-      errors: [f.e], sigmas: [f.sigma], shift: null, shiftSigma: null,
+      errors: [f.e], sigmas: [f.sigma], shift: null, shiftSigma: null, sceneMiss: f.explained,
     });
   }
   return out;
