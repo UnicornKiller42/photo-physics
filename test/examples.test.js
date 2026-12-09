@@ -27,7 +27,10 @@ function verdict(a) {
 for (const c of EXAMPLES.filter((e) => e.id !== 'sample')) {
   test(`example "${c.title}" gives the verdict the gallery shows`, () => {
     const a = parseAnalysis(JSON.parse(read(analysisUrl(c))));
-    assert.equal(verdict(a), c.verdict);
+    // Cases with no hand marks show only the automatic checks.
+    const marks = a.shadows.length + a.groups.length + a.reflections.length;
+    if (c.verdict === 'auto') assert.equal(marks, 0);
+    else assert.equal(verdict(a), c.verdict);
   });
 
   test(`example "${c.title}" matches its image file`, () => {

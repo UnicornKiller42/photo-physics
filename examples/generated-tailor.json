@@ -1,0 +1,13 @@
+{
+  "format": "photo-physics/1",
+  "created": "2026-12-09T00:00:00.000Z",
+  "image": {
+    "name": "generated-tailor.jpg",
+    "width": 1024,
+    "height": 768,
+    "sha256": "565a27e84ac85eabaaeb253226cbd565aad5cee931a49239862f08c26e76409f"
+  },
+  "shadows": [],
+  "lineGroups": [],
+  "reflections": []
+}

@@ -1,0 +1,13 @@
+{
+  "format": "photo-physics/1",
+  "created": "2026-12-09T00:00:00.000Z",
+  "image": {
+    "name": "generated-lake.jpg",
+    "width": 2048,
+    "height": 2048,
+    "sha256": "225908e555249daf71569da0d0a4ecf1ee9a2be1b1a5107433718b4a3c5dac3d"
+  },
+  "shadows": [],
+  "lineGroups": [],
+  "reflections": []
+}

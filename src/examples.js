@@ -1,5 +1,7 @@
-// Worked examples on real, public-domain photographs. Each case has an image
-// and a saved analysis in examples/, in the normal photo-physics/1 format.
+// Worked examples on public-domain images: real photographs, two generated
+// images (automatic checks only, no manual marks), and two cautionary cases.
+// Each case has an image and a saved analysis in examples/, in the normal
+// photo-physics/1 format.
 
 const COMMONS = 'https://commons.wikimedia.org/wiki/File:';
 
@@ -22,6 +24,54 @@ export const EXAMPLES = [
       box: [0, 0, 1960, 1480],
       title: 'One sun, behind the camera',
       text: "S1 and S2 pair two corners of the middle bollard's cap with the matching corners of its shadow on the road. S3 does the same for the nearest bollard, and S4 marks where light turns to shade on the middle bollard. All four agree on one light. It lies below the frame: the sun was behind the photographer.",
+    },
+  },
+  {
+    id: 'beaune',
+    title: 'Rue Monge, Beaune',
+    meta: 'Lines · 7 marks',
+    verdict: 'ok',
+    credit: { text: 'Photo: Benoît Prieur, CC0', href: `${COMMONS}Rue_Monge_à_Beaune_(janvier_2021).jpg` },
+    note: {
+      mode: 'lines',
+      title: 'Lines along and across a street',
+      text: 'Group A follows the street: both edges of the cobbled gutter and two shopfront bases on the right. Group B follows the joints across the paving. Both lie flat, and all their lines agree. Try adding the base of the red shopfront on the left to group A: it is flagged, because that shopfront stands at an angle to the street.',
+    },
+  },
+  {
+    id: 'tsov-er',
+    title: 'Tsov Er lake, Armenia',
+    meta: 'Reflections · 4 marks',
+    verdict: 'ok',
+    credit: { text: 'Photo: Mar Mkrtchyan, CC0', href: `${COMMONS}Tsov_er_Lake_with_tree_reflections_near_Dsegh_Armenia.jpg` },
+    note: {
+      mode: 'reflect',
+      title: 'Still water',
+      text: 'The tips of two stumps, a small tree, and a treetop on the hill, each paired with its reflection. In a flat mirror every object-to-reflection line meets at one point. Here that point lies far below the image, so the lines look almost parallel. All four agree.',
+    },
+  },
+  {
+    id: 'generated-tailor',
+    title: "Generated tailor's shop (FLUX)",
+    meta: 'Generated · automatic checks',
+    verdict: 'auto',
+    credit: { text: 'Generated image, public domain', href: `${COMMONS}FLUX_P2-2.png` },
+    note: {
+      mode: 'grain',
+      title: 'Very clean, and nothing more',
+      text: 'The Grain view finds the smooth areas, such as the wall and the blurred street, very clean (σ about 0.3). That is common in generated images but also in denoised or compressed photos, so it is only a hint, and the perspective check finds no lead in the window frame and the street. Neither check notices what a careful look does: the scissors have blades at both ends, and the shop signs carry no readable text.',
+    },
+  },
+  {
+    id: 'generated-lake',
+    title: 'Generated lakeside city (Gemini)',
+    meta: 'Generated · automatic checks',
+    verdict: 'auto',
+    credit: { text: 'Generated image, public domain', href: `${COMMONS}చెరువుకట్ట.png` },
+    note: {
+      mode: 'grain',
+      title: 'Ordinary grain, one odd strip',
+      text: 'The Grain view finds grain in the sky and water much like a camera\'s, and the perspective check cannot fix a horizon, so neither gives a general lead. The one lead is a thin strip of plain sky at the top right with far less grain than the rest of the sky, which is weak on its own. Neither check sees the "ai" mark in the corner, and saved smaller or at lower JPEG quality the same sky reads as very clean, so this file is kept at full size.',
     },
   },
   {
@@ -49,30 +99,6 @@ export const EXAMPLES = [
       sel: { kind: 'shadow', i: 1 },
       title: 'A genuine photo, flagged',
       text: 'The same untouched photo, but S2 pairs a shadow corner with the wrong corner of the cap: the front one instead of the back one. That single mistake makes S1, S2 and S3 contradict each other. When a result surprises you, check every pairing before concluding anything.',
-    },
-  },
-  {
-    id: 'beaune',
-    title: 'Rue Monge, Beaune',
-    meta: 'Lines · 7 marks',
-    verdict: 'ok',
-    credit: { text: 'Photo: Benoît Prieur, CC0', href: `${COMMONS}Rue_Monge_à_Beaune_(janvier_2021).jpg` },
-    note: {
-      mode: 'lines',
-      title: 'Lines along and across a street',
-      text: 'Group A follows the street: both edges of the cobbled gutter and two shopfront bases on the right. Group B follows the joints across the paving. Both lie flat, and all their lines agree. Try adding the base of the red shopfront on the left to group A: it is flagged, because that shopfront stands at an angle to the street.',
-    },
-  },
-  {
-    id: 'tsov-er',
-    title: 'Tsov Er lake, Armenia',
-    meta: 'Reflections · 4 marks',
-    verdict: 'ok',
-    credit: { text: 'Photo: Mar Mkrtchyan, CC0', href: `${COMMONS}Tsov_er_Lake_with_tree_reflections_near_Dsegh_Armenia.jpg` },
-    note: {
-      mode: 'reflect',
-      title: 'Still water',
-      text: 'The tips of two stumps, a small tree, and a treetop on the hill, each paired with its reflection. In a flat mirror every object-to-reflection line meets at one point. Here that point lies far below the image, so the lines look almost parallel. All four agree.',
     },
   },
 ];

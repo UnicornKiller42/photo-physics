@@ -60,7 +60,7 @@ The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens w
 
 ## Worked examples
 
-[Examples](https://unicornkiller42.github.io/photo-physics/?examples) opens a gallery of real photographs, each with a saved analysis and short notes:
+[Examples](https://unicornkiller42.github.io/photo-physics/?examples) opens a gallery of real photographs and two generated images, each with a saved analysis and short notes. The generated ones show what the automatic checks find on them, and what they miss:
 
 | Example | Check | Result | What it shows |
 | --- | --- | --- | --- |
@@ -69,6 +69,8 @@ The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens w
 | Stone bollards, wrong pairing | Shadows | Inconsistent | The untouched photo, with one shadow corner paired to the wrong corner of the cap. One bad pairing is enough to flag a genuine image. |
 | Rue Monge, Beaune | Lines | Consistent | Gutter edges and shopfronts along the street, and paving joints across it. |
 | Tsov Er lake, Armenia | Reflections | Consistent | Stumps and trees reflected in still water. |
+| Generated tailor's shop (FLUX) | Automatic | No manual marks | Grain is very clean, a hint but no proof, and perspective gives no lead. The checks miss what the eye sees: scissors with blades at both ends, unreadable signs. |
+| Generated lakeside city (Gemini) | Automatic | No manual marks | Grain looks ordinary and no horizon can be fixed; one thin strip of sky has far less grain than the rest. Kept at full size, because saving it smaller or at lower JPEG quality makes the sky read as very clean. |
 
 Every example is a normal analysis file in [`examples/`](examples/), so the files also document the format. The tests re-run each one and check its verdict.
 
@@ -153,4 +155,4 @@ npm test
 
 ## License
 
-Code: MIT. Example photos from Wikimedia Commons, all CC0: bollards by Retired electrician, Rue Monge by Benoît Prieur, Tsov Er lake by Mar Mkrtchyan. The doctored bollard image is an edit of the first.
+Code: MIT. Example photos from Wikimedia Commons, CC0: bollards by Retired electrician, Rue Monge by Benoît Prieur, Tsov Er lake by Mar Mkrtchyan. The doctored bollard image is an edit of the first. Two generated images, public domain: a tailor's shop made with FLUX ([File:FLUX P2-2.png](https://commons.wikimedia.org/wiki/File:FLUX_P2-2.png)) and a lakeside city made with Gemini ([File:చెరువుకట్ట.png](https://commons.wikimedia.org/wiki/File:%E0%B0%9A%E0%B1%86%E0%B0%B0%E0%B1%81%E0%B0%B5%E0%B1%81%E0%B0%95%E0%B0%9F%E0%B1%8D%E0%B0%9F.png)).
