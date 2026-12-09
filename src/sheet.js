@@ -10,7 +10,7 @@ const ORDER = ['peek', 'half', 'full'];
 /**
  * @param {HTMLElement} el the sheet
  * @param {{grip:HTMLElement, header:HTMLElement, scroller:HTMLElement,
- *   peek:()=>number, onMove?:(visible:number)=>void, onTarget?:(detent:string)=>void,
+ *   peek:()=>number, peekEnd?:()=>Element|null, onMove?:(visible:number)=>void, onTarget?:(detent:string)=>void,
  *   onSettle?:(detent:string)=>void, announce?:(text:string)=>void}} o
  */
 export function createSheet(el, o) {
@@ -44,7 +44,7 @@ export function createSheet(el, o) {
 
   // The grip is a real button: its name says what pressing it will do.
   const gripBtn = o.grip.querySelector('button') || o.grip;
-  const GRIP_LABEL = { peek: 'Show more of the findings', half: 'Show all findings', full: 'Shrink the findings panel' };
+  const GRIP_LABEL = { peek: 'Raise the panel to see the findings', half: 'Show all findings', full: 'Shrink the findings panel' };
   function labelGrip() {
     if (!enabled) { gripBtn.removeAttribute('aria-expanded'); return; }
     gripBtn.setAttribute('aria-label', GRIP_LABEL[detent]);
@@ -55,10 +55,33 @@ export function createSheet(el, o) {
   const SAID = { peek: 'Findings panel lowered', half: 'Findings panel at half height', full: 'Findings panel fully open' };
   const say = (d) => o.announce?.(SAID[d]);
 
+  // At the lowest detent only the top of the page shows (up to `peekEnd`,
+  // the answer or the finding's title). Everything after it sits below the
+  // screen, so it is made inert: a screen reader cannot swipe into it and Tab
+  // skips it. The grip is the way in: raising the panel brings it back. At
+  // half and full height content below the screen stays reachable, and
+  // focusing it opens the panel fully (see focusin below).
+  let shut = [];
+  function sync() {
+    const anchor = enabled && detent === 'peek' ? o.peekEnd?.() : null;
+    const next = [];
+    for (let n = anchor; n && n !== o.scroller && o.scroller.contains(n); n = n.parentElement) {
+      for (let s = n.nextElementSibling; s; s = s.nextElementSibling) next.push(s);
+    }
+    // Focus inside what is about to go inert would be dropped on the body;
+    // keep it in the panel, on the grip.
+    const a = document.activeElement;
+    if (a && next.some((n) => n.contains(a))) gripBtn.focus({ preventScroll: true });
+    for (const n of shut) if (!next.includes(n)) n.inert = false;
+    for (const n of next) n.inert = true;
+    shut = next;
+  }
+
   function settle(d, { animate = true, velocity = 0 } = {}) {
     detent = d;
     el.dataset.detent = d;
     labelGrip();
+    sync();
     o.scroller.style.overflowY = d === 'full' ? 'auto' : 'hidden';
     if (d !== 'full') o.scroller.scrollTop = 0;
     stopAnim();
@@ -252,9 +275,10 @@ export function createSheet(el, o) {
     if (d !== detent) { settle(d, { animate: false }); say(d); }
   });
 
-  // Tabbing (or a screen reader) into content the sheet hides below the
-  // screen opens it fully and scrolls that content into view, so nothing is
-  // reachable only by dragging.
+  // At half height, tabbing (or a screen reader) into content below the
+  // screen opens the panel fully and scrolls that content into view, so
+  // nothing is reachable only by dragging. (At the lowest detent that content
+  // is inert, see sync; the grip raises the panel.)
   el.addEventListener('focusin', (e) => {
     if (!enabled || drag || !o.scroller.contains(e.target)) return;
     // Focus that follows a tap (no ring) must not throw the sheet open.
@@ -288,6 +312,8 @@ export function createSheet(el, o) {
     get enabled() { return enabled; },
     visible: () => (enabled ? full() - y : 0),
     visibleOf,
+    /** Re-apply what is reachable at this detent, e.g. after the page changed. */
+    sync,
     enable(on) {
       enabled = on;
       stopAnim();
@@ -298,6 +324,7 @@ export function createSheet(el, o) {
         o.scroller.style.overflowY = '';
         delete el.dataset.detent;
         labelGrip();
+        sync();
       }
     },
     /** Move to a detent; only upwards unless `force`. */
@@ -308,6 +335,7 @@ export function createSheet(el, o) {
     },
     /** Re-apply the current detent after a size or content change. */
     refresh(animate = false) {
+      sync();
       if (!enabled || drag) return;
       const target = yOf(detent);
       if (anim ? Math.abs(anim.target - target) < 1 : Math.abs(y - target) < 1) return;

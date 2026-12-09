@@ -872,6 +872,7 @@ function showView(name, { animate = true, dir = 1 } = {}) {
   $('navBack').style.visibility = name === 'mark' ? 'hidden' : '';
   $('panel').dataset.view = name;
   $('panelScroll').scrollTop = 0;
+  sheet?.sync();
   labelCanvas();
   if (animate && !reducedMotion.matches) {
     // A short push: the new page slides in a little from the side it comes from.
@@ -888,10 +889,12 @@ function showView(name, { animate = true, dir = 1 } = {}) {
 // Move focus to where the user's attention went, so keyboard and screen
 // reader users land on the new page instead of on a hidden button. After a
 // pointer tap the focus ring stays hidden (:focus-visible), and the sheet only
-// opens further for keyboard focus (see sheet.js).
+// opens further for keyboard focus (see sheet.js). At the lowest detent the
+// findings are inert, so focus goes to the grip that raises them.
 function moveFocus(el) {
   const a = document.activeElement;
   const inPanel = !a || a === document.body || $('panel').contains(a) || a.closest?.('.zoom, .topbar');
+  if (el?.closest('[inert]')) el = $('grip');
   if (el && inPanel) el.focus({ preventScroll: true });
 }
 
@@ -3071,18 +3074,25 @@ function buildGallery() {
     img.loading = 'lazy';
     img.decoding = 'async';
     img.src = c.id === 'sample' ? renderDemo().url : thumbUrl(c);
+    // Short name (title and verdict); the rest is read as its description.
     const title = document.createElement('span');
     title.className = 'case-title';
+    title.id = `case-${c.id}-title`;
     title.textContent = c.title;
     const meta = document.createElement('span');
     meta.className = 'case-meta';
+    meta.id = `case-${c.id}-meta`;
     meta.textContent = c.meta;
     const verdict = document.createElement('span');
     verdict.className = `case-verdict ${c.verdict}`;
+    verdict.id = `case-${c.id}-verdict`;
     verdict.textContent = VERDICT_WORD[c.verdict];
     const credit = document.createElement('span');
     credit.className = 'case-credit';
+    credit.id = `case-${c.id}-credit`;
     credit.textContent = c.credit.text;
+    b.setAttribute('aria-labelledby', `${title.id} ${verdict.id}`);
+    b.setAttribute('aria-describedby', `${meta.id} ${credit.id}`);
     b.append(img, title, meta, verdict, credit);
     b.addEventListener('click', () => openCase(c));
     li.append(b);
@@ -3307,15 +3317,18 @@ window.addEventListener('paste', (e) => {
 // ---------- layout: sidebar on wide screens, bottom sheet on phones ----------
 
 const phone = window.matchMedia('(max-width: 759px)');
+// The last thing the lowest detent shows; what follows it is off screen.
+const peekEnd = () => $(ui.view === 'home' ? 'summary' : ui.view === 'detail' ? 'dSummary' : 'tools');
 sheet = createSheet($('panel'), {
   grip: $('gripWrap'),
   header: $('panelNav'),
   scroller: $('panelScroll'),
   announce,
   // The peek shows the top of the current page: the answer, or the finding's title.
+  peekEnd,
   peek: () => {
     const view = $(VIEWS[ui.view]);
-    const anchor = ui.view === 'home' ? $('summary') : ui.view === 'detail' ? $('dSummary') : $('tools');
+    const anchor = peekEnd();
     // Both rectangles move with the sheet, so their difference is the layout offset.
     const bottom = anchor.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top;
     return Math.max(112, Math.min(window.innerHeight * 0.46, (view.hidden ? 160 : bottom) + 14 + safeBottom()));

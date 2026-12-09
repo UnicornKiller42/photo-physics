@@ -523,6 +523,8 @@ body.no-img .panel { display: none; }
 }
 .label-hint { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-3); }
 .group-label .text-btn { font-size: 13px; text-transform: none; }
+/* A heading with a button beside it, laid out as one label row. */
+.label-row > h3 { margin: 0; font: inherit; }
 
 /* One answer first */
 .summary {
