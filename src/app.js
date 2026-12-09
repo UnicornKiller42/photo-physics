@@ -1,19 +1,47 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
-import { renderDemo, demoThumbUrl } from './demo.js';
-import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns, chipIds } from './report.js';
 import { toGray, snapToEdge } from './snap.js';
 import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
-import { runAuto } from './auto.js';
 import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
-import { runAiSignal, modelCached, aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
-import { readFileInfo, fileFindings, fileRows, compareThumb, sniffFormat } from './metadata.js';
+import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
 import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, cleanText, clipText, openError } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
+
+// ---------- modules loaded on demand ----------
+// The first screen needs none of these, so they are fetched when first wanted:
+// the analysis modules when a photo is about to open, the report when one is
+// saved or an example opens, the sample's drawing with the gallery, and the AI
+// detector when the AI card asks about its model. Each import starts once and
+// is shared; a failed one is forgotten, so the next try fetches it again.
+function once(load) {
+  let p = null;
+  return () => {
+    if (!p) p = load().catch((err) => { p = null; throw err; });
+    return p;
+  };
+}
+const loadAuto = once(() => import('./auto.js'));
+const loadReport = once(() => import('./report.js'));
+const loadMetadata = once(() => import('./metadata.js'));
+const loadDemo = once(() => import('./demo.js'));
+const loadDetector = once(() => import('./detector.js'));
+// Set once the photo modules are in; every photo waits for them before it shows,
+// so code that runs with a photo open can use them directly.
+let autoMod = null;
+let reportMod = null;
+let metaMod = null;
+const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadMetadata()]).then(([a, r, m]) => {
+  autoMod = a;
+  reportMod = r;
+  metaMod = m;
+}));
+// Starts the photo modules early, for example while the file picker is open.
+const warmPhotoModules = () => { loadPhotoModules().catch(() => {}); };
+const MODULE_ERROR = 'Part of Photo Physics could not be loaded. Check your connection, then try again.';
 
 hydrateGlyphs();
 
@@ -271,7 +299,7 @@ function startAuto() {
   ui.progress = 0;
   document.body.classList.add('analysing');
   renderVerdict();
-  runAuto(state.img, state.w, state.h, (step) => {
+  autoMod.runAuto(state.img, state.w, state.h, (step) => {
     if (run !== state.autoRun) return;
     // runAuto reports: straight edges, then lens and grouping, then grain.
     ui.progress = /grain/i.test(step) ? 3 : /lens|group/i.test(step) ? 1 : 0;
@@ -468,7 +496,7 @@ function joinList(a) {
 function verdictItems() {
   const items = autoItems(); // {status:'ok'|'bad'|'lead'|'info', text}
   if (state.file && !state.auto?.running) {
-    items.push(...fileFindings(state.file, { w: state.w, h: state.h, thumb: state.fileThumb }).map((x) => ({ check: 'file', ...x })));
+    items.push(...metaMod.fileFindings(state.file, { w: state.w, h: state.h, thumb: state.fileThumb }).map((x) => ({ check: 'file', ...x })));
   }
   const aiIt = state.auto?.running ? null : aiItem();
   if (aiIt) items.push(aiIt);
@@ -830,7 +858,7 @@ function renderDetail() {
   // The original, technical wording.
   const ol = $('dTech');
   ol.replaceChildren();
-  const ids = chipIds(c.id, currentIds());
+  const ids = reportMod ? reportMod.chipIds(c.id, currentIds()) : new Set();
   for (const it of [...c.items].sort((a, b) => RANK[a.status] - RANK[b.status])) {
     const li = document.createElement('li');
     li.className = it.status;
@@ -1002,7 +1030,8 @@ function currentIds() {
 
 // Render text with item IDs (S3, A2, R4) as mono chips, without innerHTML.
 function appendWithIds(el, text, ids = currentIds()) {
-  for (const r of idRuns(text, ids)) {
+  const runs = reportMod ? reportMod.idRuns(text, ids) : [{ text, id: false }];
+  for (const r of runs) {
     if (!r.id) { el.append(document.createTextNode(r.text)); continue; }
     const s = document.createElement('span');
     s.className = 'id';
@@ -1059,7 +1088,7 @@ async function checkThumb(run) {
   const tc = orientedCanvas(bmp, bmp.width, bmp.height, o, 256);
   // The browser already shows the main image upright.
   const mc = orientedCanvas(state.img, state.w, state.h, 1, 384);
-  const res = compareThumb(grayOf(tc), grayOf(mc));
+  const res = metaMod.compareThumb(grayOf(tc), grayOf(mc));
   res.thumbCanvas = tc;
   res.mainCanvas = mc;
   state.fileThumb = res;
@@ -1078,7 +1107,7 @@ function renderFileCard() {
     text.hidden = true;
     return;
   }
-  for (const [k, v] of fileRows(info, { w: state.w, h: state.h, thumb: state.fileThumb })) {
+  for (const [k, v] of metaMod.fileRows(info, { w: state.w, h: state.h, thumb: state.fileThumb })) {
     const dt = document.createElement('dt');
     dt.textContent = k;
     const dd = document.createElement('dd');
@@ -2602,7 +2631,7 @@ function renderFigure(show) {
   // A camera spring still running would keep writing to the view this replaces.
   stopViewAnim();
   // Very tall photos are capped by area too, as Safari refuses canvases above about 16.7 MP.
-  const k = Math.min(2, FIGURE_WIDTH / state.w, fitCanvas(state.w, state.h).scale);
+  const k = Math.min(2, reportMod.FIGURE_WIDTH / state.w, fitCanvas(state.w, state.h).scale);
   const fw = Math.max(1, Math.round(state.w * k));
   const fh = Math.max(1, Math.round(state.h * k));
   const cv = document.createElement('canvas');
@@ -2640,6 +2669,7 @@ function renderFigure(show) {
 /** The report page as a PNG blob, with its file name and headline. */
 async function buildReport() {
   const img = state.img;
+  const { renderReport, figureChecks, baseName } = reportMod;
   const hash = await state.hashPromise;
   const { items, cards } = cardsModel();
   const manual = state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length;
@@ -2663,7 +2693,7 @@ async function exportReport() {
   if (!state.img) return;
   const r = await buildReport();
   if (!r) { setHint('The report could not be created.'); return; }
-  download(r.blob, r.filename);
+  reportMod.download(r.blob, r.filename);
   setHint('Report saved.');
 }
 
@@ -2699,7 +2729,7 @@ async function shareReport() {
     // text or a title comes with it. The headline and link are in the PNG.
     const data = { files: [new File([r.blob], r.filename, { type: 'image/png' })] };
     if (!navigator.canShare?.(data)) {
-      download(r.blob, r.filename);
+      reportMod.download(r.blob, r.filename);
       setHint('This browser could not share the report, so it was saved instead.');
       return;
     }
@@ -2724,6 +2754,7 @@ async function shareReport() {
 async function exportAnalysis() {
   if (!state.img) return;
   const hash = await state.hashPromise;
+  const { serialize, download, baseName } = reportMod;
   const data = serialize({ name: state.name, w: state.w, h: state.h, hash, constraints: state.constraints, groups: state.groups, reflections: state.reflections });
   download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${baseName(state.name)}-analysis.json`);
   setHint('Analysis saved. Open it later on the same image to continue.');
@@ -2736,7 +2767,7 @@ async function loadAnalysisFile(file) {
   }
   let preset;
   try {
-    preset = parseAnalysis(JSON.parse(await file.text()));
+    preset = reportMod.parseAnalysis(JSON.parse(await file.text()));
   } catch (err) {
     setHint(err instanceof SyntaxError ? 'That file is not valid JSON.' : err.message);
     return;
@@ -2772,7 +2803,9 @@ function resetAi(img) {
   ai.timing = '';
   ai.note = '';
   renderAiCard();
-  modelCached().then((c) => {
+  // Asked only where the check can run, so other browsers never load the detector.
+  const cached = aiOk ? loadDetector().then((d) => d.modelCached(), () => false) : Promise.resolve(false);
+  cached.then((c) => {
     ai.cached = c;
     if (ai.img !== img) return;
     if (c) maybeAutoAi();
@@ -2929,7 +2962,14 @@ async function runAi() {
   renderVerdict();
   try {
     const blob = await (await fetch(state.src)).blob();
-    const r = await runAiSignal(blob, (p) => { if (state.img === img) aiProgress(p); });
+    let detector;
+    try {
+      detector = await loadDetector();
+    } catch {
+      // Offline before the detector was ever fetched: say so plainly.
+      throw Object.assign(new Error(AI_ERRORS.network), { code: 'network' });
+    }
+    const r = await detector.runAiSignal(blob, (p) => { if (state.img === img) aiProgress(p); });
     ai.cached = true;
     if (state.img !== img) return;
     ai.status = 'done';
@@ -3018,9 +3058,21 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   const img = new Image();
   const seq = ++loadSeq;
   // Start reading the bytes now; the results are only used if the image opens.
-  const hashP = bytes ? bytes.then(sha256).catch(() => null) : Promise.resolve(null);
-  const infoP = bytes ? bytes.then(readFileInfo).catch(() => null) : null;
-  img.onload = () => {
+  // The photo modules were usually started when the file was picked; the
+  // photo shows once they are in.
+  const modsP = loadPhotoModules();
+  modsP.catch(() => {});
+  const hashP = bytes ? Promise.all([bytes, loadReport()]).then(([b, r]) => r.sha256(b)).catch(() => null) : Promise.resolve(null);
+  const infoP = bytes ? Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.readFileInfo(b)).catch(() => null) : null;
+  img.onload = async () => {
+    if (seq !== loadSeq) { if (owned) URL.revokeObjectURL(url); return; }
+    try {
+      await modsP;
+    } catch {
+      if (owned) URL.revokeObjectURL(url);
+      if (seq === loadSeq) setHint(MODULE_ERROR);
+      return;
+    }
     if (seq !== loadSeq) { if (owned) URL.revokeObjectURL(url); return; }
     if (ownedUrl && ownedUrl !== url) URL.revokeObjectURL(ownedUrl);
     ownedUrl = owned ? url : null;
@@ -3084,7 +3136,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     if (seq !== loadSeq) return;
     // Say why from the bytes: empty, not a picture, a format this browser
     // lacks, or a damaged picture.
-    const head = bytes ? await bytes.then((b) => sniffFormat(b), () => null) : null;
+    const head = bytes ? await Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.sniffFormat(b), () => null) : null;
     const info = infoP ? await infoP : null;
     if (seq !== loadSeq) return;
     setHint(openError(head, name, { w: info?.width, h: info?.height }));
@@ -3107,6 +3159,8 @@ function loadFile(file) {
 }
 
 $('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
+// Clicking Open (or its label) starts the photo modules while the picker is up.
+$('file').addEventListener('click', warmPhotoModules);
 $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnalysisFile(e.target.files[0]); e.target.value = ''; });
 $('expShare').addEventListener('click', shareReport);
 updateExportButtons();
@@ -3117,10 +3171,20 @@ $('tourClose').addEventListener('click', (e) => closeTour(e.detail !== 0));
 for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', demo);
 $('expJson').addEventListener('click', exportAnalysis);
 
-function demo() {
+async function demo() {
   hideGallery();
   closeTour();
-  const d = renderDemo();
+  warmPhotoModules();
+  const seq = loadSeq;
+  let d;
+  try {
+    d = (await loadDemo()).renderDemo();
+  } catch {
+    setHint('The sample could not be loaded. Check your connection and try again.');
+    return;
+  }
+  // Another photo was opened while the sample loaded.
+  if (seq !== loadSeq) return;
   steps = TOUR;
   stepsMeta = { label: 'Walkthrough', credit: null };
   pendingTour = true;
@@ -3144,8 +3208,8 @@ function buildGallery() {
     const img = document.createElement('img');
     img.alt = '';
     if (c.id === 'sample') {
-      // Drawn here, not fetched: load it eagerly so it is there on first open.
-      img.src = demoThumbUrl();
+      // Drawn here, not fetched, by src/demo.js, which loads with the gallery.
+      loadDemo().then((m) => { img.src = m.demoThumbUrl(); }, () => {});
     } else {
       img.loading = 'lazy';
       img.decoding = 'async';
@@ -3180,6 +3244,8 @@ function buildGallery() {
 // The examples open as a full-screen page over everything, rising from the bottom.
 let galleryReturn = null;
 function showGallery(e) {
+  // Any case opened from here needs the photo modules.
+  warmPhotoModules();
   buildGallery();
   const g = $('gallery');
   if (!g.hidden) return;
@@ -3230,7 +3296,8 @@ async function openCase(c) {
   try {
     const res = await fetch(analysisUrl(c));
     if (!res.ok) throw new Error(res.statusText);
-    preset = parseAnalysis(await res.json());
+    const [data, report] = await Promise.all([res.json(), loadReport()]);
+    preset = report.parseAnalysis(data);
   } catch {
     setHint('This example could not be loaded. Check your connection and try again.');
     return;
@@ -3384,7 +3451,7 @@ $('zout').addEventListener('click', (e) => {
 });
 $('zfit').addEventListener('click', (e) => fitView(e.detail !== 0));
 
-stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });
+stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); warmPhotoModules(); });
 stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
 stage.addEventListener('drop', (e) => {
   e.preventDefault();

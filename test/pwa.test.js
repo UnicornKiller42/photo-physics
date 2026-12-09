@@ -49,3 +49,30 @@ test('index.html links the manifest, icon, styles and script the app needs offli
   assert.match(html, /rel="apple-touch-icon"/);
   assert.match(html, /src="src\/pwa\.js"/);
 });
+
+// The static imports of a module, resolved to paths like src/plain.js.
+function staticImports(path) {
+  const src = read(path);
+  const dir = path.slice(0, path.lastIndexOf('/') + 1);
+  return [...src.matchAll(/^(?:import|export)\s[^;]*?\sfrom\s+'(\.[^']+)'/gm)].map((m) => new URL(m[1], new URL(dir, 'file:///')).pathname.slice(1));
+}
+
+test('index.html preloads exactly what src/app.js needs to start, and nothing loaded later', () => {
+  const need = new Set();
+  const walk = (p) => {
+    if (need.has(p)) return;
+    need.add(p);
+    for (const q of staticImports(p)) walk(q);
+  };
+  walk('src/app.js');
+  const preload = new Set([...read('index.html').matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));
+  assert.deepEqual([...preload].sort(), [...need].sort());
+  // Loaded on demand with import(), with vanish.js behind auto.js. None may
+  // come back as a static import. (src/segments.js stays eager: src/lens.js
+  // uses its blur.)
+  assert.ok(!need.has('src/vanish.js'), 'src/vanish.js is loaded on demand, so no startup module may import it statically');
+  for (const lazy of ['auto', 'report', 'metadata', 'demo', 'detector']) {
+    assert.ok(!need.has(`src/${lazy}.js`), `src/${lazy}.js is loaded on demand, so no startup module may import it statically`);
+    assert.ok(read('src/app.js').includes(`import('./${lazy}.js')`), `src/app.js loads src/${lazy}.js with import()`);
+  }
+});
