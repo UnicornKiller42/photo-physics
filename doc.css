@@ -6,7 +6,7 @@ html:has(body.doc-page) { overscroll-behavior: auto; }
 .doc-page .fname { display: inline; }
 .doc-page a.wordmark { color: var(--text); text-decoration: none; }
 .doc-page a.bar-btn { text-decoration: none; }
-.doc { max-width: 960px; margin: 0 auto; padding: 44px max(24px, env(safe-area-inset-right)) 96px max(24px, env(safe-area-inset-left)); display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 48px; }
+.doc { max-width: 960px; margin: 0 auto; padding: 44px max(24px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom, 0px)) max(24px, env(safe-area-inset-left)); display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 48px; }
 .toc { position: sticky; top: 84px; align-self: start; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .doc .toc a { color: var(--text-2); text-decoration: none; padding: 6px 10px; border-radius: 8px; }
 @media (hover: hover) and (pointer: fine) {
@@ -15,6 +15,8 @@ html:has(body.doc-page) { overscroll-behavior: auto; }
 .doc h1 { font: 700 34px/1.1 var(--display); letter-spacing: -0.03em; margin: 0 0 14px; }
 .doc h2 { font: 700 22px/1.2 var(--display); letter-spacing: -0.02em; color: var(--text); margin: 0 0 12px; }
 .doc section { margin-top: 48px; scroll-margin-top: 76px; }
+/* Long words and links wrap instead of widening the page. */
+.doc main { min-width: 0; overflow-wrap: break-word; }
 .doc p, .doc li, .doc dd { font-size: 17px; line-height: 1.55; color: var(--text); max-width: 64ch; }
 .doc .lede { color: var(--text-2); font-size: 19px; margin-top: 0; }
 .doc a { color: var(--tint); }
@@ -35,7 +37,7 @@ html:has(body.doc-page) { overscroll-behavior: auto; }
 .verdicts { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 18px 0; }
 @media (min-width: 900px) { .verdicts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
 .verdicts > * { background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); padding: 16px 18px; }
-.verdicts p { font-size: 15px; margin: 0; color: var(--text-2); }
+.verdicts p { font-size: 16px; margin: 0; color: var(--text-2); }
 .verdicts h3 { font-size: 17px; font-weight: 600; margin: 0 0 6px; display: flex; align-items: center; gap: 8px; }
 .verdicts h3::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--gray); }
 .verdicts h3.bad::before { background: var(--red); }
@@ -43,14 +45,22 @@ html:has(body.doc-page) { overscroll-behavior: auto; }
 .verdicts h3.ok::before { background: var(--green); }
 @media (forced-colors: active) { .verdicts h3::before { forced-color-adjust: none; } }
 .foot { color: var(--text-2); font-size: 13px !important; margin-top: 24px; }
-@media (max-width: 760px) {
-  .doc { grid-template-columns: 1fr; gap: 24px; padding: 24px 16px 64px; }
+/* Narrow screens and phones in landscape: one column, contents as a row of chips. */
+@media (max-width: 760px), (max-height: 500px) {
+  .doc { grid-template-columns: 1fr; gap: 24px; padding: 24px max(16px, env(safe-area-inset-right)) calc(64px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left)); }
   .toc { position: static; flex-direction: row; flex-wrap: wrap; gap: 4px 6px; }
   .toc a { background: var(--fill); }
   .doc dl { grid-template-columns: 1fr; gap: 6px; }
   .doc dd { margin-bottom: 10px; }
   .doc-page .fname { display: none; }
 }
-@media (max-width: 760px) and (pointer: coarse) {
-  .toc a { min-height: 44px; display: inline-flex; align-items: center; }
+/* 44 px targets for fingers. */
+@media (pointer: coarse) {
+  .doc .toc a { min-height: 44px; display: inline-flex; align-items: center; }
+  .doc-page a.wordmark { min-height: 44px; display: inline-flex; align-items: center; }
+}
+/* Diagram labels stay readable when the figure shrinks to phone width. */
+@media (max-width: 560px) {
+  .doc figure { padding: 12px; }
+  .doc svg .t { font-size: 18px; }
 }
