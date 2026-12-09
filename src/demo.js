@@ -97,7 +97,29 @@ export function renderDemo() {
   const cv = document.createElement('canvas');
   cv.width = W;
   cv.height = H;
+  const scene = drawScene(cv.getContext('2d'));
+  return { url: cv.toDataURL('image/png'), width: W, height: H, ...scene, name: 'Demo scene' };
+}
+
+// Gallery thumbnail: the same scene drawn straight at card size (16:10, like
+// the photo thumbnails) as a small JPEG, made once and kept. The full-size
+// PNG is close to 1 MB as a data URL and decodes too late for the first open.
+const THUMB_W = 480;
+let thumbUrl = null;
+export function demoThumbUrl() {
+  if (thumbUrl) return thumbUrl;
+  const cv = document.createElement('canvas');
+  cv.width = THUMB_W;
+  cv.height = Math.round((THUMB_W * H) / W);
   const g = cv.getContext('2d');
+  g.scale(cv.width / W, cv.height / H);
+  drawScene(g);
+  thumbUrl = cv.toDataURL('image/jpeg', 0.85);
+  return thumbUrl;
+}
+
+// Paints the scene in W x H coordinates and returns the planted geometry.
+function drawScene(g) {
 
   // Sky.
   const sky = g.createLinearGradient(0, 0, 0, HORIZON);
@@ -327,7 +349,7 @@ export function renderDemo() {
     b: { x: r.x + (r.fake || 0), y: r.y + r.h },
   }));
 
-  return { url: cv.toDataURL('image/png'), width: W, height: H, shadows, groups, reflections, name: 'Demo scene' };
+  return { shadows, groups, reflections };
 }
 
 function shade(hex, f) {

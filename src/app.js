@@ -1,6 +1,6 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
-import { renderDemo } from './demo.js';
+import { renderDemo, demoThumbUrl } from './demo.js';
 import { serialize, parseAnalysis, renderReport, figureChecks, FIGURE_WIDTH, download, baseName, sha256, idRuns, chipIds } from './report.js';
 import { toGray, snapToEdge } from './snap.js';
 import { fitCanvas, snapWindow } from './canvas.js';
@@ -3109,9 +3109,14 @@ function buildGallery() {
     b.className = 'case';
     const img = document.createElement('img');
     img.alt = '';
-    img.loading = 'lazy';
-    img.decoding = 'async';
-    img.src = c.id === 'sample' ? renderDemo().url : thumbUrl(c);
+    if (c.id === 'sample') {
+      // Drawn here, not fetched: load it eagerly so it is there on first open.
+      img.src = demoThumbUrl();
+    } else {
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.src = thumbUrl(c);
+    }
     // Short name (title and verdict); the rest is read as its description.
     const title = document.createElement('span');
     title.className = 'case-title';
