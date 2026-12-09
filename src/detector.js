@@ -314,7 +314,14 @@ export function runAiSignal(blob, onProgress) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, onProgress });
-    getWorker().postMessage({ id, blob, base: new URL('../', import.meta.url).href });
+    // The Worker constructor can throw (a blocked or missing worker); the
+    // request must not stay pending then, and the reason stays plain.
+    try {
+      getWorker().postMessage({ id, blob, base: new URL('../', import.meta.url).href });
+    } catch {
+      pending.delete(id);
+      reject(aiError('failed'));
+    }
   });
 }
 

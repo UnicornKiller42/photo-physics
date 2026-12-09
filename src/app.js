@@ -11,7 +11,7 @@ import { BLOCK } from './grain.js';
 import { runAiSignal, modelCached, aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './detector.js';
 import { readFileInfo, fileFindings, fileRows, compareThumb } from './metadata.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, cleanText, clipText } from './plain.js';
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, cleanText, clipText } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 
@@ -127,8 +127,11 @@ function visibleRect() {
   // may still pan the photo there; only the automatic framing avoids them.
   const sides = safeSides();
   const left = Math.max(0, sides.left - r.left);
-  const right = Math.max(0, r.right - (window.innerWidth - sides.right));
-  const under = Math.max(0, r.bottom - (window.innerHeight - safeBottom()));
+  // The layout viewport, not window.innerWidth/innerHeight: on WebKit those
+  // follow the visual viewport and shrink while the page is pinch-zoomed.
+  const root = document.documentElement;
+  const right = Math.max(0, r.right - (root.clientWidth - sides.right));
+  const under = Math.max(0, r.bottom - (root.clientHeight - safeBottom()));
   // The space the sheet will leave once it settles, at most half the screen.
   const bottom = Math.max(under, sheet?.enabled ? sheet.visibleOf(sheet.detent === 'full' ? 'half' : sheet.detent) : 0);
   return { x: left, y: top, w: Math.max(80, r.width - left - right), h: Math.max(80, r.height - top - bottom) };
@@ -2884,7 +2887,9 @@ async function runAi() {
   } catch (err) {
     if (state.img !== img) return;
     ai.status = 'error';
-    ai.error = err?.message || '';
+    // Only the plain wording from src/detector.js; a raw engine message
+    // ("Load failed") from fetch or the Worker constructor reads as noise.
+    ai.error = Object.prototype.hasOwnProperty.call(AI_ERRORS, err?.code) ? err.message : AI_ERRORS.failed;
     setHint('The AI generation check could not run.');
   } finally {
     ai.running = false;
@@ -2895,12 +2900,16 @@ async function runAi() {
       }
       renderAiCard();
       renderVerdict();
-    } else if (state.img && ai.img !== state.img) {
-      // The user opened another image meanwhile: check it too if the model is now cached.
-      ai.img = state.img;
-      ai.status = 'idle';
-      renderAiCard();
-      maybeAutoAi();
+    } else if (state.img) {
+      // The user opened another image meanwhile: check it too if the model is
+      // now cached. resetAi() has usually claimed it already, but its own
+      // auto-run found this run still busy and gave up.
+      if (ai.img !== state.img) {
+        ai.img = state.img;
+        ai.status = 'idle';
+        renderAiCard();
+      }
+      if (ai.status === 'idle') maybeAutoAi();
     }
   }
 }
@@ -2974,6 +2983,9 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     if (mode) state.mode = mode;
     state.img = img;
     state.src = url;
+    // A new photo is announced even when its verdict reads like the last one's.
+    clearTimeout(summaryTimer);
+    summarySaid = '';
     resetAi(img);
     state.w = img.naturalWidth;
     state.h = img.naturalHeight;

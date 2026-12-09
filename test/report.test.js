@@ -27,6 +27,15 @@ test('an analysis survives a save and load round trip', () => {
 test('foreign or broken files are refused with a readable message', () => {
   assert.throws(() => parseAnalysis(null), /not a Photo Physics analysis/);
   assert.throws(() => parseAnalysis({ format: 'something/2' }), /Unsupported analysis format/);
+  // The format string comes from the file and is shown on screen: no bidi or
+  // control characters, and an emoji cut at the limit stays whole.
+  const format = `\u202Eevil\u0007${'x'.repeat(31)}\u{1F600}\u{1F600}\u{1F600}\u{1F600}`;
+  let message = '';
+  try { parseAnalysis({ format }); } catch (err) { message = err.message; }
+  assert.match(message, /^Unsupported analysis format: /);
+  assert.doesNotMatch(message, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/);
+  assert.doesNotMatch(message, /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
+  assert.ok(message.endsWith('\u{1F600}…'));
   assert.throws(
     () => parseAnalysis({ format: FORMAT, shadows: [{ shadow: { x: 'a', y: 1 }, object: { x: 1, y: 1 } }] }),
     /invalid point/,

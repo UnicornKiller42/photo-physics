@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { roundHalfEven, resizeCropRGB, cropBox, preprocess, sigmoid, MODEL, RUNTIME, CROP, loadSession, sharedSession, modelCached, isOutOfMemory, aiError } from '../src/detector.js';
+import { roundHalfEven, resizeCropRGB, cropBox, preprocess, sigmoid, MODEL, RUNTIME, CROP, loadSession, sharedSession, modelCached, isOutOfMemory, aiError, runAiSignal } from '../src/detector.js';
 import { AI_ERRORS, AI_NOTES } from '../src/plain.js';
 
 const root = new URL('../', import.meta.url);
@@ -271,4 +271,21 @@ test('memory errors are recognised and unknown codes fall back to a plain messag
   for (const m of ['Load failed', 'room for doubt']) assert.ok(!isOutOfMemory(new Error(m)), m);
   assert.deepEqual([aiError('network').message, aiError('network').code], [AI_ERRORS.network, 'network']);
   assert.deepEqual([aiError('toString').message, aiError('nope').code], [AI_ERRORS.failed, 'failed']);
+});
+
+test('a worker that cannot start rejects with the plain message, and the next check still runs', async () => {
+  const had = Object.prototype.hasOwnProperty.call(globalThis, 'Worker');
+  const saved = globalThis.Worker;
+  try {
+    globalThis.Worker = class { constructor() { throw new Error('Load failed'); } };
+    await assert.rejects(runAiSignal(new Blob([])), (err) => err.code === 'failed' && err.message === AI_ERRORS.failed);
+    globalThis.Worker = class {
+      postMessage({ id }) { queueMicrotask(() => this.onmessage({ data: { id, type: 'result', score: 0.25 } })); }
+      terminate() {}
+    };
+    assert.equal((await runAiSignal(new Blob([]))).score, 0.25);
+  } finally {
+    if (had) globalThis.Worker = saved;
+    else delete globalThis.Worker;
+  }
 });

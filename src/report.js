@@ -1,7 +1,7 @@
 // Shareable output: a PNG report laid out as a document, and a versioned JSON
 // file that reloads the exact analysis. See the design brief for the layout.
 
-import { CHECKS, RANK, STATUS_WORD, graphemes } from './plain.js';
+import { CHECKS, RANK, STATUS_WORD, graphemes, cleanText, clipText } from './plain.js';
 import { glyph } from './glyphs.js';
 
 export const FORMAT = 'photo-physics/1';
@@ -41,7 +41,7 @@ export function serialize({ name, w, h, hash, constraints, groups, reflections }
  */
 export function parseAnalysis(obj) {
   if (!obj || typeof obj !== 'object') throw new Error('This file is not a Photo Physics analysis.');
-  if (obj.format !== FORMAT) throw new Error(`Unsupported analysis format: ${String(obj.format).slice(0, 40)}`);
+  if (obj.format !== FORMAT) throw new Error(`Unsupported analysis format: ${cleanText(clipText(String(obj.format), 40))}`);
   const P = (p) => {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error('The analysis contains an invalid point.');
     return { x: p.x, y: p.y };
