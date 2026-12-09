@@ -1,0 +1,948 @@
+// File check: reads what an image file says about itself, from its own bytes.
+//
+// JPEG: quantization tables (estimated quality, standard IJG tables or not),
+// EXIF basics, the embedded EXIF thumbnail, XMP, comments and C2PA/JUMBF
+// content credentials. PNG: text chunks (tEXt, zTXt, iTXt), eXIf, caBX.
+// WebP: EXIF, XMP and C2PA chunks. No libraries; everything runs locally.
+//
+// Metadata is easy to edit and is stripped by most platforms, so nothing
+// here is ever more than a lead, and missing metadata is only a note.
+
+// ---------- JPEG quantization ----------
+
+/** Zigzag position k -> natural (row-major) index. */
+export const ZIGZAG = [
+  0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5,
+  12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21, 28,
+  35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
+  58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+];
+
+/** JPEG Annex K tables (natural order), the base of libjpeg's quality scale. */
+export const IJG_LUMA = [
+  16, 11, 10, 16, 24, 40, 51, 61,
+  12, 12, 14, 19, 26, 58, 60, 55,
+  14, 13, 16, 24, 40, 57, 69, 56,
+  14, 17, 22, 29, 51, 87, 80, 62,
+  18, 22, 37, 56, 68, 109, 103, 77,
+  24, 35, 55, 64, 81, 104, 113, 92,
+  49, 64, 78, 87, 103, 121, 120, 101,
+  72, 92, 95, 98, 112, 100, 103, 99,
+];
+export const IJG_CHROMA = [
+  17, 18, 24, 47, 99, 99, 99, 99,
+  18, 21, 26, 66, 99, 99, 99, 99,
+  24, 26, 56, 99, 99, 99, 99, 99,
+  47, 66, 99, 99, 99, 99, 99, 99,
+  ...new Array(32).fill(99),
+];
+
+/** libjpeg's jpeg_quality_scaling + jpeg_add_quant_table (baseline). */
+export function ijgTable(base, quality) {
+  const q = Math.min(100, Math.max(1, Math.round(quality)));
+  const scale = q < 50 ? Math.floor(5000 / q) : 200 - q * 2;
+  return base.map((b) => Math.min(255, Math.max(1, Math.floor((b * scale + 50) / 100))));
+}
+
+/**
+ * Estimate JPEG quality from the luma (and chroma) tables, natural order.
+ * Returns {quality, standard, error}: standard means the tables are exactly
+ * libjpeg's scaled Annex K tables (what most software libraries write);
+ * error is the mean absolute difference to the closest such table.
+ */
+export function estimateQuality(luma, chroma = null) {
+  if (!luma || luma.length !== 64) return null;
+  let best = { quality: 0, error: Infinity, standard: false };
+  for (let q = 1; q <= 100; q++) {
+    const tl = ijgTable(IJG_LUMA, q);
+    let err = 0;
+    let max = 0;
+    for (let i = 0; i < 64; i++) {
+      const d = Math.abs(tl[i] - luma[i]);
+      err += d;
+      if (d > max) max = d;
+    }
+    let n = 64;
+    if (chroma) {
+      const tc = ijgTable(IJG_CHROMA, q);
+      for (let i = 0; i < 64; i++) {
+        const d = Math.abs(tc[i] - chroma[i]);
+        err += d;
+        if (d > max) max = d;
+      }
+      n = 128;
+    }
+    err /= n;
+    if (err < best.error) best = { quality: q, error: err, standard: max === 0 };
+  }
+  best.error = Math.round(best.error * 100) / 100;
+  // At 98 and above nearly every entry is 1 or 2, so any encoder's tables
+  // look alike: the match says nothing about which software wrote them.
+  best.ambiguous = best.quality >= 98;
+  return best;
+}
+
+function tablesQuality(tables, components) {
+  if (!tables || !tables.length) return null;
+  const byId = new Map(tables.map((t) => [t.id, t.q]));
+  const lumaId = components?.[0]?.tq ?? 0;
+  const chromaId = components?.[1]?.tq ?? (byId.has(1) ? 1 : null);
+  const luma = byId.get(lumaId) || tables[0].q;
+  const chroma = chromaId != null && chromaId !== lumaId ? byId.get(chromaId) || null : null;
+  return estimateQuality(luma, chroma);
+}
+
+// ---------- byte helpers ----------
+
+const ascii = (u8, a, b) => {
+  let s = '';
+  for (let i = a; i < b && i < u8.length; i++) s += String.fromCharCode(u8[i]);
+  return s;
+};
+const latin1 = ascii;
+const utf8 = (u8, a = 0, b = u8.length) => new TextDecoder('utf-8', { fatal: false }).decode(u8.subarray(a, b));
+const u16be = (u8, o) => (u8[o] << 8) | u8[o + 1];
+const u32be = (u8, o) => ((u8[o] << 24) >>> 0) + (u8[o + 1] << 16) + (u8[o + 2] << 8) + u8[o + 3];
+const u32le = (u8, o) => u8[o] + (u8[o + 1] << 8) + (u8[o + 2] << 16) + ((u8[o + 3] << 24) >>> 0);
+
+function indexOf(u8, needle, from = 0, to = u8.length) {
+  const n = needle.length;
+  const first = needle.charCodeAt(0);
+  outer: for (let i = from; i <= to - n; i++) {
+    if (u8[i] !== first) continue;
+    for (let j = 1; j < n; j++) if (u8[i + j] !== needle.charCodeAt(j)) continue outer;
+    return i;
+  }
+  return -1;
+}
+
+const clean = (s) => (s == null ? null : String(s).replace(/\0+$/g, '').replace(/\s+$/g, '').trim() || null);
+
+function toU8(input) {
+  if (input instanceof Uint8Array) return input;
+  if (input instanceof ArrayBuffer) return new Uint8Array(input);
+  if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  throw new TypeError('Expected bytes');
+}
+
+// ---------- EXIF (TIFF) ----------
+
+const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8 };
+
+/** Parse a TIFF/EXIF block. Never throws on damaged data; skips what it cannot read. */
+export function parseExif(u8) {
+  if (u8.length < 8) return null;
+  const le = u8[0] === 0x49 && u8[1] === 0x49;
+  if (!le && !(u8[0] === 0x4d && u8[1] === 0x4d)) return null;
+  const r16 = (o) => (le ? u8[o] | (u8[o + 1] << 8) : u16be(u8, o));
+  const r32 = (o) => (le ? u32le(u8, o) : u32be(u8, o));
+  if (r16(2) !== 42) return null;
+
+  const seen = new Set();
+  function readIfd(off) {
+    const tags = new Map();
+    if (!off || off + 2 > u8.length || seen.has(off)) return { tags, next: 0 };
+    seen.add(off);
+    const n = r16(off);
+    if (n > 1000) return { tags, next: 0 };
+    for (let i = 0; i < n; i++) {
+      const e = off + 2 + i * 12;
+      if (e + 12 > u8.length) break;
+      const tag = r16(e);
+      const type = r16(e + 2);
+      const count = r32(e + 4);
+      const size = (TYPE_SIZE[type] || 1) * count;
+      const at = size <= 4 ? e + 8 : r32(e + 8);
+      if (at + size > u8.length || count > 1e6) continue;
+      tags.set(tag, { type, count, at, size });
+    }
+    const nx = off + 2 + n * 12;
+    return { tags, next: nx + 4 <= u8.length ? r32(nx) : 0 };
+  }
+  function value(t) {
+    if (!t) return null;
+    const { type, count, at } = t;
+    if (type === 2) return clean(utf8(u8, at, at + count).replace(/\0.*$/s, ''));
+    if (type === 3) return count === 1 ? r16(at) : Array.from({ length: Math.min(count, 16) }, (_, i) => r16(at + 2 * i));
+    if (type === 4 || type === 9) return count === 1 ? r32(at) : Array.from({ length: Math.min(count, 16) }, (_, i) => r32(at + 4 * i));
+    if (type === 5 || type === 10) {
+      const d = r32(at + 4);
+      return d ? r32(at) / d : null;
+    }
+    return u8.subarray(at, at + count);
+  }
+
+  const ifd0 = readIfd(r32(4));
+  const v0 = (tag) => value(ifd0.tags.get(tag));
+  const exifIfd = readIfd(v0(0x8769));
+  const ve = (tag) => value(exifIfd.tags.get(tag));
+  const ifd1 = readIfd(ifd0.next);
+  const v1 = (tag) => value(ifd1.tags.get(tag));
+
+  const out = {
+    make: v0(0x010f),
+    model: v0(0x0110),
+    software: v0(0x0131),
+    modifyDate: v0(0x0132),
+    description: v0(0x010e),
+    artist: v0(0x013b),
+    orientation: typeof v0(0x0112) === 'number' ? v0(0x0112) : null,
+    dateTimeOriginal: ve(0x9003),
+    createDate: ve(0x9004),
+    offsetTimeOriginal: ve(0x9011),
+    pixelX: typeof ve(0xa002) === 'number' ? ve(0xa002) : null,
+    pixelY: typeof ve(0xa003) === 'number' ? ve(0xa003) : null,
+    lens: ve(0xa434),
+    userComment: decodeUserComment(ve(0x9286), le),
+    gps: ifd0.tags.has(0x8825),
+    thumb: null,
+  };
+  const tOff = v1(0x0201);
+  const tLen = v1(0x0202);
+  if (typeof tOff === 'number' && typeof tLen === 'number' && tLen > 0 && tOff + tLen <= u8.length) {
+    out.thumb = { bytes: u8.subarray(tOff, tOff + tLen) };
+  }
+  return out;
+}
+
+function decodeUserComment(raw, le) {
+  if (!(raw instanceof Uint8Array) || raw.length <= 8) return null;
+  const head = ascii(raw, 0, 8);
+  const body = raw.subarray(8);
+  let s;
+  if (head.startsWith('UNICODE')) {
+    // UCS-2; byte order is not reliable in the wild, so guess from the zeros.
+    let zEven = 0;
+    let zOdd = 0;
+    for (let i = 0; i < Math.min(body.length, 200); i++) if (!body[i]) (i % 2 ? zOdd++ : zEven++);
+    const be = zEven > zOdd;
+    s = new TextDecoder(be ? 'utf-16be' : 'utf-16le').decode(body.subarray(0, body.length - (body.length % 2)));
+    void le;
+  } else if (head.startsWith('ASCII') || head === '\0\0\0\0\0\0\0\0') {
+    s = utf8(body);
+  } else {
+    return null;
+  }
+  return clean(s.replace(/\0/g, ''));
+}
+
+// ---------- XMP ----------
+
+function xmlDecode(s) {
+  return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&');
+}
+
+/** Read a property written either as an attribute or as a (possibly rdf:Alt) element. */
+function xmpProp(xml, name) {
+  const esc = name.replace(':', '\\:');
+  let m = xml.match(new RegExp(`\\b${esc}\\s*=\\s*"([^"]*)"`)) || xml.match(new RegExp(`\\b${esc}\\s*=\\s*'([^']*)'`));
+  if (m) return clean(xmlDecode(m[1]));
+  m = xml.match(new RegExp(`<${esc}(?:\\s[^>]*)?>([\\s\\S]*?)</${esc}>`));
+  if (!m) return null;
+  const li = m[1].match(/<rdf:li[^>]*>([\s\S]*?)<\/rdf:li>/);
+  return clean(xmlDecode((li ? li[1] : m[1]).replace(/<[^>]+>/g, '')));
+}
+
+/** Minimal XMP reader: CreatorTool, dates, history, IPTC digital source type. */
+export function parseXmp(xml) {
+  if (!xml || !/x:xmpmeta|rdf:RDF/.test(xml)) return null;
+  const out = {
+    creatorTool: xmpProp(xml, 'xmp:CreatorTool'),
+    createDate: xmpProp(xml, 'xmp:CreateDate'),
+    modifyDate: xmpProp(xml, 'xmp:ModifyDate'),
+    dateCreated: xmpProp(xml, 'photoshop:DateCreated'),
+    digitalSourceType: xmpProp(xml, 'Iptc4xmpExt:DigitalSourceType'),
+    history: [],
+    documentAncestors: 0,
+  };
+  const hist = xml.match(/<xmpMM:History>([\s\S]*?)<\/xmpMM:History>/);
+  if (hist) {
+    for (const li of hist[1].matchAll(/<rdf:li\b([^>]*?)(?:\/>|>([\s\S]*?)<\/rdf:li>)/g)) {
+      const chunk = `${li[1]} ${li[2] || ''}`;
+      const ev = {
+        action: xmpProp(chunk, 'stEvt:action'),
+        agent: xmpProp(chunk, 'stEvt:softwareAgent'),
+        when: xmpProp(chunk, 'stEvt:when'),
+        changed: xmpProp(chunk, 'stEvt:changed'),
+      };
+      if (ev.action || ev.agent) out.history.push(ev);
+      if (out.history.length >= 50) break;
+    }
+  }
+  const anc = xml.match(/<photoshop:DocumentAncestors>([\s\S]*?)<\/photoshop:DocumentAncestors>/);
+  if (anc) out.documentAncestors = (anc[1].match(/<rdf:li/g) || []).length;
+  return out;
+}
+
+// ---------- C2PA / JUMBF ----------
+
+/** Look inside a JUMBF/C2PA payload for readable, unverified hints. */
+function c2paHints(u8) {
+  const out = { label: indexOf(u8, 'c2pa') >= 0 ? 'c2pa' : 'jumbf', generator: null, aiSource: null };
+  // CBOR: "claim_generator" key, then a text string header.
+  let i = indexOf(u8, 'claim_generator');
+  while (i >= 0) {
+    const after = i + 15;
+    if (u8[after] !== 0x5f /* '_' as in claim_generator_info */) {
+      const h = u8[after];
+      let len = -1;
+      let start = after + 1;
+      if (h >= 0x60 && h <= 0x77) len = h - 0x60;
+      else if (h === 0x78) { len = u8[after + 1]; start = after + 2; }
+      else if (h === 0x79) { len = u16be(u8, after + 1); start = after + 3; }
+      if (len > 0 && len < 500) { out.generator = clean(utf8(u8, start, start + len)); break; }
+    }
+    i = indexOf(u8, 'claim_generator', i + 1);
+  }
+  if (!out.generator) {
+    // claim_generator_info: {"name": "..."}
+    const k = indexOf(u8, 'claim_generator_info');
+    if (k >= 0) {
+      const n = indexOf(u8, 'name', k, Math.min(u8.length, k + 200));
+      if (n >= 0) {
+        const h = u8[n + 4];
+        if (h >= 0x61 && h <= 0x77) out.generator = clean(utf8(u8, n + 5, n + 5 + h - 0x60));
+        else if (h === 0x78) out.generator = clean(utf8(u8, n + 6, n + 6 + u8[n + 5]));
+      }
+    }
+  }
+  const src = /(compositeWithTrainedAlgorithmicMedia|trainedAlgorithmicMedia|algorithmicMedia|compositeSynthetic)/.exec(latin1(u8, 0, Math.min(u8.length, 2_000_000)));
+  if (src) out.aiSource = src[1];
+  return out;
+}
+
+// ---------- generators and editors ----------
+
+const GENERATOR_RE = /\b(stable[\s-]?diffusion|sdxl|midjourney|dall[\s·-]?e|openai|chatgpt|gpt-4o|sora|adobe firefly|firefly|imagen|gemini|nano[\s-]?banana|flux(?:\.1)?(?:[\s-](?:dev|schnell|pro))?|black forest labs|comfyui|automatic1111|stable diffusion web ?ui|novelai|invokeai|fooocus|dreamstudio|stability ai|leonardo\.ai|ideogram|runway|bing image creator|image creator from microsoft|craiyon|nightcafe|playground ?ai|trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia)\b/i;
+
+const EDITOR_RE = /\b(photoshop|lightroom|camera raw|gimp|affinity|pixelmator|snapseed|capture one|darktable|rawtherapee|luminar|paint\.net|picsart|facetune|canva|acdsee|photoscape|krita|corel|paintshop|paint shop pro|dxo|on1 photo|photopea|vsco|polarr|fotor|picmonkey|meitu|photodirector|photo editor|lightroom mobile|apple photos|photos \d|preview|faceapp|remini|lensa|airbrush|youcam|inpaint|photoroom|luminar neo)\b/i;
+
+/** A generator name or AI-settings signature in a piece of metadata text. */
+export function generatorIn(text) {
+  if (!text) return null;
+  const m = GENERATOR_RE.exec(text);
+  if (m) return m[1];
+  // Stable Diffusion WebUI / Forge settings line
+  if (/\bSteps:\s*\d+.*\bSampler:/s.test(text) || /\bCFG scale:\s*[\d.]+/i.test(text)) return 'Stable Diffusion settings';
+  if (/"class_type"\s*:\s*"(KSampler|CheckpointLoaderSimple|CLIPTextEncode)/.test(text)) return 'ComfyUI workflow';
+  return null;
+}
+
+/** An image editor named in a Software or CreatorTool field. Camera firmware and plain converters do not count. */
+export function editorIn(text) {
+  if (!text) return null;
+  const m = EDITOR_RE.exec(text);
+  return m ? m[1] : null;
+}
+
+// PNG text keywords that image generators write.
+const PNG_GEN_KEYS = {
+  parameters: 'Stable Diffusion WebUI settings',
+  prompt: 'ComfyUI prompt',
+  workflow: 'ComfyUI workflow',
+  'sd-metadata': 'InvokeAI settings',
+  invokeai_metadata: 'InvokeAI settings',
+  dream: 'InvokeAI settings',
+  'generation_data': 'generator settings',
+};
+
+// ---------- JPEG ----------
+
+function parseSof(u8, p, len, marker) {
+  const comps = [];
+  const nc = u8[p + 9];
+  for (let c = 0; c < nc; c++) {
+    const o = p + 10 + c * 3;
+    comps.push({ id: u8[o], h: u8[o + 1] >> 4, v: u8[o + 1] & 15, tq: u8[o + 2] });
+  }
+  return {
+    width: u16be(u8, p + 7),
+    height: u16be(u8, p + 5),
+    progressive: marker === 0xc2 || marker === 0xc6 || marker === 0xca || marker === 0xce,
+    components: comps,
+    len,
+  };
+}
+
+function subsampling(comps) {
+  if (!comps || comps.length < 3) return comps?.length === 1 ? 'grey' : null;
+  const [y, cb] = comps;
+  const h = y.h / cb.h;
+  const v = y.v / cb.v;
+  if (h === 1 && v === 1) return '4:4:4';
+  if (h === 2 && v === 1) return '4:2:2';
+  if (h === 2 && v === 2) return '4:2:0';
+  if (h === 1 && v === 2) return '4:4:0';
+  if (h === 4 && v === 1) return '4:1:1';
+  return `${y.h}x${y.v},${cb.h}x${cb.v}`;
+}
+
+/** Walk the segments of a JPEG up to the first scan. */
+export function parseJpeg(u8, { nested = false } = {}) {
+  const out = {
+    format: 'jpeg', width: 0, height: 0, progressive: false, subsampling: null,
+    tables: [], quality: null, exif: null, xmpRaw: null, comments: [], jumbf: [], adobe: false, jfif: false, mpf: false, icc: null,
+  };
+  if (u8[0] !== 0xff || u8[1] !== 0xd8) return null;
+  let p = 2;
+  let comps = null;
+  while (p + 4 <= u8.length) {
+    if (u8[p] !== 0xff) { p++; continue; } // tolerate padding
+    const m = u8[p + 1];
+    if (m === 0xff) { p++; continue; }
+    if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { p += 2; continue; }
+    if (m === 0xd9) break;
+    const len = u16be(u8, p + 2);
+    if (len < 2 || p + 2 + len > u8.length) break;
+    const s = p + 4; // payload start
+    const e = p + 2 + len; // payload end
+    if (m === 0xdb) {
+      let q = s;
+      while (q < e) {
+        const pq = u8[q] >> 4;
+        const id = u8[q] & 15;
+        const t = new Array(64);
+        for (let k = 0; k < 64; k++) t[ZIGZAG[k]] = pq ? u16be(u8, q + 1 + 2 * k) : u8[q + 1 + k];
+        out.tables.push({ id, precision: pq ? 16 : 8, q: t });
+        q += 1 + 64 * (pq ? 2 : 1);
+      }
+    } else if ((m >= 0xc0 && m <= 0xcf) && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      const sof = parseSof(u8, p, len, m);
+      out.width = sof.width;
+      out.height = sof.height;
+      out.progressive = sof.progressive;
+      comps = sof.components;
+      out.subsampling = subsampling(comps);
+    } else if (m === 0xda) {
+      break; // entropy-coded data follows; everything we read comes before it
+    } else if (m === 0xe0 && ascii(u8, s, s + 5) === 'JFIF\0') {
+      out.jfif = true;
+    } else if (m === 0xe1 && !nested) {
+      if (ascii(u8, s, s + 6) === 'Exif\0\0') out.exif = parseExif(u8.subarray(s + 6, e));
+      else if (ascii(u8, s, s + 29) === 'http://ns.adobe.com/xap/1.0/\0') out.xmpRaw = (out.xmpRaw || '') + utf8(u8, s + 29, e);
+    } else if (m === 0xe2 && !nested) {
+      if (ascii(u8, s, s + 4) === 'MPF\0') out.mpf = true;
+      else if (ascii(u8, s, s + 12) === 'ICC_PROFILE\0' && !out.icc) {
+        const d = s + 14;
+        const desc = indexOf(u8, 'desc', d, Math.min(e, d + 400));
+        out.icc = true;
+        void desc;
+      }
+    } else if (m === 0xeb && !nested) {
+      // APP11: JPEG XT / JUMBF boxes ("JP" common identifier). C2PA lives here.
+      if (u8[s] === 0x4a && u8[s + 1] === 0x50) out.jumbf.push(u8.subarray(s, e));
+    } else if (m === 0xee && ascii(u8, s, s + 5) === 'Adobe') {
+      out.adobe = true;
+    } else if (m === 0xfe && !nested) {
+      const c = clean(utf8(u8, s, e));
+      if (c) out.comments.push(c);
+    }
+    p = e;
+  }
+  out.quality = tablesQuality(out.tables, comps);
+  return out;
+}
+
+// ---------- PNG ----------
+
+async function inflate(bytes) {
+  if (typeof DecompressionStream === 'undefined') return null;
+  try {
+    const ds = new DecompressionStream('deflate');
+    const stream = new Blob([bytes]).stream().pipeThrough(ds);
+    const buf = await new Response(stream).arrayBuffer();
+    return new Uint8Array(buf);
+  } catch {
+    return null;
+  }
+}
+
+const TEXT_LIMIT = 200_000;
+
+async function parsePng(u8) {
+  const out = { format: 'png', width: 0, height: 0, text: [], exif: null, xmpRaw: null, c2pa: null, time: null };
+  let p = 8;
+  while (p + 12 <= u8.length) {
+    const len = u32be(u8, p);
+    const type = ascii(u8, p + 4, p + 8);
+    const s = p + 8;
+    const e = s + len;
+    if (e + 4 > u8.length) break;
+    if (type === 'IHDR') {
+      out.width = u32be(u8, s);
+      out.height = u32be(u8, s + 4);
+    } else if (type === 'tEXt') {
+      const z = u8.indexOf(0, s);
+      if (z > s && z < e) out.text.push({ key: latin1(u8, s, z), value: latin1(u8, z + 1, Math.min(e, z + 1 + TEXT_LIMIT)) });
+    } else if (type === 'zTXt') {
+      const z = u8.indexOf(0, s);
+      if (z > s && z < e) {
+        const raw = await inflate(u8.slice(z + 2, e));
+        if (raw) out.text.push({ key: latin1(u8, s, z), value: latin1(raw, 0, Math.min(raw.length, TEXT_LIMIT)) });
+      }
+    } else if (type === 'iTXt') {
+      const z = u8.indexOf(0, s);
+      if (z > s && z + 3 < e) {
+        const key = latin1(u8, s, z);
+        const compressed = u8[z + 1] === 1;
+        const lang = u8.indexOf(0, z + 3);
+        const tkey = lang >= 0 ? u8.indexOf(0, lang + 1) : -1;
+        if (tkey >= 0 && tkey < e) {
+          let body = u8.subarray(tkey + 1, e);
+          if (compressed) body = (await inflate(body.slice())) || new Uint8Array();
+          const value = utf8(body, 0, Math.min(body.length, TEXT_LIMIT));
+          if (key === 'XML:com.adobe.xmp') out.xmpRaw = value;
+          else out.text.push({ key, value });
+        }
+      }
+    } else if (type === 'eXIf') {
+      out.exif = parseExif(u8.subarray(s, e));
+    } else if (type === 'caBX') {
+      out.c2pa = c2paHints(u8.subarray(s, e));
+    } else if (type === 'tIME' && len === 7) {
+      const y = u16be(u8, s);
+      out.time = `${y}-${String(u8[s + 2]).padStart(2, '0')}-${String(u8[s + 3]).padStart(2, '0')} ${String(u8[s + 4]).padStart(2, '0')}:${String(u8[s + 5]).padStart(2, '0')}`;
+    } else if (type === 'IEND') {
+      break;
+    }
+    p = e + 4;
+  }
+  return out;
+}
+
+// ---------- WebP ----------
+
+function parseWebp(u8) {
+  const out = { format: 'webp', width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null };
+  let p = 12;
+  while (p + 8 <= u8.length) {
+    const type = ascii(u8, p, p + 4);
+    const len = u32le(u8, p + 4);
+    const s = p + 8;
+    const e = s + len;
+    if (e > u8.length) break;
+    if (type === 'VP8X') {
+      out.width = 1 + (u8[s + 4] | (u8[s + 5] << 8) | (u8[s + 6] << 16));
+      out.height = 1 + (u8[s + 7] | (u8[s + 8] << 8) | (u8[s + 9] << 16));
+    } else if (type === 'VP8 ' && !out.width) {
+      out.width = (u8[s + 6] | (u8[s + 7] << 8)) & 0x3fff;
+      out.height = (u8[s + 8] | (u8[s + 9] << 8)) & 0x3fff;
+    } else if (type === 'VP8L' && !out.width) {
+      const b = u32le(u8, s + 1);
+      out.width = (b & 0x3fff) + 1;
+      out.height = ((b >> 14) & 0x3fff) + 1;
+    } else if (type === 'EXIF') {
+      const off = ascii(u8, s, s + 6) === 'Exif\0\0' ? 6 : 0;
+      out.exif = parseExif(u8.subarray(s + off, e));
+    } else if (type === 'XMP ') {
+      out.xmpRaw = utf8(u8, s, e);
+    } else if (type === 'C2PA') {
+      out.c2pa = c2paHints(u8.subarray(s, e));
+    }
+    p = e + (len & 1);
+  }
+  return out;
+}
+
+// ---------- entry point ----------
+
+/**
+ * Read everything the File check needs from a file's bytes.
+ * @param {ArrayBuffer|Uint8Array} input
+ */
+export async function readFileInfo(input) {
+  const u8 = toU8(input);
+  let info;
+  if (u8[0] === 0xff && u8[1] === 0xd8) info = parseJpeg(u8);
+  else if (u8[0] === 0x89 && ascii(u8, 1, 4) === 'PNG') info = await parsePng(u8);
+  else if (ascii(u8, 0, 4) === 'RIFF' && ascii(u8, 8, 12) === 'WEBP') info = parseWebp(u8);
+  if (!info) return { format: 'other', bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
+  info.bytes = u8.length;
+  info.text = info.text || [];
+
+  // JPEG comments and EXIF text fields join the text list.
+  for (const c of info.comments || []) info.text.push({ key: 'Comment', value: c });
+  if (info.exif?.userComment) info.text.push({ key: 'EXIF UserComment', value: info.exif.userComment });
+  if (info.exif?.description) info.text.push({ key: 'EXIF ImageDescription', value: info.exif.description });
+
+  // EXIF thumbnail: read its own tables and size.
+  if (info.exif?.thumb) {
+    const t = parseJpeg(info.exif.thumb.bytes, { nested: true });
+    if (t) Object.assign(info.exif.thumb, { width: t.width, height: t.height, quality: t.quality, tables: t.tables });
+    else info.exif.thumb = null;
+  }
+
+  info.xmp = info.xmpRaw ? parseXmp(info.xmpRaw) : null;
+  delete info.xmpRaw;
+
+  if (info.jumbf?.length) {
+    let total = 0;
+    for (const j of info.jumbf) total += j.length;
+    const all = new Uint8Array(total);
+    let o = 0;
+    for (const j of info.jumbf) { all.set(j, o); o += j.length; }
+    info.c2pa = c2paHints(all);
+  }
+  delete info.jumbf;
+  info.c2pa = info.c2pa || null;
+
+  // Collect named software, generators and editors, with where they were found.
+  const generators = [];
+  const editors = [];
+  const addGen = (where, text, name = generatorIn(text)) => { if (name) generators.push({ where, name, text: clip(text) }); };
+  const addEd = (where, text) => { const n = editorIn(text); if (n && !generatorIn(text)) editors.push({ where, name: n, text: clip(text) }); };
+  const ex = info.exif;
+  if (ex?.software) { addGen('EXIF Software', ex.software); addEd('EXIF Software', ex.software); }
+  if (info.xmp?.creatorTool) { addGen('XMP CreatorTool', info.xmp.creatorTool); addEd('XMP CreatorTool', info.xmp.creatorTool); }
+  for (const h of info.xmp?.history || []) if (h.agent) { addGen('XMP history', h.agent); addEd('XMP history', h.agent); }
+  if (info.xmp?.digitalSourceType && /algorithmic|synthetic/i.test(info.xmp.digitalSourceType)) {
+    addGen('XMP DigitalSourceType', info.xmp.digitalSourceType, info.xmp.digitalSourceType.split('/').pop());
+  }
+  for (const t of info.text) {
+    const k = t.key.toLowerCase();
+    if (PNG_GEN_KEYS[k] && info.format === 'png') addGen(`PNG text “${t.key}”`, t.value, PNG_GEN_KEYS[k]);
+    else {
+      addGen(`${info.format === 'png' ? 'PNG text' : ''} “${t.key}”`.trim(), t.value);
+      if (k === 'software') addEd(`PNG text “${t.key}”`, t.value);
+    }
+  }
+  if (info.c2pa?.generator) addGen('C2PA claim generator', info.c2pa.generator);
+  if (info.c2pa?.aiSource) addGen('C2PA digital source type', info.c2pa.aiSource, info.c2pa.aiSource);
+  info.generators = dedupe(generators);
+  info.editors = dedupe(editors);
+  return info;
+}
+
+const clip = (s, n = 140) => {
+  const t = String(s).replace(/\s+/g, ' ').trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+function dedupe(list) {
+  const seen = new Set();
+  return list.filter((x) => {
+    const k = `${x.where}|${x.name.toLowerCase()}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+// ---------- thumbnail comparison (pure, on grey pixel arrays) ----------
+
+/**
+ * Find the picture inside a thumbnail: cameras pad thumbnails of other
+ * shapes with black (sometimes grey or white) bars.
+ */
+export function trimBars(gray, w, h) {
+  const rowStat = (y) => {
+    let s = 0;
+    let s2 = 0;
+    for (let x = 0; x < w; x++) { const v = gray[y * w + x]; s += v; s2 += v * v; }
+    const m = s / w;
+    return { m, sd: Math.sqrt(Math.max(0, s2 / w - m * m)) };
+  };
+  const colStat = (x) => {
+    let s = 0;
+    let s2 = 0;
+    for (let y = 0; y < h; y++) { const v = gray[y * w + x]; s += v; s2 += v * v; }
+    const m = s / h;
+    return { m, sd: Math.sqrt(Math.max(0, s2 / h - m * m)) };
+  };
+  // Bars are near-black and even on both sides (letterbox or pillarbox), so a
+  // plain sky or wall at one edge is not mistaken for one.
+  const bar = (st) => st.sd < 3 && st.m < 24;
+  let top = 0;
+  let bottom = h;
+  let left = 0;
+  let right = w;
+  while (top < h * 0.3 && bar(rowStat(top))) top++;
+  while (bottom > h * 0.7 && bar(rowStat(bottom - 1))) bottom--;
+  if (top < 2 || h - bottom < 2 || Math.abs(top - (h - bottom)) > Math.max(2, 0.25 * Math.max(top, h - bottom))) { top = 0; bottom = h; }
+  while (left < w * 0.3 && bar(colStat(left))) left++;
+  while (right > w * 0.7 && bar(colStat(right - 1))) right--;
+  if (left < 2 || w - right < 2 || Math.abs(left - (w - right)) > Math.max(2, 0.25 * Math.max(left, w - right))) { left = 0; right = w; }
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** Area-average a rectangle of a grey image down to ow x oh. */
+export function resampleArea(gray, w, h, rect, ow, oh) {
+  const out = new Float32Array(ow * oh);
+  const sx = rect.w / ow;
+  const sy = rect.h / oh;
+  for (let oy = 0; oy < oh; oy++) {
+    const y0 = rect.y + oy * sy;
+    const y1 = y0 + sy;
+    for (let ox = 0; ox < ow; ox++) {
+      const x0 = rect.x + ox * sx;
+      const x1 = x0 + sx;
+      let sum = 0;
+      let wsum = 0;
+      for (let y = Math.floor(y0); y < Math.ceil(y1) && y < h; y++) {
+        const wy = Math.min(y + 1, y1) - Math.max(y, y0);
+        if (wy <= 0) continue;
+        for (let x = Math.floor(x0); x < Math.ceil(x1) && x < w; x++) {
+          const wx = Math.min(x + 1, x1) - Math.max(x, x0);
+          if (wx <= 0) continue;
+          sum += gray[y * w + x] * wx * wy;
+          wsum += wx * wy;
+        }
+      }
+      out[oy * ow + ox] = wsum ? sum / wsum : 0;
+    }
+  }
+  return out;
+}
+
+function zNorm(a) {
+  let s = 0;
+  for (const v of a) s += v;
+  const m = s / a.length;
+  let s2 = 0;
+  for (const v of a) s2 += (v - m) * (v - m);
+  const sd = Math.sqrt(s2 / a.length) || 1;
+  return Float32Array.from(a, (v) => (v - m) / sd);
+}
+
+function blur3(a, w, h) {
+  const out = new Float32Array(a.length);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let s = 0;
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          s += a[yy * w + xx];
+          n++;
+        }
+      }
+      out[y * w + x] = s / n;
+    }
+  }
+  return out;
+}
+
+export const THUMB_GRID = 48; // long side of the comparison grid
+export const THUMB_LIMITS = { aspect: 0.04, score: 0.35, cell: 0.7 };
+
+/**
+ * Compare an EXIF thumbnail with the main image, both grey (0..255).
+ * Returns {aspectThumb, aspectMain, aspectDiff, score, cell, cellAt, differs}.
+ * score is the mean absolute difference of the contrast-normalised images
+ * (0 = same picture; unrelated pictures score about 1.1). cell is the worst
+ * of a 4 x 4 grid of cells, which catches a local edit.
+ */
+export function compareThumb(thumb, main) {
+  const rect = trimBars(thumb.gray, thumb.w, thumb.h);
+  const aspectThumb = rect.w / rect.h;
+  const aspectMain = main.w / main.h;
+  const aspectDiff = Math.abs(Math.log(aspectThumb / aspectMain));
+  const out = { aspectThumb, aspectMain, aspectDiff, bars: rect.w !== thumb.w || rect.h !== thumb.h, rect, score: null, cell: null, cellAt: null };
+  if (aspectDiff > THUMB_LIMITS.aspect || rect.w < 16 || rect.h < 16) {
+    out.differs = aspectDiff > THUMB_LIMITS.aspect ? 'aspect' : null;
+    return out;
+  }
+  const gw = aspectMain >= 1 ? THUMB_GRID : Math.max(8, Math.round(THUMB_GRID * aspectMain));
+  const gh = aspectMain >= 1 ? Math.max(8, Math.round(THUMB_GRID / aspectMain)) : THUMB_GRID;
+  const a = zNorm(blur3(resampleArea(thumb.gray, thumb.w, thumb.h, rect, gw, gh), gw, gh));
+  const b = zNorm(blur3(resampleArea(main.gray, main.w, main.h, { x: 0, y: 0, w: main.w, h: main.h }, gw, gh), gw, gh));
+  let total = 0;
+  const cells = new Float32Array(16);
+  const counts = new Float32Array(16);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const d = Math.abs(a[y * gw + x] - b[y * gw + x]);
+      total += d;
+      const c = Math.min(3, Math.floor((y / gh) * 4)) * 4 + Math.min(3, Math.floor((x / gw) * 4));
+      cells[c] += d;
+      counts[c]++;
+    }
+  }
+  out.score = total / (gw * gh);
+  let worst = 0;
+  for (let c = 0; c < 16; c++) {
+    const v = cells[c] / counts[c];
+    if (v > (out.cell ?? -1)) { out.cell = v; worst = c; }
+  }
+  out.cellAt = { row: Math.floor(worst / 4), col: worst % 4 };
+  out.differs = out.score > THUMB_LIMITS.score ? 'content' : out.cell > THUMB_LIMITS.cell ? 'local' : null;
+  return out;
+}
+
+// ---------- findings ----------
+
+const ZWJ = '⁠';
+/** Keep metadata text such as "EOS R3" from being read as an item ID chip. */
+export const noIds = (s) => String(s).replace(/([A-Z])(\d)/g, `$1${ZWJ}$2`);
+const q = (s) => `“${noIds(clip(s, 90))}”`;
+
+function exifDate(s) {
+  const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s || '');
+  if (!m) return null;
+  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+}
+
+const ratioName = (r) => {
+  const known = [[1, '1:1'], [4 / 3, '4:3'], [3 / 2, '3:2'], [16 / 9, '16:9'], [5 / 4, '5:4'], [3 / 4, '3:4'], [2 / 3, '2:3'], [9 / 16, '9:16'], [4 / 5, '4:5']];
+  for (const [v, n] of known) if (Math.abs(Math.log(r / v)) < 0.015) return n;
+  return r.toFixed(2);
+};
+
+const AREA = [['top', 'upper middle', 'lower middle', 'bottom'], ['left', 'left of centre', 'right of centre', 'right']];
+function cellName(at) {
+  const rows = ['top', 'upper', 'lower', 'bottom'];
+  const cols = ['left', 'centre-left', 'centre-right', 'right'];
+  void AREA;
+  return `${rows[at.row]} ${cols[at.col]}`;
+}
+
+/** Plain summary of the quantization tables. */
+export function qualityText(qi) {
+  if (!qi) return null;
+  if (qi.ambiguous) return `≈ ${qi.quality}, near-lossless`;
+  return qi.standard ? `${qi.quality}, standard tables` : `≈ ${qi.quality}, custom tables`;
+}
+
+/**
+ * Findings for the inspector's list. Statuses: 'lead' or 'info' only.
+ * @param info result of readFileInfo
+ * @param ctx {w, h, thumb: compareThumb result or null}
+ */
+export function fileFindings(info, ctx = {}) {
+  const items = [];
+  if (!info) return items;
+  const ex = info.exif;
+  const fmt = info.format === 'jpeg' ? 'JPEG' : info.format === 'png' ? 'PNG' : info.format === 'webp' ? 'WebP' : null;
+
+  // Generators: strongest metadata lead.
+  if (info.generators.length) {
+    const g = info.generators[0];
+    const more = info.generators.length > 1 ? ` (and ${info.generators.length - 1} more place${info.generators.length > 2 ? 's' : ''})` : '';
+    const what = g.text && g.text !== g.name ? `: ${q(g.text)}` : '';
+    items.push({
+      status: 'lead',
+      text: `Lead: the file's metadata points to an image generator (${noIds(g.name)}), in ${g.where}${what}${more}. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint but not proof, and its absence proves nothing.`,
+    });
+  }
+
+  // Editors.
+  if (info.editors.length) {
+    const e = info.editors[0];
+    const others = [...new Set(info.editors.slice(1).map((x) => x.where))].filter((w) => w !== e.where);
+    const hist = info.xmp?.history?.length || 0;
+    let t = `Lead: ${e.where} names an editor, ${q(e.text)}`;
+    if (others.length) t += `; so does ${others.join(' and ')}`;
+    if (hist) t += `. The XMP history records ${hist} step${hist === 1 ? '' : 's'}`;
+    t += '. The image was saved by it after capture. That is routine (raw development, cropping, resizing for the web) and says nothing about what changed, but the pixels are not straight from the camera.';
+    items.push({ status: 'lead', text: t });
+  }
+
+  // Thumbnail.
+  const tc = ctx.thumb;
+  if (tc?.differs === 'aspect') {
+    items.push({
+      status: 'lead',
+      text: `Lead: the embedded EXIF thumbnail has a different shape (${ratioName(tc.aspectThumb)}) from the image (${ratioName(tc.aspectMain)}). Cameras write the thumbnail at capture; when a photo is cropped later, some editors leave the old thumbnail in place. Compare the two in the File section.`,
+    });
+  } else if (tc?.differs) {
+    const where = tc.differs === 'local' ? ` most in the ${cellName(tc.cellAt)} area` : '';
+    items.push({
+      status: 'lead',
+      text: `Lead: the embedded EXIF thumbnail shows a different picture from the image (difference ${tc.score.toFixed(2)}${where}; a matching thumbnail scores under ${THUMB_LIMITS.score}). The image may have been edited after the thumbnail was made, or the thumbnail was replaced. Compare the two in the File section.`,
+    });
+  } else if (tc && tc.score != null) {
+    items.push({ status: 'info', text: `File: the embedded EXIF thumbnail matches the image (difference ${tc.score.toFixed(2)}). Edits made before the thumbnail was written, or by software that renews it, do not show up here.` });
+  }
+
+  // Missing metadata: a note only.
+  const hasExif = ex && (ex.make || ex.model || ex.software || ex.dateTimeOriginal || ex.modifyDate);
+  if (!hasExif && !info.xmp && !info.c2pa && !info.text.length) {
+    items.push({
+      status: 'info',
+      text: `File: ${fmt ? `${fmt} with ` : ''}no camera metadata (no EXIF, XMP or content credentials). That is common and says nothing on its own: most platforms and messaging apps strip metadata on upload, and so do many editors and converters.`,
+    });
+  } else if (!hasExif && info.format !== 'png') {
+    items.push({ status: 'info', text: 'File: no camera metadata (EXIF). Platforms and messaging apps usually strip it on upload, so this says nothing on its own.' });
+  }
+
+  // Dates.
+  if (ex?.dateTimeOriginal && ex?.modifyDate) {
+    const a = exifDate(ex.dateTimeOriginal);
+    const b = exifDate(ex.modifyDate);
+    if (a != null && b != null && b - a > 120_000) {
+      const days = (b - a) / 86_400_000;
+      const span = days >= 2 ? `${Math.round(days)} days` : days >= 1 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
+      items.push({ status: 'info', text: `File: saved again ${span} after it was taken (EXIF DateTimeOriginal ${ex.dateTimeOriginal}, ModifyDate ${ex.modifyDate}).` });
+    }
+  }
+
+  // Pixel size versus EXIF.
+  if (ex?.pixelX && ex?.pixelY && ctx.w && ctx.h) {
+    const rot = ex.orientation >= 5 && ex.orientation <= 8;
+    const ew = rot ? ex.pixelY : ex.pixelX;
+    const eh = rot ? ex.pixelX : ex.pixelY;
+    const same = (ew === ctx.w && eh === ctx.h) || (ex.pixelX === ctx.w && ex.pixelY === ctx.h);
+    if (!same) {
+      const shape = Math.abs(Math.log((ew / eh) / (ctx.w / ctx.h))) > 0.01 ? 'a different shape, so it was probably cropped' : 'the same shape, so it was probably resized';
+      items.push({ status: 'info', text: `File: EXIF says ${ew} × ${eh} pixels; the image is ${ctx.w} × ${ctx.h}, ${shape}. Platforms resize photos routinely.` });
+    }
+  }
+
+  // Re-saving signs in the tables.
+  const mq = info.quality;
+  const tq = ex?.thumb?.quality;
+  const plainStd = (x) => x?.standard && !x.ambiguous;
+  if (plainStd(mq) && tq && !tq.standard && !tq.ambiguous) {
+    items.push({ status: 'info', text: `File: the image uses standard library tables (quality ${mq.quality}), but its EXIF thumbnail has different, non-standard tables, as cameras and some editors write. The image was probably re-saved by other software after the thumbnail was made.` });
+  } else if (plainStd(mq) && (ex?.make || ex?.model) && !info.editors.length) {
+    items.push({ status: 'info', text: `File: EXIF names a camera, but the image uses standard library tables (quality ${mq.quality}). Many cameras use their own tables, so it may have been re-saved by software or a platform.` });
+  }
+
+  // Content credentials.
+  if (info.c2pa) {
+    const gen = info.c2pa.generator ? ` The claim names ${q(info.c2pa.generator)}.` : '';
+    items.push({ status: 'info', text: `File: content credentials (${info.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}) present, not verified. They can record who made or edited the image, but only a signature check shows they are intact; this tool does not check it.${gen}` });
+  }
+  return items;
+}
+
+/** Rows for the inspector's File section: [label, value] pairs. */
+export function fileRows(info, ctx = {}) {
+  if (!info) return [];
+  const rows = [];
+  const ex = info.exif;
+  const fmt = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP' }[info.format] || 'Other';
+  const kb = info.bytes >= 1e6 ? `${(info.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(info.bytes / 1e3))} KB`;
+  let f = `${fmt} · ${kb}`;
+  if (info.format === 'jpeg') f = `${fmt}${info.progressive ? ' prog.' : ''}${info.subsampling ? ` · ${info.subsampling}` : ''} · ${kb}`;
+  rows.push(['Format', f]);
+  if (info.quality) rows.push(['Quality', qualityText(info.quality)]);
+  if (ex?.make || ex?.model) {
+    const mk = ex.make || '';
+    const md = ex.model || '';
+    rows.push(['Camera', md.toLowerCase().startsWith(mk.toLowerCase()) ? md : `${mk} ${md}`.trim()]);
+  }
+  if (ex?.software) rows.push(['Software', ex.software]);
+  if (ex?.dateTimeOriginal) rows.push(['Taken', ex.dateTimeOriginal]);
+  if (ex?.modifyDate) rows.push(['Modified', ex.modifyDate]);
+  if (ex?.orientation && ex.orientation !== 1) rows.push(['Orientation', String(ex.orientation)]);
+  if (ex?.pixelX && ex?.pixelY) rows.push(['EXIF size', `${ex.pixelX} × ${ex.pixelY}`]);
+  if (ex?.gps) rows.push(['GPS', 'present']);
+  if (ex?.thumb) {
+    let t = `${ex.thumb.width} × ${ex.thumb.height}`;
+    if (ex.thumb.quality) t += ` · q ${ex.thumb.quality.standard && !ex.thumb.quality.ambiguous ? '' : '≈ '}${ex.thumb.quality.quality}`;
+    rows.push(['Thumbnail', t]);
+    if (ctx.thumb?.score != null) rows.push(['Thumb diff.', ctx.thumb.score.toFixed(2)]);
+    else if (ctx.thumb?.differs === 'aspect') rows.push(['Thumb shape', `${ratioName(ctx.thumb.aspectThumb)} vs ${ratioName(ctx.thumb.aspectMain)}`]);
+  }
+  if (info.xmp?.creatorTool) rows.push(['Creator tool', info.xmp.creatorTool]);
+  if (info.xmp?.history?.length) rows.push(['XMP history', `${info.xmp.history.length} step${info.xmp.history.length === 1 ? '' : 's'}`]);
+  if (info.xmp?.digitalSourceType) rows.push(['Source type', info.xmp.digitalSourceType.split('/').pop()]);
+  if (info.format === 'png' && info.text.length) rows.push(['Text chunks', info.text.map((t) => t.key).slice(0, 4).join(', ') + (info.text.length > 4 ? ' …' : '')]);
+  rows.push(['Credentials', info.c2pa ? `${info.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, not verified` : 'none']);
+  if (!ex && info.format !== 'other') rows.push(['EXIF', 'none']);
+  return rows;
+}

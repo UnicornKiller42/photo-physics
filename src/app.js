@@ -8,6 +8,7 @@ import { runAuto } from './auto.js';
 import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
 import { runAiSignal, THRESHOLD as AI_THRESHOLD } from './detector.js';
+import { readFileInfo, fileFindings, fileRows, compareThumb } from './metadata.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
@@ -57,6 +58,11 @@ const state = {
   auto: null, // automatic pass: {running} or {groups, horizon, grain, segCount}
   autoRun: 0,
   autoStrict: null, // horizon test over detected groups the user marked as on the ground
+  file: null, // what the file's own bytes say (src/metadata.js)
+  fileThumb: null, // EXIF thumbnail compared with the image
+  fileRun: 0,
+  imgRun: 0, // fileRun of the image now shown
+  thumbBusy: 0,
 };
 
 const REFL_DEG = 2;
@@ -208,9 +214,12 @@ function autoItems() {
 
   (a.horizon?.regions || []).forEach((r, i) => {
     const off = Math.min(...r.errors).toFixed(0);
+    const what = r.kind === 'face'
+      ? `the top and bottom edges of an upright face meet ${off}° off the scene's horizon, while the object's other edges meet on it`
+      : `edges run in two directions whose vanishing points both sit at least ${off}° off the scene's horizon`;
     items.push({
       status: 'lead',
-      text: `Lead: in area P${i + 1} (outlined in the Perspective view), edges run in two directions whose vanishing points both sit at least ${off}° off the scene's horizon. An object there may come from another photo or another camera angle, or it may simply be tilted, such as a box lying on a slope.`,
+      text: `Lead: in area P${i + 1} (outlined in the Perspective view), ${what}. An object there may come from another photo or another camera angle, or it may simply be tilted, such as a box lying on a slope.`,
     });
   });
 
@@ -312,6 +321,7 @@ function joinList(a) {
 
 function verdictItems() {
   const items = autoItems(); // {status:'ok'|'bad'|'lead'|'info', text}
+  if (state.file && !state.auto?.running) items.push(...fileFindings(state.file, { w: state.w, h: state.h, thumb: state.fileThumb }));
   const sr = state.shadowResult;
   const n = state.constraints.length;
   if (n === 1) {
@@ -462,10 +472,131 @@ function appendWithIds(el, text) {
   if (last < text.length) el.append(document.createTextNode(text.slice(last)));
 }
 
+// ---------- file check (metadata) ----------
+
+/** Draw an image (or bitmap) into a canvas, turned by an EXIF orientation. */
+function orientedCanvas(src, w, h, orientation, maxSide) {
+  const swap = orientation >= 5 && orientation <= 8;
+  const ow = swap ? h : w;
+  const oh = swap ? w : h;
+  const k = Math.min(1, maxSide / Math.max(ow, oh));
+  const cw = Math.max(1, Math.round(ow * k));
+  const ch = Math.max(1, Math.round(oh * k));
+  const cv = document.createElement('canvas');
+  cv.width = cw;
+  cv.height = ch;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  g.imageSmoothingQuality = 'high';
+  // Map the stored image onto the displayed orientation (EXIF 1-8).
+  const T = {
+    2: [-1, 0, 0, 1, cw, 0], 3: [-1, 0, 0, -1, cw, ch], 4: [1, 0, 0, -1, 0, ch],
+    5: [0, 1, 1, 0, 0, 0], 6: [0, 1, -1, 0, cw, 0], 7: [0, -1, -1, 0, cw, ch], 8: [0, -1, 1, 0, 0, ch],
+  }[orientation];
+  if (T) g.setTransform(...T);
+  g.drawImage(src, 0, 0, swap ? ch : cw, swap ? cw : ch);
+  return cv;
+}
+
+function grayOf(cv) {
+  const d = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height).data;
+  const out = new Float32Array(cv.width * cv.height);
+  for (let i = 0, j = 0; j < out.length; i += 4, j++) out[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  return { gray: out, w: cv.width, h: cv.height };
+}
+
+/** Decode the EXIF thumbnail and compare it with a small copy of the image. */
+async function checkThumb(run) {
+  const t = state.file?.exif?.thumb;
+  if (!t || !state.img || run !== state.fileRun || state.imgRun !== run || state.fileThumb || state.thumbBusy === run) return;
+  state.thumbBusy = run;
+  let bmp;
+  try {
+    bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/jpeg' }), { imageOrientation: 'none' });
+  } catch {
+    try { bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/jpeg' })); } catch { return; }
+  }
+  if (run !== state.fileRun) return;
+  const o = state.file.exif.orientation || 1;
+  const tc = orientedCanvas(bmp, bmp.width, bmp.height, o, 256);
+  // The browser already shows the main image upright.
+  const mc = orientedCanvas(state.img, state.w, state.h, 1, 384);
+  const res = compareThumb(grayOf(tc), grayOf(mc));
+  res.thumbCanvas = tc;
+  res.mainCanvas = mc;
+  state.fileThumb = res;
+  analyze();
+}
+
+function renderFileCard() {
+  const card = $('fileCard');
+  const info = state.file;
+  card.hidden = !state.img;
+  const el = $('fileStats');
+  el.textContent = '';
+  const thumbs = $('fileThumbs');
+  const text = $('fileText');
+  if (!info) {
+    el.textContent = state.img ? 'Reading the file…' : '';
+    thumbs.hidden = true;
+    text.hidden = true;
+    return;
+  }
+  for (const [k, v] of fileRows(info, { w: state.w, h: state.h, thumb: state.fileThumb })) {
+    const dt = document.createElement('dt');
+    dt.textContent = k;
+    const dd = document.createElement('dd');
+    dd.textContent = v;
+    dd.title = v;
+    el.append(dt, dd);
+  }
+
+  const tc = state.fileThumb;
+  thumbs.hidden = !tc?.thumbCanvas;
+  if (tc?.thumbCanvas) {
+    const put = (id, cv) => {
+      const fig = $(id);
+      fig.querySelector('canvas')?.remove();
+      cv.setAttribute('aria-hidden', 'true');
+      fig.prepend(cv);
+    };
+    put('ftThumb', tc.thumbCanvas);
+    put('ftMain', tc.mainCanvas);
+    thumbs.classList.toggle('differs', !!tc.differs);
+  }
+
+  // Readable text from the metadata: generator settings, comments, history.
+  const ul = $('fileTextList');
+  ul.textContent = '';
+  const lines = [];
+  for (const g of info.generators) lines.push([g.where, g.text]);
+  for (const tx of info.text) if (!info.generators.some((g) => g.where.includes(tx.key))) lines.push([tx.key, tx.value]);
+  for (const h of info.xmp?.history || []) lines.push(['XMP history', [h.action, h.agent, h.when].filter(Boolean).join(' · ')]);
+  if (info.c2pa?.generator) lines.push(['C2PA claim generator', `${info.c2pa.generator} (not verified)`]);
+  const seen = new Set();
+  for (const [k, v] of lines) {
+    const key = `${k}|${v}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const li = document.createElement('li');
+    const b = document.createElement('span');
+    b.className = 'ftk';
+    b.textContent = k;
+    const p = document.createElement('span');
+    p.className = 'ftv';
+    const s = String(v).replace(/\s+/g, ' ');
+    p.textContent = s.length > 400 ? `${s.slice(0, 399)}…` : s;
+    li.append(b, p);
+    ul.append(li);
+    if (ul.children.length >= 24) break;
+  }
+  text.hidden = !ul.children.length;
+}
+
 // ---------- side lists ----------
 
 function renderLists() {
   renderGrainCard();
+  renderFileCard();
   updateExportButtons();
   renderShadowList();
   renderGroupList();
@@ -1972,6 +2103,17 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
   state.hashPromise = bytes
     ? bytes.then(sha256).then((h) => { state.hash = h; return h; }).catch(() => null)
     : Promise.resolve(null);
+  const fileRun = ++state.fileRun;
+  state.file = null;
+  state.fileThumb = null;
+  if (bytes) {
+    bytes.then(readFileInfo).then((info) => {
+      if (fileRun !== state.fileRun) return;
+      state.file = info;
+      checkThumb(fileRun);
+      if (state.img) analyze();
+    }).catch(() => {});
+  }
   img.onload = () => {
     state.img = img;
     state.src = url;
@@ -1992,6 +2134,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null) {
     requestAnimationFrame(fit);
     setMode(state.mode);
     startAuto();
+    state.imgRun = fileRun;
+    checkThumb(fileRun);
     if (hint) setHint(hint);
     if (pendingTour) { pendingTour = false; tourGo(0); }
   };

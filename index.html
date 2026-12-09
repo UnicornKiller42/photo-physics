@@ -92,6 +92,20 @@
         </div>
       </section>
 
+      <section class="sect" id="fileCard" hidden aria-labelledby="h-file">
+        <h2 class="label" id="h-file">File</h2>
+        <dl class="stats" id="fileStats"></dl>
+        <div class="fthumbs" id="fileThumbs" hidden>
+          <figure id="ftThumb"><figcaption>EXIF thumbnail</figcaption></figure>
+          <figure id="ftMain"><figcaption>Image</figcaption></figure>
+        </div>
+        <details class="ftext" id="fileText" hidden>
+          <summary>Metadata text</summary>
+          <ul id="fileTextList"></ul>
+        </details>
+        <p class="note">Read from the file's own bytes. Metadata is easy to edit or strip, so it gives leads, never proof.</p>
+      </section>
+
       <section class="sect ai" id="aiCard" aria-labelledby="h-ai">
         <h2 class="label" id="h-ai">AI signal &middot; experimental</h2>
         <p class="ai-intro" id="aiIntro">A trained model looks for traces of image generators. It downloads about 100&nbsp;MB once, then runs on this device.</p>

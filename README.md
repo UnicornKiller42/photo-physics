@@ -90,6 +90,22 @@ Under the findings:
 
 Both are created in the browser. Nothing is sent anywhere.
 
+## The file itself
+
+Opening an image also reads the file's own bytes, with a small parser in [`src/metadata.js`](src/metadata.js) (no libraries, nothing uploaded). The **File** section in the inspector shows what they say, and the findings list gains a line or two:
+
+- **JPEG quality:** the quantization tables give an estimated quality, and whether they are the standard tables most software libraries write or custom ones, as cameras and some editors use.
+- **EXIF:** camera make and model, Software, date taken and last saved, orientation, and the pixel size the camera recorded.
+- **EXIF thumbnail:** the small preview a camera stores. Black padding bars are removed, and the preview is compared with the image by shape and by content (a difference score on a 48-pixel grid). A different shape suggests a crop after capture; a different picture suggests an edit. Both previews are shown side by side.
+- **XMP** CreatorTool and edit history, **JPEG comments**, and **PNG text chunks**, where Stable Diffusion, ComfyUI and other generators write their settings.
+- **Content credentials (C2PA):** detected and shown as "present, not verified". The signature is not checked.
+
+A Software or CreatorTool field naming an editor, a thumbnail that disagrees with the image, or generator text in the metadata is a **lead**. Missing metadata is only a note: platforms and messaging apps strip it routinely.
+
+We ran it over 440 test images (193 generated, 247 genuine). The metadata named a generator for 47 generated images and for no genuine photo. Five genuine photos were flagged for an editor (Lightroom, Photoshop, GIMP), which is true and harmless. Only 17 genuine photos still named a camera: most files in that set, like the photos in [`examples/`](examples/), are re-encoded copies whose metadata was stripped. Of 25 files with an EXIF thumbnail, every matching thumbnail scored 0.11 or less (lead above 0.35); two genuine phone photos were flagged by shape, which a crop after capture explains.
+
+**Limits:** metadata is trivial to edit, copy from another file, or remove. Its absence proves nothing, and its presence proves little: a matching thumbnail only shows that nothing changed after the thumbnail was last written, and many editors rewrite it.
+
 ## How it works
 
 In the image, a point on a cast shadow, the point on the object that casts it, and the projected light source lie on one straight line. That holds for any camera position and any light, including the sun.

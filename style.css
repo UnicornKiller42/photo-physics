@@ -670,6 +670,24 @@ body.analysing .topbar::after {
 .k-dim { background: #3a3b3e; }
 .k-odd { border: 1.5px solid var(--red); }
 
+/* ---------- File check (metadata) ---------- */
+
+#fileStats { margin-bottom: 0; }
+#fileStats dd { overflow-wrap: anywhere; min-width: 0; }
+.fthumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.fthumbs figure { margin: 0; min-width: 0; }
+.fthumbs canvas { position: static; display: block; width: 100%; height: auto; cursor: default; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); }
+.fthumbs.differs #ftThumb canvas { border-color: var(--amber); }
+.fthumbs figcaption { margin-top: 4px; color: var(--text-3); font-size: 11px; }
+.ftext { margin-top: 12px; }
+.ftext summary { cursor: pointer; color: var(--text-2); font-size: 12px; }
+@media (hover: hover) { .ftext summary:hover { color: var(--text); transition: color 100ms; } }
+.ftext ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; max-height: 240px; overflow: auto; }
+.ftext li { display: grid; gap: 2px; }
+.ftk { color: var(--text-3); font-size: 11px; }
+.ftv { font: 11px/1.5 var(--mono); color: var(--text-2); overflow-wrap: anywhere; }
+#fileCard > .note { margin-top: 12px; }
+
 /* ---------- AI signal (experimental, opt-in) ---------- */
 
 .ai-intro { margin: 0; color: var(--text-2); font-size: 12px; }
