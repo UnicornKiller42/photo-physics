@@ -167,7 +167,8 @@ function safeSides() {
 function visibleRect() {
   const r = stageRect();
   if (rectOverride) return { x: 0, y: 0, w: r.width, h: r.height };
-  const top = $('topbar').offsetHeight;
+  // While marking on a phone the hint pill stands over the top of the photo.
+  const top = Math.max($('topbar').offsetHeight, sheet?.enabled ? hintReach(r) : 0);
   // How far the unsafe edges of the screen reach into the stage. The user
   // may still pan the photo there; only the automatic framing avoids them.
   const sides = safeSides();
@@ -195,6 +196,17 @@ function buttonColumn(r) {
     reach = Math.max(reach, r.right - b.left);
   }
   return reach;
+}
+
+// While marking, the hint pill ("Tap a sharp point on a shadow…") stays over
+// the top of the photo. On phones the automatic framing starts below it, so
+// it covers no marks: how far the pill reaches down into the stage. Short
+// messages outside marking fade on their own and are not reserved.
+function hintReach(r) {
+  const h = $('hint');
+  if (!ui.mark || h.hidden) return 0;
+  const b = h.getBoundingClientRect();
+  return b.height ? b.bottom - r.top + 4 : 0;
 }
 
 function fitTarget() {
@@ -1679,6 +1691,7 @@ function draw() {
   const r = stageRect();
   ctx.clearRect(0, 0, r.width, r.height);
   if (!state.img) return;
+  tagBounds = visibleRect();
   $('zoomPct').textContent = `${Math.round(state.view.scale * 100)}%`;
   const v = state.view;
   ctx.imageSmoothingQuality = 'high';
@@ -2200,13 +2213,24 @@ function handle(p, shape, fill, sel, hover, size = 5) {
   ctx.stroke();
 }
 
+// The part of the stage labels should stay inside, measured once per draw:
+// clear of the bars, the hint pill, the sheet and the phone's button column.
+let tagBounds = null;
+
 function tag(p, text, color) {
   // Marks from the checks not in use are drawn faintly and without labels.
   if (ctx.globalAlpha < 1) return;
   ctx.font = MONO;
   const w = ctx.measureText(text).width + 8;
-  const x = Math.round(p.x + 9);
-  const y = Math.round(p.y - 20);
+  let x = Math.round(p.x + 9);
+  let y = Math.round(p.y - 20);
+  // A label that would go under the buttons or off screen moves to the left
+  // of its point, and one that would go under the top bar moves below it.
+  const b = tagBounds;
+  if (b) {
+    if (x + w > b.x + b.w && p.x - 9 - w >= b.x) x = Math.round(p.x - 9 - w);
+    if (y < b.y && p.y + 6 + 15 <= b.y + b.h) y = Math.round(p.y + 6);
+  }
   ctx.fillStyle = 'rgba(13, 14, 16, 0.86)';
   ctx.beginPath();
   ctx.roundRect(x, y, w, 15, 3);
@@ -2650,15 +2674,23 @@ let hintTimer = 0;
 function setHint(text) {
   const el = $('hint');
   clearTimeout(hintTimer);
-  if (!text && !(ui.mark && state.img)) { el.hidden = true; return; }
+  const was = el.hidden;
+  if (!text && !(ui.mark && state.img)) { el.hidden = true; refitForHint(was); return; }
   let t = text || defaultHint();
   if (coarse.matches) t = t.replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap');
   el.textContent = t;
   el.hidden = false;
+  refitForHint(was);
   // The pill appears and disappears, which live regions miss, so the
   // message goes to the shared one. The standing marking hint stays quiet.
   if (text && !hintQuiet) announce(t);
   if (!ui.mark || !state.img) hintTimer = setTimeout(() => { if (!ui.mark) el.hidden = true; }, 3600);
+}
+
+// The phone framing leaves room for the marking hint (see hintReach), so a
+// fitted view follows the pill as it comes and goes.
+function refitForHint(wasHidden) {
+  if (wasHidden !== $('hint').hidden && sheet?.enabled && autoFit && state.img) fitView(true);
 }
 
 function defaultHint() {
@@ -2839,6 +2871,9 @@ function tourGo(i, animate = true) {
   state.selected = st.sel;
   ui.focus = { check: checkForMode(st.mode), box: st.box || null, tour: true };
   renderTour();
+  // The notes are read at half height; a sheet raised to full would keep
+  // covering the photo, so it comes down to show it. (Its move refits too.)
+  if (sheet?.enabled && sheet.detent === 'full') sheet.to('half', { animate });
   if (st.box) zoomToBox(st.box, animate);
   else fitView(animate);
   draw();
