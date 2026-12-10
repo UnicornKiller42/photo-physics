@@ -22,6 +22,8 @@ export const EXAMPLES = [
     credit: { text: 'Photo: Retired electrician, CC0', href: `${COMMONS}Moscow,_Bolshaya_Polyanka_9_bollards_June_2025_01.jpg` },
     note: {
       mode: 'shadow',
+      // Larger than the 1920 × 1278 photo on purpose: the whole photo plus the
+      // light area just below its bottom right corner, so the note shows both.
       box: [0, 0, 1960, 1480],
       title: 'One sun, behind the camera',
       text: "S1 and S2 pair two corners of the middle bollard's cap with the matching corners of its shadow on the road. S3 does the same for the nearest bollard, and S4 marks where light turns to shade on the middle bollard. All four agree on one light. It lies below the frame: the sun was behind the photographer.",

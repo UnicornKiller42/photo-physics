@@ -223,7 +223,14 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('Edges in one group should meet at one point, and some don’t. They may not be parallel in the real world, or one part of the photo may come from somewhere else.');
     } else if (f('ok') || f('hz-ok')) {
       p.summary = 'Your lines agree.';
-      p.body.push('Each group meets at one point, and the flat groups share one horizon where enough of them are marked.');
+      if (!f('need')) {
+        p.body.push('Each group meets at one point, and the flat groups share one horizon where enough of them are marked.');
+      } else if (f('ok')) {
+        p.body.push('The groups with three or more lines meet at one point. A group with fewer still needs more lines to be tested.');
+      } else {
+        // Only the horizon passed: no group has enough lines of its own yet.
+        p.body.push('The flat groups share one horizon. Each group still needs at least three lines to be tested on its own.');
+      }
     } else {
       p.summary = 'Mark at least three lines per group.';
       p.body.push('Two lines always meet somewhere, so each group needs at least three.');
@@ -339,7 +346,9 @@ export function overall(items, { manual = false } = {}) {
     };
   }
   if (manual && !items.some((x) => x.status === 'ok') && items.some((x) => /^(need|one|two|hz-need)$/.test(x.key || ''))) {
-    return { status: 'info', title: 'Not enough marks yet', sub: 'Each check needs at least three marks to mean anything.' };
+    // When the only gap is the horizon, say so: the groups themselves are fine.
+    const onlyHorizon = items.some((x) => x.key === 'hz-need') && !items.some((x) => /^(need|one|two)$/.test(x.key || ''));
+    return { status: 'info', title: 'Not enough marks yet', sub: onlyHorizon ? 'Mark a third flat group to test the horizon.' : 'Each check needs at least three marks to mean anything.' };
   }
   return { status: 'ok', title: 'Nothing stood out', sub: "That doesn't prove the photo is genuine." };
 }

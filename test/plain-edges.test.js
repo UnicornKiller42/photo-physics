@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plainCard } from '../src/plain.js';
+import { overall, plainCard } from '../src/plain.js';
 
 test('fairly clean grain is not called very clean', () => {
   const fairly = plainCard('grain', [{ check: 'grain', key: 'level-fairly', status: 'info' }]);
@@ -37,4 +37,26 @@ test('consistent shadows never claim "All 0" when the count is not known', () =>
 test('need-more shadow text counts down to one', () => {
   assert.equal(plainCard('shadows', [{ key: 'two', status: 'info' }], { count: 2 }).summary, 'Mark 1 more to test.');
   assert.equal(plainCard('shadows', [{ key: 'one', status: 'info' }], { count: 1 }).summary, 'Mark 2 more to test.');
+});
+
+test('the lines card does not say "each group" while a group still needs lines', () => {
+  const mixed = plainCard('lines', [{ key: 'ok', status: 'ok' }, { key: 'need', status: 'info' }]);
+  assert.doesNotMatch(mixed.body.join(' '), /Each group meets/);
+  assert.match(mixed.body.join(' '), /still needs more lines/);
+  const hzOnly = plainCard('lines', [{ key: 'hz-ok', status: 'ok' }, { key: 'need', status: 'info' }]);
+  assert.doesNotMatch(hzOnly.body.join(' '), /meet at one point|Each group meets/);
+  assert.match(hzOnly.body.join(' '), /share one horizon/);
+  const done = plainCard('lines', [{ key: 'ok', status: 'ok' }]);
+  assert.match(done.body[0], /^Each group meets at one point/);
+});
+
+test('waiting only on a third flat group says so, not "three marks"', () => {
+  const o = overall([{ check: 'lines', key: 'hz-need', status: 'info' }], { manual: true });
+  assert.equal(o.title, 'Not enough marks yet');
+  assert.equal(o.sub, 'Mark a third flat group to test the horizon.');
+  const mixed = overall([
+    { check: 'lines', key: 'need', status: 'info' },
+    { check: 'lines', key: 'hz-need', status: 'info' },
+  ], { manual: true });
+  assert.match(mixed.sub, /at least three marks/);
 });
