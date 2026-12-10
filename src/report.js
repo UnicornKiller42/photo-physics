@@ -120,12 +120,18 @@ export function parseAnalysis(obj) {
   const names = groupList.map((g) => g.name);
   const keepNames = names.every((n) => typeof n === 'string' && (/^[A-Z]$/.test(n) ? !RESERVED_LETTERS.includes(n) : /^[A-Z]{2,3}$/.test(n)))
     && new Set(names).size === names.length;
+  // What the file says about its image. A name that is not text, a size
+  // that is not a positive number, or a fingerprint that is not 64 hex
+  // digits says nothing, so the app does not claim a match or a mismatch
+  // from it. Hex is compared in lower case, as sha256() writes it.
+  const img = obj.image && typeof obj.image === 'object' ? obj.image : {};
+  const size = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
   return {
     image: {
-      name: String(obj.image?.name ?? ''),
-      width: Number(obj.image?.width) || 0,
-      height: Number(obj.image?.height) || 0,
-      sha256: typeof obj.image?.sha256 === 'string' ? obj.image.sha256 : null,
+      name: typeof img.name === 'string' || typeof img.name === 'number' ? String(img.name) : '',
+      width: size(img.width),
+      height: size(img.height),
+      sha256: typeof img.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(img.sha256) ? img.sha256.toLowerCase() : null,
     },
     shadows: arr(obj.shadows, 'shadow').map((k) => (k.kind === 'attached'
       ? { type: 'attached', p: P(k.point), n: P(k.litSide), deg: D(k.tolerance, 5, 0.5, 30) }
@@ -137,8 +143,9 @@ export function parseAnalysis(obj) {
       segments: arr(g.lines, 'line').map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1, 0.5, 5) })),
     })),
     reflections: arr(obj.reflections, 'reflection').map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2, 0.5, 15) })),
-    // null for files from before the field: their opening leaves the ticks alone.
-    autoGround: obj.detectedOnGround === undefined ? null : arr(obj.detectedOnGround, 'detected group').map((t) => {
+    // null for files from before the field: their opening leaves the ticks
+    // alone. An explicit null says the same, not "none ticked".
+    autoGround: obj.detectedOnGround == null ? null : arr(obj.detectedOnGround, 'detected group').map((t) => {
       const v = t.direction;
       if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite) || !v.some((x) => x !== 0)) {
         throw new Error('The analysis contains an invalid detected group.');

@@ -613,6 +613,6 @@ export function keyPointText({ mode, shadowKind = 'cast', first, id = '', more =
   const next = !more ? ''
     : mode === 'lines' ? ' Next, another edge parallel to it.'
       : mode === 'reflect' ? ' Next, another object and its reflection.'
-        : shadowKind === 'attached' ? '' : ' Next, a point on another shadow.';
+        : shadowKind === 'attached' ? ' Next, a shade point on another object.' : ' Next, a point on another shadow.';
   return `${id} added.${snap}${next}`;
 }

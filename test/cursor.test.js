@@ -56,6 +56,7 @@ test('what a keyboard placement says', () => {
   assert.equal(keyPointText({ mode: 'reflect', first: true }), 'Object point placed. Now the same point in the reflection.');
   assert.equal(keyPointText({ mode: 'shadow', id: 'S2', more: true }), 'S2 added. Next, a point on another shadow.');
   assert.equal(keyPointText({ mode: 'shadow', id: 'S3', more: false }), 'S3 added.');
+  assert.equal(keyPointText({ mode: 'shadow', shadowKind: 'attached', id: 'S4', more: true }), 'S4 added. Next, a shade point on another object.');
   assert.equal(keyPointText({ mode: 'lines', id: 'A1', more: true }), 'A1 added. Next, another edge parallel to it.');
   assert.equal(keyPointText({ mode: 'reflect', id: 'R1', more: true }), 'R1 added. Next, another object and its reflection.');
 });
