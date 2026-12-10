@@ -1525,8 +1525,10 @@ function renderAutoGroups() {
     txt.textContent = `${g.segments.length} lines${g.vertical ? ' · vertical' : ''}`;
     pick.append(sw, nm, txt);
     pick.addEventListener('click', () => {
+      const back = listFocus(pick);
       state.selected = selected ? null : { kind: 'auto', g: gi };
       renderAutoGroups();
+      back();
       draw();
     });
     li.append(pick);
@@ -1537,10 +1539,12 @@ function renderAutoGroups() {
       cb.type = 'checkbox';
       cb.checked = g.flat;
       cb.addEventListener('change', () => {
+        const back = listFocus(cb);
         const before = takeMarks();
         g.flat = cb.checked;
         commit(before, `group ${g.name} ${g.flat ? 'on' : 'not on'} the ground`);
         analyze();
+        back();
       });
       flat.append(cb, document.createTextNode('On ground'));
       li.append(flat);
@@ -1614,7 +1618,8 @@ function renderGroupList() {
     const txt = document.createElement('span');
     txt.className = 'gtxt';
     pick.append(sw, nm, txt);
-    pick.addEventListener('click', (e) => { state.activeGroup = gi; state.pending = null; renderGroupList(); setLinesHint(); lowerSheet(e.detail !== 0); draw(); });
+    // The rows are rebuilt, so focus goes back to this group's new button.
+    pick.addEventListener('click', (e) => { state.activeGroup = gi; const back = listFocus(pick); state.pending = null; renderGroupList(); back(); setLinesHint(); lowerSheet(e.detail !== 0); draw(); });
 
     const flat = document.createElement('label');
     flat.className = 'gflat';
@@ -1622,23 +1627,16 @@ function renderGroupList() {
     cb.type = 'checkbox';
     cb.checked = g.flat;
     cb.addEventListener('change', () => {
+      const back = listFocus(cb);
       const before = takeMarks();
       g.flat = cb.checked;
       commit(before, `group ${g.name} ${g.flat ? 'on' : 'not on'} the ground`);
       analyze();
+      back();
     });
     flat.append(cb, document.createTextNode('On ground'));
 
-    const del = deleteButton(`Remove group ${g.name}`, () => {
-      const before = takeMarks();
-      state.groups.splice(gi, 1);
-      state.activeGroup = Math.max(0, Math.min(state.activeGroup, state.groups.length - 1));
-      state.selected = null;
-      if (!state.groups.length) addGroup();
-      commit(before, `group ${g.name} removed`);
-      analyze();
-      return `Group ${g.name} removed.`;
-    });
+    const del = deleteButton(`Remove group ${g.name}`, () => removeGroup(gi));
     // Lines have no rows of their own, so the group's row offers to remove
     // its selected line, for fingers that have no Delete key (markLists shows it).
     const rm = document.createElement('button');
@@ -1745,6 +1743,27 @@ function removeSelected(sel = state.selected) {
   return `${id} removed.`;
 }
 
+// One of the user's groups, by its row's ×. The group lines are drawn into
+// stays the same group, wherever its row moves; when that is the one removed,
+// the next row's group takes over and a half-made line is dropped.
+function removeGroup(gi) {
+  const g = state.groups[gi];
+  // Not while a point is being dragged: the drag holds the group's index.
+  if (!g || drag?.kind === 'point') return;
+  const before = takeMarks();
+  const active = state.groups[state.activeGroup];
+  state.groups.splice(gi, 1);
+  const at = state.groups.indexOf(active);
+  if (at < 0) state.pending = null;
+  state.activeGroup = at >= 0 ? at : Math.max(0, Math.min(gi, state.groups.length - 1));
+  state.selected = null;
+  if (!state.groups.length) addGroup();
+  commit(before, `group ${g.name} removed`);
+  if (at < 0 && state.mode === 'lines') setLinesHint();
+  analyze();
+  return `Group ${g.name} removed.`;
+}
+
 function addGroup() {
   const i = state.groups.length;
   // The first name no group has: after B is removed, or a saved analysis
@@ -1774,9 +1793,14 @@ function groupLook(groups) {
 
 // ---------- mode ----------
 
+// The marks each check selects. A mark selected in another check is let go
+// on a switch, so Delete never removes a mark the open check does not show.
+const MODE_KINDS = { shadow: ['shadow'], lines: ['line', 'auto'], reflect: ['refl'] };
+
 function setMode(mode) {
   state.mode = mode;
   state.pending = null;
+  if (state.selected && !(MODE_KINDS[mode] || []).includes(state.selected.kind)) state.selected = null;
   for (const b of document.querySelectorAll('[data-mode]')) {
     b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   }
@@ -2925,6 +2949,26 @@ canvas.addEventListener('lostpointercapture', endPointer);
 canvas.addEventListener('contextmenu', () => { if (drag?.mouse) abandonGesture(); });
 window.addEventListener('blur', () => { if (drag || pointers.size) abandonGesture(); });
 
+// Esc in the middle of a point drag puts the mark back where it was, with
+// its group, and saves no step. The press goes on as nothing: its release
+// places no point.
+function cancelPointDrag() {
+  const d = drag;
+  if (d?.kind !== 'point') return false;
+  clearTimeout(holdTimer);
+  drag = null;
+  loupe = null;
+  canvas.classList.remove('grab');
+  if (d.moved) pointRef(d.hit)[d.hit.which] = d.from;
+  if (d.took) {
+    state.activeGroup = d.before.activeGroup;
+    if (state.mode === 'lines') setLinesHint();
+  }
+  analyze();
+  announce(`Move cancelled. ${markId(d.hit)} is back where it was.`);
+  return true;
+}
+
 canvas.addEventListener('pointerleave', () => {
   state.mouse = null;
   state.hover = null;
@@ -3292,7 +3336,8 @@ window.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   const undoKey = (e.metaKey || e.ctrlKey) && !e.altKey && k === 'z';
   const redoY = e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && k === 'y';
-  if ((undoKey || redoY) && !textEntry && !e.defaultPrevented && !keysDialog.open) {
+  // Not behind an open dialog: the shortcuts or the examples.
+  if ((undoKey || redoY) && !textEntry && !e.defaultPrevented && !keysDialog.open && $('gallery').hidden) {
     if (stepHistory(redoY || e.shiftKey ? 1 : -1)) e.preventDefault();
     return;
   }
@@ -3322,7 +3367,9 @@ window.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowLeft') { e.preventDefault(); tourGo(tourStep - 1, false); sayTourStep(); return; }
   }
   if (e.key === 'Escape') {
-    if (state.pending) {
+    if (drag?.kind === 'point') {
+      cancelPointDrag();
+    } else if (state.pending) {
       state.pending = null;
       setHint(null);
       renderLists();
@@ -5009,11 +5056,14 @@ $('redetect').addEventListener('click', () => { if (state.img) startAuto(); });
 $('newGroup').addEventListener('click', (e) => {
   const before = takeMarks();
   addGroup();
-  commit(before, `group ${state.groups[state.activeGroup].name} added`);
+  const name = state.groups[state.activeGroup].name;
+  commit(before, `group ${name} added`);
   state.pending = null;
   setLinesHint();
   analyze();
   lowerSheet(e.detail !== 0);
+  // The new row is not focused and the standing hint is quiet, so say it.
+  announce(`Group ${name} added. New lines go into it.`);
 });
 
 for (const b of document.querySelectorAll('[data-mode]')) {
