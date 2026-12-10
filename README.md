@@ -55,7 +55,7 @@ We tested it on a street photo (Rue Monge, Beaune) warped with known barrel and 
 
 **Grain (automatic)**
 
-Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated. Black shadows and blown highlights keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark or too bright, or an image too small.
+Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated. Black shadows, blown highlights and colours so strong that one channel sits at 0 or 255 keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark or too bright, or an image too small.
 
 Very clean smooth areas alone prove nothing. We tested this on public-domain images: three AI-generated images measured σ ≈ 0.4 in smooth areas, but so did a genuine F-35 photo, and a genuine F-16 photo that had been processed measured almost zero. Denoising, resizing and compression remove grain from real photos, and some generators add it.
 
@@ -124,7 +124,7 @@ With reduced motion turned on, zooming to a finding fades instead of moving, the
 | Rue Monge, with a crate | Lines | Doesn't add up | A computer-drawn wooden crate was pasted onto the paving for the demo. Its edges along the street meet far above the horizon that the street's lines and the crate's other edges share, so its group is named as the odd one out. The automatic face check (see Perspective above) also outlines the crate's left face as an area lead, but its margin is thin: on a copy shrunk with the browser's own canvas filter it does not fire. |
 | Tsov Er lake, Armenia | Reflections | Nothing stood out | Stumps and trees reflected in still water. |
 | Generated tailor's shop (FLUX) | Automatic | Nothing stood out | Grain is very clean, a hint but no proof, and perspective gives no lead. The checks miss what the eye sees: scissors with blades at both ends, unreadable signs. |
-| Generated lakeside city (Gemini) | Automatic | Worth a closer look | Grain looks ordinary and no horizon can be fixed; one thin strip of sky has far less grain than the rest. Kept at full size, because saving it smaller or at lower JPEG quality makes the sky read as very clean. |
+| Generated lakeside city (Gemini) | Automatic | Nothing stood out | Grain looks ordinary and no horizon can be fixed. The deep blue sky at the top right has its red channel at zero, so the grain check leaves it out. Kept at full size, because saving it smaller or at lower JPEG quality makes the sky read as very clean. |
 
 Every photo example is a normal analysis file in [`examples/`](examples/), so the files also document the format (the sample case is drawn in the browser instead). The tests re-run the marked ones and compare their verdicts with the gallery, and check that every analysis matches its image's fingerprint.
 

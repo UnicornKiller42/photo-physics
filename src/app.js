@@ -4452,7 +4452,7 @@ async function demo() {
 // asked). Measured on the files in examples/: the tailor's shop gives no
 // lead (its grain is very clean, which is only a note), and the lakeside
 // city gives one, a strip of sky with far less grain.
-const AUTO_VERDICT = { 'generated-tailor': 'clear', 'generated-lake': 'lead' };
+const AUTO_VERDICT = { 'generated-tailor': 'clear', 'generated-lake': 'clear' };
 const VERDICT_WORD = { ok: 'Nothing stood out', bad: "Doesn't add up", lead: 'Worth a closer look', clear: 'Nothing stood out', auto: 'Automatic checks' };
 const caseVerdict = (c) => (c.verdict === 'auto' && AUTO_VERDICT[c.id]) || c.verdict;
 let galleryBuilt = false;
