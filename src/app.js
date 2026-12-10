@@ -4918,6 +4918,9 @@ layout();
 resize();
 renderVerdict();
 
+// Set up: tells the boot check in index.html that the app started.
+document.documentElement.setAttribute('data-booted', '');
+
 const params = new URLSearchParams(location.search);
 if (['lines', 'reflect'].includes(params.get('mode'))) state.mode = params.get('mode');
 if (params.has('demo')) demo();

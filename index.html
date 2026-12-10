@@ -27,6 +27,98 @@
   <meta name="apple-mobile-web-app-title" content="Photo Physics">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="style.css">
+  <script>
+    // Boot check. GitHub Pages lets browsers reuse files for ten minutes, so
+    // just after a push a browser without the service worker can mix old and
+    // new modules; a new src/app.js that imports a name an old module lacks
+    // fails to link, and nothing starts. src/app.js marks <html> with
+    // data-booted once it is set up. Without that mark, the startup modules
+    // are fetched again past the browser's cache and the page reloads, once
+    // per tab session; if the app still does not start, a short message asks
+    // for a reload instead of leaving a blank page.
+    (function () {
+      var KEY = 'pp-boot-retry';
+      var root = document.documentElement;
+      var decided = false;
+      var sawError = false;
+      function booted() { return root.hasAttribute('data-booted'); }
+      function storage() {
+        try { return window.sessionStorage; } catch (e) { return null; }
+      }
+      // Every module the page starts with: the module scripts and their preloads.
+      function moduleUrls() {
+        var seen = {};
+        var urls = [];
+        var els = document.querySelectorAll('script[type="module"][src], link[rel="modulepreload"][href]');
+        for (var i = 0; i < els.length; i++) {
+          var url = els[i].src || els[i].href;
+          if (url && !seen[url]) { seen[url] = true; urls.push(url); }
+        }
+        return urls;
+      }
+      function refreshAndReload() {
+        return Promise.all(moduleUrls().map(function (url) {
+          return fetch(url, { cache: 'reload' }).then(function (res) {
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+          });
+        })).then(function () { location.reload(); });
+      }
+      function notice() {
+        if (!document.body) {
+          document.addEventListener('DOMContentLoaded', notice, { once: true });
+          return;
+        }
+        if (document.getElementById('bootFail')) return;
+        var box = document.createElement('div');
+        box.id = 'bootFail';
+        box.setAttribute('role', 'alert');
+        box.style.cssText = 'position:fixed;z-index:100;left:12px;right:12px;top:max(12px, env(safe-area-inset-top));margin:0 auto;max-width:420px;padding:14px 16px;border-radius:12px;background:Canvas;color:CanvasText;box-shadow:0 4px 24px rgba(0,0,0,.25);font:15px/1.4 -apple-system,system-ui,sans-serif';
+        var text = document.createElement('p');
+        text.style.margin = '0 0 10px';
+        text.textContent = 'Photo Physics didn’t start, probably because an update was still arriving. Reloading should fix it.';
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = 'Reload';
+        button.style.font = 'inherit';
+        button.addEventListener('click', function () {
+          button.disabled = true;
+          refreshAndReload().catch(function () { location.reload(); });
+        });
+        box.appendChild(text);
+        box.appendChild(button);
+        document.body.appendChild(box);
+      }
+      function decide() {
+        if (decided) return;
+        decided = true;
+        var store = storage();
+        if (booted()) {
+          try { if (store) store.removeItem(KEY); } catch (e) { /* nothing to clear */ }
+          return;
+        }
+        // Retry only once per session, and only where that can be recorded,
+        // so a fault that a reload does not fix can never loop.
+        try {
+          if (!store || store.getItem(KEY)) throw new Error('retried');
+          store.setItem(KEY, '1');
+        } catch (e) {
+          notice();
+          return;
+        }
+        refreshAndReload().catch(notice);
+      }
+      // Any uncaught error or failed module script before the app is up.
+      window.addEventListener('error', function () {
+        if (!booted()) sawError = true;
+      }, true);
+      // Module scripts all run before DOMContentLoaded, so an error by then
+      // with no mark settles it; otherwise look again a second after load.
+      document.addEventListener('DOMContentLoaded', function () {
+        setTimeout(function () { if (sawError || booted()) decide(); }, 0);
+      });
+      window.addEventListener('load', function () { setTimeout(decide, 1000); });
+    })();
+  </script>
   <!-- The modules src/app.js imports up front, fetched alongside it instead of one level at a time. Keep in step with its static imports; the ones it loads with import() are left out, so they are fetched only when needed. -->
   <link rel="modulepreload" href="src/app.js">
   <link rel="modulepreload" href="src/lens.js">
