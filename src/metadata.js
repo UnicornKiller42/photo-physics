@@ -103,6 +103,16 @@ const ascii = (u8, a, b) => {
 };
 const latin1 = ascii;
 const utf8 = (u8, a = 0, b = u8.length) => new TextDecoder('utf-8', { fatal: false }).decode(u8.subarray(a, b));
+/** EXIF text: UTF-8 when the bytes are valid UTF-8, else Latin-1. EXIF says
+ * ASCII, but older cameras and editors write Latin-1 ("Caf\xe9"), which
+ * UTF-8 would turn into U+FFFD. */
+const exifText = (u8, a = 0, b = u8.length) => {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(u8.subarray(a, b));
+  } catch {
+    return latin1(u8, a, b);
+  }
+};
 const u16be = (u8, o) => (u8[o] << 8) | u8[o + 1];
 const u32be = (u8, o) => ((u8[o] << 24) >>> 0) + (u8[o + 1] << 16) + (u8[o + 2] << 8) + u8[o + 3];
 const u32le = (u8, o) => u8[o] + (u8[o + 1] << 8) + (u8[o + 2] << 16) + ((u8[o + 3] << 24) >>> 0);
@@ -176,7 +186,13 @@ export function parseExif(u8) {
   function value(t) {
     if (!t) return null;
     const { type, count, at } = t;
-    if (type === 2) return clean(utf8(u8, at, at + count).replace(/\0.*$/s, ''));
+    if (type === 2) {
+      // Cut at the first NUL before decoding: padding after it is not text and
+      // must not decide between UTF-8 and Latin-1.
+      let end = at;
+      while (end < at + count && u8[end] !== 0) end++;
+      return clean(exifText(u8, at, end));
+    }
     if (type === 3) return count === 1 ? r16(at) : Array.from({ length: Math.min(count, 16) }, (_, i) => r16(at + 2 * i));
     if (type === 4 || type === 9) return count === 1 ? r32(at) : Array.from({ length: Math.min(count, 16) }, (_, i) => r32(at + 4 * i));
     if (type === 5 || type === 10) {
@@ -210,6 +226,7 @@ export function parseExif(u8) {
     orientation: typeof v0(0x0112) === 'number' ? v0(0x0112) : null,
     dateTimeOriginal: ve(0x9003),
     createDate: ve(0x9004),
+    offsetTime: ve(0x9010),
     offsetTimeOriginal: ve(0x9011),
     pixelX: typeof ve(0xa002) === 'number' ? ve(0xa002) : null,
     pixelY: typeof ve(0xa003) === 'number' ? ve(0xa003) : null,
@@ -241,7 +258,7 @@ function decodeUserComment(raw, le) {
     s = new TextDecoder(be ? 'utf-16be' : 'utf-16le').decode(body.subarray(0, body.length - (body.length % 2)));
     void le;
   } else if (head.startsWith('ASCII') || head === '\0\0\0\0\0\0\0\0') {
-    s = utf8(body);
+    s = exifText(body);
   } else {
     return null;
   }
@@ -1200,6 +1217,43 @@ const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'TIFF' };
 
 const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEIC', avif: 'AVIF' };
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** An EXIF date ("2024:06:05 09:39:00") as "5 Jun 2024, 09:39", with the
+ * offset ("+02:00") after it when the file has one. Fixed English month
+ * names, so the text does not depend on the device's locale. Anything that
+ * does not parse is shown as it is. */
+export function dateText(raw, offset) {
+  const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})/.exec(raw || '');
+  if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59) return raw;
+  const off = /^[+-]\d{2}:\d{2}$/.test((offset || '').trim()) ? ` ${offset.trim()}` : '';
+  return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}, ${m[4]}:${m[5]}${off}`;
+}
+
+/** EXIF Orientation in words: how a viewer turns or flips the stored pixels
+ * to show the photo (6: turned 90° clockwise), with the number after it. */
+const ORIENTATION = {
+  1: 'Upright',
+  2: 'Mirrored',
+  3: 'Upside down',
+  4: 'Upside down, mirrored',
+  5: 'Mirrored, turned a quarter left',
+  6: 'Turned a quarter right',
+  7: 'Mirrored, turned a quarter right',
+  8: 'Turned a quarter left',
+};
+export const orientationText = (n) => `${ORIENTATION[n] || 'Unknown'} (${n})`;
+
+/** Make and Model as one name, without the maker twice: "NIKON CORPORATION"
+ * + "NIKON D750" is "NIKON D750", "Canon" + "Canon EOS R5" is "Canon EOS R5". */
+export function cameraName(make, model) {
+  const mk = (make || '').trim();
+  const md = (model || '').trim();
+  const first = mk.split(/\s+/)[0].toLowerCase();
+  if (!mk || (md && md.toLowerCase().startsWith(first))) return md;
+  return `${mk} ${md}`.trim();
+}
+
 /** Longest value a File row shows, in characters. */
 export const ROW_MAX = 120;
 
@@ -1215,15 +1269,12 @@ export function fileRows(info, ctx = {}) {
   if (info.truncated) f += ' · cut off';
   rows.push(['Format', f]);
   if (info.quality) rows.push(['Quality', qualityText(info.quality)]);
-  if (ex?.make || ex?.model) {
-    const mk = ex.make || '';
-    const md = ex.model || '';
-    rows.push(['Camera', md.toLowerCase().startsWith(mk.toLowerCase()) ? md : `${mk} ${md}`.trim()]);
-  }
+  if (ex?.make || ex?.model) rows.push(['Camera', cameraName(ex.make, ex.model)]);
   if (ex?.software) rows.push(['Software', ex.software]);
-  if (ex?.dateTimeOriginal) rows.push(['Taken', ex.dateTimeOriginal]);
-  if (ex?.modifyDate) rows.push(['Modified', ex.modifyDate]);
-  if (ex?.orientation && ex.orientation !== 1) rows.push(['Orientation', String(ex.orientation)]);
+  // Only the rows are reworded; ex keeps the raw EXIF strings for comparing.
+  if (ex?.dateTimeOriginal) rows.push(['Taken', dateText(ex.dateTimeOriginal, ex.offsetTimeOriginal)]);
+  if (ex?.modifyDate) rows.push(['Modified', dateText(ex.modifyDate, ex.offsetTime)]);
+  if (ex?.orientation && ex.orientation !== 1) rows.push(['Orientation', orientationText(ex.orientation)]);
   if (ex?.pixelX && ex?.pixelY) rows.push(['EXIF size', `${ex.pixelX} × ${ex.pixelY}`]);
   if (ex?.gps) rows.push(['GPS', 'present']);
   if (ex?.thumb) {
