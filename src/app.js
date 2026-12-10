@@ -1732,6 +1732,8 @@ function draw() {
   if (!state.img) return;
   tagBounds = visibleRect();
   tagArea = { w: r.width, h: r.height };
+  // Labels wait until every mark is drawn, then are placed clear of each other.
+  tagQueue = [];
   $('zoomPct').textContent = `${Math.round(state.view.scale * 100)}%`;
   const v = state.view;
   ctx.imageSmoothingQuality = 'high';
@@ -1758,6 +1760,7 @@ function draw() {
   }
   drawPending();
   drawKeyCursor();
+  placeLabels();
   drawLoupe();
 }
 
@@ -1879,7 +1882,7 @@ function drawShadows() {
       ctx.strokeStyle = COLORS.regionEdge;
       ctx.stroke();
     }
-    if (state.mode === 'shadow') offscreenArrow(nearestTo(region, { x: state.w / 2, y: state.h / 2 }), 'light is this way', COLORS.regionEdge);
+    if (state.mode === 'shadow') offscreenArrow(nearestTo(region, { x: state.w / 2, y: state.h / 2 }), 'light is this way', COLORS.regionEdge, tagQueue);
   }
 
   state.constraints.forEach((k, i) => {
@@ -2003,6 +2006,7 @@ function drawAuto() {
         ctx.beginPath();
         ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
         ctx.stroke();
+        markAt(q, 7);
         tag({ x: q.x + 4, y: q.y + 2 }, g.name, col);
       }
     }
@@ -2126,9 +2130,10 @@ function drawLines() {
           ctx.moveTo(q.x, q.y - 11);
           ctx.lineTo(q.x, q.y + 11);
           ctx.stroke();
+          markAt(q, 11);
           tag({ x: q.x + 4, y: q.y + 2 }, g.name, g.color);
         } else if (active) {
-          offscreenArrow(r.vp, `vanishing point ${g.name}`, g.color);
+          offscreenArrow(r.vp, `vanishing point ${g.name}`, g.color, tagQueue);
         }
       }
     }
@@ -2243,6 +2248,7 @@ function isHover(kind, gOrI, which, i) {
 
 function handle(p, shape, fill, sel, hover, size = 5) {
   const r = hover ? size + 1.5 : size;
+  markAt(p, r + 1);
   ctx.lineWidth = sel ? 2 : 1.5;
   ctx.strokeStyle = sel ? COLORS.sel : COLORS.ink;
   ctx.fillStyle = fill;
@@ -2261,21 +2267,50 @@ let tagBounds = null;
 // it is left out. Report figures (rectOverride) set it to null and keep
 // every label.
 let tagArea = null;
+// While draw() runs, labels and the marks they should keep clear of wait
+// here, and placeLabels() sets them down once everything else is drawn.
+// Outside a frame (report figures, tests) it is null and tag() draws at once.
+let tagQueue = null;
+// While placeLabels() runs: the marks ({ x, y, r }) and the plates already
+// set down ({ x, y, w, h }) that a label tries not to cover.
+let tagMarks = null;
+let tagTaken = null;
+const tagHits = (x, y, w, h, own) => (tagTaken || []).some((t) => x < t.x + t.w + 2 && t.x < x + w + 2 && y < t.y + t.h + 2 && t.y < y + h + 2)
+  || (tagMarks || []).some((m) => m !== own && Math.max(x - m.x, 0, m.x - x - w) ** 2 + Math.max(y - m.y, 0, m.y - y - h) ** 2 < m.r * m.r);
 
 function tag(p, text, color) {
   // Marks from the checks not in use are drawn faintly and without labels.
   if (ctx.globalAlpha < 1) return;
   if (tagArea && (p.x < 0 || p.y < 0 || p.x > tagArea.w || p.y > tagArea.h)) return;
+  if (tagQueue) { tagQueue.push({ p, text, color }); return; }
   ctx.font = MONO;
   const w = ctx.measureText(text).width + 8;
-  let x = Math.round(p.x + 9);
-  let y = Math.round(p.y - 20);
+  const right = Math.round(p.x + 9);
+  const left = Math.round(p.x - 9 - w);
+  const above = Math.round(p.y - 20);
+  const below = Math.round(p.y + 6);
+  let x = right;
+  let y = above;
   // A label that would go under the buttons or off screen moves to the left
   // of its point, and one that would go under the top bar moves below it.
   const b = tagBounds;
   if (b) {
-    if (x + w > b.x + b.w && p.x - 9 - w >= b.x) x = Math.round(p.x - 9 - w);
-    if (y < b.y && p.y + 6 + 15 <= b.y + b.h) y = Math.round(p.y + 6);
+    if (x + w > b.x + b.w && p.x - 9 - w >= b.x) x = left;
+    if (y < b.y && p.y + 6 + 15 <= b.y + b.h) y = below;
+  }
+  // While placing a frame's labels, one that would cover another label or a
+  // mark tries the other sides of its point, and keeps its place if none is
+  // free. Its own mark (within 8 px of p) never blocks it.
+  if (tagTaken) {
+    const marks = tagMarks;
+    tagMarks = (marks || []).filter((m) => Math.hypot(m.x - p.x, m.y - p.y) >= 8);
+    if (tagHits(x, y, w, 15)) {
+      const fits = (cx, cy) => !b || (cx >= b.x && cx + w <= b.x + b.w && cy >= b.y && cy + 15 <= b.y + b.h);
+      const spot = [[right, above], [left, above], [right, below], [left, below]].find(([cx, cy]) => fits(cx, cy) && !tagHits(cx, cy, w, 15));
+      if (spot) [x, y] = spot;
+    }
+    tagMarks = marks;
+    tagTaken.push({ x, y, w, h: 15 });
   }
   ctx.fillStyle = 'rgba(13, 14, 16, 0.86)';
   ctx.beginPath();
@@ -2283,6 +2318,43 @@ function tag(p, text, color) {
   ctx.fill();
   ctx.fillStyle = color;
   ctx.fillText(text, x + 4, y + 11);
+}
+
+/** Note a mark drawn this frame, for the labels to keep clear of. */
+function markAt(p, r) {
+  if (tagQueue) tagQueue.push({ x: p.x, y: p.y, r });
+}
+
+/**
+ * Set down the labels queued while drawing, in a fixed order: the tags on
+ * the marks first, in drawing order, then the off-screen arrow labels. Each
+ * takes the first of its places that covers no label set down before it and
+ * no other mark, and its usual place when none is free.
+ */
+function placeLabels() {
+  const q = tagQueue;
+  tagQueue = null;
+  if (!q) return;
+  tagMarks = q.filter((e) => e.r);
+  tagTaken = [];
+  try {
+    for (const e of q) if (e.text) tag(e.p, e.text, e.color);
+    for (const e of q) {
+      if (!e.label) continue;
+      const { x, y, w, lo, hi } = e.label;
+      let at = [x, y];
+      for (const [dx, dy] of [[0, 0], [0, 18], [0, -18], [0, 36], [0, -36], [-48, 0], [48, 0]]) {
+        const cx = Math.min(hi.x, Math.max(lo.x, x + dx));
+        const cy = Math.min(hi.y, Math.max(lo.y, y + dy));
+        if (!tagHits(cx - 4, cy - 11, w + 8, 15, e.mark)) { at = [cx, cy]; break; }
+      }
+      tagTaken.push({ x: at[0] - 4, y: at[1] - 11, w: w + 8, h: 15 });
+      e.label.draw(at[0], at[1]);
+    }
+  } finally {
+    tagMarks = null;
+    tagTaken = null;
+  }
 }
 
 function nearestTo(poly, c) {
@@ -2307,7 +2379,9 @@ function nearestTo(poly, c) {
 }
 
 /** When a target point is off screen, point towards it from the edge. */
-function offscreenArrow(target, text, color) {
+// With `later` (the frame's label queue) the arrow is drawn now and its label
+// is queued, to be placed clear of the marks' labels; without it, both now.
+function offscreenArrow(target, text, color, later) {
   if (!target) return;
   // What is under the bars or the phone's sheet counts as off screen.
   const r = stageRect();
@@ -2335,18 +2409,26 @@ function offscreenArrow(target, text, color) {
   ctx.restore();
   ctx.font = MONO;
   const tw = ctx.measureText(text).width;
-  const lx = Math.min(r.width - tw - 8, Math.max(8, ax - tw / 2 - Math.cos(ang) * 40));
+  const lo = { x: 8, y: vr.y + 14 };
+  const hi = { x: r.width - tw - 8, y: vr.y + vr.h - 8 };
+  const lx = Math.min(hi.x, Math.max(lo.x, ax - tw / 2 - Math.cos(ang) * 40));
   // Keep clear of the top bar and the hint pill, which visibleRect() leaves
   // out at the top; the baseline sits a line below its edge.
-  const ly = Math.min(vr.y + vr.h - 8, Math.max(vr.y + 14, ay - Math.sin(ang) * 26));
+  const ly = Math.min(hi.y, Math.max(lo.y, ay - Math.sin(ang) * 26));
   // On the same dark plate as the labels on the marks (tag), so it reads
   // on a busy photo too.
-  ctx.fillStyle = 'rgba(13, 14, 16, 0.86)';
-  ctx.beginPath();
-  ctx.roundRect?.(Math.round(lx - 4), Math.round(ly - 11), Math.ceil(tw + 8), 15, 3);
-  ctx.fill();
-  ctx.fillStyle = color;
-  ctx.fillText(text, lx, ly);
+  const draw = (x, y) => {
+    ctx.font = MONO;
+    ctx.fillStyle = 'rgba(13, 14, 16, 0.86)';
+    ctx.beginPath();
+    ctx.roundRect?.(Math.round(x - 4), Math.round(y - 11), Math.ceil(tw + 8), 15, 3);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.fillText(text, x, y);
+  };
+  if (!later) { draw(lx, ly); return; }
+  const mark = { x: ax, y: ay, r: 14 };
+  later.push(mark, { mark, label: { x: lx, y: ly, w: tw, lo, hi, draw } });
 }
 
 // ---------- input ----------
