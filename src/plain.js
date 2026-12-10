@@ -241,6 +241,10 @@ export function plainCard(check, items, ctx = {}) {
 
   if (check === 'lines') {
     const hz = f('hz-bad');
+    // Groups whose lines lie along one edge, or a few pixels apart: enough
+    // lines, but they cannot show where they meet.
+    const needs = items.filter((x) => x.key === 'need');
+    const together = needs.some((x) => x.data?.together);
     if (hz) {
       const alsoBad = f('bad');
       p.summary = alsoBad
@@ -261,11 +265,16 @@ export function plainCard(check, items, ctx = {}) {
       if (!f('need')) {
         p.body.push('Each group meets at one point, and the groups marked On ground share one horizon where enough of them are marked.');
       } else if (f('ok')) {
-        p.body.push('The groups with three or more lines meet at one point. A group with fewer still needs more lines to be tested.');
+        p.body.push(together
+          ? 'The groups that can be tested meet at one point. A group with too few lines, or with lines too close together, still needs more.'
+          : 'The groups with three or more lines meet at one point. A group with fewer still needs more lines to be tested.');
       } else {
         // Only the horizon passed: no group has enough lines of its own yet.
         p.body.push('The groups marked On ground share one horizon. Each group still needs at least three lines to be tested on its own.');
       }
+    } else if (together && needs.every((x) => x.data?.together)) {
+      p.summary = 'Spread the lines in a group farther apart.';
+      p.body.push('Lines along one edge, or only a few pixels apart, fit any point along that edge, so they can’t show where they meet. Mark parallel edges spread across the scene.');
     } else {
       p.summary = 'Mark at least three lines per group.';
       p.body.push('Two lines always meet somewhere, so each group needs at least three.');
@@ -285,6 +294,9 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push(f('ok').data?.parallel
         ? 'Every marked object-to-reflection line runs parallel to the others. One flat surface gives exactly this when the camera looks along it, as across still water.'
         : 'Every marked object-to-reflection line meets at one point, as one flat surface requires.');
+    } else if (f('need')?.data?.together) {
+      p.summary = 'Spread the pairs farther apart.';
+      p.body.push('Lines from objects to their reflections that run along one line, or only a few pixels apart, fit any point along it, so they can’t show where they meet. Mark pairs spread across the surface.');
     } else {
       p.summary = 'Mark at least three pairs.';
       p.body.push('Two lines always meet somewhere, so this check needs at least three pairs.');

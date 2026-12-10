@@ -19,7 +19,7 @@ test('an analysis survives a save and load round trip', () => {
   assert.equal(json.image.sha256, sample.hash);
   const p = parseAnalysis(json);
   assert.deepEqual(p.shadows, [{ s: { x: 10.12, y: 20 }, o: { x: 30, y: 40 }, deg: 3 }]);
-  assert.deepEqual(p.groups, [{ flat: true, segments: [{ a: { x: 1, y: 2 }, b: { x: 3, y: 4 }, deg: 1 }] }]);
+  assert.deepEqual(p.groups, [{ name: 'A', flat: true, segments: [{ a: { x: 1, y: 2 }, b: { x: 3, y: 4 }, deg: 1 }] }]);
   assert.deepEqual(p.reflections, [{ a: { x: 5, y: 6 }, b: { x: 7, y: 8 }, deg: 2 }]);
   assert.equal(p.image.width, 4000);
 });
@@ -52,7 +52,7 @@ test('missing sections and silly tolerances fall back to defaults', () => {
 test('file names are made safe for downloads', () => {
   assert.equal(baseName('Holiday photo (1).JPEG'), 'Holiday-photo-1');
   assert.equal(baseName(''), 'image');
-  assert.equal(baseName('../../etc/passwd'), '..-..-etc-passwd');
+  assert.equal(baseName('../../etc/passwd'), 'etc-passwd'); // no leading dot: not a hidden file
 });
 
 test('sha256 matches a known digest', async () => {

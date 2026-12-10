@@ -134,7 +134,14 @@ export function analyzeGroup(segments, w, h) {
   const N = normalizer(w, h);
   // A line whose two ends coincide has no direction: it fits any point, so
   // it must not count towards the lines a test needs.
-  const real = segments.filter((sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9).length;
+  const realSegs = segments.filter((sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9);
+  const real = realSegs.length;
+  // Pieces of one edge, or edges a few pixels apart, fit points far apart
+  // along their common line equally well: they cannot say where they meet,
+  // and a point picked among those would mislead the horizon test.
+  if (real >= 2 && together(realSegs, N)) {
+    return { status: 'need-more', together: true, vph: null, vp: null, errors: segments.map(() => 0), bad: [], outliers: [] };
+  }
   if (real < 3) {
     const vph = real === 2 ? vanishingPointH(segments, N) : null;
     return {
@@ -182,6 +189,34 @@ export function analyzeGroup(segments, w, h) {
 }
 
 const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
+
+/**
+ * Do the segments (all of non-zero length) fail to fix a vanishing point?
+ * Lines that nearly coincide in the image fit every point along their common
+ * line: the two best-fitting points of the least-squares problem span that
+ * circle of directions from the camera. If the points on it that every
+ * segment meets within its tolerance cover a quarter turn or more, the lines
+ * do not say where they meet. (The least-squares point itself can then lie
+ * off that arc, by several degrees, and call good lines bad.)
+ */
+function together(segments, N) {
+  const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const sg of segments) {
+    const r = lineThrough(N.to(sg.a), N.to(sg.b));
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) m[i][j] += r[i] * r[j];
+  }
+  const { values, vectors } = eigSym3(m);
+  const order = [0, 1, 2].sort((p, q) => values[p] - values[q]);
+  const e1 = vectors[order[0]];
+  const e2 = vectors[order[1]];
+  let fit = 0;
+  for (let d = 0; d < 180; d++) {
+    const t = (d * Math.PI) / 180;
+    const p = N.from([0, 1, 2].map((i) => Math.cos(t) * e1[i] + Math.sin(t) * e2[i]));
+    if (segments.every((sg) => angleToVP(sg, p) <= tol(sg))) fit++;
+  }
+  return fit >= 90;
+}
 
 /**
  * Check that the vanishing points of groups lying in one plane (usually the

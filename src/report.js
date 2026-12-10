@@ -1,7 +1,7 @@
 // Shareable output: a PNG report laid out as a document, and a versioned JSON
 // file that reloads the exact analysis. See the design brief for the layout.
 
-import { CHECKS, RANK, STATUS_WORD, graphemes, cleanText, clipText } from './plain.js';
+import { CHECKS, RANK, STATUS_WORD, RESERVED_LETTERS, graphemes, cleanText, clipText } from './plain.js';
 import { glyph } from './glyphs.js';
 
 export const FORMAT = 'photo-physics/1';
@@ -28,6 +28,9 @@ export function serialize({ name, w, h, hash, constraints, groups, reflections }
       : { kind: 'cast', shadow: pt(k.s), object: pt(k.o), tolerance: k.deg })),
     lineGroups: groups.map((g) => ({
       name: g.name,
+      // The group's look, so it comes back in the colour it was drawn in.
+      color: g.color,
+      dots: !!g.dots,
       flat: !!g.flat,
       lines: g.segments.map((s) => ({ a: pt(s.a), b: pt(s.b), tolerance: s.deg })),
     })),
@@ -56,6 +59,14 @@ export function parseAnalysis(obj) {
     if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`The analysis contains an invalid ${what}.`);
     return x;
   });
+  // Group names are kept when every one is a name the app gives (A to Z
+  // without G, P, R, S and V, then AA, AB, …) and no two are the same, so
+  // A and C stay A and C after B was removed. Otherwise (old files named
+  // groups G or S) the app names them afresh, in order.
+  const groupList = arr(obj.lineGroups, 'line group');
+  const names = groupList.map((g) => g.name);
+  const keepNames = names.every((n) => typeof n === 'string' && (/^[A-Z]$/.test(n) ? !RESERVED_LETTERS.includes(n) : /^[A-Z]{2,3}$/.test(n)))
+    && new Set(names).size === names.length;
   return {
     image: {
       name: String(obj.image?.name ?? ''),
@@ -66,7 +77,9 @@ export function parseAnalysis(obj) {
     shadows: arr(obj.shadows, 'shadow').map((k) => (k.kind === 'attached'
       ? { type: 'attached', p: P(k.point), n: P(k.litSide), deg: D(k.tolerance, 5, 0.5, 30) }
       : { s: P(k.shadow), o: P(k.object), deg: D(k.tolerance, 3, 0.5, 30) })),
-    groups: arr(obj.lineGroups, 'line group').map((g) => ({
+    groups: groupList.map((g) => ({
+      ...(keepNames ? { name: g.name } : {}),
+      ...(typeof g.color === 'string' && /^#[0-9a-f]{6}$/i.test(g.color) ? { color: g.color.toLowerCase(), dots: g.dots === true } : {}),
       flat: !!g.flat,
       segments: arr(g.lines, 'line').map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1) })),
     })),
@@ -96,11 +109,13 @@ const NAME_LIMIT = 60;
 /**
  * A photo's name made safe as the start of a download's file name. Letters,
  * digits and combining marks of any script stay; everything else, including
- * / \ : * ? " < > | and control characters, becomes one dash.
+ * / \ : * ? " < > | and control characters, becomes one dash, and leading
+ * dots go.
  */
 export function baseName(name) {
   const n = String(name || 'image').normalize('NFC').replace(/\.[a-z0-9]{2,5}$/i, '');
-  const safe = n.replace(/[^\p{L}\p{N}\p{M}_.-]+/gu, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
+  // No leading dot either: '._IMG_1234' would save as a hidden file.
+  const safe = n.replace(/[^\p{L}\p{N}\p{M}_.-]+/gu, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|-+$/g, '');
   return Array.from(safe).slice(0, NAME_LIMIT).join('').replace(/-+$/, '') || 'image';
 }
 
@@ -245,16 +260,28 @@ export function renderReport(figure, meta) {
     maxH = Math.max(INNER / 4, fh - (Math.ceil(H) - Math.floor(MAX_PAGE_PIXELS / W)));
     H = paint(probe.getContext('2d'), figure, meta, maxH);
   }
+  // Still too big (hundreds of marks, a file with a hundred groups): list
+  // fewer rows per finding and fewer lines per row, so the page ends with
+  // its footer instead of being cut off.
+  let cap = 0;
+  for (const c of DETAIL_CAPS) {
+    if (Math.ceil(H) * W <= MAX_PAGE_PIXELS) break;
+    cap = c;
+    H = paint(probe.getContext('2d'), figure, meta, maxH, cap);
+  }
   const cv = document.createElement('canvas');
   cv.width = W;
   cv.height = Math.min(Math.ceil(H), Math.floor(MAX_PAGE_PIXELS / W));
-  paint(cv.getContext('2d'), figure, meta, maxH);
+  paint(cv.getContext('2d'), figure, meta, maxH, cap);
   return cv;
 }
 
+/** Rows per finding, and lines per row, tried in turn when the page is too big. */
+const DETAIL_CAPS = [12, 6, 3, 1];
+
 /** Draw the page and return its height. The order follows how a reader
  * checks a claim: the answer, the photo it is about, then the reasons. */
-function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT) {
+function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0) {
   const ids = new Set(meta.ids || []);
   g.textBaseline = 'alphabetic';
   g.fillStyle = LIGHT.bg;
@@ -327,7 +354,7 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT) {
   const findings = reportFindings(meta.cards);
   if (findings.length) {
     y = header(g, 'Findings', y);
-    const heights = findings.map((f) => finding(g, f, ids, 0, false));
+    const heights = findings.map((f) => finding(g, f, ids, 0, false, cap));
     const total = heights.reduce((a, b) => a + b, 0);
     card(g, M, y, INNER, total);
     let ry = y;
@@ -337,7 +364,7 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT) {
         g.fillStyle = LIGHT.sep;
         g.fillRect(X + TILE + 32, ry - 1, M + INNER - (X + TILE + 32), 2);
       }
-      finding(g, f, ids, ry, true);
+      finding(g, f, ids, ry, true, cap);
       ry += heights[i];
     });
     y += total + GAP;
@@ -367,12 +394,24 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT) {
  * the technical wording in smaller type. Returns the row's height; draws only
  * when `draw` is set, so the same code measures and paints.
  */
-function finding(g, f, ids, ry, draw) {
+function finding(g, f, ids, ry, draw, cap = 0) {
   const tx = X + TILE + 32; // text column
   const tw = M + INNER - PAD - tx;
   const t = lines(g, f.title, tw, F.title);
   const sm = lines(g, f.summary, tw, F.summary);
-  const det = f.detail.map((d) => wrapRich(g, d, tw, chipIds(f.id, ids), DETAIL));
+  let det = f.detail.map((d) => wrapRich(g, d, tw, chipIds(f.id, ids), DETAIL));
+  if (cap) {
+    // At most `cap` rows of at most `cap` lines; a cut row ends in an ellipsis.
+    const more = det.length - cap;
+    det = det.slice(0, cap).map((rows) => {
+      if (rows.length <= cap) return rows;
+      const kept = rows.slice(0, cap);
+      const last = kept[cap - 1].slice(0, -1);
+      kept[cap - 1] = [...(last.length ? last : kept[cap - 1]), { text: ' …', id: false }];
+      return kept;
+    });
+    if (more > 0) det.push(wrapRich(g, `…and ${more} more not shown.`, tw, NO_IDS, DETAIL));
+  }
   const lh = Math.round(DETAIL.size * 1.4);
   let fy = ry + 40; // top padding
   if (draw) {

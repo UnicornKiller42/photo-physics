@@ -19,7 +19,7 @@ test('file names lose characters that are unsafe in a file name', () => {
   assert.equal(baseName('tab\there\u0000nul\u007fdel‮rtl.jpg'), 'tab-here-nul-del-rtl');
   assert.equal(baseName('--  spaced -- out  --.jpg'), 'spaced-out');
   assert.equal(baseName('Holiday photo (1).JPEG'), 'Holiday-photo-1');
-  assert.equal(baseName('../../etc/passwd'), '..-..-etc-passwd');
+  assert.equal(baseName('../../etc/passwd'), 'etc-passwd'); // no leading dot: not a hidden file
 });
 
 test('nothing left gives the fallback name', () => {

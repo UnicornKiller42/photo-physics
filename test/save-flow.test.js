@@ -105,7 +105,8 @@ test('the different-file warning names the image the analysis was made on', asyn
   const other = analysisKit({ image: { name: 'IMG_4021.jpg', width: 800, height: 600, sha256: 'abc' }, hash: 'def' });
   await other.load();
   assert.deepEqual(other.env.hints, ['Analysis loaded, but it was made on a different file (IMG_4021.jpg). Check that the marks line up.']);
-  const resized = analysisKit({ image: { name: '', width: 400, height: 300, sha256: null }, hash: 'def' });
+  // Another shape: the marks are not scaled (see report-real-inputs.test.js).
+  const resized = analysisKit({ image: { name: '', width: 400, height: 400, sha256: null }, hash: 'def' });
   await resized.load();
   assert.deepEqual(resized.env.hints, ['Analysis loaded, but it was made on an image of another size. Check that the marks line up.']);
   for (const t of [...other.env.hints, ...resized.env.hints]) assert.doesNotMatch(t, /!/);

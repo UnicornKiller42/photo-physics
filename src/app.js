@@ -366,7 +366,10 @@ function compute() {
     if (hr.outliers.length) {
       hr.drawLine = analyzeHorizon(vphs.filter((_, j) => j !== hr.outliers[0]), state.w, state.h).line;
     }
-    state.horizonResult = { ...hr, groups: flat.map((x) => x.i) };
+    // Groups ticked On ground whose lines don't fix a vanishing point yet
+    // (too few, or along one line): named, so the card doesn't ask for them.
+    const waiting = state.groups.map((g, i) => (g.flat && !state.groupResults[i]?.vph ? i : -1)).filter((i) => i >= 0);
+    state.horizonResult = { ...hr, groups: flat.map((x) => x.i), waiting };
   }
   state.autoStrict = null;
   const ag = state.auto?.groups || [];
@@ -536,7 +539,7 @@ function autoItems() {
 function lensItem(a) {
   const L = a.lens;
   if (!L || !a.groups.length) return null;
-  const k = L.k1 == null ? '' : `k1 ${fmtK(L.k1)} ± ${L.sigma.toFixed(3)}`;
+  const k = L.k1 == null ? '' : L.atBound ? `k1 beyond ${fmtK(L.k1)}` : `k1 ${fmtK(L.k1)} ± ${L.sigma.toFixed(3)}`;
   if (L.corrected) {
     const kind = L.k1 < 0 ? 'bow outwards (barrel distortion, typical of wide-angle lenses)' : 'bow inwards (pincushion distortion, typical of telephoto zooms)';
     const bow = Math.abs(L.bow * 100);
@@ -555,7 +558,9 @@ function lensItem(a) {
   return {
     check: 'perspective', key: 'lens', data: { measured: false },
     status: 'info',
-    text: L.reason === 'inconsistent'
+    text: L.atBound
+      ? `Lens: the long edges bend more strongly than the simple lens model can measure (${k}, the end of its range), so distortion was not measured or corrected. Bent edges near the frame can cause perspective leads.`
+      : L.reason === 'inconsistent'
       ? 'Lens: the long edges disagree on how the lens bends them (some may be curved in the world, or the photo is cropped off-centre), so distortion was not measured or corrected. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.'
       : `Lens: too few long straight edges (${L.chains}) to measure lens distortion. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.`,
   };
@@ -573,9 +578,9 @@ function renderLensStats() {
   if (!L) { el.textContent = a?.running ? 'Measuring…' : ''; return; }
   const rows = [
     ['Long edges used', `${L.lines} of ${L.chains}`],
-    ['k1 (division model)', L.k1 == null ? '–' : `${fmtK(L.k1)} ± ${L.sigma.toFixed(3)}`],
+    ['k1 (division model)', L.k1 == null ? '–' : L.atBound ? `beyond ${fmtK(L.k1)} (model limit)` : `${fmtK(L.k1)} ± ${L.sigma.toFixed(3)}`],
     ['Edge bow at top', L.measured ? `${(Math.abs(L.bow) * 100).toFixed(1)}% of height` : '–'],
-    ['Result', L.corrected ? (L.k1 < 0 ? 'barrel, corrected' : 'pincushion, corrected') : L.measured ? 'straight' : L.reason === 'inconsistent' ? 'edges disagree' : 'too few edges'],
+    ['Result', L.corrected ? (L.k1 < 0 ? 'barrel, corrected' : 'pincushion, corrected') : L.measured ? 'straight' : L.atBound ? 'too strong to measure' : L.reason === 'inconsistent' ? 'edges disagree' : 'too few edges'],
   ];
   for (const [k, v] of rows) {
     const dt = document.createElement('dt');
@@ -647,7 +652,9 @@ function verdictItems() {
     if (!r) return;
     const k = g.segments.length;
     const dead = r.dead || [];
-    if (r.status === 'need-more') {
+    if (r.status === 'need-more' && r.together) {
+      items.push({ check: 'lines', key: 'need', status: 'info', data: { together: true }, text: `Lines ${g.name}: the ${k - dead.length} lines lie too close to one line to show where they meet. Add edges farther apart.` });
+    } else if (r.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` ${g.name}${dead[0] + 1} has both ends on the same spot, so it doesn\u2019t count.`
           : ` ${joinList(dead.map((i) => `${g.name}${i + 1}`))} have both ends on the same spot, so they don\u2019t count.`;
@@ -667,7 +674,9 @@ function verdictItems() {
     const k = state.reflections.length;
     // Pairs with both points on one spot, which the analysis does not count.
     const dead = rr.dead || [];
-    if (rr.status === 'need-more') {
+    if (rr.status === 'need-more' && rr.together) {
+      items.push({ check: 'reflections', key: 'need', status: 'info', data: { together: true }, text: `Reflections: the ${k - dead.length} lines lie too close to one line to show where they meet. Add pairs farther apart.` });
+    } else if (rr.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` R${dead[0] + 1} has both points on the same spot, so it doesn\u2019t count.`
           : ` ${joinList(dead.map((i) => `R${i + 1}`))} have both points on the same spot, so they don\u2019t count.`;
@@ -697,7 +706,10 @@ function verdictItems() {
       const odd = hr.outliers.length ? state.groups[hr.groups[hr.outliers[0]]] : null;
       items.push({ check: 'lines', key: 'hz-bad', status: 'bad', text: t, box: odd ? groupBox(odd) : null });
     } else {
-      items.push({ check: 'lines', key: 'hz-need', status: 'info', text: `Horizon drawn from groups ${joinList(names)}. Mark a third group On ground to test it.` });
+      const waiting = (hr.waiting || []).map((i) => state.groups[i].name);
+      const next = !waiting.length ? 'Mark a third group On ground to test it.'
+        : `${joinList(waiting)} ${waiting.length === 1 ? 'is' : 'are'} On ground but ${waiting.length === 1 ? 'doesn\u2019t' : 'don\u2019t'} fix a vanishing point yet.`;
+      items.push({ check: 'lines', key: 'hz-need', status: 'info', text: `Horizon drawn from groups ${joinList(names)}. ${next}` });
     }
   }
   return items;
@@ -1728,8 +1740,13 @@ function removeSelected(sel = state.selected) {
 
 function addGroup() {
   const i = state.groups.length;
+  // The first name no group has: after B is removed, or a saved analysis
+  // brought back A, C and D, the next group is B, never a second D.
+  const names = new Set(state.groups.map((g) => g.name));
+  let n = 0;
+  while (names.has(groupName(n))) n++;
   state.groups.push({
-    name: groupName(i),
+    name: groupName(n),
     ...groupLook(state.groups),
     flat: false,
     segments: [],
@@ -3179,12 +3196,15 @@ function placePoint(p) {
   // The result is said here, once, rather than by the analysis.
   markQuiet = true;
   try { analyze(); } finally { markQuiet = false; }
+  // Enough marks, but along one line: they can't be tested until spread out.
+  const fit = state.mode === 'reflect' ? state.reflResult : state.mode === 'lines' ? state.groupResults?.[state.activeGroup] : null;
   // Say how the check came out as soon as it can be tested, and whenever
   // its answer changes, with the horizon's when that changed too; otherwise
   // the next instruction stays.
   const now = markStatus();
   const result = now !== 'need' && now !== was ? markResultText(now) : '';
   if (result) setHint(result);
+  else if (fit?.together) setHint('These lie too close to one line to show where they meet. Mark the next one farther from the others.');
   else if (hzNews) setHint(horizonHint());
   return { id, more, result };
 }
@@ -3948,6 +3968,17 @@ async function exportAnalysis() {
   setHint('Analysis saved. Open it later on the same image to continue.');
 }
 
+/** A saved analysis with every point scaled by sx and sy. */
+function scalePreset(preset, sx, sy) {
+  const sc = (p) => ({ x: p.x * sx, y: p.y * sy });
+  return {
+    ...preset,
+    shadows: preset.shadows.map((k) => (k.type === 'attached' ? { ...k, p: sc(k.p), n: sc(k.n) } : { ...k, s: sc(k.s), o: sc(k.o) })),
+    groups: preset.groups.map((g) => ({ ...g, segments: g.segments.map((sg) => ({ ...sg, a: sc(sg.a), b: sc(sg.b) })) })),
+    reflections: preset.reflections.map((r) => ({ ...r, a: sc(r.a), b: sc(r.b) })),
+  };
+}
+
 async function loadAnalysisFile(file) {
   if (!state.img) {
     setHint('Open the image first, then load its analysis.');
@@ -3975,11 +4006,19 @@ async function loadAnalysisFile(file) {
     setHint('The photo changed while the analysis was read, so it was not applied. Load it again on its own photo.');
     return;
   }
+  // The same photo re-saved at another size (by a messenger, say): its
+  // marks are scaled to this copy. A photo of another shape keeps them as saved.
+  const from = preset.image || {};
+  const sx = state.w / from.width, sy = state.h / from.height;
+  const scaled = sx >= 0.01 && sx <= 100 && sy > 0 && (sx !== 1 || sy !== 1) && Math.abs(sx / sy - 1) < 0.01;
+  if (scaled) preset = scalePreset(preset, sx, sy);
   // One step in the history, like any other change: Undo brings back the
   // marks that were there before, and the steps before them stay.
   const before = takeMarks();
   applyMarks(preset);
   state.baseMarks = marksKey();
+  // Lines go into the active group: marking lines needs one, as after Undo.
+  if (state.mode === 'lines' && !state.groups.length) addGroup();
   state.activeGroup = 0;
   state.selected = null;
   state.pending = null;
@@ -3991,7 +4030,9 @@ async function loadAnalysisFile(file) {
   const name = img.name ? clipText(cleanText(img.name).trim(), 48) : '';
   const named = name ? ` (${name})` : '';
   const check = 'Check that the marks line up.';
-  if (img.sha256 && hash) {
+  if (scaled) {
+    setHint(`Analysis loaded. It was made on a copy of another size${named}, so its marks were scaled to this one. ${check}`);
+  } else if (img.sha256 && hash) {
     setHint(img.sha256 === hash ? 'Analysis loaded. The file matches.'
       : `Analysis loaded, but it was made on a different file${named}. ${check}`);
   } else if (img.width && img.height) {
@@ -4247,6 +4288,10 @@ function applyMarks(preset) {
   for (const g of preset?.groups || []) {
     addGroup();
     const ng = state.groups[state.groups.length - 1];
+    // A saved analysis keeps its groups' names and looks (parseAnalysis
+    // passes on only names the app gives); a colour not in the palette is not used.
+    if (g.name) ng.name = g.name;
+    if (GROUP_COLORS.includes(g.color)) Object.assign(ng, { color: g.color, dots: !!g.dots });
     ng.flat = !!g.flat;
     ng.segments = g.segments.map((sg) => ({ a: copy(sg.a), b: copy(sg.b), deg: sg.deg ?? LINE_DEG }));
   }
