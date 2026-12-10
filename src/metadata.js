@@ -138,6 +138,9 @@ function toU8(input) {
 
 // ---------- EXIF (TIFF) ----------
 
+/** Most bytes kept from an EXIF tag of a byte type (UNDEFINED, BYTE, ...). */
+const EXIF_BYTES_LIMIT = 64 * 1024;
+
 const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8 };
 
 /** Parse a TIFF/EXIF block. Never throws on damaged data; skips what it cannot read. */
@@ -180,7 +183,14 @@ export function parseExif(u8) {
       const d = r32(at + 4);
       return d ? r32(at) / d : null;
     }
-    return u8.subarray(at, at + count);
+    // A copy, capped: a view would keep the whole file's buffer alive with the info.
+    return u8.slice(at, at + Math.min(count, EXIF_BYTES_LIMIT));
+  }
+  /** A byte-type tag's bytes as a view, only for decoding to text on the
+   * spot; never stored. Capped at the text limit (UCS-2 plus the 8-byte code). */
+  function view(t) {
+    if (!t || [2, 3, 4, 5, 9, 10].includes(t.type)) return null;
+    return u8.subarray(t.at, t.at + Math.min(t.count, 8 + 2 * TEXT_LIMIT));
   }
 
   const ifd0 = readIfd(r32(4));
@@ -204,7 +214,7 @@ export function parseExif(u8) {
     pixelX: typeof ve(0xa002) === 'number' ? ve(0xa002) : null,
     pixelY: typeof ve(0xa003) === 'number' ? ve(0xa003) : null,
     lens: ve(0xa434),
-    userComment: decodeUserComment(ve(0x9286), le),
+    userComment: decodeUserComment(view(exifIfd.tags.get(0x9286)), le),
     gps: ifd0.tags.has(0x8825),
     thumb: null,
   };

@@ -1753,6 +1753,7 @@ function checkerPattern() {
   return checkerFill;
 }
 
+let zoomText = ''; // last zoom text shown, so frames skip the DOM write
 function draw() {
   const r = stageRect();
   ctx.clearRect(0, 0, r.width, r.height);
@@ -1762,7 +1763,8 @@ function draw() {
   // Labels wait until every mark is drawn, then are placed clear of each other.
   tagQueue = [];
   try {
-    $('zoomPct').textContent = `${Math.round(state.view.scale * 100)}%`;
+    const zoom = `${Math.round(state.view.scale * 100)}%`;
+    if (zoom !== zoomText) $('zoomPct').textContent = zoomText = zoom;
     const v = state.view;
     ctx.imageSmoothingQuality = 'high';
     // A checkerboard under the photo, so transparent parts of a PNG don't
