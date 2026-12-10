@@ -47,7 +47,10 @@ export function parseAnalysis(obj) {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error('The analysis contains an invalid point.');
     return { x: p.x, y: p.y };
   };
-  const D = (v, dflt) => (Number.isFinite(v) && v > 0 && v <= 60 ? v : dflt);
+  // A tolerance outside (0, 60] is damage and gets the default. One a
+  // slider cannot show is brought to the slider's range (shadows 0.5 to 30,
+  // reflections 0.5 to 15), so the slider, its caption and the analysis agree.
+  const D = (v, dflt, lo = 0, hi = 60) => (Number.isFinite(v) && v > 0 && v <= 60 ? Math.min(hi, Math.max(lo, v)) : dflt);
   // Each entry must be an object; a null or a number is a damaged file.
   const arr = (a, what) => (Array.isArray(a) ? a : []).map((x) => {
     if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`The analysis contains an invalid ${what}.`);
@@ -61,13 +64,13 @@ export function parseAnalysis(obj) {
       sha256: typeof obj.image?.sha256 === 'string' ? obj.image.sha256 : null,
     },
     shadows: arr(obj.shadows, 'shadow').map((k) => (k.kind === 'attached'
-      ? { type: 'attached', p: P(k.point), n: P(k.litSide), deg: D(k.tolerance, 5) }
-      : { s: P(k.shadow), o: P(k.object), deg: D(k.tolerance, 3) })),
+      ? { type: 'attached', p: P(k.point), n: P(k.litSide), deg: D(k.tolerance, 5, 0.5, 30) }
+      : { s: P(k.shadow), o: P(k.object), deg: D(k.tolerance, 3, 0.5, 30) })),
     groups: arr(obj.lineGroups, 'line group').map((g) => ({
       flat: !!g.flat,
       segments: arr(g.lines, 'line').map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1) })),
     })),
-    reflections: arr(obj.reflections, 'reflection').map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2) })),
+    reflections: arr(obj.reflections, 'reflection').map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2, 0.5, 15) })),
   };
 }
 

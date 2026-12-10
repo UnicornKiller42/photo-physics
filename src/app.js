@@ -337,11 +337,21 @@ function zoomStep(f) {
 
 // ---------- analysis ----------
 
+// One group of lines or reflection pairs, analysed. A line or pair whose two
+// points coincide (only a loaded file can hold one) has no direction, so
+// analyzeGroup leaves it out of the three a test needs; `dead` lists those
+// so the findings and the counts can leave them out too.
+function fitGroup(segs) {
+  const r = analyzeGroup(segs, state.w, state.h);
+  r.dead = segs.map((sg, i) => (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9 ? -1 : i)).filter((i) => i >= 0);
+  return r;
+}
+
 function compute() {
   const center = { x: state.w / 2, y: state.h / 2 };
   state.shadowResult = state.constraints.length ? analyzeShadows(state.constraints, center) : null;
-  state.reflResult = state.reflections.length ? analyzeGroup(state.reflections, state.w, state.h) : null;
-  state.groupResults = state.groups.map((g) => (g.segments.length ? analyzeGroup(g.segments, state.w, state.h) : null));
+  state.reflResult = state.reflections.length ? fitGroup(state.reflections) : null;
+  state.groupResults = state.groups.map((g) => (g.segments.length ? fitGroup(g.segments) : null));
   const flat = state.groups
     .map((g, i) => ({ g, i, r: state.groupResults[i] }))
     .filter((x) => x.g.flat && x.r && x.r.vph);
@@ -609,10 +619,14 @@ function verdictItems() {
     const r = state.groupResults[gi];
     if (!r) return;
     const k = g.segments.length;
+    const dead = r.dead || [];
     if (r.status === 'need-more') {
-      items.push({ check: 'lines', key: 'need', status: 'info', text: `Lines ${g.name}: ${k} drawn. Add ${3 - k} more for a real test; two lines always meet.` });
+      const why = !dead.length ? ''
+        : dead.length === 1 ? ` ${g.name}${dead[0] + 1} has both ends on the same spot, so it doesn\u2019t count.`
+          : ` ${joinList(dead.map((i) => `${g.name}${i + 1}`))} have both ends on the same spot, so they don\u2019t count.`;
+      items.push({ check: 'lines', key: 'need', status: 'info', text: `Lines ${g.name}: ${k} drawn.${why} Add ${3 - (k - dead.length)} more for a real test; two lines always meet.` });
     } else if (r.status === 'ok') {
-      items.push({ check: 'lines', key: 'ok', status: 'ok', box: groupBox(g), text: `Lines ${g.name}: all ${k} meet at one vanishing point.` });
+      items.push({ check: 'lines', key: 'ok', status: 'ok', box: groupBox(g), text: `Lines ${g.name}: all ${k - dead.length} meet at one vanishing point.` });
     } else {
       const worst = r.bad.map((i) => `${g.name}${i + 1} (off by ${r.errors[i].toFixed(1)}°)`);
       let t = `Lines ${g.name} do not meet at one point: ${joinList(worst)}.`;
@@ -624,10 +638,9 @@ function verdictItems() {
   const rr = state.reflResult;
   if (rr) {
     const k = state.reflections.length;
+    // Pairs with both points on one spot, which the analysis does not count.
+    const dead = rr.dead || [];
     if (rr.status === 'need-more') {
-      // A pair with both points on one spot (only a loaded file can hold
-      // one) has no direction, so the analysis does not count it.
-      const dead = state.reflections.map((sg, i) => (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9 ? -1 : i)).filter((i) => i >= 0);
       const why = !dead.length ? ''
         : dead.length === 1 ? ` R${dead[0] + 1} has both points on the same spot, so it doesn\u2019t count.`
           : ` ${joinList(dead.map((i) => `R${i + 1}`))} have both points on the same spot, so they don\u2019t count.`;
@@ -636,7 +649,7 @@ function verdictItems() {
       // Still water seen level puts the meeting point infinitely far away.
       const parallel = !!rr.vp?.infinite;
       const meet = parallel ? 'run parallel, so they meet at one point infinitely far away' : 'meet at one point';
-      items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), data: { parallel }, text: `Reflections: all ${k} lines from objects to their reflections ${meet}, as one flat mirror or water surface requires.` });
+      items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), data: { parallel }, text: `Reflections: all ${k - dead.length} lines from objects to their reflections ${meet}, as one flat mirror or water surface requires.` });
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. A flat mirror or water surface cannot produce this.`;
@@ -3052,14 +3065,14 @@ function markResultText(status) {
   const end = ' Add more, or click Done.';
   if (state.mode === 'reflect') {
     return status === 'ok'
-      ? `All ${state.reflections.length} reflections fit one flat surface.${end}`
+      ? `All ${state.reflections.length - (state.reflResult?.dead?.length || 0)} reflections fit one flat surface.${end}`
       : `The reflections don\u2019t meet at one point.${end}`;
   }
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
     const hz = hzNews ? ` ${hzNews}` : '';
     return status === 'ok'
-      ? `Lines ${g.name}: all ${g.segments.length} meet at one point.${hz}${end}`
+      ? `Lines ${g.name}: all ${g.segments.length - (state.groupResults[state.activeGroup]?.dead?.length || 0)} meet at one point.${hz}${end}`
       : `Lines ${g.name} don\u2019t meet at one point.${hz}${end}`;
   }
   const sr = state.shadowResult;
@@ -3087,10 +3100,12 @@ function placePoint(p) {
   const before = takeMarks();
   const was = markStatus();
   let more = false;
+  // Marks with both points on one spot don't count towards three. The new
+  // one can't be such a mark (see tooClose), so the last analysis has them all.
   if (state.mode === 'reflect') {
     state.reflections.push({ a: state.pending, b: p, deg: REFL_DEG });
     state.selected = { kind: 'refl', i: state.reflections.length - 1 };
-    more = state.reflections.length < 3;
+    more = state.reflections.length - (state.reflResult?.dead?.length || 0) < 3;
     setHint(more ? 'Good. Pick another object and its reflection in the same surface.' : null);
   } else if (state.mode === 'shadow' && state.shadowKind === 'attached') {
     state.constraints.push({ type: 'attached', p: state.pending, n: p, deg: 5 });
@@ -3105,7 +3120,7 @@ function placePoint(p) {
     const g = state.groups[state.activeGroup];
     g.segments.push({ a: state.pending, b: p, deg: LINE_DEG });
     state.selected = { kind: 'line', g: state.activeGroup, i: g.segments.length - 1 };
-    more = g.segments.length < 3;
+    more = g.segments.length - (state.groupResults?.[state.activeGroup]?.dead?.length || 0) < 3;
     setHint(more
       ? `Group ${g.name}: draw another edge that is parallel to this one in the real world.`
       : null);
