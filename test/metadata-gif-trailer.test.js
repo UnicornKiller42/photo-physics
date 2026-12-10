@@ -1,6 +1,8 @@
-// A GIF whose blocks are all complete but which lacks the closing trailer
-// byte (0x3B) is not cut off: many encoders and upload pipelines drop it.
-// Only a block or image data running past the end of the file is.
+// A single-frame GIF whose blocks are all complete but which lacks the
+// closing trailer byte (0x3B) is not cut off: many encoders and upload
+// pipelines drop it. A block or image data running past the end of the file
+// is, and so is an animation without its trailer: a GIF holds no frame
+// count, so one cut right after a whole frame looks just the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileInfo, fileFindings, fileRows } from '../src/metadata.js';
@@ -17,9 +19,10 @@ const gif = (blocks, end = true) =>
   Uint8Array.from([...enc('GIF89a'), ...le16(8), ...le16(8), 0x80, 0, 0, 0, 0, 0, 255, 255, 255, ...blocks, ...(end ? [0x3b] : [])]);
 
 const twoFrames = [...comment('made here'), ...control(), ...image(), ...control(), ...image()];
+const oneFrame = [...comment('made here'), ...control(), ...image()];
 
-test('a complete GIF missing only its trailer is not cut off, and says so plainly in a row', async () => {
-  const info = await readFileInfo(gif(twoFrames, false));
+test('a complete single-frame GIF missing only its trailer is not cut off, and says so plainly in a row', async () => {
+  const info = await readFileInfo(gif(oneFrame, false));
   assert.equal(info.format, 'gif');
   assert.equal(info.truncated, false);
   assert.equal(info.noTrailer, true);
@@ -29,7 +32,11 @@ test('a complete GIF missing only its trailer is not cut off, and says so plainl
   assert.doesNotMatch(plainCard('file', keyed(items)).summary, /cut off|missing/i);
   const rows = fileRows(info);
   assert.doesNotMatch(rows[0][1], /cut off/);
-  assert.deepEqual(rows.find(([k]) => k === 'File end'), ['File end', 'no GIF trailer byte; every frame is complete']);
+  assert.deepEqual(rows.find(([k]) => k === 'File end'), ['File end', 'no GIF trailer byte; every frame that arrived is complete']);
+  // An extension after the frame, still no trailer: same.
+  const after = await readFileInfo(gif([...oneFrame, ...comment('late')], false));
+  assert.equal(after.truncated, false);
+  assert.equal(after.noTrailer, true);
   // With the trailer: no note at all.
   const whole = await readFileInfo(gif(twoFrames));
   assert.equal(whole.truncated, false);
@@ -64,4 +71,20 @@ test('a GIF with no complete frame is still cut off, even at a block boundary', 
   const info = await readFileInfo(gif([...comment('hi'), ...control()], false));
   assert.equal(info.truncated, true);
   assert.ok(!info.noTrailer);
+});
+
+test('an animation without its trailer is cut off: it may have been cut right after a whole frame', async () => {
+  const info = await readFileInfo(gif(twoFrames, false));
+  assert.equal(info.truncated, true);
+  assert.ok(!info.noTrailer);
+  assert.ok(fileFindings(info).some((x) => /GIF file ends early/.test(x.text)));
+  assert.match(fileRows(info)[0][1], /cut off/);
+  assert.ok(!fileRows(info).some(([k]) => k === 'File end'));
+  // Cut right after the first of two frames: one whole frame, but the
+  // file still ends on a block boundary. Indistinguishable from a
+  // single-frame GIF missing its trailer, so it is read as one.
+  const firstOnly = await readFileInfo(gif([...comment('made here'), ...control(), ...image()], false));
+  assert.equal(firstOnly.truncated, false);
+  // Whole with the trailer: fine.
+  assert.equal((await readFileInfo(gif(twoFrames))).truncated, false);
 });

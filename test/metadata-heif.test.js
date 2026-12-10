@@ -44,10 +44,11 @@ const exifItem = (t = tiff()) => [...be32(6), ...enc('Exif\0\0'), ...t];
 const XMP = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmp:CreatorTool="Adobe Photoshop 25.0 (Macintosh)"/></rdf:RDF></x:xmpmeta>';
 
 /**
- * A HEIF file. items: [{ id, type, mime?, data, method?, split? }]; the
+ * A HEIF file. items: [{ id, type, mime?, data, method?, split?, noLoc? }]; the
  * primary item's ispe is width x height (props: extra ipco boxes for it).
  * iloc: { version, offSize, lenSize, baseSize, idxSize }. method 1 items go
- * in idat; split cuts an item's bytes into that many extents.
+ * in idat; split cuts an item's bytes into that many extents; noLoc leaves
+ * an item out of iloc.
  */
 function heif({
   brands = ['heic', 'mif1', 'heic'], items, primary = 1, width = 4032, height = 3024, iloc = {}, props = [], pitm = true, tail = [], tiles = [],
@@ -60,7 +61,8 @@ function heif({
   const build = (mdatAt) => {
     let fileOff = mdatAt + 8;
     let idatOff = 0;
-    const entries = items.map((x) => {
+    const located = items.filter((x) => !x.noLoc);
+    const entries = located.map((x) => {
       const inIdat = x.method === 1;
       const start = inIdat ? idatOff : fileOff;
       if (inIdat) idatOff += x.data.length; else fileOff += x.data.length;
@@ -83,7 +85,7 @@ function heif({
       ];
     });
     const ilocBox = full('iloc', version, 0, [(offSize << 4) | lenSize, (baseSize << 4) | (version >= 1 ? idxSize : 0)],
-      version < 2 ? be16(items.length) : be32(items.length), ...entries);
+      version < 2 ? be16(located.length) : be32(located.length), ...entries);
     const infes = items.map((x) => full('infe', 2, 0, be16(x.id), be16(0), enc(x.type), [0], x.mime ? [...enc(x.mime), 0] : []));
     // Tiles' own ispe boxes come first in ipco, so the primary's is not simply the first one.
     const tileIspe = tiles.length ? [full('ispe', 0, 0, be32(512), be32(512))] : [];

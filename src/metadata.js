@@ -776,6 +776,59 @@ export async function inflate(bytes, limit = TEXT_LIMIT) {
   }
 }
 
+/**
+ * Bytes that a zlib stream in several pieces decompresses to, counted and
+ * not kept. Null unless the stream ends whole (checksum included) within
+ * `limit` bytes of output, or when it cannot be checked here.
+ */
+async function inflatedSize(pieces, limit) {
+  if (typeof DecompressionStream === 'undefined') return null;
+  let reader = null;
+  try {
+    let i = 0;
+    let at = 0;
+    const source = new ReadableStream({
+      pull(ctrl) {
+        while (i < pieces.length && at >= pieces[i].length) { i++; at = 0; }
+        if (i >= pieces.length) { ctrl.close(); return; }
+        ctrl.enqueue(pieces[i].slice(at, at + INFLATE_STEP));
+        at += INFLATE_STEP;
+      },
+    }, { highWaterMark: 0 });
+    reader = source.pipeThrough(new DecompressionStream('deflate')).getReader();
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return total;
+      total += value.length;
+      if (total > limit) { reader.cancel().catch(() => {}); return null; }
+    }
+  } catch {
+    if (reader) reader.cancel().catch(() => {});
+    return null;
+  }
+}
+
+/** Channels per PNG colour type, and the bit depths each allows. */
+const PNG_COLOUR = { 0: [1, [1, 2, 4, 8, 16]], 2: [3, [8, 16]], 3: [1, [1, 2, 4, 8]], 4: [2, [8, 16]], 6: [4, [8, 16]] };
+/** Adam7 passes: first column and row, column and row steps. */
+const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
+
+/**
+ * Bytes a PNG's picture data decompresses to: per row a filter byte and the
+ * row's pixels; interlaced, the rows of the seven passes. Null when the
+ * IHDR values are not ones PNG allows.
+ */
+function pngDataSize(w, h, depth, colour, interlace) {
+  const c = PNG_COLOUR[colour];
+  if (!c || !c[1].includes(depth) || !(w > 0) || !(h > 0) || interlace > 1) return null;
+  const rows = (pw, ph) => (pw > 0 && ph > 0 ? ph * (1 + Math.ceil((pw * c[0] * depth) / 8)) : 0);
+  if (!interlace) return rows(w, h);
+  let n = 0;
+  for (const [x0, y0, dx, dy] of ADAM7) n += rows(Math.ceil((w - x0) / dx), Math.ceil((h - y0) / dy));
+  return n;
+}
+
 /** Text read from all of a PNG's text chunks together, in characters: many
  * small compressed chunks must not add up to a bomb either. */
 const PNG_TEXT_TOTAL = 2_000_000;
@@ -841,7 +894,8 @@ async function parsePng(u8) {
   };
   /** Most output to inflate for a text chunk with this key. */
   const room = (key) => Math.min(key === PNG_XMP_KEY ? XMP_LIMIT : PROFILE_RE.test(key) ? PNG_BLOCK_LIMIT : TEXT_LIMIT, budget);
-  let idat = 0;
+  const idat = []; // the IDAT chunks' data, in order (views, not copies)
+  let ihdr = null;
   while (p + 12 <= u8.length) {
     const len = u32be(u8, p);
     const type = ascii(u8, p + 4, p + 8);
@@ -851,6 +905,7 @@ async function parsePng(u8) {
     if (type === 'IHDR') {
       out.width = u32be(u8, s);
       out.height = u32be(u8, s + 4);
+      if (len >= 13) ihdr = { depth: u8[s + 8], colour: u8[s + 9], interlace: u8[s + 12] };
     } else if (type === 'tEXt') {
       const z = u8.subarray(s, e).indexOf(0) + s;
       if (z > s && budget > 0) addText(latin1(u8, s, z), u8.subarray(z + 1, e), latin1);
@@ -883,7 +938,7 @@ async function parsePng(u8) {
       const y = u16be(u8, s);
       out.time = `${y}-${String(u8[s + 2]).padStart(2, '0')}-${String(u8[s + 3]).padStart(2, '0')} ${String(u8[s + 4]).padStart(2, '0')}:${String(u8[s + 5]).padStart(2, '0')}`;
     } else if (type === 'IDAT') {
-      idat++;
+      idat.push(u8.subarray(s, e));
     } else if (type === 'IEND') {
       out.truncated = false;
       break;
@@ -891,10 +946,16 @@ async function parsePng(u8) {
     p = e + 4;
   }
   // No IEND, but the last chunk (length and CRC) ends exactly at the end of
-  // the file after picture data: only the empty end chunk is missing.
-  if (out.truncated && p === u8.length && idat > 0) {
-    out.truncated = false;
-    out.noEnd = true;
+  // the file after picture data. A file cut at an IDAT boundary looks just
+  // the same, so the picture data must also be a whole zlib stream holding
+  // every row: then only the empty end chunk is missing. The rows are
+  // counted as they come out, not kept. Cannot check: still cut off.
+  if (out.truncated && p === u8.length && idat.length && ihdr) {
+    const need = pngDataSize(out.width, out.height, ihdr.depth, ihdr.colour, ihdr.interlace);
+    if (need != null && (await inflatedSize(idat, need)) === need) {
+      out.truncated = false;
+      out.noEnd = true;
+    }
   }
   out.exif = out.exif || textExif;
   out.xmpRaw = out.xmpRaw || textXmp;
@@ -1027,6 +1088,9 @@ function cString(u8, s, e) {
 /** Parse the iloc box: item ID -> { method, extents: [{ off, len }] }. */
 function parseIloc(u8, s, e, st) {
   const items = new Map();
+  // Not read whole (unknown version or field sizes, damaged, or the cap):
+  // a missing item then says nothing about the file's end.
+  st.ilocPartial = true;
   if (s + 8 > e) return items;
   const v = u8[s];
   if (v > 2) return items;
@@ -1066,6 +1130,7 @@ function parseIloc(u8, s, e, st) {
     }
     if (!items.has(id)) items.set(id, { method, extents });
   }
+  st.ilocPartial = false;
   return items;
 }
 
@@ -1225,7 +1290,8 @@ function parseHeif(u8) {
   out.xmpRaw = xmp || null;
   // Cut off: any item's data not all in the file, or the primary image's data missing.
   for (const item of iloc.values()) if (!itemWhole(u8, item, idat)) st.truncated = true;
-  if (primary != null && !iloc.has(primary)) st.truncated = true;
+  // An 'iden' item is derived from another and has no data of its own.
+  if (primary != null && !iloc.has(primary) && !st.ilocPartial && infos.get(primary)?.type !== 'iden') st.truncated = true;
   out.truncated = st.truncated;
   return out;
 }
@@ -1371,10 +1437,11 @@ function parseGif(u8) {
       break;
     }
   }
-  // Every block ended exactly at the end of the file and at least one frame
-  // is whole: only the closing 0x3B is missing, which many encoders and
-  // upload pipelines drop. Nothing of the picture is missing.
-  if (p === u8.length && frames > 0) {
+  // Every block ended exactly at the end of the file and the one frame is
+  // whole: only the closing 0x3B is missing, which many encoders and upload
+  // pipelines drop. A GIF holds no frame count, so an animation cut right
+  // after a whole frame looks the same: with more than one frame, cut off.
+  if (out.truncated && p === u8.length && frames === 1) {
     out.truncated = false;
     out.noTrailer = true;
   }
@@ -1932,7 +1999,7 @@ export function fileRows(info, ctx = {}) {
   if (info.truncated) f += ' · cut off';
   rows.push(['Format', f]);
   if (info.noEnd) rows.push(['File end', 'no PNG end chunk (IEND); the picture data is complete']);
-  if (info.noTrailer) rows.push(['File end', 'no GIF trailer byte; every frame is complete']);
+  if (info.noTrailer) rows.push(['File end', 'no GIF trailer byte; every frame that arrived is complete']);
   if (info.quality) rows.push(['Quality', qualityText(info.quality)]);
   if (ex?.make || ex?.model) rows.push(['Camera', cameraName(ex.make, ex.model)]);
   if (ex?.software) rows.push(['Software', ex.software]);
