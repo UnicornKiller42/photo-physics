@@ -133,7 +133,8 @@ test('the notes say so once the marks differ from the ones they describe', () =>
   };
   const env = { tourStep: 0, changed: false };
   const run = new Function('$', 'document', 'env', 'STALE_NOTE', `
-    const marksChanged = () => env.changed;
+    const state = { img: {}, notesMarks: 'notes', baseMarks: 'notes' };
+    const marksKey = () => (env.changed ? 'edited' : 'notes');
     let tourStep; ${code}
     return () => { tourStep = env.tourStep; renderTourStale(); };`)(() => text, document, env, 'note');
   run();
@@ -151,6 +152,10 @@ test('the notes say so once the marks differ from the ones they describe', () =>
   run();
   assert.equal(made.filter((p) => !p.removed).length, 0, 'closed notes add nothing');
   assert.match(slice('function analyze() {', '\n}\n'), /renderTourStale\(\);/);
+  // Compared with the marks the notes came with, not baseMarks, which an
+  // analysis file or a save moves.
+  assert.match(code, /marksKey\(\) !== state\.notesMarks/);
+  assert.doesNotMatch(code, /marksChanged\(\)|state\.baseMarks/);
   assert.match(slice('function reanalyze() {', '\n}\n'), /renderTourStale\(\);/);
 });
 
@@ -208,4 +213,51 @@ test('the findings never claim the user marked what an example brought', () => {
   ];
   assert.match(cards[0].body[0], /^All 4 marked shadows can come from one light\./);
   for (const c of cards) assert.doesNotMatch([c.summary, ...c.body].join(' '), /you marked|you put/);
+});
+
+test('notes marks are set only where notes are attached, and saving clears the changed-marks hold', () => {
+  // loadImage sets both; loading an analysis file moves only baseMarks.
+  assert.match(slice('function loadImage(', '\n}\n'), /state\.baseMarks = marksKey\(\);\n\s*state\.notesMarks = state\.baseMarks;/);
+  assert.equal(src.match(/state\.notesMarks =/g).length, 1);
+  const load = slice('async function loadAnalysisFile(', '\n}\n');
+  assert.match(load, /state\.baseMarks = marksKey\(\);/);
+  assert.doesNotMatch(load, /notesMarks/);
+  // A save makes the current marks the ones that are safe to leave.
+  const save = slice('async function exportAnalysis(', '\n}\n');
+  assert.match(save, /download\([^\n]*\);\n(?:\s*\/\/[^\n]*\n)*\s*state\.baseMarks = marksKey\(\);/);
+  assert.doesNotMatch(save, /notesMarks/);
+});
+
+test('the update pill holds changed marks for a second tap, like the wordmark', () => {
+  const code = slice("window.addEventListener('pwa-reload'", '\n});');
+  const env = { changed: false, hints: [], now: 1000 };
+  new Function('env', `
+    const window = { addEventListener: (t, f) => { env.type = t; env.listen = f; } };
+    const marksChanged = () => env.changed;
+    const setHint = (t) => env.hints.push(t);
+    const Date = { now: () => env.now };
+    let reloadUntil = 0;
+    ${code}`)(env);
+  const tap = () => {
+    const e = { prevented: false, preventDefault() { this.prevented = true; } };
+    env.listen(e);
+    return e.prevented;
+  };
+  assert.equal(tap(), false, 'unchanged marks: it reloads');
+  env.changed = true;
+  assert.equal(tap(), true, 'changed marks: the first tap is held');
+  assert.equal(env.hints[0], 'Reloading drops the marks you changed. Save analysis keeps them. Press Updated again to reload.');
+  env.now += 2000;
+  assert.equal(tap(), false, 'the second tap reloads');
+  env.now += 10000;
+  assert.equal(tap(), true, 'much later, it asks again');
+  // Its own timer: a tap on the wordmark does not wave the reload through.
+  assert.match(src, /let reloadUntil = 0;/);
+  // The pill asks before it wakes the new version.
+  const pwa = readFileSync(new URL('../src/pwa.js', import.meta.url), 'utf8');
+  assert.match(pwa, /if \(!window\.dispatchEvent\(new CustomEvent\('pwa-reload', \{ cancelable: true \}\)\)\) return;\n\s*reloading = true;/);
+});
+
+test('the sheet no longer measures the update pill on every frame', () => {
+  assert.doesNotMatch(src, /sheet-over-pill|onMove:/);
 });

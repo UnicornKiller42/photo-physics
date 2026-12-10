@@ -1348,9 +1348,20 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .pwa-pill { height: 44px; border: 7px solid transparent; border-left: 0; border-right: 0; background-clip: padding-box; }
 }
 /* A phone's bar has no room for both: the pill stands in for the name until
-   the reload. */
+   the reload. Only the link's text is clipped (as .vh), so the page keeps its
+   heading and the way back to the start for screen readers and the keyboard. */
 @media (max-width: 759px) {
-  .brand:has(.pwa-pill) .wordmark { display: none; }
+  .brand:has(.pwa-pill) a.wordmark:not(:focus-visible) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   @starting-style { .pwa-pill { transform: none; } }

@@ -22,6 +22,10 @@ test('the pill wakes the newest waiting worker, not the one it was made for', as
   const container = listeners({ controller: {}, register: async () => reg });
   Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: container }, configurable: true, writable: true });
   globalThis.window = listeners({ isSecureContext: true });
+  // Events as the browser runs them: dispatchEvent is false once a listener cancels.
+  window.dispatchEvent = (e) => { window.fire(e.type, e); return !e.defaultPrevented; };
+  let hold = 0;
+  window.addEventListener('pwa-reload', (e) => { if (hold > 0) { hold--; e.preventDefault(); } });
   const bar = { kids: [], append(n) { this.kids.push(n); } };
   globalThis.document = listeners({
     readyState: 'complete',
@@ -47,6 +51,14 @@ test('the pill wakes the newest waiting worker, not the one it was made for', as
   reg.installing = null;
   second.fire('statechange');
   assert.equal(bar.kids.length, 1, 'still one pill');
+
+  // The app holds the first tap (unsaved marks): nothing is woken, the pill stays live.
+  hold = 1;
+  pill.fire('click');
+  assert.deepEqual(second.sent, [], 'a held tap wakes nothing');
+  assert.equal(pill.disabled, false);
+  container.fire('controllerchange');
+  assert.equal(reloads, 0, 'a held tap never reloads');
 
   pill.fire('click');
   assert.deepEqual(second.sent, [{ type: 'skip-waiting' }]);

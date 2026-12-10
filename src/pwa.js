@@ -56,6 +56,9 @@ function offer(worker, reg) {
   pill.setAttribute('aria-label', 'Updated. Reload to use the new version.');
   pill.innerHTML = 'Updated,<span>reload</span>';
   pill.addEventListener('click', () => {
+    // The app may hold the reload once, while marks changed by hand are
+    // unsaved (src/app.js): it says so, and a second tap reloads.
+    if (!window.dispatchEvent(new CustomEvent('pwa-reload', { cancelable: true }))) return;
     reloading = true;
     pill.disabled = true;
     (offeredReg?.waiting || offered).postMessage({ type: 'skip-waiting' });

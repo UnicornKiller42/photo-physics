@@ -66,6 +66,16 @@ test('the update pill sits in the top bar, not over the photo with the hint', ()
   assert.doesNotMatch(css, /\.hint-pill\.pwa-pill|#hint[^{]*\.pwa-pill/);
 });
 
+test('on phones the pill clips only the wordmark link, so the heading and the way back stay', () => {
+  const phone = mediaBlock(css, '(max-width: 759px)', '.pwa-pill');
+  assert.doesNotMatch(phone, /display:\s*none/);
+  // Not h1.wordmark: the page's only heading stays in the accessibility tree.
+  assert.doesNotMatch(phone, /\.pwa-pill\)\s*\.wordmark|h1\.wordmark/);
+  const decl = rule(phone, '.brand:has(.pwa-pill) a.wordmark:not(:focus-visible)');
+  // The same clip as .vh.
+  for (const d of ['position: absolute', 'width: 1px', 'height: 1px', 'overflow: hidden', 'clip-path: inset(50%)']) assert.ok(decl.includes(d), d);
+});
+
 // ---------- the sheet, on a stub page ----------
 
 function stubPage() {

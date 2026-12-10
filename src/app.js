@@ -110,7 +110,8 @@ const state = {
   constraints: [], // shadow matches: {s, o, deg}
   groups: [], // {name, color, flat, segments: [{a, b, deg}]}
   reflections: [], // {a: object point, b: its reflection, deg}
-  baseMarks: '', // marksKey() of the marks as opened, to tell when they were changed
+  baseMarks: '', // marksKey() of the marks as opened or last saved, to tell when they were changed
+  notesMarks: '', // marksKey() of the marks the photo or example came with: what its notes describe
   activeGroup: 0,
   pending: null, // first click of a new shadow match or line
   selected: null, // {kind:'shadow', i} | {kind:'line', g, i}
@@ -3239,7 +3240,9 @@ const STALE_NOTE = 'You’ve changed the marks since these notes were written.';
 function renderTourStale() {
   const body = $('tourText');
   let p = body.parentNode.querySelector('.notes-stale');
-  const stale = tourStep >= 0 && marksChanged();
+  // Against the marks the notes came with: loading or saving an analysis
+  // moves baseMarks, but the notes still describe the example's own marks.
+  const stale = tourStep >= 0 && !!state.img && marksKey() !== state.notesMarks;
   if (!stale) { p?.remove(); return; }
   if (p) return;
   p = document.createElement('p');
@@ -3402,6 +3405,8 @@ async function exportAnalysis() {
   const { serialize, download, baseName } = reportMod;
   const data = serialize({ name: state.name, w: state.w, h: state.h, hash, constraints: state.constraints, groups: state.groups, reflections: state.reflections });
   download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${baseName(state.name)}-analysis.json`);
+  // Saved marks are safe to leave: the wordmark and the update pill no longer hold them.
+  state.baseMarks = marksKey();
   setHint('Analysis saved. Open it later on the same image to continue.');
 }
 
@@ -3761,6 +3766,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     state.h = img.naturalHeight;
     applyMarks(preset);
     state.baseMarks = marksKey();
+    state.notesMarks = state.baseMarks;
     state.activeGroup = 0;
     state.pending = null;
     state.selected = null;
@@ -4024,6 +4030,17 @@ homeLink.addEventListener('click', (e) => {
     e.preventDefault();
     leaveUntil = Date.now() + 5000;
     setHint('Starting over drops the marks you changed. Save analysis keeps them. Press Photo Physics again to start over.');
+  }
+});
+
+// The update pill (src/pwa.js) reloads the page too, so it holds changed
+// marks the same way: it asks first with a cancelable event.
+let reloadUntil = 0;
+window.addEventListener('pwa-reload', (e) => {
+  if (marksChanged() && Date.now() > reloadUntil) {
+    e.preventDefault();
+    reloadUntil = Date.now() + 5000;
+    setHint('Reloading drops the marks you changed. Save analysis keeps them. Press Updated again to reload.');
   }
 });
 
@@ -4324,12 +4341,6 @@ sheet = createSheet($('panel'), {
     // Both rectangles move with the sheet, so their difference is the layout offset.
     const bottom = anchor.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top;
     return Math.max(112, Math.min(window.innerHeight * 0.46, (view.hidden ? 160 : bottom) + 14 + safeBottom()));
-  },
-  // The update pill (src/pwa.js) steps aside while the sheet's top is up
-  // where the pill sits, so a tap meant for the grip never reloads the page.
-  onMove: (visible) => {
-    const pill = document.querySelector('.pwa-pill');
-    if (pill) document.body.classList.toggle('sheet-over-pill', window.innerHeight - visible < pill.getBoundingClientRect().bottom + 8);
   },
   // As the sheet heads for a detent, the photo moves into the space it
   // leaves: the fit, or the finding it is framed on. A view the user panned
