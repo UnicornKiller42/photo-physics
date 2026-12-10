@@ -1156,7 +1156,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .panel.dragging, .panel.dragging * { cursor: grabbing; }
 
   .zoom { top: calc(var(--bar-h) + 12px); right: max(12px, env(safe-area-inset-right, 0px)); bottom: auto; }
-  .hist { top: calc(var(--bar-h) + 142px); bottom: auto; }
+  .hist { top: calc(var(--bar-h) + 152px); bottom: auto; }
   .hint-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); font-size: 15px; }
   .undo-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); }
   .empty { inset: var(--bar-h) 0 0; }
