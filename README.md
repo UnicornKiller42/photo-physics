@@ -21,15 +21,17 @@ Professional forensic suites can run this test, but they are expensive desktop s
 
 ## How to use it
 
-Open a photo: drop it on the page, paste it, or use **Open**. The automatic checks run at once. Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). Open a card and the photo zooms to the area it is about and shows only that finding's marks; the plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back.
+Open a photo: drop it on the page, paste it, or use **Open**. The automatic checks run at once. Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). Open a card and the photo zooms in to fill the screen around the area it is about, showing only that finding's marks and keeping them clear of the buttons; the plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back. When something doesn't add up, the summary names the findings to open to see the marks that disagree.
 
-On a phone the findings sit in a sheet under the photo. Drag it, or tap its handle, between three heights: just the answer, half the screen, or the whole screen.
+**Photo Physics** in the top bar goes back to the start screen. If you have changed any marks, the first press only warns that starting over drops them (**Save analysis** keeps them); press it again within a few seconds to start over.
+
+On a phone the findings sit in a sheet under the photo. Drag it, or tap its handle, between three heights: just the answer, half the screen, or the whole screen. At half height the list scrolls; pull down from its top, or drag the handle, to lower the sheet.
 
 Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones take, are too big for one canvas in Safari, so some checks work on a reduced copy. The AI check scores a copy reduced to 16 MP, which it shrinks much further for the model anyway. Grain is measured on a reduced copy, and its **Details** say at what size. Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
 
 On screen, such a photo is drawn from a copy of at most 8 MP, made once when it opens, because drawing the full photo again can take half a second each time. Zoom in further than that copy has detail and the full photo is drawn instead; the checks, edge snapping and close zoom always use the full photo. Even very large photos, such as a 60 MP scan, leave the page usable while the checks run: line detection reads the photo in short slices and lets the page respond in between, and opening another photo stops the work on the old one.
 
-To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge. It then opens like an app and works offline: the AI check needs its one download first, and the full-size example photos are kept once you have opened them. Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs.
+To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge. It then opens like an app and works offline: the AI check needs its one download first, and the full-size example photos are kept once you have opened them. Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs. When a new version of the app is out, a small **Updated, reload** pill appears in the top bar; without a tap, the new version takes over the next time you open the app. Online, the app asks the server for fresh files each time, so a new version is found on the next visit.
 
 It runs in current Chrome, Edge, Firefox and Safari, and in Safari on iOS and iPadOS 16.0 or newer. The AI check needs WebAssembly SIMD and OffscreenCanvas, which Safari has from 16.4; in an older browser its card says so, nothing is downloaded, and the other checks work as usual.
 
@@ -71,6 +73,8 @@ Shadows and reflections stay manual on purpose. Deciding which shadow belongs to
 4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider.
 5. No crisp cast shadow? Switch from **Cast shadow** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click towards the lit side.
 
+When the shadows agree, the **Shadows** finding shows in green where the light can be. If that area lies far off the photo, the finding frames the shadows and an arrow points towards the light.
+
 **Your lines**
 
 The automatic groups do not stop you from checking edges by hand:
@@ -85,11 +89,11 @@ The automatic groups do not stop you from checking edges by hand:
 2. Click a sharp point on an object, then the same point in its reflection.
 3. Repeat for at least three objects reflected in that surface.
 
-**Clear all marks** removes every mark at once. A pill then offers **Undo** for a few seconds, and `Cmd+Z` (`Ctrl+Z`) brings the marks back with their groups, tolerances and **On ground** ticks.
+**Clear all marks** removes every mark at once. A pill then offers **Undo** for a few seconds. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
 
-Drag any point to adjust it; on a touch screen, touch and hold to aim with a magnifier. **Snap to edges** (key `E`) moves points to the nearest strong edge. Drag empty space to pan; scroll or pinch to zoom.
+Drag any point to adjust it; on a touch screen, touch and hold to aim with a magnifier. Near the buttons or the edge of the screen, a mark's label moves to the other side of its point. **Snap to edges** (key `E`) moves points to the nearest strong edge. Drag empty space to pan; scroll or pinch to zoom.
 
-Keyboard: `P`, `G` and `F` open the Perspective, Grain and File findings; `S`, `L` and `R` open marking for shadows, lines or reflections. `A` switches between a cast and an attached shadow, and `E` turns **Snap to edges** on or off. `Esc` cancels a half-made match or line, and otherwise goes back or closes the examples. `Delete` (or `Backspace`) removes the selected mark. `Cmd+Z` (`Ctrl+Z`) undoes the last change to the marks, such as a placed, moved or removed mark, a new group, an **On ground** tick, a tolerance or **Clear all marks**, and `Shift+Cmd+Z` (`Ctrl+Y`) redoes it; while marking, the Undo and Redo buttons by the zoom buttons do the same. `+`, `-` and `0` zoom in, out and fit, and `?` lists every shortcut.
+Keyboard: `P`, `G` and `F` open the Perspective, Grain and File findings; `S`, `L` and `R` open marking for shadows, lines or reflections. `A` switches between a cast and an attached shadow, and `E` turns **Snap to edges** on or off. `Esc` cancels a half-made match or line, and otherwise goes back or closes the examples. `Delete` (or `Backspace`) removes the selected mark, or, on a tolerance slider, that slider's mark. While marking, `Cmd+Z` (`Ctrl+Z`) undoes the last change to the marks, such as a placed, moved or removed mark, a new group, an **On ground** tick, a tolerance or **Clear all marks**, and `Shift+Cmd+Z` (`Ctrl+Y`) redoes it; the Undo and Redo buttons by the zoom buttons do the same. `+`, `-` and `0` zoom in, out and fit, and `?` lists every shortcut.
 
 The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough in the findings (arrow keys step through it; **Play the walkthrough** under **How to mark** starts it again). It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 
@@ -97,13 +101,15 @@ The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens w
 
 The photo and its marks are pixels on a canvas, so a screen reader gets them in words instead: the photo is named, along with the finding it is showing, and the marks are listed as text (S1, A2 and so on) under the finding's **Details** and under **Mark it yourself**. The answer, the AI check's progress and result, and short messages such as cleared marks are read out as they change, without moving focus. Reading the findings, opening cards and saving a report or analysis work from the keyboard, and so does marking. In **Mark it yourself** the photo is in the tab order; with keyboard focus it shows a small crosshair in the middle of the visible part of the photo. The arrow keys move it 4 screen pixels at a time, 40 with `Shift` and 1 with `Option` (`Alt`), and the photo pans when it nears the edge; `Enter` or `Space` places a point there exactly as a click would, edge snapping included. Each point is read out briefly, such as "Shadow point placed. Now the point that casts it." or "S4 added.", `Esc` cancels a half-made mark and `Delete` removes the mark just placed. `S`, `L` and `R` switch checks without leaving the photo. The crosshair appears only with keyboard focus, so clicking and touch work as before.
 
+On touch screens, buttons, sliders and links are at least 44 pixels tall.
+
 In a phone-sized window (narrower than 760 pixels) the findings sheet can sit at its lowest height, where only the top of the panel, such as the answer or a finding's title, is on screen. What lies below it is then out of reach for `Tab` and screen readers, so focus never lands on something hidden. The sheet's handle is the way in: it is a button, `Enter` or `Space` moves it to the next height, and the up and down arrow keys raise or lower it one step, with the new height read out. At half height, tabbing to something below the screen opens the sheet fully.
 
 With reduced motion turned on, zooming to a finding fades instead of moving, the sheet settles without a spring, and buttons no longer move when pressed. With increased contrast, text, borders and focus rings are stronger and the bars and sheet are solid, as they are with reduced transparency.
 
 ## Worked examples
 
-**Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, real photographs, two doctored copies and two generated images, each with a saved analysis and short notes. The generated ones show what the automatic checks find on them, and what they miss:
+**Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, real photographs, two doctored copies and two generated images, each with a saved analysis and short notes. Once you open one, `?examples` is dropped from the address, so a reload does not bring the gallery back. If you change an example's marks, its notes say so, since they describe the marks it came with. The generated ones show what the automatic checks find on them, and what they miss:
 
 | Example | Check | Result | What it shows |
 | --- | --- | --- | --- |

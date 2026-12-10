@@ -48,7 +48,7 @@
     <main>
       <h1>How the checks work</h1>
       <p class="lede">When you open a photo, the perspective, grain and file checks run on their own. Shadows, reflections and lines of your own need a few marks you make under <em>Mark it yourself</em>. The geometric checks turn those marks into a yes-or-no question you can verify by hand. Your photo never leaves your device.</p>
-      <p>Beside the photo, a summary card gives one answer first. Below it is one card per check: Perspective, Grain, File and AI check, plus Shadows, Your lines or Reflections once you mark any. Opening a card zooms the photo to the area it is about, shows only that finding's marks and explains it in plain words; the exact numbers and the original technical wording are under <em>Details</em>. <em>Findings</em> takes you back. This page explains what sits behind those cards.</p>
+      <p>Beside the photo, a summary card gives one answer first. Below it is one card per check: Perspective, Grain, File and AI check, plus Shadows, Your lines or Reflections once you mark any. Opening a card zooms the photo in to fill the screen around the area it is about, shows only that finding's marks, clear of the buttons, and explains it in plain words; the exact numbers and the original technical wording are under <em>Details</em>. <em>Findings</em> takes you back. This page explains what sits behind those cards.</p>
 
       <section id="shadows">
         <h2>Shadows</h2>
@@ -67,7 +67,7 @@
           </svg>
           <figcaption>Each match is a wedge, not a line, because nobody clicks two points perfectly. The light must lie inside every wedge.</figcaption>
         </figure>
-        <p>Each wedge is the intersection of two half-planes, so asking whether one spot lies inside all of them is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square, 20 million pixels across so that even the sun's distant projection fits, against every half-plane. If a polygon remains, that is the region where the light can be. If nothing remains, the shadows cannot all come from one light.</p>
+        <p>Each wedge is the intersection of two half-planes, so asking whether one spot lies inside all of them is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square, 20 million pixels across so that even the sun's distant projection fits, against every half-plane. If a polygon remains, that is the region where the light can be, shown in green on the Shadows card; when it lies far off the photo, an arrow points towards it. If nothing remains, the shadows cannot all come from one light.</p>
         <dl>
           <dt>Light behind the camera</dt>
           <dd>Its projection lands on the opposite side and flips every wedge. The photo counts as consistent if either the normal or the flipped wedges share a point.</dd>
@@ -133,7 +133,7 @@
 
       <section id="meaning">
         <h2>What a result means</h2>
-        <p>The summary card at the top gives one of three answers, from the most serious finding, and counts the checks behind it: <em>One thing doesn’t add up</em>, <em>2 things worth a closer look</em>, or <em>Nothing stood out</em>. If you have marked too few points for a check to mean anything, it says <em>Not enough marks yet</em> instead. Each finding card below it carries its own coloured mark, so you can see which check the answer comes from.</p>
+        <p>The summary card at the top gives one of three answers, from the most serious finding, and counts the checks behind it: <em>One thing doesn’t add up</em>, <em>2 things worth a closer look</em>, or <em>Nothing stood out</em>. If you have marked too few points for a check to mean anything, it says <em>Not enough marks yet</em> instead. Each finding card below it carries its own coloured mark, so you can see which check the answer comes from. When something doesn’t add up, the summary names the findings to open to see the marks that disagree.</p>
         <div class="verdicts">
           <div>
             <h3 class="bad">Doesn’t add up</h3>
@@ -167,7 +167,7 @@
 
       <section id="offline">
         <h2>Install and offline use</h2>
-        <p>Photo Physics is a web page that can be installed: use <em>Share → Add to Home Screen</em> on an iPhone or <em>Install</em> in Chrome or Edge. It then opens like an app and works without a network, this page included. The AI check is the exception until its model has been downloaded once, and the full-size example photos are kept once you have opened them. Safari on iOS may clear a site's stored data, the saved model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. When a newer version is ready, a small <em>Updated, reload</em> pill appears; without a tap, the new version takes over the next time you open the app.</p>
+        <p>Photo Physics is a web page that can be installed: use <em>Share → Add to Home Screen</em> on an iPhone or <em>Install</em> in Chrome or Edge. It then opens like an app and works without a network, this page included. The AI check is the exception until its model has been downloaded once, and the full-size example photos are kept once you have opened them. Safari on iOS may clear a site's stored data, the saved model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. Online, it asks the server for fresh files each time, so a new version is found on the next visit. When one is ready, a small <em>Updated, reload</em> pill appears in the top bar; without a tap, the new version takes over the next time you open the app.</p>
         <p>It runs in current Chrome, Edge, Firefox and Safari, and in Safari on iOS and iPadOS 16.0 or newer.</p>
       </section>
 
