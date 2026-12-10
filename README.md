@@ -186,8 +186,8 @@ On iPhone, the photo picker in the browser usually hands the page a JPEG convert
 
 #### File formats
 
-- **Read in full:** JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF (and DNG) and GIF files. A GIF has no place for camera data, but XMP in it is read.
-- **Recognised and named:** BMP and SVG files, and BigTIFF, are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser. BigTIFF files can hold camera data that the tool does not read, so for them the File finding says the metadata was not read, not that it is missing.
+- **Read in full:** JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF (and DNG), BigTIFF and GIF files. A GIF has no place for camera data, but XMP in it is read.
+- **Recognised and named:** BMP and SVG files are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser.
 - **TIFF and HEIC:** most browsers cannot open TIFF, Safari can. HEIC photos open only where the browser can decode them, as Safari can; elsewhere the tool says so and suggests exporting a JPEG or opening the photo in Safari.
 - **SVG:** an SVG opens as a drawing, not a photo. The checks look at it as the browser draws it, but grain and camera data do not apply. An SVG without a width and height has no size in pixels and is refused.
 

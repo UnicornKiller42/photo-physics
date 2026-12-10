@@ -115,7 +115,7 @@
       <section id="file">
         <h2>File</h2>
         <p>Besides the pixels, an image file carries notes about itself. When you open a photo, Photo Physics reads the file's own bytes with a small parser written for this page (no libraries, nothing uploaded) and reports what they say.</p>
-        <p>It reads JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF (and DNG) and GIF in full; a GIF has no place for camera data, but XMP in it is read. BMP and SVG files, and BigTIFF, are recognised from their first bytes, whatever the file name says, and named in the card. BigTIFF files can hold camera data that the tool does not read, so for them the card says the metadata was not read, not that it is missing.</p>
+        <p>It reads JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF (and DNG), BigTIFF and GIF in full; a GIF has no place for camera data, but XMP in it is read. BMP and SVG files are recognised from their first bytes, whatever the file name says, and named in the card.</p>
         <p>Whether they open at all is up to the browser (most browsers cannot open TIFF; Safari can): HEIC photos open only where it can decode them, as Safari can, and elsewhere the tool says so and suggests exporting a JPEG.</p>
         <p>An SVG is a drawing, not a photo, so grain and camera data say nothing about it. A file that will not open gets one plain line saying why: empty, not a picture, a format this browser lacks, too large, or damaged. An SVG without a width and height has no size in pixels to check, so it is refused.</p>
         <dl>

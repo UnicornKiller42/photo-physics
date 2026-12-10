@@ -152,13 +152,16 @@ function toU8(input) {
 const EXIF_BYTES_LIMIT = 64 * 1024;
 
 // 13 is IFD, an offset like LONG: some TIFF writers type the EXIF pointer so.
-const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
+// 16, 17 and 18 (LONG8, SLONG8, IFD8) are BigTIFF's 8-byte types.
+const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8 };
 
 /**
  * Readers over a TIFF structure (an EXIF block or a whole TIFF file), or null
- * when the header is not a classic TIFF one. Never throws on damaged data.
- * readIfd(off) gives { tags, next, cut, past }: cut when the IFD itself runs
- * past the end, past the tags whose values do. Each IFD is read once.
+ * when the header is not a TIFF one: classic (version 42) or BigTIFF (43,
+ * 8-byte offsets and counts, 20-byte IFD entries). Never throws on damaged
+ * data. first is IFD0's offset. readIfd(off) gives { tags, next, cut, past }:
+ * cut when the IFD itself runs past the end, past the tags whose values do.
+ * Each IFD is read once.
  */
 function tiffReader(u8) {
   if (u8.length < 8) return null;
@@ -166,34 +169,66 @@ function tiffReader(u8) {
   if (!le && !(u8[0] === 0x4d && u8[1] === 0x4d)) return null;
   const r16 = (o) => (le ? u8[o] | (u8[o + 1] << 8) : u16be(u8, o));
   const r32 = (o) => (le ? u32le(u8, o) : u32be(u8, o));
-  if (r16(2) !== 42) return null;
+  /** An unsigned 8-byte value from two 32-bit halves; Infinity past 2^53,
+   * where a number is no longer exact: as an offset that is past any file. */
+  const r64 = (o) => {
+    const hi = le ? r32(o + 4) : r32(o);
+    const lo = le ? r32(o) : r32(o + 4);
+    return hi >= 0x200000 ? Infinity : hi * 0x100000000 + lo;
+  };
+  /** A signed 8-byte value (SLONG8), from two halves as well. */
+  const s64 = (o) => {
+    const hi = (le ? r32(o + 4) : r32(o)) | 0;
+    const lo = le ? r32(o) : r32(o + 4);
+    return hi * 0x100000000 + lo;
+  };
+  const version = r16(2);
+  const big = version === 43;
+  if (!big && version !== 42) return null;
+  // BigTIFF: offset size 8, then 2 reserved bytes, then IFD0's 8-byte offset.
+  if (big && (u8.length < 16 || r16(4) !== 8)) return null;
+  const rOff = big ? r64 : r32; // offsets, counts and the IFD's entry count
+  const first = big ? r64(8) : r32(4);
+  const head = big ? 8 : 2; // bytes of an IFD's entry count
+  const entry = big ? 20 : 12;
+  const inline = big ? 8 : 4; // value bytes kept in the entry itself
+  const valAt = big ? 12 : 8;
 
   const seen = new Set();
   function readIfd(off) {
     const tags = new Map();
     const past = new Set();
-    if (!off || seen.has(off)) return { tags, next: 0, cut: false, past };
-    if (off + 2 > u8.length) return { tags, next: 0, cut: true, past };
+    if (typeof off !== 'number' || !off || seen.has(off)) return { tags, next: 0, cut: false, past };
+    if (off + head > u8.length) return { tags, next: 0, cut: true, past };
     seen.add(off);
-    const n = r16(off);
+    const n = big ? r64(off) : r16(off);
     if (n > 1000) return { tags, next: 0, cut: false, past };
     for (let i = 0; i < n; i++) {
-      const e = off + 2 + i * 12;
-      if (e + 12 > u8.length) break;
+      const e = off + head + i * entry;
+      if (e + entry > u8.length) break;
       const tag = r16(e);
       const type = r16(e + 2);
-      const count = r32(e + 4);
+      const count = rOff(e + 4);
       if (count > 1e6) continue;
       const size = (TYPE_SIZE[type] || 1) * count;
-      const at = size <= 4 ? e + 8 : r32(e + 8);
+      const at = size <= inline ? e + valAt : rOff(e + valAt);
       if (at + size > u8.length) {
         past.add(tag);
         continue;
       }
       tags.set(tag, { type, count, at, size });
     }
-    const nx = off + 2 + n * 12;
-    return { tags, next: nx + 4 <= u8.length ? r32(nx) : 0, cut: nx + 4 > u8.length, past };
+    const nx = off + head + n * entry;
+    const end = nx + inline > u8.length;
+    return { tags, next: end ? 0 : rOff(nx), cut: end, past };
+  }
+  /** Element i of an integer tag; the 8-byte types read from two halves. */
+  function num(type, at, i) {
+    if (type === 3) return r16(at + 2 * i);
+    if (type === 4 || type === 9 || type === 13) return r32(at + 4 * i);
+    if (type === 16 || type === 18) return r64(at + 8 * i);
+    if (type === 17) return s64(at + 8 * i);
+    return null;
   }
   function value(t) {
     if (!t) return null;
@@ -205,8 +240,7 @@ function tiffReader(u8) {
       while (end < at + count && u8[end] !== 0) end++;
       return clean(exifText(u8, at, end));
     }
-    if (type === 3) return count === 1 ? r16(at) : Array.from({ length: Math.min(count, 16) }, (_, i) => r16(at + 2 * i));
-    if (type === 4 || type === 9 || type === 13) return count === 1 ? r32(at) : Array.from({ length: Math.min(count, 16) }, (_, i) => r32(at + 4 * i));
+    if ([3, 4, 9, 13, 16, 17, 18].includes(type)) return count === 1 ? num(type, at, 0) : Array.from({ length: Math.min(count, 16) }, (_, i) => num(type, at, i));
     if (type === 5 || type === 10) {
       const d = r32(at + 4);
       return d ? r32(at) / d : null;
@@ -214,49 +248,51 @@ function tiffReader(u8) {
     // A copy, capped: a view would keep the whole file's buffer alive with the info.
     return u8.slice(at, at + Math.min(count, EXIF_BYTES_LIMIT));
   }
-  /** Element i of a SHORT or LONG (or IFD) tag, or null for other types. */
+  /** Element i of a SHORT or LONG (or IFD, LONG8, IFD8) tag, or null for other types. */
   function item(t, i) {
-    if (t.type === 3) return r16(t.at + 2 * i);
-    if (t.type === 4 || t.type === 13) return r32(t.at + 4 * i);
-    return null;
+    return [3, 4, 13, 16, 18].includes(t.type) ? num(t.type, t.at, i) : null;
   }
-  return { le, r32, readIfd, value, item };
+  return { le, big, first, readIfd, value, item };
 }
 
 /** Parse a TIFF/EXIF block. Never throws on damaged data; skips what it cannot read. */
 export function parseExif(u8) {
   const rd = tiffReader(u8);
   if (!rd) return null;
-  const { le, r32, readIfd, value } = rd;
+  const { le, first, readIfd, value } = rd;
   /** A byte-type tag's bytes as a view, only for decoding to text on the
    * spot; never stored. Capped at the text limit (UCS-2 plus the 8-byte code). */
   function view(t) {
-    if (!t || [2, 3, 4, 5, 9, 10, 13].includes(t.type)) return null;
+    if (!t || [2, 3, 4, 5, 9, 10, 13, 16, 17, 18].includes(t.type)) return null;
     return u8.subarray(t.at, t.at + Math.min(t.count, 8 + 2 * TEXT_LIMIT));
   }
 
-  const ifd0 = readIfd(r32(4));
+  const ifd0 = readIfd(first);
   const v0 = (tag) => value(ifd0.tags.get(tag));
   const exifIfd = readIfd(v0(0x8769));
   const ve = (tag) => value(exifIfd.tags.get(tag));
   const ifd1 = readIfd(ifd0.next);
   const v1 = (tag) => value(ifd1.tags.get(tag));
+  // Text fields never as numbers: a damaged entry's type can make them so.
+  const noNum = (x) => (typeof x === 'number' || Array.isArray(x) ? null : x);
+  const t0 = (tag) => noNum(v0(tag));
+  const te = (tag) => noNum(ve(tag));
 
   const out = {
-    make: v0(0x010f),
-    model: v0(0x0110),
-    software: v0(0x0131),
-    modifyDate: v0(0x0132),
-    description: v0(0x010e),
-    artist: v0(0x013b),
+    make: t0(0x010f),
+    model: t0(0x0110),
+    software: t0(0x0131),
+    modifyDate: t0(0x0132),
+    description: t0(0x010e),
+    artist: t0(0x013b),
     orientation: typeof v0(0x0112) === 'number' ? v0(0x0112) : null,
-    dateTimeOriginal: ve(0x9003),
-    createDate: ve(0x9004),
-    offsetTime: ve(0x9010),
-    offsetTimeOriginal: ve(0x9011),
+    dateTimeOriginal: te(0x9003),
+    createDate: te(0x9004),
+    offsetTime: te(0x9010),
+    offsetTimeOriginal: te(0x9011),
     pixelX: typeof ve(0xa002) === 'number' ? ve(0xa002) : null,
     pixelY: typeof ve(0xa003) === 'number' ? ve(0xa003) : null,
-    lens: ve(0xa434),
+    lens: te(0xa434),
     userComment: decodeUserComment(view(exifIfd.tags.get(0x9286)), le),
     gps: ifd0.tags.has(0x8825),
     thumb: null,
@@ -1305,18 +1341,22 @@ const TIFF_STRIPS = 1_000_000;
 /** C2PA manifest store in a TIFF (and DNG). */
 const TIFF_C2PA = 0xcd41;
 
-/** A classic TIFF file is one TIFF structure: the EXIF reader reads its IFD0
- * and EXIF IFD as they are. BigTIFF (version 43) is not read here. */
+/** A TIFF file, classic or BigTIFF, is one TIFF structure: the EXIF reader
+ * reads its IFD0 and EXIF IFD as they are. Offsets past the file (or past
+ * 2^53 in a BigTIFF) mean cut off. */
 function parseTiff(u8) {
-  const out = { format: 'tiff', width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: false };
+  const big = u8[2] === 43 || u8[3] === 43;
+  const out = { format: 'tiff', big, width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: false };
   const rd = tiffReader(u8);
   if (!rd) {
+    // A BigTIFF header whose offset size is not 8: named, not read.
+    if (big && u8.length >= 16) return null;
     // A TIFF header with nothing after it.
     out.truncated = true;
     return out;
   }
   out.exif = parseExif(u8);
-  const { r32, readIfd, value, item } = rd;
+  const { first, readIfd, value, item } = rd;
   let cut = false;
   let strips = TIFF_STRIPS;
   const pics = []; // { sub, w, h, child }: the IFDs that hold pictures
@@ -1344,7 +1384,7 @@ function parseTiff(u8) {
     if (typeof w === 'number' && typeof h === 'number') pics.push({ sub: typeof sub === 'number' ? sub : 0, w, h, child });
     return d;
   };
-  const ifd0 = visit(r32(4), false);
+  const ifd0 = visit(first, false);
   let budget = TIFF_IFDS;
   // SubIFDs (DNG keeps the full-size picture there), then the EXIF IFD.
   const subs = ifd0.tags.get(330);
@@ -1497,8 +1537,8 @@ export async function readFileInfo(input) {
   else if (ascii(u8, 0, 4) === 'RIFF' && ascii(u8, 8, 12) === 'WEBP') info = parseWebp(u8);
   else if (ascii(u8, 4, 8) === 'ftyp') info = parseHeif(u8);
   else if (ascii(u8, 0, 4) === 'GIF8') info = parseGif(u8);
-  else if (ascii(u8, 0, 4) === 'II*\0' || ascii(u8, 0, 4) === 'MM\0*') info = parseTiff(u8);
-  // Formats without a reader here (BigTIFF, BMP, SVG, ...) still get their name shown.
+  else if (/^(II[*+]\0|MM\0[*+])$/.test(ascii(u8, 0, 4))) info = parseTiff(u8);
+  // Formats without a reader here (BMP, SVG, ...) still get their name shown.
   if (!info) return { format: 'other', kind: sniffFormat(u8), bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
   info.bytes = u8.length;
   info.text = info.text || [];
@@ -1776,7 +1816,7 @@ export function fileFindings(info, ctx = {}) {
   const items = [];
   if (!info) return items;
   const ex = info.exif;
-  const fmt = FORMAT_NAME[info.format] || null;
+  const fmt = formatName(info);
 
   // Generators: strongest metadata lead.
   if (info.generators.length) {
@@ -1924,11 +1964,14 @@ export function fileFindings(info, ctx = {}) {
 
 /** Formats that can carry EXIF or XMP but have no reader here. HEIC and
  * AVIF files whose brand is not one read here (a sequence, say) stay too;
- * the only TIFF files not read are BigTIFF ones. */
+ * the only TIFF files not read are BigTIFF ones whose header gives an
+ * offset size other than 8. */
 const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'BigTIFF' };
 
 /** Names of the formats read here. */
 const FORMAT_NAME = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF', tiff: 'TIFF', gif: 'GIF' };
+/** A read file's format name: a BigTIFF one is named BigTIFF. */
+const formatName = (info) => (info.format === 'tiff' && info.big ? 'BigTIFF' : FORMAT_NAME[info.format] || null);
 
 /** EXIF Make values (first word, any case) of phone makers whose camera
  * apps often write the plain libjpeg (IJG) tables at capture. */
@@ -1977,8 +2020,9 @@ export const orientationText = (n) => `${ORIENTATION[n] || 'Unknown'} (${n})`;
 /** Make and Model as one name, without the maker twice: "NIKON CORPORATION"
  * + "NIKON D750" is "NIKON D750", "Canon" + "Canon EOS R5" is "Canon EOS R5". */
 export function cameraName(make, model) {
-  const mk = (make || '').trim();
-  const md = (model || '').trim();
+  // Only text: a damaged file can type Make or Model as bytes.
+  const mk = typeof make === 'string' ? make.trim() : '';
+  const md = typeof model === 'string' ? model.trim() : '';
   const first = mk.split(/\s+/)[0].toLowerCase();
   if (!mk || (md && md.toLowerCase().startsWith(first))) return md;
   return `${mk} ${md}`.trim();
@@ -1992,7 +2036,7 @@ export function fileRows(info, ctx = {}) {
   if (!info) return [];
   const rows = [];
   const ex = info.exif;
-  const fmt = FORMAT_NAME[info.format] || KIND_NAME[info.kind] || 'Other';
+  const fmt = formatName(info) || KIND_NAME[info.kind] || 'Other';
   const kb = info.bytes >= 1e6 ? `${(info.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(info.bytes / 1e3))} KB`;
   let f = `${fmt} · ${kb}`;
   if (info.format === 'jpeg') f = `${fmt}${info.progressive ? ' prog.' : ''}${info.subsampling ? ` · ${info.subsampling}` : ''} · ${kb}`;
@@ -2001,7 +2045,8 @@ export function fileRows(info, ctx = {}) {
   if (info.noEnd) rows.push(['File end', 'no PNG end chunk (IEND); the picture data is complete']);
   if (info.noTrailer) rows.push(['File end', 'no GIF trailer byte; every frame that arrived is complete']);
   if (info.quality) rows.push(['Quality', qualityText(info.quality)]);
-  if (ex?.make || ex?.model) rows.push(['Camera', cameraName(ex.make, ex.model)]);
+  const cam = ex ? cameraName(ex.make, ex.model) : '';
+  if (cam) rows.push(['Camera', cam]);
   if (ex?.software) rows.push(['Software', ex.software]);
   // Only the rows are reworded; ex keeps the raw EXIF strings for comparing.
   if (ex?.dateTimeOriginal) rows.push(['Taken', dateText(ex.dateTimeOriginal, ex.offsetTimeOriginal)]);

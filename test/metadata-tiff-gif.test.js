@@ -219,13 +219,15 @@ test('hostile TIFF: IFD loops and huge counts end quickly and never throw', asyn
   assert.ok(Date.now() - t0 < 3000, `took ${Date.now() - t0} ms`);
 });
 
-test('BigTIFF is named but not read', async () => {
+test('BigTIFF is named and read', async () => {
   const big = Uint8Array.from([...enc('MM\0+'), 0, 8, 0, 0, 0, 0, 0, 0, 0, 16, ...new Array(32).fill(0)]);
   assert.equal(sniffFormat(big), 'tiff');
   const info = await readFileInfo(big);
-  assert.equal(info.format, 'other');
-  assert.match(fileRows(info)[0][1], /^TIFF/);
-  assert.ok(fileFindings(info).some((x) => fileKey(x.text) === 'unread' && /BigTIFF/.test(x.text)));
+  assert.equal(info.format, 'tiff');
+  assert.equal(info.big, true);
+  assert.match(fileRows(info)[0][1], /^BigTIFF/);
+  assert.ok(!fileFindings(info).some((x) => fileKey(x.text) === 'unread'));
+  assert.ok(fileFindings(info).some((x) => /^File: BigTIFF with no camera metadata/.test(x.text)));
 });
 
 // ---------- building GIF files ----------
