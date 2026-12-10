@@ -541,18 +541,68 @@ function subsampling(comps) {
  * carry their own FF D8 ... FF D9, so a cut-off photo can still hold an end
  * marker: each start marker found on the way cancels the next end marker. A
  * real start marker is followed by another marker (FF D8 FF), which keeps
- * stray bytes in binary metadata from counting. The first end marker left
- * over is the photo's; whatever follows it (an MPF second image, a phone
- * maker's trailer) is not read.
+ * most stray bytes in binary metadata from counting. The first end marker
+ * left over is the photo's; whatever follows it (an MPF second image, a
+ * phone maker's trailer) is not read.
+ *
+ * An end marker only cancels a start marker when the bytes between them are
+ * one whole picture (see onePicture). If they are not, because the thumbnail
+ * has no end marker of its own or the start marker was a chance FF D8 FF in
+ * maker-note or ICC bytes, that end marker is the photo's. A file cut after
+ * a whole thumbnail still has no end marker left over and reads as cut off.
  */
 function hasEnd(u8, from) {
   let depth = 0;
+  let start = -1; // the latest start marker
+  let prevEnd = -1; // the latest end marker that closed an embedded picture
   for (let i = u8.indexOf(0xff, from); i >= 0 && i + 1 < u8.length; i = u8.indexOf(0xff, i + 1)) {
     const m = u8[i + 1];
-    if (m === 0xd8 && u8[i + 2] === 0xff) depth++;
-    else if (m === 0xd9 && depth-- === 0) return true;
+    if (m === 0xd8 && u8[i + 2] === 0xff) {
+      depth++;
+      start = i;
+    } else if (m === 0xd9) {
+      if (depth-- === 0) return true;
+      // The nearest start marker already closed by an earlier end marker,
+      // or bytes that are not one picture: this end marker is not the
+      // embedded picture's.
+      if (start < prevEnd || !onePicture(u8, start, i)) return true;
+      prevEnd = i;
+    }
   }
   return false;
+}
+
+const isFrame = (m) => m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
+
+/**
+ * Whether u8[s..end] (FF D8 at s, FF D9 at end) is one whole JPEG: segments
+ * chained by their lengths, scans running to the next marker other than a
+ * stuffed FF 00 or a restart, exactly one frame header, and the end marker
+ * landing exactly at `end`. Only spans already bounded by the caller are
+ * walked, so the cost stays linear.
+ */
+function onePicture(u8, s, end) {
+  let p = s + 2;
+  let frames = 0;
+  while (p < end) {
+    if (u8[p] !== 0xff) return false;
+    const m = u8[p + 1];
+    if (m === 0xff) { p++; continue; }
+    if (m === 0xd8 || m === 0xd9 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) return false;
+    if (isFrame(m) && ++frames > 1) return false;
+    if (p + 4 > end) return false;
+    const len = u16be(u8, p + 2);
+    if (len < 2) return false;
+    p += 2 + len;
+    if (m === 0xda) {
+      for (; p < end; p++) {
+        if (u8[p] !== 0xff) continue;
+        const n = u8[p + 1];
+        if (n !== 0 && n !== 0xff && !(n >= 0xd0 && n <= 0xd7)) break;
+      }
+    }
+  }
+  return p === end && frames === 1;
 }
 
 /** Walk the segments of a JPEG up to the first scan. */
@@ -1030,10 +1080,16 @@ export const THUMB_LIMITS = { aspect: 0.04, score: 0.35, cell: 0.7 };
  * of a 4 x 4 grid of cells, which catches a local edit.
  */
 export function compareThumb(thumb, main) {
-  const rect = trimBars(thumb.gray, thumb.w, thumb.h);
-  const aspectThumb = rect.w / rect.h;
   const aspectMain = main.w / main.h;
-  const aspectDiff = Math.abs(Math.log(aspectThumb / aspectMain));
+  const diffOf = (r) => Math.abs(Math.log(r.w / r.h / aspectMain));
+  // Flat margins only count as padding bars when trimming them makes the
+  // shapes agree better: a product shot on an even white (or black)
+  // backdrop keeps its margins, and a padded thumbnail loses its bars.
+  const whole = { x: 0, y: 0, w: thumb.w, h: thumb.h };
+  const trimmed = trimBars(thumb.gray, thumb.w, thumb.h);
+  const rect = diffOf(trimmed) < diffOf(whole) ? trimmed : whole;
+  const aspectThumb = rect.w / rect.h;
+  const aspectDiff = diffOf(rect);
   const out = { aspectThumb, aspectMain, aspectDiff, bars: rect.w !== thumb.w || rect.h !== thumb.h, rect, score: null, cell: null, cellAt: null };
   if (aspectDiff > THUMB_LIMITS.aspect || rect.w < 16 || rect.h < 16) {
     out.differs = aspectDiff > THUMB_LIMITS.aspect ? 'aspect' : null;
