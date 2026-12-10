@@ -301,9 +301,9 @@ body.marking canvas.over-handle { cursor: move; }
   color: var(--text);
 }
 .hero-mark svg { width: 46px; height: 46px; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
-.hero-mark circle { fill: var(--orange); stroke: none; }
-.hero-title { font: 700 34px/1.1 var(--display); letter-spacing: -0.03em; margin: 0 0 10px; }
-.hero-text { font-size: 17px; line-height: 1.45; color: var(--text-2); margin: 0 0 26px; max-width: 34ch; }
+.hero-mark circle { fill: currentColor; stroke: none; }
+.hero-title { font: 700 34px/1.1 var(--display); letter-spacing: -0.03em; margin: 0 0 10px; text-wrap: balance; }
+.hero-text { font-size: 17px; line-height: 1.45; color: var(--text-2); margin: 0 0 26px; max-width: 34ch; text-wrap: pretty; }
 .hero-actions { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
 .hero-actions .btn { min-width: 168px; }
 .hero-foot { margin: 22px 0 0; font-size: 13px; color: var(--text-2); }
@@ -1112,7 +1112,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .case:active { transform: scale(0.98); }
 .case:focus-visible { outline-offset: 2px; }
 .case img { grid-column: 1 / -1; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; background: var(--fill); margin-bottom: 12px; }
-.case-title { padding-left: 14px; font-weight: 600; font-size: 16px; letter-spacing: -0.015em; min-width: 0; }
+.case-title { padding: 0 14px; font-weight: 600; font-size: 16px; letter-spacing: -0.015em; min-width: 0; }
 .case-verdict { padding: 8px 14px 0; font-size: 13px; font-weight: 500; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .case-verdict::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--gray); }
 .case-verdict.ok::before { background: var(--green); }
