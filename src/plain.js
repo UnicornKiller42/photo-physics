@@ -303,7 +303,10 @@ export function plainCard(check, items, ctx = {}) {
   if (check === 'reflections') {
     if (f('bad')?.data?.reversed) {
       // The lines meet, but some pairs head the other way round.
-      p.summary = f('bad').data.reversed === 1
+      // Half against half: neither half is the wrong one.
+      p.summary = f('bad').data.tie
+        ? 'The reflections run opposite ways.'
+        : f('bad').data.reversed === 1
         ? 'One reflection lies on the wrong side of its object.'
         : 'Some reflections lie on the wrong side of their objects.';
       p.body.push('In a flat mirror or still water, every reflection lies beyond its object, on the same side, so every line from an object to its reflection heads the same way. Not all of these do. A pair may have been marked reflection first, or a reflection may come from another surface or another photo.');

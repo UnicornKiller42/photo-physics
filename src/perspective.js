@@ -319,13 +319,18 @@ function orient(r, segments, N) {
   if (2 * fwd(v).length < idx.length) v = v.map((c) => -c);
   const ahead = new Set(fwd(v));
   const reversed = idx.filter((i) => !ahead.has(i));
-  if (!reversed.length) return { ...r, vph: v };
-  // Another point may fit every pair with all heading the same way.
-  const mm = minimaxPoint(idx.map((i) => segments[i]), N, v, true);
+  // How many pairs had a say, for the wording (see wrongSide in app.js).
+  const directedN = idx.length;
+  if (!reversed.length) return { ...r, vph: v, directed: directedN };
+  // Another point may fit every pair with all heading the same way. The
+  // short pairs take part in the search as lines, so a point they all fit
+  // is not missed; zero-length ones say nothing and stay out.
+  const use = segments.map((sg, i) => (live(sg) ? i : -1)).filter((i) => i >= 0);
+  const mm = minimaxPoint(use.map((i) => segments[i]), N, v, use.map((i) => directed(segments[i])));
   if (mm) {
     const errors = angles(mm.vph);
     if (errors.every((e, i) => e <= tol(segments[i]))) {
-      return { status: 'ok', vph: mm.vph, vp: N.from(mm.vph), errors, bad: [], outliers: [], looErrors: segments.map(() => 0), minimax: true };
+      return { status: 'ok', vph: mm.vph, vp: N.from(mm.vph), errors, bad: [], outliers: [], looErrors: segments.map(() => 0), minimax: true, directed: directedN };
     }
   }
   const errors = angles(v);
@@ -334,7 +339,7 @@ function orient(r, segments, N) {
   // pair among four or more is the odd one out (with three, two against one
   // is not a test, as for lines).
   const outliers = idx.length >= 4 && reversed.length === 1 ? reversed : [];
-  return { status: 'bad', vph: v, vp: N.from(v), errors, bad, outliers, reversed, looErrors: segments.map(() => 0) };
+  return { status: 'bad', vph: v, vp: N.from(v), errors, bad, outliers, reversed, looErrors: segments.map(() => 0), directed: directedN };
 }
 
 const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
@@ -373,6 +378,9 @@ const directed = (sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 2 * PLAC
 function minimaxPoint(segments, N, vph, oriented = false) {
   const lines = segments.map((sg) => ({ ...sides(sg, N), deg: tol(sg), l: lineThrough(N.to(sg.a), N.to(sg.b)) }));
   const k = lines.length;
+  // oriented: true for all segments, or one flag per segment.
+  const ori = segments.map((_, i) => (Array.isArray(oriented) ? !!oriented[i] : oriented));
+  const anyOri = ori.some(Boolean);
   const starts = [vph];
   for (let i = 0; i < k; i++) starts.push(smallestNull(lines.filter((_, j) => j !== i).map((ln) => ln.l)));
   for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) starts.push(cross(lines[i].l, lines[j].l));
@@ -383,14 +391,16 @@ function minimaxPoint(segments, N, vph, oriented = false) {
     if (!(sl > 1e-12)) continue;
     let v0 = [st[0] / sl, st[1] / sl, st[2] / sl];
     let side = lines.map((ln) => (dot(ln.e, v0) < 0 ? -1 : 1));
-    // Oriented: every segment heads towards the point (see orient), so the
-    // sides are all +1, and the start only picks the hemisphere searched.
-    if (oriented ? side.reduce((x, c) => x + c, 0) < 0 : side[0] < 0) {
+    // Oriented: every such segment heads towards the point (see orient), so
+    // its side is +1, and the start only picks the hemisphere searched (by a
+    // vote of the oriented ones). An unoriented segment keeps the side the
+    // start gives it, as a plain line.
+    if (anyOri ? side.reduce((x, c, i) => x + (ori[i] ? c : 0), 0) < 0 : side[0] < 0) {
       v0 = v0.map((c) => -c);
       side = side.map((c) => -c);
     }
-    if (oriented) side = side.map(() => 1);
-    const key = oriented ? v0.map((c) => c.toFixed(3)).join() : side.join('');
+    if (anyOri) side = side.map((c, i) => (ori[i] ? 1 : c));
+    const key = anyOri ? `${v0.map((c) => c.toFixed(3)).join()}|${side.join('')}` : side.join('');
     if (seen.has(key)) continue;
     seen.add(key);
     const ax = Math.abs(v0[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0];

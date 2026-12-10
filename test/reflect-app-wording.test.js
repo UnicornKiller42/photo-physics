@@ -79,7 +79,7 @@ test('one reversed pair is named in words, not as an angle near 180°', () => {
   assert.equal(it.key, 'bad');
   assert.equal(it.text, 'R4’s reflection lies on the wrong side of its object: in one flat surface every reflection lies beyond its object, on the same side. It may have been marked reflection first, or it belongs to another surface.');
   assert.doesNotMatch(it.text, /off by|°/);
-  assert.deepEqual(it.data, { outliers: 1, reversed: 1 });
+  assert.deepEqual(it.data, { outliers: 1, reversed: 1, tie: false });
   const card = plainCard('reflections', [it]);
   assert.equal(card.status, 'bad');
   assert.equal(card.summary, 'One reflection lies on the wrong side of its object.');

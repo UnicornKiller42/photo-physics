@@ -361,13 +361,17 @@ function zoomStep(f) {
 
 const REFL_SIDE = 'in one flat surface every reflection lies beyond its object, on the same side.';
 
-/** Reflection pairs that head the other way (rev, by index) among `live`
- * pairs that count: "R3's reflection lies on the wrong side of its object".
- * When they are half of all, neither half is the wrong one. */
-function wrongSide(rev, live) {
+/** Reflection pairs that head the other way (rev, by index) among the
+ * `directed` pairs long enough to show which way they run (see orient in
+ * perspective.js): "R3's reflection lies on the wrong side of its object".
+ * When they are half of those, neither half is the wrong one, not even one
+ * pair against one. */
+function wrongSide(rev, directed) {
   const ids = rev.map((i) => `R${i + 1}`);
+  if (2 * rev.length >= directed) {
+    return rev.length === 1 ? `${ids[0]} runs the opposite way to the other pair` : `${joinList(ids)} run the opposite way to the other pairs`;
+  }
   if (rev.length === 1) return `${ids[0]}\u2019s reflection lies on the wrong side of its object`;
-  if (2 * rev.length >= live) return `${joinList(ids)} run the opposite way to the other pairs`;
   return `${joinList(ids)} have their reflections on the wrong side of their objects`;
 }
 
@@ -776,12 +780,14 @@ function verdictItems() {
       // their error is near 180\u00b0, which says nothing useful as a number.
       const rev = rr.reversed;
       const off = rr.bad.filter((i) => !rev.includes(i));
-      let t = `${wrongSide(rev, k - dead.length)}: ${REFL_SIDE}`;
-      t += rev.length === 1
-        ? ' It may have been marked reflection first, or it belongs to another surface.'
-        : ' They may have been marked reflection first, or they belong to another surface.';
+      // Only pairs long enough to show their direction count here.
+      const directed = rr.directed ?? k - dead.length;
+      let t = `${wrongSide(rev, directed)}: ${REFL_SIDE}`;
+      t += rev.length !== 1 ? ' They may have been marked reflection first, or they belong to another surface.'
+        : 2 >= directed ? ' Either of them may have been marked reflection first, or belong to another surface.'
+          : ' It may have been marked reflection first, or it belongs to another surface.';
       if (off.length) t += ` Separately, ${joinList(off.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.`;
-      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: rr.outliers.length, reversed: rev.length } });
+      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: rr.outliers.length, reversed: rev.length, tie: 2 * rev.length >= directed } });
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. One flat surface cannot produce this.`;
@@ -3404,7 +3410,7 @@ function markResultText(status) {
     const live = state.reflections.length - (state.reflResult?.dead?.length || 0);
     const rev = state.reflResult?.reversed;
     if (status === 'ok') return `All ${live} reflections fit one flat surface.${end}`;
-    return rev?.length ? `${wrongSide(rev, live)}.${end}` : `The reflections don\u2019t meet at one point.${end}`;
+    return rev?.length ? `${wrongSide(rev, state.reflResult.directed ?? live)}.${end}` : `The reflections don\u2019t meet at one point.${end}`;
   }
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
