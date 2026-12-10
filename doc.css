@@ -58,6 +58,8 @@ html:has(body.doc-page) { overscroll-behavior: auto; }
 @media (pointer: coarse) {
   .doc .toc a { min-height: 44px; display: inline-flex; align-items: center; }
   .doc-page a.wordmark { min-height: 44px; display: inline-flex; align-items: center; }
+  /* The footer's link: 44px tall without opening up its line. */
+  .doc .foot a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; margin: -12px -6px; }
 }
 /* Diagram labels stay readable when the figure shrinks to phone width. */
 @media (max-width: 560px) {

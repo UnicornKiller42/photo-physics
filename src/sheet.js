@@ -42,9 +42,11 @@ export function createSheet(el, o) {
     if (anim) { anim.stop(); anim = null; }
   }
 
-  // The grip is a real button: its name says what pressing it will do.
+  // The grip is a real button: its name says what pressing it will do. The
+  // panel holds the findings or, while marking, the marking tools, so the
+  // names speak only of the panel.
   const gripBtn = o.grip.querySelector('button') || o.grip;
-  const GRIP_LABEL = { peek: 'Raise the panel to see the findings', half: 'Show all findings', full: 'Shrink the findings panel' };
+  const GRIP_LABEL = { peek: 'Raise the panel', half: 'Raise the panel to full height', full: 'Lower the panel' };
   function labelGrip() {
     if (!enabled) { gripBtn.removeAttribute('aria-expanded'); return; }
     gripBtn.setAttribute('aria-label', GRIP_LABEL[detent]);
@@ -52,7 +54,7 @@ export function createSheet(el, o) {
   }
   // After the grip is used, say where the panel went: the button's new name
   // alone is not always read out again.
-  const SAID = { peek: 'Findings panel lowered', half: 'Findings panel at half height', full: 'Findings panel fully open' };
+  const SAID = { peek: 'Panel lowered', half: 'Panel at half height', full: 'Panel fully open' };
   const say = (d) => o.announce?.(SAID[d]);
 
   // At the lowest detent only the top of the page shows (up to `peekEnd`,
@@ -82,8 +84,13 @@ export function createSheet(el, o) {
     el.dataset.detent = d;
     labelGrip();
     sync();
-    o.scroller.style.overflowY = d === 'full' ? 'auto' : 'hidden';
-    if (d !== 'full') o.scroller.scrollTop = 0;
+    // The list scrolls at half and full height. At half the sheet's lower
+    // part is below the screen, so the list gets that much room at its end
+    // (--sheet-hidden, a spacer in style.css): its last row can then scroll
+    // up into view. At the lowest detent the list rests at its top.
+    o.scroller.style.overflowY = d === 'peek' ? 'hidden' : 'auto';
+    el.style.setProperty('--sheet-hidden', `${d === 'half' ? Math.max(0, yOf('half')) : 0}px`);
+    if (d === 'peek') o.scroller.scrollTop = 0;
     stopAnim();
     const target = yOf(d);
     o.onTarget?.(d);
@@ -150,8 +157,17 @@ export function createSheet(el, o) {
     settle(best, { velocity });
   }
 
-  // Touch: the whole sheet drags, except that at the full detent the list
-  // scrolls and only a pull down from its top moves the sheet.
+  // Who gets a vertical gesture, the sheet or the list. The grip and the
+  // header always move the sheet. Elsewhere the list keeps the gesture
+  // whenever it can scroll (always at full height; at half height when its
+  // rows run past the bottom of the screen), and only a pull down from its
+  // top moves the sheet. A list with nothing to scroll leaves every drag to
+  // the sheet, as at the lowest detent.
+  const listScrolls = () => detent === 'full' ||
+    (detent === 'half' && o.scroller.scrollHeight > o.scroller.clientHeight + 1);
+  const sheetTakes = (dy, inHeader) => inHeader || !listScrolls() || (o.scroller.scrollTop <= 0 && dy > 0);
+
+  // Touch: the gesture is decided once, after 6px of movement (see sheetTakes).
   let t0 = null;
   el.addEventListener('touchstart', (e) => {
     if (!enabled || e.touches.length !== 1) { t0 = null; return; }
@@ -170,11 +186,10 @@ export function createSheet(el, o) {
       if (Math.hypot(dx, dy) < 6) return;
       t0.decided = true;
       const vertical = Math.abs(dy) > Math.abs(dx);
-      const atTop = o.scroller.scrollTop <= 0;
-      t0.dragging = vertical && (detent !== 'full' || t0.inHeader || (atTop && dy > 0));
+      t0.dragging = vertical && sheetTakes(dy, t0.inHeader);
       t0.scrolling = !t0.dragging && vertical;
       if (t0.dragging) begin(t0.y);
-    } else if (t0.scrolling && detent === 'full' && o.scroller.scrollTop <= 0 && t.clientY > t0.lastY) {
+    } else if (t0.scrolling && detent !== 'peek' && o.scroller.scrollTop <= 0 && t.clientY > t0.lastY) {
       // The list was scrolled back to its top and the finger keeps pulling
       // down: the same gesture hands over to the sheet, from where the
       // finger is now, so nothing jumps.
@@ -197,9 +212,9 @@ export function createSheet(el, o) {
   el.addEventListener('touchcancel', touchEnd);
 
   // Mouse and pen: the same gesture as a finger. The whole sheet drags and
-  // follows the pointer 1:1, with the same rule at the full detent. Until the
-  // pointer has moved past the slop, moves are watched on the window (the
-  // grip is only 22px tall, so the pointer leaves it at once); once the drag
+  // follows the pointer 1:1, with the same rule for a list that scrolls. Until
+  // the pointer has moved past the slop, moves are watched on the window (the
+  // grip is a thin strip, so the pointer leaves it at once); once the drag
   // starts, the sheet captures the pointer so the photo's canvas below never
   // sees it. Capturing only then keeps plain clicks on rows and buttons
   // working.
@@ -220,8 +235,7 @@ export function createSheet(el, o) {
       if (Math.hypot(dx, dy) < 6) return;
       p0.decided = true;
       const vertical = Math.abs(dy) > Math.abs(dx);
-      const atTop = o.scroller.scrollTop <= 0;
-      if (!(vertical && (detent !== 'full' || p0.inHeader || (atTop && dy > 0)))) return;
+      if (!(vertical && sheetTakes(dy, p0.inHeader))) return;
       startPointerDrag(e);
     }
     e.preventDefault();
@@ -324,6 +338,7 @@ export function createSheet(el, o) {
       } else {
         el.style.transform = '';
         o.scroller.style.overflowY = '';
+        el.style.removeProperty('--sheet-hidden');
         delete el.dataset.detent;
         labelGrip();
         sync();

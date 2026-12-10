@@ -1,6 +1,6 @@
 // Installs the service worker (../sw.js) so the app opens offline, and shows
-// a small "Updated, reload" pill when a newer version is ready. Without a tap,
-// the new version takes over the next time the app is opened.
+// a small "Updated, reload" pill in the top bar when a newer version is ready.
+// Without a tap, the new version takes over the next time the app is opened.
 
 const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
 
@@ -42,13 +42,15 @@ function offer(worker) {
   if (pill) return;
   pill = document.createElement('button');
   pill.type = 'button';
-  pill.className = 'hint-pill pwa-pill';
+  pill.className = 'pwa-pill';
   pill.setAttribute('aria-label', 'Updated. Reload to use the new version.');
-  pill.innerHTML = 'Updated, <span>reload</span>';
+  pill.innerHTML = 'Updated,<span>reload</span>';
   pill.addEventListener('click', () => {
     reloading = true;
     pill.disabled = true;
     worker.postMessage({ type: 'skip-waiting' });
   });
-  document.body.append(pill);
+  // Its place is the top bar, after the app's name (style.css): never over
+  // the photo, the hint or the sheet.
+  (document.querySelector('.topbar .brand') || document.querySelector('.topbar') || document.body).append(pill);
 }
