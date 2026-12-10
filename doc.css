@@ -18,6 +18,8 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 @media (hover: hover) and (pointer: fine) {
   .doc .toc a:hover { color: var(--text); background: var(--fill); text-decoration: none; }
 }
+/* The page clears the tap highlight, so a pressed link in the contents shows it here. */
+.doc .toc a:active { background: var(--fill-2); }
 .doc h1 { font: 700 34px/1.1 var(--display); letter-spacing: -0.03em; margin: 0 0 14px; }
 .doc h2 { font: 700 22px/1.2 var(--display); letter-spacing: -0.02em; color: var(--text); margin: 0 0 12px; }
 .doc section { margin-top: 48px; }

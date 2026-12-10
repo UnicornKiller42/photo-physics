@@ -18,6 +18,9 @@
   --sheet: rgba(242, 242, 247, 0.9);
   --tint: #0a66e0;
   --tint-fill: rgba(10, 102, 224, 0.1);
+  /* Tint labels on a tint-fill button: 4.5:1 on the page, its hover, the
+     cards and the phone sheet (plain --tint is 4.1:1 on the page's fill). */
+  --tint-text: #0050b8;
   --red: #d92d20;
   --orange: #c26a00;
   --green: #1d8a4a;
@@ -82,6 +85,7 @@
     --sheet: rgba(28, 28, 30, 0.88);
     --tint: #4c94ff;
     --tint-fill: rgba(76, 148, 255, 0.16);
+    --tint-text: #7ab0ff;
     --red: #ff6257;
     --orange: #ffad3b;
     --green: #3ccf75;
@@ -118,9 +122,10 @@ html {
   overscroll-behavior: none;
 }
 
-/* Controls fire on tap without the double-tap wait, and long-press does not select their labels. */
+/* Controls fire on tap without the double-tap wait, and long-press does not select their labels
+   (nor the bars' titles: the phone sheet's header is also its drag handle). */
 button, a, label, summary { touch-action: manipulation; }
-button, label.btn, label.row, label.bar-btn, summary, .card, .row, .gflat { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button, label.btn, label.row, label.bar-btn, summary, .card, .row, .gflat, .topbar, .panel-nav { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
 /* Visually hidden but focusable, so the file pickers are reachable with Tab. */
 .vh {
@@ -316,7 +321,7 @@ body.marking canvas.over-handle { cursor: move; }
   transition: transform 140ms var(--ease-out), background-color 140ms ease, opacity 140ms ease;
 }
 .btn.fill { background: var(--tint-solid); color: #fff; }
-.btn.tint { background: var(--tint-fill); color: var(--tint); }
+.btn.tint { background: var(--tint-fill); color: var(--tint-text); }
 .btn.small { min-height: 36px; padding: 0 14px; font-size: 14px; border-radius: 10px; }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 .btn:disabled { opacity: 0.4; cursor: default; }
