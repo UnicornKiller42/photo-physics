@@ -53,6 +53,13 @@ export function spring(from, to, onFrame, opts = {}) {
         x[i] += v[i] * h;
       }
     }
+    // A bad input (NaN, Infinity, a response of 0) would otherwise keep a
+    // frame loop running forever: jump to a usable target, or just stop.
+    if (!x.every(Number.isFinite) || !v.every(Number.isFinite)) {
+      if (to.every(Number.isFinite)) settle();
+      else { stopped = true; for (let i = 0; i < v.length; i++) v[i] = 0; opts.onDone?.(); }
+      return;
+    }
     const rest = x.every((xi, i) => Math.abs(xi - to[i]) < prec[i] && Math.abs(v[i]) < prec[i] * 10);
     if (rest) { settle(); return; }
     onFrame(x.slice());

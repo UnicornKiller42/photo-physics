@@ -11,7 +11,7 @@ const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 
 
 /**
  * Whether this browser can run the AI check: WebAssembly with SIMD (iOS 16.4+)
- * and OffscreenCanvas with a 2d context, which the worker draws the image on.
+ * and shared memory, and OffscreenCanvas with a 2d context, which the worker draws the image on.
  * Checked before anything downloads. `env` defaults to the global scope and
  * can be swapped for a stub in tests.
  * @returns {{ok: boolean, missing: string[]}}
@@ -22,6 +22,16 @@ export function aiSupport(env = globalThis) {
     if (!env.WebAssembly?.validate?.(SIMD_PROBE)) missing.push('wasm-simd');
   } catch {
     missing.push('wasm-simd');
+  }
+  // The runtime's only build always makes a shared WebAssembly.Memory, even
+  // when it runs on one thread: where that throws, the 87 MB download would
+  // end in a runtime error. Checked only once SIMD is there.
+  if (!missing.length) {
+    try {
+      new env.WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+    } catch {
+      missing.push('wasm-threads');
+    }
   }
   try {
     if (typeof env.OffscreenCanvas !== 'function' || !new env.OffscreenCanvas(1, 1).getContext('2d')) missing.push('offscreen-canvas');

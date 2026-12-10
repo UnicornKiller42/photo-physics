@@ -421,7 +421,10 @@ export async function loadSession(base, progress, deps = {}) {
     digest: sha256Hex,
     model: MODEL,
     runtime: RUNTIME,
-    threads: globalThis.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1,
+    // One thread, always. Without cross-origin isolation (GitHub Pages) the
+    // runtime is single-threaded anyway; with it, extra threads would put
+    // several cores at full load for one image and spin laptop fans up.
+    threads: 1,
     ...deps,
   };
   const M = env.model;
@@ -500,18 +503,26 @@ export function sharedSession(base, progress, deps) {
   return { fresh: true, ready: p };
 }
 
-async function pixels(blob) {
-  const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  // Photos above the canvas cap (Safari's limit, about 16.7 MP) are drawn
-  // reduced first; smaller ones stay pixel for pixel, as in the reference.
-  const fit = fitCanvas(bmp.width, bmp.height);
-  const cv = new OffscreenCanvas(fit.w, fit.h);
-  const cx = cv.getContext('2d', { willReadFrequently: true });
-  if (!cx) { bmp.close(); throw new Error('This browser cannot draw the image for the check.'); }
-  cx.imageSmoothingQuality = 'high';
-  cx.drawImage(bmp, 0, 0, fit.w, fit.h);
-  bmp.close();
-  return { data: cx.getImageData(0, 0, cv.width, cv.height).data, w: cv.width, h: cv.height };
+export async function pixels(blob, env = globalThis) {
+  const bmp = await env.createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  let cv = null;
+  try {
+    // Photos above the canvas cap (Safari's limit, about 16.7 MP) are drawn
+    // reduced first; smaller ones stay pixel for pixel, as in the reference.
+    const fit = fitCanvas(bmp.width, bmp.height);
+    cv = new env.OffscreenCanvas(fit.w, fit.h);
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    if (!cx) throw new Error('This browser cannot draw the image for the check.');
+    cx.imageSmoothingQuality = 'high';
+    cx.drawImage(bmp, 0, 0, fit.w, fit.h);
+    return { data: cx.getImageData(0, 0, fit.w, fit.h).data, w: fit.w, h: fit.h };
+  } finally {
+    // Free the decoded photo and the canvas backing store now, also when
+    // drawing failed: Safari counts canvas memory per page and is slow to
+    // collect it, and the worker lives on for the next photo.
+    bmp.close();
+    if (cv) { cv.width = 0; cv.height = 0; }
+  }
 }
 
 async function handle({ id, blob, base }) {
