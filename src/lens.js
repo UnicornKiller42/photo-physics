@@ -254,7 +254,10 @@ function rng(seed) {
  * @param {number} h
  * @param {{kMax?:number, cap?:number}} [opt] cap: largest RMS misfit (px)
  *   a chain may contribute
- * @returns {{k1:number, sigma:number, used:number, chains:number}}
+ * @returns {{k1:number, sigma:number, used:number, chains:number, atBound:boolean}}
+ *   atBound: the best k1 is the end of the range [-kMax, kMax], so the true
+ *   value may lie beyond it; sigma is then Infinity, since the spread of
+ *   fits pinned to the same end says nothing about how far beyond.
  */
 export function fitK1(chains, w, h, opt = {}) {
   const kMax = opt.kMax ?? 0.6;
@@ -278,17 +281,20 @@ export function fitK1(chains, w, h, opt = {}) {
     return ks[bi];
   };
   const all = chains.map((_, i) => i);
-  if (!all.length) return { k1: 0, sigma: Infinity, used: 0, chains: 0 };
+  if (!all.length) return { k1: 0, sigma: Infinity, used: 0, chains: 0, atBound: false };
   const k1 = argmin(all);
+  // An interior minimum is refined by the parabola, so it lies at least half
+  // a step inside; only a minimum on the end of the grid returns the end.
+  const atBound = Math.abs(k1) >= kMax;
   // Uncertainty: resample the chains (bootstrap) and fit again.
   const rand = rng(99);
   const boots = [];
   for (let b = 0; b < (opt.boot ?? 40); b++) boots.push(argmin(all.map(() => all[Math.floor(rand() * all.length)])));
   const m = boots.reduce((a, x) => a + x, 0) / boots.length;
-  const sigma = Math.sqrt(boots.reduce((a, x) => a + (x - m) ** 2, 0) / boots.length);
+  const sigma = atBound ? Infinity : Math.sqrt(boots.reduce((a, x) => a + (x - m) ** 2, 0) / boots.length);
   // Chains that are straight (within the cap) at the estimate.
   const used = chains.filter((pts) => chainMisfit(pts, k1, fr) < cap2 / 4).length;
-  return { k1, sigma, used, chains: chains.length };
+  return { k1, sigma, used, chains: chains.length, atBound };
 }
 
 /**
@@ -301,7 +307,10 @@ export function fitK1(chains, w, h, opt = {}) {
  *   taken on the segments themselves
  * @returns {{status:'ok'|'info', measured:boolean, significant:boolean,
  *   k1:number|null, sigma:number|null, lines:number, chains:number,
- *   bow:number, reason:string}}
+ *   bow:number, reason:string, atBound?:boolean}}
+ *   reason 'too-strong' (atBound: true): the fit reached the end of the
+ *   model's range; k1 is that end, a limit rather than an estimate, and
+ *   sigma is null.
  */
 export function measureDistortion(segs, w, h, opt = {}) {
   const diag = Math.hypot(w, h);
@@ -342,6 +351,9 @@ export function measureDistortion(segs, w, h, opt = {}) {
   const fit = fitK1(chains, w, h, opt);
   const k1 = fit.k1;
   const bow = bowFraction(k1, w, h);
+  if (fit.atBound) {
+    return { ...base, status: 'info', measured: false, significant: false, k1, sigma: null, lines: fit.used, bow, reason: 'too-strong', atBound: true };
+  }
   if (fit.used < minLines || fit.sigma > 0.05) {
     return { ...base, status: 'info', measured: false, significant: false, k1, sigma: fit.sigma, lines: fit.used, bow, reason: 'inconsistent' };
   }
