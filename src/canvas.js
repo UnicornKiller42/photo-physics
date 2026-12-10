@@ -54,19 +54,24 @@ export const fitMargin = (stageWidth) => (stageWidth < 600 ? 12 : 28);
  * as getBoundingClientRect gives them; the answer is in stage pixels. A group
  * taller than wide is a column at the right edge: the photo ends at its left
  * edge (`right`). Very short phone screens lay the group out as a row above
- * the photo: the photo starts below it (`top`). Hidden groups measure zero
- * and count for nothing.
- * @returns {{right:number, top:number}}
+ * the photo: the photo starts below it (`top`), or ends left of it
+ * (`rowLeft`), whichever leaves it larger (see fitPhoto). Hidden groups
+ * measure zero and count for nothing.
+ * @returns {{right:number, top:number, rowLeft:number}}
  */
 export function buttonEdges(stage, rects) {
   let right = stage.width;
   let top = 0;
+  let rowLeft = stage.width;
   for (const b of rects) {
     if (!b.width || !b.height) continue;
     if (b.height >= b.width) right = Math.min(right, b.left - stage.left);
-    else top = Math.max(top, b.bottom - stage.top);
+    else {
+      top = Math.max(top, b.bottom - stage.top);
+      rowLeft = Math.min(rowLeft, b.left - stage.left);
+    }
   }
-  return { right, top };
+  return { right, top, rowLeft };
 }
 
 /**
@@ -78,10 +83,19 @@ export function buttonEdges(stage, rects) {
  * @returns {{scale:number, tx:number, ty:number}}
  */
 export function fitPhoto(w, h, vr, pad, edges = null) {
-  const x1 = edges ? Math.min(vr.x + vr.w, edges.right) : vr.x + vr.w;
-  const y0 = edges ? Math.max(vr.y, edges.top) : vr.y;
-  const aw = Math.max(80, x1 - vr.x);
-  const ah = Math.max(80, vr.y + vr.h - y0);
-  const s = Math.max(0.01, Math.min((aw - pad * 2) / w, (ah - pad * 2) / h));
-  return { scale: s, tx: vr.x + (aw - w * s) / 2, ty: y0 + (ah - h * s) / 2 };
+  const into = (right, top) => {
+    const x1 = Math.min(vr.x + vr.w, right);
+    const y0 = Math.max(vr.y, top);
+    const aw = Math.max(80, x1 - vr.x);
+    const ah = Math.max(80, vr.y + vr.h - y0);
+    const s = Math.max(0.01, Math.min((aw - pad * 2) / w, (ah - pad * 2) / h));
+    return { scale: s, tx: vr.x + (aw - w * s) / 2, ty: y0 + (ah - h * s) / 2 };
+  };
+  if (!edges) return into(Infinity, -Infinity);
+  const below = into(edges.right, edges.top);
+  // A row of buttons is short and wide: on a short screen, keeping the photo
+  // beside it can cost far less height than starting below it.
+  if (!(edges.top > 0) || edges.rowLeft == null) return below;
+  const beside = into(Math.min(edges.right, edges.rowLeft), -Infinity);
+  return beside.scale > below.scale ? beside : below;
 }

@@ -38,14 +38,14 @@ test('margins: tight on a phone-size stage, roomy on the desktop', () => {
 });
 
 test('the button column is read from its real rect; hidden groups count for nothing', () => {
-  assert.deepEqual(buttonEdges(STAGE, [ZOOM, HIDDEN]), { right: 319, top: 0 });
-  assert.deepEqual(buttonEdges(STAGE, [ZOOM, UNDO]), { right: 319, top: 0 });
+  assert.deepEqual(buttonEdges(STAGE, [ZOOM, HIDDEN]), { right: 319, top: 0, rowLeft: 375 });
+  assert.deepEqual(buttonEdges(STAGE, [ZOOM, UNDO]), { right: 319, top: 0, rowLeft: 375 });
   // A mouse phone-size window: 40 px buttons, 12 from the edge.
-  assert.deepEqual(buttonEdges(STAGE, [rect(323, 68, 40, 120)]), { right: 323, top: 0 });
+  assert.deepEqual(buttonEdges(STAGE, [rect(323, 68, 40, 120)]), { right: 323, top: 0, rowLeft: 375 });
   // A stage that does not start at the viewport's left edge.
-  assert.deepEqual(buttonEdges(rect(100, 52, 400, 600), [rect(444, 80, 44, 132)]), { right: 344, top: 0 });
+  assert.deepEqual(buttonEdges(rect(100, 52, 400, 600), [rect(444, 80, 44, 132)]), { right: 344, top: 0, rowLeft: 400 });
   // Nothing shown: no edges at all.
-  assert.deepEqual(buttonEdges(STAGE, []), { right: 375, top: 0 });
+  assert.deepEqual(buttonEdges(STAGE, []), { right: 375, top: 0, rowLeft: 375 });
 });
 
 test('on a phone no photo shape lands under the zoom or undo buttons', () => {
@@ -79,24 +79,33 @@ test('without button edges the desktop fit is unchanged', () => {
 test('a notch wider than the column keeps the safe edge; a column wider than the notch wins', () => {
   // Landscape notch: the visible part ends 44 px in; the column 56 px in.
   const vr = { x: 44, y: 56, w: 375 - 88, h: 300 };
-  const v = fitPhoto(4000, 1000, vr, 12, { right: 319, top: 0 });
+  const v = fitPhoto(4000, 1000, vr, 12, { right: 319, top: 0, rowLeft: 375 });
   assert.ok(placed(4000, 1000, v).x1 <= 319 - 12 + EPS);
   // A column further out than the safe edge changes nothing.
   close(fitPhoto(4000, 1000, vr, 12, { right: 360, top: 0 }), plainFit(4000, 1000, vr, 12));
 });
 
-test('on very short screens the buttons lie in a row above the photo, and the fit starts below it', () => {
+test('on very short screens the buttons lie in a row above the photo; the fit goes below it or beside it, whichever is larger', () => {
   const stage = rect(0, 0, 667, 323);
   const row = rect(523, 60, 132, 44);
   const edges = buttonEdges(stage, [row]);
-  assert.deepEqual(edges, { right: 667, top: 104 });
+  assert.deepEqual(edges, { right: 667, top: 104, rowLeft: 523 });
   const vr = { x: 0, y: 52, w: 667, h: 200 };
-  for (const [w, h] of [[6000, 1000], [4032, 3024], [1000, 1000]]) {
-    const p = placed(w, h, fitPhoto(w, h, vr, 12, edges));
-    assert.ok(p.y0 >= 104 + 12 - EPS, `${w}×${h} starts below the row`);
-    assert.ok(!overlaps(p, { x0: row.left, y0: row.top, x1: row.right, y1: row.bottom }));
-    assert.ok(p.y1 <= vr.y + vr.h - 12 + EPS);
+  const box = { x0: row.left, y0: row.top, x1: row.right, y1: row.bottom };
+  for (const [w, h] of [[6000, 1000], [4032, 3024], [1000, 1000], [1000, 3000]]) {
+    const v = fitPhoto(w, h, vr, 12, edges);
+    const p = placed(w, h, v);
+    assert.ok(!overlaps(p, box), `${w}×${h} clear of the row`);
+    assert.ok(p.y0 >= vr.y + 12 - EPS && p.y1 <= vr.y + vr.h - 12 + EPS, `${w}×${h} inside the visible part`);
+    const below = fitPhoto(w, h, vr, 12, { right: 667, top: 104 });
+    assert.ok(v.scale >= below.scale - EPS, `${w}×${h} never smaller than starting below the row`);
   }
+  // A short-screen 4:3 photo is height-bound: beside the row it is larger.
+  const p43 = fitPhoto(4032, 3024, vr, 12, edges);
+  assert.ok(p43.scale > fitPhoto(4032, 3024, vr, 12, { right: 667, top: 104 }).scale);
+  assert.ok(placed(4032, 3024, p43).x1 <= 523 - 12 + EPS);
+  // A very wide panorama is width-bound: it keeps the full width, below the row.
+  assert.ok(placed(6000, 1000, fitPhoto(6000, 1000, vr, 12, edges)).y0 >= 104 + 12 - EPS);
 });
 
 test('a tiny stage before layout settles still gives a usable view', () => {
