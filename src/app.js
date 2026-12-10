@@ -175,8 +175,8 @@ function safeSides() {
 /** The part of the stage not covered by the bars, the sheet or the notch.
  * With `buttons` it also leaves out the column of zoom (and undo) buttons at
  * the right edge: by default only on phones, where marks and labels keep
- * clear of it. Framing a finding keeps its box clear of the column
- * everywhere, but lets the photo itself fill the screen behind it. */
+ * clear of it. Framing a finding asks for the stage without it, and keeps
+ * the marks clear of the buttons' own rects instead (see zoomToBox). */
 function visibleRect(buttons = !!sheet?.enabled) {
   const r = stageRect();
   if (rectOverride) return { x: 0, y: 0, w: r.width, h: r.height };
@@ -198,9 +198,9 @@ function visibleRect(buttons = !!sheet?.enabled) {
 }
 
 // The zoom buttons (and undo and redo while marking) stand in a column at the
-// right edge of the photo. The automatic framing keeps findings (and on phones
-// all marks) out from under it: how far the column reaches in from the right.
-// In the row layout of very short screens it sits above the photo instead.
+// right edge of the photo. On phones the fit, the labels and the arrows keep
+// out from under it: how far the column reaches in from the right. In the row
+// layout of very short screens it sits above the photo instead.
 function buttonColumn(r) {
   let reach = 0;
   for (const el of stage.querySelectorAll('.zoom')) {
@@ -2878,24 +2878,27 @@ let pendingTour = false;
  *     content (photo and box together) larger than the screen covers it edge
  *     to edge, and content smaller than it stays whole.
  *  3. Content under a button is nudged out by the smallest move that keeps 2.
- *     Only if none exists does the view zoom out a step or two, then in one
- *     (as far as the unpadded box still fits), or in until the photo covers
- *     the screen (if every mark still fits on it), and at last give up on 2
- *     rather than leave a mark under a button: of those views, the first that
- *     leaves no empty canvas, else the one that leaves the least. */
+ *  4. Besides the box's own scale the view tries a step or two out, one in
+ *     (as far as the unpadded box still fits), and the scale at which the
+ *     photo covers the screen, panned within 2 to keep every mark on it.
+ *     The first that leaves no empty canvas wins; else the one that leaves
+ *     the least, giving up on 2 if it must rather than leave a mark under a
+ *     button. */
 function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = null, buttons = null, margin = null) {
   const btns = buttons || (vr.x + vr.w < full.x + full.w - 0.5
     ? [{ x0: vr.x + vr.w, y0: full.y, x1: full.x + full.w, y1: full.y + full.h }]
     : []);
   const items = content && content.length ? content : [[x0, y0, x1, y1]];
   const m = margin || { l: 0, t: 0, r: 0, b: 0 };
+  // The content: the photo and the box together.
+  const E = [Math.min(0, x0), Math.min(0, y0), Math.max(w, x1), Math.max(h, y1)];
   const boxS = Math.min((full.w - pad * 2) / (x1 - x0), (full.h - pad * 2) / (y1 - y0));
   const outside = x0 < 0 || y0 < 0 || x1 > w || y1 > h;
   const floor = outside ? Math.min(fitS, Math.max(fitS * 0.5, boxS)) : fitS;
   const s0 = Math.max(floor, Math.min(4, fitS * 2.4, boxS));
   const clamp = (t, lo, hi) => Math.min(hi, Math.max(lo, t));
-  // Per axis, with b0..b1 the box, e0..e1 the content and f the full visible
-  // area: the centred pan and the range rule 2 allows around it.
+  // Per axis, with b0..b1 the box, e0..e1 the content and f0..f0+fl the full
+  // visible area: the centred pan and the range rule 2 allows around it.
   const axis = (s, b0, b1, e0, e1, n, f0, fl) => {
     // Where the content's far edge meets the screen's far edge, and its near
     // edge the near edge.
@@ -2913,18 +2916,20 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
       : clamp(f0 + fl / 2 - ((c0 + c1) / 2) * s, a, b);
     return { t, lo: Math.min(a, b), hi: Math.max(a, b) };
   };
+  const at = (s) => [axis(s, x0, x1, E[0], E[2], w, full.x, full.w), axis(s, y0, y1, E[1], E[3], h, full.y, full.h)];
   // Content rects on screen under a pan, dot and label margin included.
   const rects = (s, tx, ty) => items.map(([a0, a1, a2, a3]) => [a0 * s + tx - m.l, a1 * s + ty - m.t, a2 * s + tx + m.r, a3 * s + ty + m.b]);
   const hits = (r, q) => r[0] < q.x1 && r[2] > q.x0 && r[1] < q.y1 && r[3] > q.y0;
-  // On screen: the mark itself, or with its dot (labels flip at the edges).
-  const within = (r, d) => r[0] + d.l >= full.x - 0.5 && r[1] + d.t >= full.y - 0.5 &&
-    r[2] - d.r <= full.x + full.w + 0.5 && r[3] - d.b <= full.y + full.h + 0.5;
-  const bare = { l: m.l, t: m.t, r: m.r, b: m.b };
+  // On screen, given how much of the margin `d` may stick out: all of it
+  // (`m`) for the mark itself, or less for the mark with its dot.
+  const SLACK = 0.5;
+  const within = (r, d) => r[0] + d.l >= full.x - SLACK && r[1] + d.t >= full.y - SLACK &&
+    r[2] - d.r <= full.x + full.w + SLACK && r[3] - d.b <= full.y + full.h + SLACK;
   // The room a dot needs from each screen edge: its label flips left at the
   // right and below at the top (see tag()), so only the dot's own room there.
   // A mark nearer the photo's edge than that gets only as much as the photo
-  // has, so covering the screen never gives way for it.
-  const E = [Math.min(0, x0), Math.min(0, y0), Math.max(w, x1), Math.max(h, y1)];
+  // has, so covering the screen never gives way for it. Returned as the part
+  // of the margin that may stick out, for within().
   const room = (s) => items.map(([a0, a1, a2, a3]) => {
     const l = Math.min(m.l, Math.max(0, (a0 - E[0]) * s));
     const t = Math.min(m.t, m.b, Math.max(0, (a1 - E[1]) * s));
@@ -2932,13 +2937,28 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
     const b = Math.min(m.b, Math.max(0, (E[3] - a3) * s));
     return { l: m.l - l, t: m.t - t, r: m.r - r, b: m.b - b };
   });
-  // The smallest move of (tx, ty) within the ranges that clears every button
-  // and keeps on screen the marks that were, with room for their dots;
-  // null if there is none.
+  // The centred pan moved the least within the ranges of rule 2 so that
+  // every mark is on screen with room for its dot; null if no pan does.
+  const panOnScreen = (s, X, Y) => {
+    const dots = room(s);
+    let [xlo, xhi, ylo, yhi] = [X.lo, X.hi, Y.lo, Y.hi];
+    items.forEach(([a0, a1, a2, a3], i) => {
+      const d = dots[i];
+      xlo = Math.max(xlo, full.x - SLACK + m.l - d.l - a0 * s);
+      xhi = Math.min(xhi, full.x + full.w + SLACK - m.r + d.r - a2 * s);
+      ylo = Math.max(ylo, full.y - SLACK + m.t - d.t - a1 * s);
+      yhi = Math.min(yhi, full.y + full.h + SLACK - m.b + d.b - a3 * s);
+    });
+    if (xlo > xhi || ylo > yhi) return null;
+    return [{ ...X, t: clamp(X.t, xlo, xhi) }, { ...Y, t: clamp(Y.t, ylo, yhi) }];
+  };
+  // The smallest move of (tx, ty) within the ranges (anywhere if `free`)
+  // that clears every button and keeps on screen the marks that were, with
+  // room for their dots; null if there is none.
   const clear = (s, X, Y, free) => {
     const rs = rects(s, X.t, Y.t);
     if (!rs.some((r) => btns.some((q) => hits(r, q)))) return { tx: X.t, ty: Y.t };
-    const shown = rs.map((r) => within(r, bare));
+    const shown = rs.map((r) => within(r, m));
     const dots = room(s);
     const dxs = [0];
     const dys = [0];
@@ -2963,29 +2983,19 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
     }
     return best && { tx: best.tx, ty: best.ty };
   };
-  const at = (s) => [
-    axis(s, x0, x1, Math.min(0, x0), Math.max(w, x1), w, full.x, full.w),
-    axis(s, y0, y1, Math.min(0, y0), Math.max(h, y1), h, full.y, full.h),
-  ];
   // The scale as it fits the box, then up to two smaller steps (not below
   // the floor), then one larger as long as the box without its padding still
-  // fits; only then may the move leave empty canvas on screen.
+  // fits.
   const scales = [s0];
   while (scales.length < 3 && scales[scales.length - 1] * 0.9 >= floor - 1e-9) scales.push(scales[scales.length - 1] * 0.9);
   const tight = Math.min(4, fitS * 2.4, full.w / (x1 - x0), full.h / (y1 - y0));
   if (s0 / 0.9 <= tight + 1e-9) scales.push(s0 / 0.9);
   // A photo that leaves empty canvas beside it at the box's scale (the zoom
   // cap keeps it small) may zoom in until it covers the screen, as long as
-  // every mark still fits on screen with room for its dot.
+  // some pan keeps every mark on screen with room for its dot.
   const cover = Math.min(4, Math.max(full.w / (E[2] - E[0]), full.h / (E[3] - E[1])));
   if (cover > s0 + 1e-9 && !scales.some((s) => Math.abs(s - cover) < 1e-9)) scales.push(cover);
-  const fits = (s, tx, ty) => {
-    const dots = room(s);
-    return rects(s, tx, ty).every((r, i) => within(r, dots[i]));
-  };
-  // Any view that leaves no empty canvas wins, the box's own scale first;
-  // failing that, the one that leaves the least (a smaller photo leaves some
-  // too), the box's own scale on a tie.
+  // Empty canvas on screen beyond the content, in square pixels.
   const empty = (s, tx, ty) => {
     const cw = Math.max(0, Math.min(full.x + full.w, E[2] * s + tx) - Math.max(full.x, E[0] * s + tx));
     const ch = Math.max(0, Math.min(full.y + full.h, E[3] * s + ty) - Math.max(full.y, E[1] * s + ty));
@@ -2994,10 +3004,10 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
   let best = null;
   for (const free of [false, true]) {
     for (const s of scales) {
-      const [X, Y] = at(s);
-      const p = clear(s, X, Y, free);
+      // Clearing the buttons keeps marks on screen that were (see clear()).
+      const XY = s === cover ? panOnScreen(s, ...at(s)) : at(s);
+      const p = XY && clear(s, ...XY, free);
       if (!p) continue;
-      if (s === cover && !fits(s, p.tx, p.ty)) continue;
       const e = empty(s, p.tx, p.ty);
       if (e < 1) return { scale: s, tx: p.tx, ty: p.ty };
       if (!best || e < best.e - 1) best = { scale: s, tx: p.tx, ty: p.ty, e };
@@ -3053,9 +3063,13 @@ function zoomToBox(box, animate = true) {
   autoFit = false;
   framedBox = box;
   // A dot and its label: labels sit up and to the right of their point, and
-  // on phones flip to its left when the buttons are in the way (see tag()).
+  // flip to its left at the edge of visibleRect() (see tag()), which on
+  // phones stops at the buttons; on desktop the label's width stays clear.
   const margin = { l: 10, t: 22, r: sheet?.enabled ? 10 : 48, b: 10 };
-  const t = frameBox(padBox(box, false), visibleRect(true), pad, fitTarget().scale, state.w, state.h, visibleRect(false),
+  // The marks keep clear of the real button rects, so the photo may fill the
+  // stage behind them.
+  const full = visibleRect(false);
+  const t = frameBox(padBox(box, false), full, pad, fitTarget().scale, state.w, state.h, full,
     framingContent(box), buttonRects(r), margin);
   animateViewTo(t, animate);
 }

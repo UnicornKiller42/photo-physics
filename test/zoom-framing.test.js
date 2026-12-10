@@ -114,8 +114,9 @@ test('a tiny photo keeps a fit above 4×', () => {
 
 test('zoomToBox frames through frameBox with the zoom box that may leave the photo', () => {
   const code = slice('function zoomToBox(', '\n}\n');
-  // The box fits beside the button column; the photo may fill behind it.
-  assert.match(code, /frameBox\(padBox\(box, false\), visibleRect\(true\), pad, fitTarget\(\)\.scale, state\.w, state\.h, visibleRect\(false\),\s*framingContent\(box\), buttonRects\(r\), margin\)/);
+  // The marks keep clear of the button rects; the photo may fill behind them.
+  assert.match(code, /const full = visibleRect\(false\);/);
+  assert.match(code, /frameBox\(padBox\(box, false\), full, pad, fitTarget\(\)\.scale, state\.w, state\.h, full,\s*framingContent\(box\), buttonRects\(r\), margin\)/);
   assert.match(code, /animateViewTo\(/);
   // No pan or zoom clamp elsewhere would spring the view back to the fit
   // afterwards: pinch and the buttons share the wide 0.02–40 range.
@@ -454,4 +455,36 @@ test('the covering scale gives way when the marks would not fit on screen', () =
   const v = frameBox(box, PEEK_VR, 20, fitS, w, h, PEEK_FULL, content, PHONE_BUTTONS, PHONE_MARGIN);
   assert.ok(v.scale < PEEK_FULL.h / h, 'no zooming in past the marks');
   for (const r of content) assert.ok(inside(onScreen(r, v), PEEK_FULL));
+});
+
+// ---------- measured at 368da61 ----------
+// Desktop 1024×768 (stage 640×716 under a 52 px bar), "Stone bollards, wrong
+// pairing", Shadows detail. The padded box is clipped at the photo's right
+// edge, so centring the covering scale (0.560) on it put S3 at x ~654, off
+// the 640 stage: the cover was turned down and the photo sat in a 47 px band
+// above and below. A pan of tx about −436…−424 keeps S1–S3 on screen and
+// still covers.
+test('desktop, bollards pairing Shadows detail: the covering scale pans its marks on screen', () => {
+  const [w, h] = [1920, 1278];
+  const full = { x: 0, y: 52, w: 640, h: 716 };
+  const vr = { ...full, w: 584 };
+  const buttons = [{ x0: 580, y0: 628, x1: 628, y1: 756 }];
+  const fitS = fitScale(full, w, h, 28);
+  const box = [643, 6, 1920, 979]; // padBox of S1–S3, clipped at the right
+  const marks = [[1100, 480], [832, 195], [960, 427], [835, 265], [1882, 790], [1877, 487]];
+  const content = pts(marks);
+  const v = frameBox(box, vr, 40, fitS, w, h, full, content, buttons, DESK_MARGIN);
+  assert.ok(Math.abs(v.scale - full.h / h) < EPS, `covering scale (${v.scale.toFixed(4)})`);
+  assert.deepEqual(emptyBands(box, w, h, v, full), { left: 0, top: 0, right: 0, bottom: 0 }, 'no empty band');
+  assert.ok(!underButtons(content, v, buttons, DESK_MARGIN), 'no mark or label under the buttons');
+  for (const [x, y] of marks) {
+    const [sx, sy] = onScreen([x, y, x, y], v);
+    // Each dot on screen with its own room (labels flip left at the edge),
+    // to the half pixel frameBox allows.
+    const r = 10 - 0.5;
+    assert.ok(sx >= full.x + r && sx <= full.x + full.w - r && sy >= full.y + r && sy <= full.y + full.h - r, `mark ${x},${y} on screen`);
+  }
+  // Centred on the box, the cover put S3 past the stage's right edge.
+  const centred = full.x + full.w / 2 - ((box[0] + box[2]) / 2) * v.scale;
+  assert.ok(1882 * v.scale + centred > full.x + full.w, 'the centred pan lost S3');
 });

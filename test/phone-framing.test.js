@@ -31,7 +31,7 @@ test('on phones the framing leaves out the zoom and undo column, but not the row
   // Very short screens lay the buttons out in a row above the photo.
   assert.equal(run([{ left: 240, width: 132, height: 44 }])(r), 0);
   // visibleRect takes it off the width by default only while the sheet is
-  // on; framing a finding asks for it everywhere (see zoom-framing).
+  // on; framing a finding asks for the width without it (see zoom-framing).
   const vr = slice('function visibleRect(', '\n}\n');
   assert.match(vr, /function visibleRect\(buttons = !!sheet\?\.enabled\)/);
   assert.match(vr, /Math\.max\(right, buttons \? buttonColumn\(r\) : 0\)/);
