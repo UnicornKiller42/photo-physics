@@ -173,10 +173,18 @@ export function createSheet(el, o) {
   const sheetTakes = (dy, inHeader) => inHeader || !listScrolls() || (o.scroller.scrollTop <= 0 && dy > 0);
 
   // Touch: the gesture is decided once, after 6px of movement (see sheetTakes).
+  // A second finger ends the gesture: a drag under way settles at the nearest
+  // detent instead of freezing between two. A pencil on an iPad also sends
+  // pen pointer events, so it is left to the pointer path below.
   let t0 = null;
   el.addEventListener('touchstart', (e) => {
-    if (!enabled || e.touches.length !== 1) { t0 = null; return; }
     const t = e.touches[0];
+    if (t?.touchType === 'stylus') return;
+    if (!enabled || e.touches.length !== 1) {
+      if (drag && !p0) end();
+      t0 = null;
+      return;
+    }
     t0 = { x: t.clientX, y: t.clientY, lastY: t.clientY, decided: false, dragging: false, scrolling: false, inHeader: o.header.contains(e.target) || o.grip.contains(e.target) };
     if (anim) { begin(t.clientY); t0.decided = true; t0.dragging = true; } // catch it mid-flight
   }, { passive: true });
@@ -209,8 +217,10 @@ export function createSheet(el, o) {
     }
   }, { passive: false });
 
+  // Whatever started it, a touch drag ends when the fingers lift (one
+  // driven by a pointer ends with that pointer).
   const touchEnd = () => {
-    if (t0?.dragging && drag) end();
+    if (drag && !p0) end();
     t0 = null;
   };
   el.addEventListener('touchend', touchEnd);
@@ -233,6 +243,9 @@ export function createSheet(el, o) {
   };
   const onPointerMove = (e) => {
     if (!p0 || e.pointerId !== p0.id) return;
+    // No button held: the release never arrived (a context menu or another
+    // window took it). Treat this move as the release.
+    if (e.buttons === 0) { onPointerUp(e); return; }
     if (!p0.dragging) {
       if (p0.decided) return;
       const dx = e.clientX - p0.x;
@@ -246,14 +259,26 @@ export function createSheet(el, o) {
     e.preventDefault();
     move(e.clientY);
   };
-  const onPointerUp = (e) => {
-    if (!p0 || e.pointerId !== p0.id) return;
+  // Forget the press; true if it was dragging the sheet.
+  const release = () => {
     const dragging = p0.dragging;
     p0 = null;
     window.removeEventListener('pointermove', onPointerMove, true);
     window.removeEventListener('pointerup', onPointerUp, true);
     window.removeEventListener('pointercancel', onPointerUp, true);
-    if (dragging && drag) {
+    return dragging;
+  };
+  // A press the page loses track of (a context menu opened, the window lost
+  // focus) ends here: no pointerup may ever come for it.
+  const abandon = () => {
+    if (!p0) return;
+    if (release() && drag) end();
+  };
+  window.addEventListener('contextmenu', abandon, true);
+  window.addEventListener('blur', abandon);
+  const onPointerUp = (e) => {
+    if (!p0 || e.pointerId !== p0.id) return;
+    if (release() && drag) {
       end();
       // The drag should not also count as a click on what it started on.
       const eat = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
@@ -262,7 +287,12 @@ export function createSheet(el, o) {
     }
   };
   el.addEventListener('pointerdown', (e) => {
-    if (!enabled || e.pointerType === 'touch' || e.button !== 0 || p0) return;
+    // Ctrl+click is a right click on a Mac: it opens a context menu.
+    if (!enabled || e.pointerType === 'touch' || e.button !== 0 || e.ctrlKey) return;
+    // The same pointer pressed again: its release was lost, start afresh.
+    if (p0 && e.pointerId === p0.id) abandon();
+    // Another pointer, or a finger already dragging the sheet, keeps it.
+    if (p0 || drag) return;
     if (e.target.closest?.(FIELD)) return;
     p0 = {
       id: e.pointerId, x: e.clientX, y: e.clientY, decided: false, dragging: false,

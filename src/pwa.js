@@ -18,11 +18,11 @@ async function register() {
   }
 
   // Only an update (a page already controlled) gets the pill, not the first install.
-  if (reg.waiting && sw.controller) offer(reg.waiting);
+  if (reg.waiting && sw.controller) offer(reg.waiting, reg);
   reg.addEventListener('updatefound', () => {
     const next = reg.installing;
     next?.addEventListener('statechange', () => {
-      if (next.state === 'installed' && sw.controller) offer(next);
+      if (next.state === 'installed' && sw.controller) offer(next, reg);
     });
   });
 
@@ -37,9 +37,19 @@ sw?.addEventListener('controllerchange', () => {
   if (reloading) location.reload();
 });
 
+// One pill, however many versions install while the app stays open. It
+// always wakes the newest waiting worker: an older one is redundant by then
+// and would ignore the message.
 let pill = null;
-function offer(worker) {
-  if (pill) return;
+let offered = null;
+let offeredReg = null;
+function offer(worker, reg) {
+  offered = worker;
+  offeredReg = reg;
+  if (pill) {
+    pill.disabled = false;
+    return;
+  }
   pill = document.createElement('button');
   pill.type = 'button';
   pill.className = 'pwa-pill';
@@ -48,7 +58,7 @@ function offer(worker) {
   pill.addEventListener('click', () => {
     reloading = true;
     pill.disabled = true;
-    worker.postMessage({ type: 'skip-waiting' });
+    (offeredReg?.waiting || offered).postMessage({ type: 'skip-waiting' });
   });
   // Its place is the top bar, after the app's name (style.css): never over
   // the photo, the hint or the sheet.
