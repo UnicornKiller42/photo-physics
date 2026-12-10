@@ -95,3 +95,20 @@ test('the Clear all pill names what went', () => {
   assert.equal(clearedText(m(2, [3], 2)), '2 shadows, 3 lines, 2 reflections cleared');
   assert.equal(clearedText(m(0, [0], 0)), 'Marks cleared');
 });
+
+test('opened by hand, a trip to an empty check and back leaves it open; grain is ignored', () => {
+  const k = kit();
+  k.state.constraints.push({});
+  k.syncHowto();
+  k.howto.open = true; // opened by hand in Shadows, which has marks
+  k.state.mode = 'lines';
+  k.state.groups = [{ segments: [] }];
+  k.syncHowto();
+  assert.equal(k.howto.open, true);
+  k.state.mode = 'grain';
+  k.syncHowto();
+  assert.equal(k.howto.open, true);
+  k.state.mode = 'shadow';
+  k.syncHowto();
+  assert.equal(k.howto.open, true);
+});

@@ -1961,14 +1961,20 @@ const modeHasMarks = (mode) => (mode === 'lines' ? state.groups.some((g) => g.se
 let howtoClosed = false;
 try { howtoClosed = localStorage.getItem('pp-howto') === 'closed'; } catch {}
 let howtoKey = '';
+let howtoMode = '';
 function syncHowto() {
-  if (howtoClosed) return;
+  // Grain has no marks and no help box of its own.
+  if (howtoClosed || state.mode === 'grain') return;
   const empty = !modeHasMarks(state.mode);
   const key = `${state.mode} ${empty}`;
   if (key === howtoKey) return;
-  // A change of check, or its first mark or last removed: open while empty.
+  const sameMode = state.mode === howtoMode;
   howtoKey = key;
-  $('howto').open = empty;
+  howtoMode = state.mode;
+  // A check with no marks opens the box. Its first mark closes it; switching
+  // to a check that already has marks leaves the box as the user left it.
+  if (empty) $('howto').open = true;
+  else if (sameMode) $('howto').open = false;
 }
 // A click (or Enter or Space) on the summary of an open box closes it.
 $('howto').querySelector('summary').addEventListener('click', () => {

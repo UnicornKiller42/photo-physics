@@ -432,9 +432,9 @@ export function overall(items, { manual = false } = {}) {
     return {
       status: 'bad',
       title: `${things(nBad)} ${nBad === 1 ? "doesn't" : "don't"} add up`,
-      sub: `The marks can't all belong to one real scene. Either something was altered, or a mark is misplaced. ${names ? `Open ${names} below to see which marks disagree.` : 'Open the finding below to see which marks disagree.'}`,
+      sub: `The marks can't all belong to one real scene. A mark may be misplaced, the scene may break the check's assumptions (a second light, a surface that isn't flat), or something was altered. ${names ? `Open ${names} below to see which marks disagree.` : 'Open the finding below to see which marks disagree.'}`,
       // The saved report is a picture: nothing to open there.
-      print: "The marks can't all belong to one real scene. Either something was altered, or a mark is misplaced. The findings below show which marks disagree.",
+      print: "The marks can't all belong to one real scene. A mark may be misplaced, the scene may break the check's assumptions (a second light, a surface that isn't flat), or something was altered. The findings below show which marks disagree.",
     };
   }
   if (nLead) {
