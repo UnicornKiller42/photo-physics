@@ -7,7 +7,7 @@ import { horizonPath } from './lens.js';
 import { BLOCK } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, openError,
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, openError,
   cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
@@ -435,7 +435,7 @@ function autoItems() {
         items.push({
           check: 'perspective', key: 'flag', data: { err: e }, box: groupBox(g),
           status: 'lead',
-          text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${names(others)} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick "On ground" for the groups that lie level to test this strictly.`,
+          text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${names(others)} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick "On ground" for the groups on the ground to test this strictly.`,
         });
       } else if (hz.status === 'ok') {
         items.push({ check: 'perspective', key: 'ok', status: 'ok', text: `Perspective (automatic): no large line group points far off the horizon the main directions share. Small groups of a few edges are not judged; they can meet by chance.` });
@@ -551,10 +551,13 @@ function renderLensStats() {
 
 function analyze() {
   compute();
+  // An edit while marking says what it changed (see sayMarkChange).
+  const was = seeMarks();
   renderVerdict();
   renderLists();
   draw();
   renderTourStale();
+  if (!markQuiet) sayMarkChange(was, markSeen);
 }
 
 // Quick update while dragging or sliding: no list rebuild (keeps focus).
@@ -630,15 +633,15 @@ function verdictItems() {
   if (hr) {
     const names = hr.groups.map((i) => state.groups[i].name);
     if (hr.status === 'ok') {
-      items.push({ check: 'lines', key: 'hz-ok', status: 'ok', text: `Horizon: the flat groups ${joinList(names)} share one horizon.` });
+      items.push({ check: 'lines', key: 'hz-ok', status: 'ok', text: `Horizon: the groups marked On ground (${joinList(names)}) share one horizon.` });
     } else if (hr.status === 'bad') {
-      let t = `Horizon: groups ${joinList(names)} cannot all lie flat on the same ground. One of them is tilted, or belongs to another photo.`;
+      let t = `Horizon: groups ${joinList(names)} cannot all be on the same ground. One of them is tilted, or belongs to another photo.`;
       if (hr.outliers.length) t += ` Without group ${names[hr.outliers[0]]}, the others share one horizon, so it is the likeliest odd one out.`;
       else if (names.length === 3) t += ' Mark a fourth flat group to find out which one.';
       const odd = hr.outliers.length ? state.groups[hr.groups[hr.outliers[0]]] : null;
       items.push({ check: 'lines', key: 'hz-bad', status: 'bad', text: t, box: odd ? groupBox(odd) : null });
     } else {
-      items.push({ check: 'lines', key: 'hz-need', status: 'info', text: `Horizon drawn from groups ${joinList(names)}. Mark a third flat group to test it.` });
+      items.push({ check: 'lines', key: 'hz-need', status: 'info', text: `Horizon drawn from groups ${joinList(names)}. Mark a third group On ground to test it.` });
     }
   }
   return items;
@@ -941,7 +944,7 @@ function renderDetail() {
   const body = $('dBody');
   body.replaceChildren(...c.body.map((t) => Object.assign(document.createElement('p'), { textContent: t })));
   if (c.status === 'lead') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: 'A lead shows where to look. It is not proof.' }));
-  if (c.status === 'bad') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: 'Check each mark before concluding anything: a wrong pairing, a second light or an uneven surface causes this too.' }));
+  if (c.status === 'bad') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: badCaveat(c.id) }));
   $('dHow').textContent = c.how;
   for (const el of document.querySelectorAll('#vDetail [data-for]')) el.hidden = el.dataset.for !== c.id;
 
@@ -1335,7 +1338,7 @@ function renderReflList() {
       val.textContent = caption();
       reanalyze();
     });
-    range.addEventListener('change', () => { commit(before, `R${i + 1} tolerance`); before = null; });
+    range.addEventListener('change', () => { commit(before, `R${i + 1} tolerance`); before = null; sayMarkChange(seeMarks(), markSeen); });
     range.addEventListener('focus', () => select({ kind: 'refl', i }));
     Object.assign(range.dataset, { kind: 'refl', i });
     const del = deleteButton(`Remove R${i + 1}`, () => removeSelected({ kind: 'refl', i }));
@@ -1397,7 +1400,7 @@ function renderShadowList() {
       val.textContent = caption();
       reanalyze();
     });
-    range.addEventListener('change', () => { commit(before, `S${i + 1} tolerance`); before = null; });
+    range.addEventListener('change', () => { commit(before, `S${i + 1} tolerance`); before = null; sayMarkChange(seeMarks(), markSeen); });
     range.addEventListener('focus', () => select({ kind: 'shadow', i }));
     Object.assign(range.dataset, { kind: 'shadow', i });
     const del = deleteButton(`Remove S${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
@@ -1413,7 +1416,7 @@ function renderAutoGroups() {
   wrap.innerHTML = '';
   const a = state.auto;
   $('autoNote').textContent = !a ? '' : a.running ? 'Detecting…' : a.failed || a.linesFailed ? 'Detection failed on this image.'
-    : a.groups.length ? `${a.groups.length} group${a.groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. Tick the ones that lie level, such as floors, roads and the tops of walls.`
+    : a.groups.length ? `${a.groups.length} group${a.groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. Tick On ground for the ones on the ground, such as floors, roads and paving.`
       : 'No straight-line structure found.';
   if (!a?.groups) return;
   a.groups.forEach((g, gi) => {
@@ -1510,7 +1513,7 @@ function renderGroupList() {
     const txt = document.createElement('span');
     txt.className = 'gtxt';
     pick.append(sw, nm, txt);
-    pick.addEventListener('click', () => { state.activeGroup = gi; state.pending = null; renderGroupList(); setLinesHint(); draw(); });
+    pick.addEventListener('click', (e) => { state.activeGroup = gi; state.pending = null; renderGroupList(); setLinesHint(); lowerSheet(e.detail !== 0); draw(); });
 
     const flat = document.createElement('label');
     flat.className = 'gflat';
@@ -1635,6 +1638,13 @@ function setMode(mode) {
 
 function setLinesHint() {
   setHint(null);
+}
+
+// On a phone, a sheet raised to full comes down to half once a group is
+// picked or added, so the photo to draw on shows (as in tourGo). From the
+// keyboard it moves at once.
+function lowerSheet(animate) {
+  if (sheet?.enabled && sheet.detent === 'full') sheet.to('half', { animate });
 }
 
 // ---------- drawing ----------
@@ -2116,15 +2126,17 @@ function drawLines() {
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
       ctx.setLineDash([]);
-      // Label near the right edge of the view, clear of the arrows on the left.
+      // Label near the right edge of the part of the view that shows (not
+      // under a phone's buttons or sheet), clear of the arrows there.
       const r = stageRect();
+      const vb = tagBounds || { x: 0, y: 0, w: r.width, h: r.height };
       const text = trusted ? 'horizon' : 'best-fit horizon (groups disagree)';
       ctx.font = MONO;
       const tw = ctx.measureText(text).width;
-      const lx = r.width - 56 - tw;
+      const lx = Math.max(vb.x + 4, vb.x + vb.w - 56 - tw);
       const t = (lx + tw / 2 - a.x) / ((b.x - a.x) || 1e-9);
       const ly = a.y + (b.y - a.y) * t;
-      if (ly > 10 && ly < r.height - 10) {
+      if (ly > vb.y + 18 && ly < vb.y + vb.h - 4) {
         ctx.fillStyle = trusted ? COLORS.horizon : COLORS.bad;
         ctx.fillText(text, lx, ly - 6);
         // Tags and arrow labels placed later keep clear of this text.
@@ -2315,8 +2327,8 @@ let tagQueue = null;
 // set down ({ x, y, w, h }) that a label tries not to cover.
 let tagMarks = null;
 let tagTaken = null;
-const tagHits = (x, y, w, h, own) => (tagTaken || []).some((t) => x < t.x + t.w + 2 && t.x < x + w + 2 && y < t.y + t.h + 2 && t.y < y + h + 2)
-  || (tagMarks || []).some((m) => m !== own && Math.max(x - m.x, 0, m.x - x - w) ** 2 + Math.max(y - m.y, 0, m.y - y - h) ** 2 < m.r * m.r);
+const tagHits = (x, y, w, h, own, textOnly = false) => (tagTaken || []).some((t) => x < t.x + t.w + 2 && t.x < x + w + 2 && y < t.y + t.h + 2 && t.y < y + h + 2)
+  || !textOnly && (tagMarks || []).some((m) => m !== own && Math.max(x - m.x, 0, m.x - x - w) ** 2 + Math.max(y - m.y, 0, m.y - y - h) ** 2 < m.r * m.r);
 
 function tag(p, text, color) {
   // Marks from the checks not in use are drawn faintly and without labels.
@@ -2346,7 +2358,11 @@ function tag(p, text, color) {
     tagMarks = (marks || []).filter((m) => Math.hypot(m.x - p.x, m.y - p.y) >= 8);
     if (tagHits(x, y, w, 15)) {
       const fits = (cx, cy) => !b || (cx >= b.x && cx + w <= b.x + b.w && cy >= b.y && cy + 15 <= b.y + b.h);
-      const spot = [[right, above], [left, above], [right, below], [left, below]].find(([cx, cy]) => fits(cx, cy) && !tagHits(cx, cy, w, 15));
+      const sides = [[right, above], [left, above], [right, below], [left, below]];
+      // Failing that, a side that covers only marks: text over text, such as
+      // the horizon's label, can't be read.
+      const spot = sides.find(([cx, cy]) => fits(cx, cy) && !tagHits(cx, cy, w, 15))
+        || (tagHits(x, y, w, 15, undefined, true) ? sides.find(([cx, cy]) => fits(cx, cy) && !tagHits(cx, cy, w, 15, undefined, true)) : null);
       if (spot) [x, y] = spot;
     }
     tagMarks = marks;
@@ -2579,13 +2595,15 @@ canvas.addEventListener('pointerdown', (e) => {
   const hit = ui.mark ? hitTest(p.x, p.y, isTouch(e) ? 22 : 12) : null;
   if (hit && !state.pending) {
     state.selected = hit.kind === 'line' ? { kind: 'line', g: hit.g, i: hit.i } : { kind: hit.kind, i: hit.i };
-    if (hit.kind === 'line') state.activeGroup = hit.g;
+    // A tap on another group's point only selects it: the next line still
+    // goes into the group the hint names. Dragging the point makes its
+    // group the active one (pointermove).
     // Keep the grab offset, so the point does not jump to the centre of the finger.
     const q = toScreen(pointRef(hit)[hit.which]);
     // The marks before the drag: the whole drag is one undo step.
     // Where it started, so a drop onto its partner can put it back.
     const from = { ...pointRef(hit)[hit.which] };
-    drag = { kind: 'point', id, mouse, hit, moved: false, from, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
+    drag = { kind: 'point', id, mouse, hit, moved: false, start: p, from, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
     if (isTouch(e)) loupe = q;
     renderGroupList();
   } else {
@@ -2655,6 +2673,8 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   if (drag?.kind === 'point') {
+    // Past a finger's jitter, the drag takes the point's group.
+    if (!drag.took && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 4) { drag.took = true; takeGroupOf(drag.hit); }
     drag.moved = true;
     // The closest the two ends may be at the zoom of the drop: 2 screen
     // pixels, as placePoint allows.
@@ -2671,6 +2691,17 @@ canvas.addEventListener('pointermove', (e) => {
   canvas.classList.toggle('over-handle', !!h && !state.pending);
   if (changed || state.pending) draw();
 });
+
+// A line being dragged becomes the active group, and the hint names it.
+function takeGroupOf(hit) {
+  if (hit.kind !== 'line' || hit.g === state.activeGroup) return;
+  state.activeGroup = hit.g;
+  state.pending = null;
+  // The result before the drag, for this group, so its end can say the change.
+  if (markSeen) markSeen = { ...markSeen, g: hit.g, status: markStatus() };
+  renderGroupList();
+  if (state.mode === 'lines') setLinesHint();
+}
 
 /** A moved point snaps to the edge under it and becomes one undo step.
  * Dropped onto the other end of its mark, as placing it there is refused, it
@@ -2873,6 +2904,60 @@ function markDisagrees(sel) {
 }
 
 // Where the check being marked stands: 'need' (too few to test), 'ok' or 'bad'.
+// markSeen keeps it as of the last full analysis; hzNews is what the horizon
+// of the groups On ground did then, in a few words, or ''.
+let markSeen = null;
+let markQuiet = false;
+let hzNews = '';
+
+// Takes the new snapshot and returns the one before it.
+function seeMarks() {
+  const was = markSeen;
+  markSeen = markNow();
+  hzNews = horizonNews(was, markSeen);
+  return was;
+}
+
+function markNow() {
+  const hr = state.horizonResult;
+  let hz = 'none';
+  if (hr) hz = hr.status === 'ok' ? 'ok' : hr.status === 'bad' ? `bad${hr.outliers.length ? hr.groups[hr.outliers[0]] : ''}` : 'need';
+  return { mode: state.mode, g: state.activeGroup, status: markStatus(), hz };
+}
+
+// The horizon result once three groups On ground test it, and whenever it
+// changes; nothing when it goes away.
+function horizonNews(was, now) {
+  if (!was || now.mode !== 'lines' || was.mode !== 'lines' || was.hz === now.hz) return '';
+  const hr = state.horizonResult;
+  if (!hr) return '';
+  if (hr.status === 'ok') return 'The groups On ground share one horizon.';
+  if (hr.status === 'bad') {
+    const odd = hr.outliers.length ? state.groups[hr.groups[hr.outliers[0]]] : null;
+    return odd
+      ? `The groups On ground don\u2019t share one horizon. ${odd.name} is the likeliest odd one out.`
+      : 'The groups On ground don\u2019t share one horizon.';
+  }
+  return 'Mark a third group On ground to test the horizon.';
+}
+
+// After a mark is moved or removed, or a group put On ground: the result when
+// it changed, or the usual instruction once there is none to give.
+function sayMarkChange(was, now) {
+  if (!ui.mark || !state.img || !was || was.mode !== now.mode) return;
+  const moved = was.g === now.g && was.status !== now.status;
+  if (!moved && was.hz === now.hz) return;
+  if (moved && now.status !== 'need') setHint(markResultText(now.status));
+  else if (hzNews) setHint(horizonHint());
+  else setHint(null);
+}
+
+function horizonHint() {
+  return state.horizonResult?.status === 'ok' || state.horizonResult?.status === 'bad'
+    ? `${hzNews} Add more, or click Done.`
+    : hzNews;
+}
+
 function markStatus() {
   if (state.mode === 'reflect' || state.mode === 'lines') {
     const r = state.mode === 'reflect' ? state.reflResult : state.groupResults[state.activeGroup];
@@ -2896,9 +2981,10 @@ function markResultText(status) {
   }
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
+    const hz = hzNews ? ` ${hzNews}` : '';
     return status === 'ok'
-      ? `Lines ${g.name}: all ${g.segments.length} meet at one point.${end}`
-      : `Lines ${g.name} don\u2019t meet at one point.${end}`;
+      ? `Lines ${g.name}: all ${g.segments.length} meet at one point.${hz}${end}`
+      : `Lines ${g.name} don\u2019t meet at one point.${hz}${end}`;
   }
   const sr = state.shadowResult;
   return status === 'ok'
@@ -2951,12 +3037,16 @@ function placePoint(p) {
   const id = markId(state.selected);
   state.pending = null;
   commit(before, `${id} added`);
-  analyze();
+  // The result is said here, once, rather than by the analysis.
+  markQuiet = true;
+  try { analyze(); } finally { markQuiet = false; }
   // Say how the check came out as soon as it can be tested, and whenever
-  // its answer changes; otherwise the next instruction stays.
+  // its answer changes, with the horizon's when that changed too; otherwise
+  // the next instruction stays.
   const now = markStatus();
   const result = now !== 'need' && now !== was ? markResultText(now) : '';
   if (result) setHint(result);
+  else if (hzNews) setHint(horizonHint());
   return { id, more, result };
 }
 
@@ -3136,7 +3226,7 @@ const TOUR = [
   {
     mode: 'lines', box: [250, 600, 1600, 1000], sel: { kind: 'line', g: 2, i: 0 },
     title: 'Perspective',
-    text: 'Paving joints (groups A and B) and painted lines (group D) lie flat, so their vanishing points sit on one horizon. The crate edges C1 to C3 meet far above it: the crate was drawn from another camera.',
+    text: 'Paving joints (groups A and B) and painted lines (group D) are on the ground, so their vanishing points sit on one horizon. The crate edges C1 to C3 meet far above it: the crate was drawn from another camera.',
   },
   {
     mode: 'reflect', box: [60, 440, 560, 570], sel: { kind: 'refl', i: 3 },
@@ -4382,7 +4472,13 @@ async function openCase(c) {
   stepsMeta = { label: 'Case notes', credit: c.credit };
   pendingTour = true;
   pendingTourFocus = back || null;
-  loadImage(URL.createObjectURL(blob), c.title, preset, blob.arrayBuffer(), null, { owned: true });
+  loadImage(URL.createObjectURL(blob), c.title, preset, blob.arrayBuffer(), null, { owned: true, mode: exampleMode(c) });
+}
+
+// The check an example's notes are about, so Mark it yourself opens on it.
+function exampleMode(c) {
+  const m = c.note?.mode;
+  return m === 'shadow' || m === 'lines' || m === 'reflect' ? m : null;
 }
 
 // The wordmark leads back to the start page. It loads the app afresh, which
@@ -4667,13 +4763,14 @@ $('clear').addEventListener('click', () => {
 });
 
 $('redetect').addEventListener('click', () => { if (state.img) startAuto(); });
-$('newGroup').addEventListener('click', () => {
+$('newGroup').addEventListener('click', (e) => {
   const before = takeMarks();
   addGroup();
   commit(before, `group ${state.groups[state.activeGroup].name} added`);
   state.pending = null;
   setLinesHint();
   analyze();
+  lowerSheet(e.detail !== 0);
 });
 
 for (const b of document.querySelectorAll('[data-mode]')) {
