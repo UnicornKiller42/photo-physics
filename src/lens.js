@@ -254,7 +254,9 @@ function rng(seed) {
  * @param {number} h
  * @param {{kMax?:number, cap?:number}} [opt] cap: largest RMS misfit (px)
  *   a chain may contribute
- * @returns {{k1:number, sigma:number, used:number, chains:number, atBound:boolean}}
+ * @returns {{k1:number, sigma:number, used:number, chains:number, atBound:boolean, flat?:boolean}}
+ *   flat: no k1 in the range fits any chain better than another, so there
+ *   is no estimate (k1 0, sigma Infinity, used 0).
  *   atBound: the best k1 is the end of the range [-kMax, kMax], so the true
  *   value may lie beyond it; sigma is then Infinity, since the spread of
  *   fits pinned to the same end says nothing about how far beyond.
@@ -282,6 +284,15 @@ export function fitK1(chains, w, h, opt = {}) {
   };
   const all = chains.map((_, i) => i);
   if (!all.length) return { k1: 0, sigma: Infinity, used: 0, chains: 0, atBound: false };
+  // No chain's misfit changes over the range (each is capped everywhere:
+  // edges curved in the world, or bent past what the model can undo): the
+  // total has no minimum, and the first grid value would read as the bound.
+  let lo = Infinity, hi = -Infinity;
+  for (let j = 0; j < ks.length; j++) {
+    const t = all.reduce((a, c) => a + wts[c] * table[c][j], 0);
+    lo = Math.min(lo, t); hi = Math.max(hi, t);
+  }
+  if (hi - lo <= 1e-12 * Math.max(1, hi)) return { k1: 0, sigma: Infinity, used: 0, chains: chains.length, atBound: false, flat: true };
   const k1 = argmin(all);
   // An interior minimum is refined by the parabola, so it lies at least half
   // a step inside; only a minimum on the end of the grid returns the end.
@@ -349,6 +360,9 @@ export function measureDistortion(segs, w, h, opt = {}) {
     return { ...base, status: 'info', measured: false, significant: false, k1: null, sigma: null, lines: chains.length, reason: 'too-few-lines' };
   }
   const fit = fitK1(chains, w, h, opt);
+  if (fit.flat) {
+    return { ...base, status: 'info', measured: false, significant: false, k1: null, sigma: null, lines: 0, reason: 'inconsistent' };
+  }
   const k1 = fit.k1;
   const bow = bowFraction(k1, w, h);
   if (fit.atBound) {

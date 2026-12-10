@@ -7,7 +7,7 @@ import { detectSegments } from './segments.js';
 import { groupByVanishingPoint, autoHorizon } from './vanish.js';
 import { BLOCK, grainGrid, grainRow, grainResult, rowSpan, readPixels } from './grain.js';
 import { measureDistortion, undistortSegments, distort } from './lens.js';
-import { fitCanvas, MAX_CANVAS_PIXELS } from './canvas.js';
+import { fitCanvas, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from './canvas.js';
 
 const LINE_SIDE = 1024; // working size for line detection
 // Larger images are measured on a reduced copy: Safari refuses bigger canvases.
@@ -117,22 +117,38 @@ const yieldTask = () => new Promise((resolve) => {
 /** The working-size grey image for line detection: the full-size pixels,
  *  read in strips at 1:1 (no resampling by the browser), then shrunk. A
  *  60 MP photo takes about a second of work here, so the loop hands the
- *  page back every SLICE_MS instead of freezing it until done. */
-async function lineGray(img, w, h, lw, lh, stale = () => false) {
+ *  page back every SLICE_MS instead of freezing it until done. A photo
+ *  wider than MAX_CANVAS_SIDE is read in column tiles, put back together
+ *  row by row: Chrome and Firefox refuse a wider canvas. */
+export async function lineGray(img, w, h, lw, lh, stale = () => false) {
   const shrink = shrinker(w, h, lw, lh);
-  const strip = Math.max(1, Math.min(h, Math.floor(2.5e5 / w)));
+  const strip = Math.max(1, Math.min(h, MAX_CANVAS_SIDE, Math.floor(2.5e5 / w)));
+  const tile = Math.min(w, MAX_CANVAS_SIDE);
+  const joined = tile < w ? new Uint8ClampedArray(w * strip * 4) : null;
   let since = Date.now();
   const cv = document.createElement('canvas');
-  cv.width = w;
+  cv.width = tile;
   cv.height = strip;
-  const g = cv.getContext('2d', { willReadFrequently: true });
-  g.imageSmoothingEnabled = false;
   try {
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    if (!g) throw new Error('canvas unavailable');
+    g.imageSmoothingEnabled = false;
     for (let y0 = 0; y0 < h; y0 += strip) {
       const n = Math.min(strip, h - y0);
-      g.clearRect(0, 0, w, strip);
-      g.drawImage(img, 0, y0, w, n, 0, 0, w, n);
-      shrink.rows(g.getImageData(0, 0, w, n).data, y0, n);
+      if (!joined) {
+        g.clearRect(0, 0, w, strip);
+        g.drawImage(img, 0, y0, w, n, 0, 0, w, n);
+        shrink.rows(g.getImageData(0, 0, w, n).data, y0, n);
+      } else {
+        for (let x0 = 0; x0 < w; x0 += tile) {
+          const tw = Math.min(tile, w - x0);
+          g.clearRect(0, 0, tile, strip);
+          g.drawImage(img, x0, y0, tw, n, 0, 0, tw, n);
+          const part = g.getImageData(0, 0, tw, n).data;
+          for (let r = 0; r < n; r++) joined.set(part.subarray(r * tw * 4, (r + 1) * tw * 4), (r * w + x0) * 4);
+        }
+        shrink.rows(joined, y0, n);
+      }
       if (Date.now() - since > SLICE_MS) {
         await yieldTask();
         if (stale()) throw superseded();
@@ -144,6 +160,19 @@ async function lineGray(img, w, h, lw, lh, stale = () => false) {
     cv.height = 0;
   }
   return shrink.result();
+}
+
+/** The size the grain pass measures a w x h photo at: within
+ *  MAX_GRAIN_PIXELS, and no side over MAX_CANVAS_SIDE, as the copy is drawn
+ *  into one canvas (a photo that is not reduced is read in strips of its
+ *  full width). sx and sy stay the exact factors per axis. */
+export function grainFit(w, h) {
+  const fit = fitCanvas(w, h, MAX_GRAIN_PIXELS);
+  if (fit.w <= MAX_CANVAS_SIDE && fit.h <= MAX_CANVAS_SIDE) return fit;
+  const scale = fit.scale * Math.min(MAX_CANVAS_SIDE / fit.w, MAX_CANVAS_SIDE / fit.h);
+  const cw = Math.max(1, Math.min(MAX_CANVAS_SIDE, Math.floor(w * scale)));
+  const ch = Math.max(1, Math.min(MAX_CANVAS_SIDE, Math.floor(h * scale)));
+  return { w: cw, h: ch, scale, sx: cw / w, sy: ch / h };
 }
 
 // Grain is read in bands of block rows of about this many pixels: about
@@ -251,7 +280,7 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
   if (stale()) throw superseded();
   let grain = null, grainError = null;
   try {
-    const fit = fitCanvas(w, h, MAX_GRAIN_PIXELS);
+    const fit = grainFit(w, h);
     grain = await measureGrain(img, fit, stale);
     grain.scale = fit.scale; // nominal, for "measured at N% size"
     grain.sx = fit.sx; // exact per axis: photo x = grain x / sx

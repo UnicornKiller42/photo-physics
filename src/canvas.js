@@ -10,6 +10,11 @@
 /** The largest canvas area used anywhere, a little under Safari's limit. */
 export const MAX_CANVAS_PIXELS = 16e6;
 
+/** The longest canvas side used where a photo is read in pieces: Chrome and
+ *  Firefox refuse a canvas with a side over 32,767 px whatever its area, and
+ *  a stitched panorama can be that wide while under MAX_CANVAS_PIXELS. */
+export const MAX_CANVAS_SIDE = 16384;
+
 /**
  * The canvas size for a w x h image that keeps the aspect ratio and holds at
  * most `max` pixels. Sizes are rounded down, so cw * ch never exceeds `max`.
