@@ -350,7 +350,7 @@ test('a mark placed from the keyboard is selected, so Delete removes it', () => 
     commits: [],
     commit: (before, label) => env.commits.push(label),
     label: (i) => `S${i + 1}`,
-    LINE_DEG: 1,
+    perspMod: { LINE_DEG: 1 },
     REFL_DEG: 1,
   };
   const code = [

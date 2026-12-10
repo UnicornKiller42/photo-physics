@@ -150,7 +150,7 @@ function kit({ finished = true } = {}) {
       autoPending: null, constraints: [], groups: [], reflections: [], activeGroup: 0, pending: null, selected: null,
     },
     createHistory, snapshotMarks, sameMarks,
-    GROUP_COLORS: ['#111111'], LINE_DEG: 1, REFL_DEG: 2,
+    GROUP_COLORS: ['#111111'], perspMod: { LINE_DEG: 1 }, REFL_DEG: 2,
     addGroup: () => env.state.groups.push({ name: 'A', color: '#111111', flat: false, segments: [] }),
     joinList: (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`),
     setHint: (t) => hints.push(t),

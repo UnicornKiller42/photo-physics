@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { analyzeGroup } from '../src/perspective.js';
+import * as perspMod from '../src/perspective.js';
 import { parseAnalysis, FORMAT } from '../src/report.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -37,7 +37,7 @@ const PARALLEL = [[100, 100, 100, 400], [300, 100, 300, 400], [500, 100, 500, 40
 const DOT = [200, 200, 200, 200];
 
 function fitFor(state) {
-  return lift(slice('function fitGroup(segs) {', '\n}\n'), 'fitGroup', { state, analyzeGroup }).fitGroup;
+  return lift(slice('function fitGroup(segs) {', '\n}\n'), 'fitGroup', { state, perspMod }).fitGroup;
 }
 
 // The lines and reflections parts of verdictItems().
@@ -94,7 +94,7 @@ function kit(state) {
     label: (i) => `S${i + 1}`,
     joinList,
     $: () => ({ disabled: true }),
-    LINE_DEG: 1,
+    perspMod,
     REFL_DEG: 1,
   };
   const code = [

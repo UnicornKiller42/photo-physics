@@ -69,9 +69,10 @@ test('index.html preloads exactly what src/app.js needs to start, and nothing lo
   assert.deepEqual([...preload].sort(), [...need].sort());
   // Loaded on demand with import(), with vanish.js behind auto.js. None may
   // come back as a static import. (src/lens.js, and src/segments.js behind
-  // it, come with the photo modules; test/load-lens-deferred.test.js.)
+  // it, come with the photo modules; test/load-lens-deferred.test.js. So do
+  // src/solver.js and src/perspective.js; test/load-solver-deferred.test.js.)
   assert.ok(!need.has('src/vanish.js'), 'src/vanish.js is loaded on demand, so no startup module may import it statically');
-  for (const lazy of ['auto', 'report', 'metadata', 'demo', 'detector']) {
+  for (const lazy of ['auto', 'report', 'metadata', 'demo', 'detector', 'lens', 'solver', 'perspective']) {
     assert.ok(!need.has(`src/${lazy}.js`), `src/${lazy}.js is loaded on demand, so no startup module may import it statically`);
     assert.ok(read('src/app.js').includes(`import('./${lazy}.js')`), `src/app.js loads src/${lazy}.js with import()`);
   }

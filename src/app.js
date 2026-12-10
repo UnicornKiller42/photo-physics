@@ -1,5 +1,3 @@
-import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
-import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { toGray, snapToEdge } from './snap.js';
 import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, fitMargin, buttonEdges, fitPhoto } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
@@ -40,19 +38,29 @@ const loadLens = once(() => import('./lens.js'));
 // src/vanish.js comes in with auto.js anyway; the app uses it directly to
 // work the automatic horizon out again when a detected group is removed.
 const loadVanish = once(() => import('./vanish.js'));
+// src/solver.js (shadows) and src/perspective.js (lines, reflections and the
+// horizon) only work on marks, and marks need a photo, so they come with the
+// photo modules too. auto.js and vanish.js import them anyway.
+const loadSolver = once(() => import('./solver.js'));
+const loadPerspective = once(() => import('./perspective.js'));
 // Set once the photo modules are in; every photo waits for them before it shows,
-// so code that runs with a photo open can use them directly.
+// so code that runs with a photo open can use them directly. With no photo
+// there are no marks, so compute() and the drawing never reach them.
 let autoMod = null;
 let reportMod = null;
 let metaMod = null;
 let lensMod = null;
 let vanishMod = null;
-const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadMetadata(), loadLens(), loadVanish()]).then(([a, r, m, l, v]) => {
+let solverMod = null;
+let perspMod = null;
+const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadMetadata(), loadLens(), loadVanish(), loadSolver(), loadPerspective()]).then(([a, r, m, l, v, s, p]) => {
   autoMod = a;
   reportMod = r;
   metaMod = m;
   lensMod = l;
   vanishMod = v;
+  solverMod = s;
+  perspMod = p;
 }));
 // Starts the photo modules early, for example while the file picker is open.
 const warmPhotoModules = () => { loadPhotoModules().catch(() => {}); };
@@ -370,14 +378,14 @@ function wrongSide(rev, live) {
 // are also oriented: each runs from object to reflection, and in one flat
 // surface they must all head the same way (see analyzeGroup). Lines are not.
 function fitGroup(segs) {
-  const r = analyzeGroup(segs, state.w, state.h, { oriented: segs === state.reflections });
+  const r = perspMod.analyzeGroup(segs, state.w, state.h, { oriented: segs === state.reflections });
   r.dead = segs.map((sg, i) => (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9 ? -1 : i)).filter((i) => i >= 0);
   return r;
 }
 
 function compute() {
   const center = { x: state.w / 2, y: state.h / 2 };
-  state.shadowResult = state.constraints.length ? analyzeShadows(state.constraints, center) : null;
+  state.shadowResult = state.constraints.length ? solverMod.analyzeShadows(state.constraints, center) : null;
   state.reflResult = state.reflections.length ? fitGroup(state.reflections) : null;
   state.groupResults = state.groups.map((g) => (g.segments.length ? fitGroup(g.segments) : null));
   const flat = state.groups
@@ -386,11 +394,11 @@ function compute() {
   state.horizonResult = null;
   if (flat.length >= 2) {
     const vphs = flat.map((x) => x.r.vph);
-    const hr = analyzeHorizon(vphs, state.w, state.h);
+    const hr = perspMod.analyzeHorizon(vphs, state.w, state.h);
     // Draw the horizon the trustworthy groups agree on, when one stands out.
     hr.drawLine = hr.line;
     if (hr.outliers.length) {
-      hr.drawLine = analyzeHorizon(vphs.filter((_, j) => j !== hr.outliers[0]), state.w, state.h).line;
+      hr.drawLine = perspMod.analyzeHorizon(vphs.filter((_, j) => j !== hr.outliers[0]), state.w, state.h).line;
     }
     // Groups ticked On ground whose lines don't fix a vanishing point yet
     // (too few, or along one line): named, so the card doesn't ask for them.
@@ -401,7 +409,7 @@ function compute() {
   const ag = state.auto?.groups || [];
   const aflat = ag.map((g, i) => ({ g, i })).filter((x) => x.g.flat);
   if (aflat.length >= 2) {
-    state.autoStrict = { ...analyzeHorizon(aflat.map((x) => x.g.vph), state.w, state.h), groups: aflat.map((x) => x.i) };
+    state.autoStrict = { ...perspMod.analyzeHorizon(aflat.map((x) => x.g.vph), state.w, state.h), groups: aflat.map((x) => x.i) };
   }
 }
 
@@ -1601,7 +1609,7 @@ function renderShadowList() {
     let before = null;
     range.addEventListener('input', () => {
       before ||= takeMarks();
-      k.deg = clampDeg(range.value);
+      k.deg = solverMod.clampDeg(range.value);
       val.textContent = caption();
       reanalyze();
     });
@@ -1977,7 +1985,7 @@ function clipToView(poly) {
     { nx: 0, ny: 1, c: v[2].y },
   ];
   let p = poly;
-  for (const h of hs) { p = clipPolygon(p, h); if (p.length < 3) return []; }
+  for (const h of hs) { p = solverMod.clipPolygon(p, h); if (p.length < 3) return []; }
   return p;
 }
 
@@ -2369,7 +2377,7 @@ function drawAuto() {
   if (line && !state.horizonResult?.drawLine) {
     // After a lens correction the horizon is straight in the corrected
     // scene, so in the photo it is drawn as the curve it maps to.
-    const path = a.lens?.corrected ? lensMod.horizonPath(line, a.lens.k1, state.w, state.h) : horizonSegment(line, state.w, state.h);
+    const path = a.lens?.corrected ? lensMod.horizonPath(line, a.lens.k1, state.w, state.h) : perspMod.horizonSegment(line, state.w, state.h);
     if (path) {
       ctx.setLineDash([10, 6]);
       ctx.lineWidth = 1.5;
@@ -2472,7 +2480,7 @@ function drawLines() {
   // Horizon first, under everything else.
   const hr = state.horizonResult;
   if (hr?.drawLine) {
-    const seg = horizonSegment(hr.drawLine, state.w, state.h);
+    const seg = perspMod.horizonSegment(hr.drawLine, state.w, state.h);
     const trusted = hr.status !== 'bad' || hr.outliers.length > 0;
     ctx.setLineDash([10, 6]);
     ctx.lineWidth = 2;
@@ -3448,7 +3456,7 @@ function placePoint(p) {
     setHint(more ? 'Good. Click a point on another shadow.' : null);
   } else {
     const g = state.groups[state.activeGroup];
-    g.segments.push({ a: state.pending, b: p, deg: LINE_DEG });
+    g.segments.push({ a: state.pending, b: p, deg: perspMod.LINE_DEG });
     state.selected = { kind: 'line', g: state.activeGroup, i: g.segments.length - 1 };
     more = g.segments.length - (state.groupResults?.[state.activeGroup]?.dead?.length || 0) < 3;
     setHint(more
@@ -4605,7 +4613,7 @@ function applyMarks(preset) {
     if (g.name) ng.name = g.name;
     if (GROUP_COLORS.includes(g.color)) Object.assign(ng, { color: g.color, dots: !!g.dots });
     ng.flat = !!g.flat;
-    ng.segments = g.segments.map((sg) => ({ a: copy(sg.a), b: copy(sg.b), deg: sg.deg ?? LINE_DEG }));
+    ng.segments = g.segments.map((sg) => ({ a: copy(sg.a), b: copy(sg.b), deg: sg.deg ?? perspMod.LINE_DEG }));
   }
   state.reflections = (preset?.reflections || []).map((k) => ({ a: copy(k.a), b: copy(k.b), deg: k.deg ?? REFL_DEG }));
   // Ticks on detected groups wait for the detection (a file from before

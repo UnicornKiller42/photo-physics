@@ -87,7 +87,7 @@ function app({ mode = 'lines', w = 800, h = 600, hash = null } = {}) {
     state: { img: {}, fileRun: 1, anaRun: 0, hashPromise: Promise.resolve(hash), w, h, mode, constraints: [], groups: [], reflections: [], activeGroup: 0 },
     reportMod: { parseAnalysis },
     groupName,
-    LINE_DEG: 1,
+    perspMod: { LINE_DEG: 1 },
     REFL_DEG: 2,
     setHint: (t) => env.hints.push(t),
     marksKey: () => JSON.stringify([env.state.constraints, env.state.groups, env.state.reflections]),

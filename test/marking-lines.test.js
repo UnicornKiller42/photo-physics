@@ -47,7 +47,7 @@ function kit(state, results) {
     pointRef: (hit) => (hit.kind === 'refl' ? state.reflections[hit.i] : state.groups[hit.g].segments[hit.i]),
     refine: (p) => p,
     $: () => ({ disabled: true }),
-    LINE_DEG: 1,
+    perspMod: { LINE_DEG: 1 },
     REFL_DEG: 1,
   };
   const code = [

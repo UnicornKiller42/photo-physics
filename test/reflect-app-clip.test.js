@@ -6,7 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { analyzeHorizon, horizonSegment } from '../src/perspective.js';
+import * as perspMod from '../src/perspective.js';
+
+const { analyzeHorizon, horizonSegment } = perspMod;
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 
@@ -87,7 +89,7 @@ function drawHorizon(drawLine, scale) {
     horizonResult: { status: 'need-more', outliers: [], drawLine },
   };
   const env = {
-    ctx, state, horizonSegment, COLORS: { horizon: '#fff', bad: '#f00' }, MONO: '12px mono', tagBounds: null,
+    ctx, state, perspMod, COLORS: { horizon: '#fff', bad: '#f00' }, MONO: '12px mono', tagBounds: null,
     stageRect: () => VIEW, toScreen: (p) => ({ x: p.x * scale + tx, y: p.y * scale + ty }),
   };
   lift(`${CLIP}\n${slice('function drawLines() {', '\n}\n')}`, 'drawLines', env).drawLines();

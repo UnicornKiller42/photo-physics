@@ -6,7 +6,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { analyzeGroup, analyzeHorizon } from '../src/perspective.js';
+import * as perspMod from '../src/perspective.js';
+
+const { analyzeHorizon } = perspMod;
 import { plainCard, overall } from '../src/plain.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -40,7 +42,7 @@ const HELPERS = slice('const REFL_SIDE', '\n}\n', 'function wrongSide');
 
 // compute() with the real analysis; shadows are not part of this.
 function run(state) {
-  const env = { state, analyzeGroup, analyzeHorizon, analyzeShadows: () => null, joinList };
+  const env = { state, perspMod, solverMod: { analyzeShadows: () => null }, joinList };
   lift(`${slice('function fitGroup(segs) {', '\n}\n')}\n${slice('function compute() {', '\n}\n')}`, 'compute', env).compute();
   return state;
 }
@@ -67,7 +69,7 @@ test('reflection pairs are checked for direction; line groups are not', () => {
   assert.equal(g.status, 'ok');
   assert.equal(g.reversed, undefined);
   // compute() hands the reflections, and only them, to the oriented check.
-  assert.match(src, /analyzeGroup\(segs, state\.w, state\.h, \{ oriented: segs === state\.reflections \}\)/);
+  assert.match(src, /perspMod\.analyzeGroup\(segs, state\.w, state\.h, \{ oriented: segs === state\.reflections \}\)/);
   assert.match(src, /state\.reflResult = state\.reflections\.length \? fitGroup\(state\.reflections\) : null;/);
 });
 
@@ -165,8 +167,8 @@ test('detected groups ticked On ground that point the same way get a note on the
     { name: 'V3', flat: false, vertical: true, vph: [0, 1, 0], segments: [] },
   ];
   const state = { w: W, h: H, groups: [], reflections: [], constraints: [], auto: { groups, segCount: 40, horizon: { flagged: [], status: 'ok', flat: [] } } };
-  const env = { state, analyzeHorizon, joinList, groupBox: () => null };
-  lift(slice('function compute() {', '\n}\n'), 'compute', { ...env, fitGroup: () => null, analyzeShadows: () => null }).compute();
+  const env = { state, perspMod, joinList, groupBox: () => null };
+  lift(slice('function compute() {', '\n}\n'), 'compute', { ...env, fitGroup: () => null, solverMod: { analyzeShadows: () => null } }).compute();
   assert.equal(state.autoStrict.close, true);
   assert.equal(state.autoStrict.line, null);
   const items = lift(slice('function autoItems() {', '\n}\n'), 'autoItems', env).autoItems();

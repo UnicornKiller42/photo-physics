@@ -7,7 +7,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { analyzeGroup, analyzeHorizon, horizonSegment } from '../src/perspective.js';
+import * as perspMod from '../src/perspective.js';
+
+const { analyzeGroup, analyzeHorizon, horizonSegment } = perspMod;
 import { plainCard } from '../src/plain.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -131,8 +133,8 @@ test('a vertical group ticked On ground fails the horizon', () => {
 // compute() and the lines part of verdictItems(), with the real analysis.
 function run(groups) {
   const state = { w: W, h: H, constraints: [], reflections: [], groups, auto: null };
-  const fitGroup = lift(slice('function fitGroup(segs) {', '\n}\n'), 'fitGroup', { state, analyzeGroup }).fitGroup;
-  lift(slice('function compute() {', '\n}\n'), 'compute', { state, fitGroup, analyzeHorizon }).compute();
+  const fitGroup = lift(slice('function fitGroup(segs) {', '\n}\n'), 'fitGroup', { state, perspMod }).fitGroup;
+  lift(slice('function compute() {', '\n}\n'), 'compute', { state, fitGroup, perspMod }).compute();
   const joinList = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
   const code = `const items = [];
     ${slice('  state.groups.forEach((g, gi) => {', '\n  });\n')}
@@ -192,7 +194,7 @@ test('the plain cards say to spread lines out, not to add a third', () => {
 
 test('reflection pairs along one line say so', () => {
   const state = { w: W, h: H, reflections: [piece(0, 1), piece(1.5, 2.5), piece(3, 4)], groups: [] };
-  const fitGroup = lift(slice('function fitGroup(segs) {', '\n}\n'), 'fitGroup', { state, analyzeGroup }).fitGroup;
+  const fitGroup = lift(slice('function fitGroup(segs) {', '\n}\n'), 'fitGroup', { state, perspMod }).fitGroup;
   state.reflResult = fitGroup(state.reflections);
   const code = `const items = [];
     ${slice('  const rr = state.reflResult;\n  if (rr) {', '\n  }\n')}`;
@@ -207,7 +209,7 @@ test('marking lines along one edge says to spread them out', () => {
     w: W, h: H, mode: 'lines', shadowKind: 'cast', pending: null, selected: null, view: { scale: 1 },
     constraints: [], reflections: [], activeGroup: 0, groups: [{ name: 'A', segments: [] }],
   };
-  const fitGroup = lift(slice('function fitGroup(segs) {', '\n}\n'), 'fitGroup', { state, analyzeGroup }).fitGroup;
+  const fitGroup = lift(slice('function fitGroup(segs) {', '\n}\n'), 'fitGroup', { state, perspMod }).fitGroup;
   const env = {
     hints: [], state,
     compute() {
@@ -216,7 +218,7 @@ test('marking lines along one edge says to spread them out', () => {
       state.horizonResult = null;
     },
     setHint: (t) => env.hints.push(t), takeMarks: () => '', commit: () => 1,
-    joinList: (a) => a.join(', '), $: () => ({ disabled: true }), LINE_DEG: 1, REFL_DEG: 1,
+    joinList: (a) => a.join(', '), $: () => ({ disabled: true }), perspMod, REFL_DEG: 1,
   };
   const code = [
     slice('function analyze() {', '\n}\n'),

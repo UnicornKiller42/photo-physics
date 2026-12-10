@@ -62,7 +62,7 @@ function kit({ third = false } = {}) {
     refine: (p) => p,
     keyPointText,
     $: () => ({ disabled: true }),
-    LINE_DEG: 1,
+    perspMod: { LINE_DEG: 1 },
     REFL_DEG: 1,
   };
   const code = [

@@ -4,7 +4,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { analyzeGroup } from '../src/perspective.js';
+import * as perspMod from '../src/perspective.js';
+
+const { analyzeGroup } = perspMod;
 import { plainCard, CHECKS } from '../src/plain.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -23,7 +25,7 @@ const segBox = () => null;
 
 // The result as compute() sets it: through fitGroup when app.js has one.
 const fit = src.includes('function fitGroup(segs) {')
-  ? new Function('analyzeGroup', 'state', `${slice('function fitGroup(segs) {', '\n}\n')} return fitGroup;`)(analyzeGroup, { w: W, h: H })
+  ? new Function('perspMod', 'state', `${slice('function fitGroup(segs) {', '\n}\n')} return fitGroup;`)(perspMod, { w: W, h: H })
   : (segs) => analyzeGroup(segs, W, H);
 
 // The reflections part of verdictItems().
