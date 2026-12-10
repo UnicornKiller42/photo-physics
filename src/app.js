@@ -1457,7 +1457,12 @@ function renderAutoGroups() {
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = g.flat;
-      cb.addEventListener('change', () => { g.flat = cb.checked; analyze(); });
+      cb.addEventListener('change', () => {
+        const before = takeMarks();
+        g.flat = cb.checked;
+        commit(before, `group ${g.name} ${g.flat ? 'on' : 'not on'} the ground`);
+        analyze();
+      });
       flat.append(cb, document.createTextNode('On ground'));
       li.append(flat);
     } else {
@@ -4608,7 +4613,11 @@ $('navDone').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }
 // step, saved when it ends, and so is loading an analysis file. Another image
 // starts afresh.
 const marksHistory = createHistory();
-const takeMarks = () => snapshotMarks(state);
+// The detected groups are not marks, but their On ground ticks go through the
+// history too. A step keeps the ticks with the detection run they came from,
+// by group name, so after Detect again or another photo they are left alone.
+const autoTicks = () => ({ run: state.autoRun, flat: (state.auto?.groups || []).filter((g) => g.flat).map((g) => g.name) });
+const takeMarks = () => ({ ...snapshotMarks(state), auto: autoTicks() });
 
 /** Save the marks as they were before a change; returns the saved step. */
 function commit(before, label) {
@@ -4629,6 +4638,9 @@ function restoreMarks(m) {
   state.groups = m.groups;
   state.reflections = m.reflections;
   state.activeGroup = Math.min(m.activeGroup, Math.max(0, m.groups.length - 1));
+  if (m.auto?.run === state.autoRun) {
+    for (const g of state.auto?.groups || []) g.flat = m.auto.flat.includes(g.name);
+  }
   if (state.mode === 'lines' && !state.groups.length) addGroup();
   state.pending = null;
   state.selected = null;
