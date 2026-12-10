@@ -445,9 +445,9 @@ function autoItems() {
     const strict = state.autoStrict;
     const names = (ix) => joinList(ix.map((i) => groups[i].name));
     if (strict && strict.status !== 'need-more') {
-      if (strict.status === 'ok') items.push({ check: 'perspective', key: 'strict-ok', status: 'ok', text: `Perspective: the groups marked as on the ground (${names(strict.groups)}) share one horizon.` });
+      if (strict.status === 'ok') items.push({ check: 'perspective', key: 'strict-ok', status: 'ok', text: `Perspective: the groups marked On ground (${names(strict.groups)}) share one horizon.` });
       else {
-        let t = `Perspective: the groups marked as on the ground (${names(strict.groups)}) cannot share one horizon.`;
+        let t = `Perspective: the groups marked On ground (${names(strict.groups)}) cannot share one horizon.`;
         if (strict.outliers.length) t += ` Without ${groups[strict.groups[strict.outliers[0]]].name}, the others agree.`;
         items.push({ check: 'perspective', key: 'strict-bad', status: 'bad', text: t, box: groupBox(groups[strict.groups[strict.outliers[0] ?? 0]]) });
       }
@@ -460,7 +460,7 @@ function autoItems() {
         items.push({
           check: 'perspective', key: 'flag', data: { err: e }, box: groupBox(g),
           status: 'lead',
-          text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${names(others)} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick "On ground" for the groups on the ground to test this strictly.`,
+          text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${names(others)} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick On ground for the groups on the ground to test this strictly.`,
         });
       } else if (hz.status === 'ok') {
         items.push({ check: 'perspective', key: 'ok', status: 'ok', text: `Perspective (automatic): no large line group points far off the horizon the main directions share. Small groups of a few edges are not judged; they can meet by chance.` });
@@ -515,13 +515,13 @@ function autoItems() {
   } else if (gr.level === 'grainy') {
     // The blue squares drawGrain puts on the photo.
     const squares = gr.blocks.filter((b) => b.sigma < 1).length;
-    items.push({ check: 'grain', key: 'level-grainy', status: 'info', data: { squares }, text: `Grain: smooth areas show ordinary camera grain (σ ${sig}).` });
+    items.push({ check: 'grain', key: 'level-grainy', status: 'info', data: { squares }, text: `Grain: smooth areas show ordinary camera grain (grain strength σ ${sig}).` });
   } else {
     const shrunk = gr.reduced ? Math.round(gr.scale * 100) : null;
     items.push({
       check: 'grain', key: gr.level === 'clean' ? 'level-clean' : 'level-fairly',
       status: 'info', data: { shrunk },
-      text: `Grain: smooth areas are ${gr.level === 'clean' ? 'very clean' : 'fairly clean'} (σ ${sig}). AI-generated images often look like this, but so do photos that were denoised, resized or compressed. On its own, this proves nothing.`
+      text: `Grain: smooth areas are ${gr.level === 'clean' ? 'very clean' : 'fairly clean'} (grain strength σ ${sig}). AI-generated images often look like this, but so do photos that were denoised, resized or compressed. On its own, this proves nothing.`
         + (shrunk ? ` This large photo was measured at ${shrunk}% size, which smooths some grain away.` : ''),
     });
   }
@@ -549,11 +549,11 @@ function lensItem(a) {
     return {
       check: 'perspective', key: 'lens', data: { corrected: true, measured: true },
       status: 'info',
-      text: `Lens: ${L.lines} long straight edges ${kind}; ${k}. An edge across the top of the frame bends by about ${bow < 1 ? bow.toFixed(1) : Math.round(bow)}% of the image height. The automatic perspective check straightens the edges before grouping them, using a simple one-parameter lens model centred on the image, so its leads are less exact than in an undistorted photo. Your own lines are not corrected: prefer edges near the centre.`,
+      text: `Lens: ${L.lines} long straight edges ${kind}; lens bend ${k}. An edge across the top of the frame bends by about ${bow < 1 ? bow.toFixed(1) : Math.round(bow)}% of the image height. The automatic perspective check straightens the edges before grouping them, using a simple one-parameter lens model centred on the image, so its leads are less exact than in an undistorted photo. Your own lines are not corrected: prefer edges near the centre.`,
     };
   }
   if (L.measured) {
-    return { check: 'perspective', key: 'lens', data: { measured: true }, status: 'info', text: `Lens: ${L.lines} long edges are straight within measurement (${k}). No lens distortion large enough to affect the perspective check.` };
+    return { check: 'perspective', key: 'lens', data: { measured: true }, status: 'info', text: `Lens: ${L.lines} long edges are straight within measurement (lens bend ${k}). No lens distortion large enough to affect the perspective check.` };
   }
   // Not measurable: only worth saying when perspective raised a lead.
   const leads = (a.horizon?.flagged?.length || 0) + (a.horizon?.regions?.length || 0);
@@ -562,7 +562,7 @@ function lensItem(a) {
     check: 'perspective', key: 'lens', data: { measured: false },
     status: 'info',
     text: L.atBound
-      ? `Lens: the long edges bend more strongly than the simple lens model can measure (${k}, the end of its range), so distortion was not measured or corrected. Bent edges near the frame can cause perspective leads.`
+      ? `Lens: the long edges bend more strongly than the simple lens model can measure (lens bend ${k}, the end of its range), so distortion was not measured or corrected. Bent edges near the frame can cause perspective leads.`
       : L.reason === 'inconsistent'
       ? 'Lens: the long edges disagree on how the lens bends them (some may be curved in the world, or the photo is cropped off-centre), so distortion was not measured or corrected. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.'
       : `Lens: too few long straight edges (${L.chains}) to measure lens distortion. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.`,
@@ -581,7 +581,7 @@ function renderLensStats() {
   if (!L) { el.textContent = a?.running ? 'Measuring…' : ''; return; }
   const rows = [
     ['Long edges used', `${L.lines} of ${L.chains}`],
-    ['k1 (division model)', L.k1 == null ? '–' : L.atBound ? `beyond ${fmtK(L.k1)} (model limit)` : `${fmtK(L.k1)} ± ${L.sigma.toFixed(3)}`],
+    ['Lens bend (k1)', L.k1 == null ? '–' : L.atBound ? `beyond ${fmtK(L.k1)} (model limit)` : `${fmtK(L.k1)} ± ${L.sigma.toFixed(3)}`],
     ['Edge bow at top', L.measured ? `${(Math.abs(L.bow) * 100).toFixed(1)}% of height` : '–'],
     ['Result', L.corrected ? (L.k1 < 0 ? 'barrel, corrected' : 'pincushion, corrected') : L.measured ? 'straight' : L.atBound ? 'too strong to measure' : L.reason === 'inconsistent' ? 'edges disagree' : 'too few edges'],
   ];
@@ -637,7 +637,7 @@ function verdictItems() {
   if (n === 0 && dead.length) {
     items.push({ check: 'shadows', key: 'one', status: 'info', text: `Shadows:${why} Mark at least three.` });
   } else if (n === 1) {
-    items.push({ check: 'shadows', key: 'one', status: 'info', text: `Shadows: one match cannot contradict itself.${why} Add at least two more.` });
+    items.push({ check: 'shadows', key: 'one', status: 'info', text: `Shadows: one pair cannot contradict itself.${why} Add at least two more.` });
   } else if (n >= 2 && sr.consistent) {
     // Behind the camera the green area is where the shadows point, which
     // lies opposite the light, so the words say so.
@@ -1524,7 +1524,7 @@ function renderAutoGroups() {
     nm.textContent = g.name;
     const txt = document.createElement('span');
     txt.className = 'gtxt';
-    txt.textContent = `${g.segments.length} lines${g.vertical ? ' · vertical' : ''}`;
+    txt.textContent = `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}${g.vertical ? ' · vertical' : ''}`;
     pick.append(sw, nm, txt);
     pick.addEventListener('click', () => {
       const back = listFocus(pick);
@@ -3461,7 +3461,7 @@ const TOUR = [
   {
     mode: 'lines', box: [250, 600, 1600, 1000], sel: { kind: 'line', g: 2, i: 0 },
     title: 'Perspective',
-    text: 'Paving joints (groups A and B) and painted lines (group D) are on the ground, so their vanishing points sit on one horizon. The crate edges C1 to C3 meet far above it: the crate was drawn from another camera.',
+    text: 'Paving joints (groups A and B) and painted lines (group D) are on the ground, so the points their lines run towards (vanishing points) sit on one horizon. The crate edges C1 to C3 meet far above it: the crate was drawn from another camera.',
   },
   {
     mode: 'reflect', box: [60, 440, 560, 570], sel: { kind: 'refl', i: 3 },
@@ -3471,7 +3471,7 @@ const TOUR = [
   {
     mode: 'shadow', box: null, sel: null,
     title: 'Your turn',
-    text: 'Open your own photo and mark at least three items per check. Choose points you can place exactly. Where a shadow is soft or a reflection is blurred, slide that mark\u2019s tolerance to the right.',
+    text: 'Open your own photo and add at least three marks per check. Choose points you can place exactly. Where a shadow is soft or a reflection is blurred, slide that mark\u2019s tolerance to the right.',
   },
 ];
 let steps = TOUR; // the walkthrough, or one case's notes
@@ -3771,7 +3771,7 @@ function sayTourStep() {
   if (tourStep < 0) return; // the last step closed them, which says so
   const st = steps[tourStep];
   if (steps.length > 1) announce(`${tourStep + 1} of ${steps.length}. ${st.title}`);
-  else announce(tourApplied ? 'Shown on the photo.' : 'Whole photo.');
+  else announce(tourApplied ? 'The marks are shown on the photo.' : 'Showing the whole photo.');
   $('tour').scrollIntoView({ block: 'nearest' });
 }
 
@@ -4105,7 +4105,7 @@ async function loadAnalysisFile(file) {
   state.activeGroup = 0;
   state.selected = null;
   state.pending = null;
-  commit(before, 'Analysis loaded');
+  commit(before, 'analysis loaded');
   analyze();
   // A match is only claimed when the fingerprint, or failing that the
   // image size, was actually compared.
@@ -4346,7 +4346,7 @@ async function runAi() {
     // Only the plain wording from src/detector.js; a raw engine message
     // ("Load failed") from fetch or the Worker constructor reads as noise.
     ai.error = Object.prototype.hasOwnProperty.call(AI_ERRORS, err?.code) ? err.message : AI_ERRORS.failed;
-    setHint('The AI generation check could not run.');
+    setHint('The AI check could not run.');
   } finally {
     ai.running = false;
     $('aiCard').removeAttribute('aria-busy');

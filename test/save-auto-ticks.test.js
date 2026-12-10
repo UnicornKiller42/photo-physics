@@ -139,7 +139,7 @@ test('the app passes the ticks to serialize, and applies them when detection fin
   assert.match(run, /state\.auto = res;\s*const tickNote = applyAutoTicks\(\);/);
   const load = slice('async function loadAnalysisFile(file) {', '\n}\n');
   // Ticks go on before the step is committed, so they are part of it.
-  assert.ok(load.indexOf('applyAutoTicks()') < load.indexOf("commit(before, 'Analysis loaded')"));
+  assert.ok(load.indexOf('applyAutoTicks()') < load.indexOf("commit(before, 'analysis loaded')"));
 });
 
 function kit({ finished = true } = {}) {
@@ -168,7 +168,7 @@ function kit({ finished = true } = {}) {
     const before = api.takeMarks();
     api.applyMarks(preset);
     const note = env.state.auto?.groups ? api.applyAutoTicks() : '';
-    api.commit(before, 'Analysis loaded');
+    api.commit(before, 'analysis loaded');
     return note;
   };
   // As startAuto does it when the detection comes back.

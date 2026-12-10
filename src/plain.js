@@ -151,7 +151,7 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('The edges of one object meet at a different horizon from everything else in the photo. That happens when something is pasted in from another photo or drawn for another camera angle.');
       p.body.push('It also happens honestly when the object is tilted, like a box lying on a slope. The area is outlined on the photo.');
     } else if (flag) {
-      p.summary = "One set of lines doesn't point at the scene's horizon.";
+      p.summary = "One group of lines doesn't point at the scene's horizon.";
       // An unknown angle is left out rather than shown as 0° or NaN°.
       const err = Math.abs(flag.data?.err);
       const off = Number.isFinite(err) && err >= 0.5 ? `about ${Math.round(err)}° away from it` : 'away from it';

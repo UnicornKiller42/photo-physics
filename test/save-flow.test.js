@@ -74,7 +74,7 @@ test('opening an analysis is one step that Undo takes back', async () => {
   await load();
   assert.equal(env.resets, 0, 'the history is kept, not reset');
   assert.equal(env.state.reflections.length, 1);
-  assert.equal(env.marksHistory.undoLabel, 'Analysis loaded');
+  assert.equal(env.marksHistory.undoLabel, 'analysis loaded');
   const step = env.marksHistory.undo(snapshotMarks(env.state));
   assert.equal(step.marks.constraints.length, 1, 'the marks from before come back');
   assert.equal(step.marks.reflections.length, 0);
