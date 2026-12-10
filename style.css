@@ -1079,6 +1079,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .case-verdict::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--gray); }
 .case-verdict.ok::before { background: var(--green); }
 .case-verdict.bad::before { background: var(--red); }
+.case-verdict.lead::before { background: var(--orange); }
 .case-meta { grid-column: 1 / -1; padding: 3px 14px 0; font-size: 13px; color: var(--text-2); }
 .case-credit { grid-column: 1 / -1; padding: 6px 14px 0; font-size: 12px; color: var(--text-2); }
 body.browsing .workspace, body.browsing .topbar { visibility: hidden; }

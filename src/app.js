@@ -1080,7 +1080,10 @@ function openDetail(check, { animate = true } = {}) {
   showView('detail', { animate, dir: from === 'home' ? 1 : -1 });
   renderDetail();
   $('dDetails').open = false;
-  sheet?.to('half', { force: false, animate });
+  // A finding is read at half height, beside the part of the photo it is
+  // about: a lower sheet rises to it, and one raised to full comes down,
+  // as in the walkthrough (tourGo).
+  if (sheet?.enabled && sheet.detent !== 'half') sheet.to('half', { animate });
   if (c.box) zoomToBox(c.box, animate);
   else fitView(animate);
   moveFocus($('dTitle'));
@@ -2336,9 +2339,12 @@ function offscreenArrow(target, text, color) {
   // Keep clear of the top bar and the hint pill, which visibleRect() leaves
   // out at the top; the baseline sits a line below its edge.
   const ly = Math.min(vr.y + vr.h - 8, Math.max(vr.y + 14, ay - Math.sin(ang) * 26));
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
-  ctx.strokeText(text, lx, ly);
+  // On the same dark plate as the labels on the marks (tag), so it reads
+  // on a busy photo too.
+  ctx.fillStyle = 'rgba(13, 14, 16, 0.86)';
+  ctx.beginPath();
+  ctx.roundRect?.(Math.round(lx - 4), Math.round(ly - 11), Math.ceil(tw + 8), 15, 3);
+  ctx.fill();
   ctx.fillStyle = color;
   ctx.fillText(text, lx, ly);
 }
@@ -2718,7 +2724,41 @@ function addPoint(p, { keys = false } = {}) {
   try { done = placePoint(p); } finally { hintQuiet = false; }
   if (!keys || !done) return;
   if (done.tooClose) announce('Too close to the first point. Move the cursor a little further.');
-  else announce(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }));
+  else announce(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : ''));
+}
+
+// Where the check being marked stands: 'need' (too few to test), 'ok' or 'bad'.
+function markStatus() {
+  if (state.mode === 'reflect' || state.mode === 'lines') {
+    const r = state.mode === 'reflect' ? state.reflResult : state.groupResults[state.activeGroup];
+    return !r || r.status === 'need-more' ? 'need' : r.status === 'ok' ? 'ok' : 'bad';
+  }
+  const sr = state.shadowResult;
+  const n = state.constraints.length;
+  if (!sr || n < 2) return 'need';
+  if (!sr.consistent) return 'bad';
+  return n >= 3 ? 'ok' : 'need';
+}
+
+// The result in a few words, for the hint once a mark makes the check
+// testable or changes its answer.
+function markResultText(status) {
+  const end = ' Add more, or click Done.';
+  if (state.mode === 'reflect') {
+    return status === 'ok'
+      ? `All ${state.reflections.length} reflections fit one flat surface.${end}`
+      : `The reflections don\u2019t meet at one point.${end}`;
+  }
+  if (state.mode === 'lines') {
+    const g = state.groups[state.activeGroup];
+    return status === 'ok'
+      ? `Lines ${g.name}: all ${g.segments.length} meet at one point.${end}`
+      : `Lines ${g.name} don\u2019t meet at one point.${end}`;
+  }
+  const sr = state.shadowResult;
+  return status === 'ok'
+    ? `All ${state.constraints.length} shadows fit one light.${end}`
+    : `${joinList(sr.conflict.map(label))} can\u2019t share one light.${end}`;
 }
 
 function placePoint(p) {
@@ -2738,6 +2778,7 @@ function placePoint(p) {
   }
   if (Math.hypot(p.x - state.pending.x, p.y - state.pending.y) < 2 / state.view.scale) return { tooClose: true };
   const before = takeMarks();
+  const was = markStatus();
   let more = false;
   if (state.mode === 'reflect') {
     state.reflections.push({ a: state.pending, b: p, deg: REFL_DEG });
@@ -2766,7 +2807,12 @@ function placePoint(p) {
   state.pending = null;
   commit(before, `${id} added`);
   analyze();
-  return { id, more };
+  // Say how the check came out as soon as it can be tested, and whenever
+  // its answer changes; otherwise the next instruction stays.
+  const now = markStatus();
+  const result = now !== 'need' && now !== was ? markResultText(now) : '';
+  if (result) setHint(result);
+  return { id, more, result };
 }
 
 /** The ID a mark goes by in the lists: S1, R2, A3. */
@@ -2930,7 +2976,7 @@ const TOUR = [
   {
     mode: 'shadow', box: null, sel: { kind: 'shadow', i: 3 },
     title: 'Shadows',
-    text: 'Each faint wedge is where the light could be, judged from one post and its shadow. S1, S2, S3 and S5 agree on a light far to the upper right. S4 cannot: that post was lit from the left.',
+    text: 'Each faint wedge is where the light could be, judged from one post and its shadow. S1, S2, S3 and S5 agree on a light far to the upper right. S4 cannot: that post was lit from the left. S3 and S5 are red only because, together with S4, they make the contradiction.',
   },
   {
     mode: 'lines', box: [250, 600, 1600, 1000], sel: { kind: 'line', g: 2, i: 0 },
@@ -2945,7 +2991,7 @@ const TOUR = [
   {
     mode: 'shadow', box: null, sel: null,
     title: 'Your turn',
-    text: 'Open your own image and mark at least three items per check. Choose points you can identify with certainty, and raise the tolerance where a shadow is soft or an edge is blurry.',
+    text: 'Open your own photo and mark at least three items per check. Choose points you can place exactly. Where a shadow is soft or a reflection is blurred, slide that mark\u2019s tolerance to the right.',
   },
 ];
 let steps = TOUR; // the walkthrough, or one case's notes
@@ -3247,7 +3293,13 @@ function renderTour() {
   const next = $('tourNext');
   if (!multi) next.textContent = tourApplied ? 'Show whole photo' : 'Show on photo';
   else if (!tourApplied && tourStep === 0) next.textContent = 'Start';
-  else next.textContent = tourStep === steps.length - 1 ? 'Done' : 'Next';
+  else next.textContent = walkthroughEnd() ? 'Open a photo' : tourStep === steps.length - 1 ? 'Done' : 'Next';
+}
+
+// The walkthrough's last step, "Your turn", leads on to the user's own
+// photo. The notes' close button still ends it, and so does the Right arrow.
+function walkthroughEnd() {
+  return steps === TOUR && tourStep === TOUR.length - 1;
 }
 
 // The notes describe the marks the example came with. Once those are changed
@@ -3893,7 +3945,11 @@ $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnal
 $('expShare').addEventListener('click', shareReport);
 updateExportButtons();
 $('expPng').addEventListener('click', exportReport);
-$('tourNext').addEventListener('click', (e) => tourNext(e.detail !== 0));
+$('tourNext').addEventListener('click', (e) => {
+  // The notes stay until the new photo opens, so a cancelled picker leaves them be.
+  if (walkthroughEnd()) $('file').click();
+  else tourNext(e.detail !== 0);
+});
 $('tourBack').addEventListener('click', (e) => tourGo(tourStep - 1, e.detail !== 0));
 $('tourClose').addEventListener('click', (e) => closeTour(e.detail !== 0));
 for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', demo);
@@ -3922,7 +3978,15 @@ async function demo() {
 
 // ---------- example gallery ----------
 
-const VERDICT_WORD = { ok: 'Consistent', bad: "Doesn't add up", auto: 'Automatic checks' };
+// The words under each example, as the summary puts them once it opens. The
+// generated examples carry no marks, so their result is the automatic
+// checks' (perspective, grain and the file; the AI model runs only when
+// asked). Measured on the files in examples/: the tailor's shop gives no
+// lead (its grain is very clean, which is only a note), and the lakeside
+// city gives one, a strip of sky with far less grain.
+const AUTO_VERDICT = { 'generated-tailor': 'clear', 'generated-lake': 'lead' };
+const VERDICT_WORD = { ok: 'Consistent', bad: "Doesn't add up", lead: 'Worth a closer look', clear: 'Nothing stood out', auto: 'Automatic checks' };
+const caseVerdict = (c) => (c.verdict === 'auto' && AUTO_VERDICT[c.id]) || c.verdict;
 let galleryBuilt = false;
 
 function buildGallery() {
@@ -3954,9 +4018,10 @@ function buildGallery() {
     meta.id = `case-${c.id}-meta`;
     meta.textContent = c.meta;
     const verdict = document.createElement('span');
-    verdict.className = `case-verdict ${c.verdict}`;
+    const v = caseVerdict(c);
+    verdict.className = `case-verdict ${v}`;
     verdict.id = `case-${c.id}-verdict`;
-    verdict.textContent = VERDICT_WORD[c.verdict];
+    verdict.textContent = VERDICT_WORD[v];
     const credit = document.createElement('span');
     credit.className = 'case-credit';
     credit.id = `case-${c.id}-credit`;

@@ -312,6 +312,18 @@ export function createSheet(el, o) {
     say(next);
   });
 
+  // At the lowest detent a tap on what shows (the answer, or the finding's
+  // title) raises the panel to half height, where the rest can be read.
+  // Controls keep their own meaning. No focus stop is added for this: from
+  // the keyboard and a screen reader, the grip already raises the panel.
+  const CONTROL = 'a, button, input, select, textarea, summary, label, [role="button"], [tabindex]:not([tabindex="-1"])';
+  o.scroller.addEventListener('click', (e) => {
+    if (!enabled || detent !== 'peek' || drag || e.defaultPrevented) return;
+    if (e.target.closest?.(CONTROL)) return;
+    settle('half', { animate: e.detail !== 0 });
+    say('half');
+  });
+
   // Keyboard on the grip: Up and Down step one detent (Enter and Space cycle).
   gripBtn.addEventListener('keydown', (e) => {
     if (!enabled || e.metaKey || e.ctrlKey || e.altKey) return;
