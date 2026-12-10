@@ -411,3 +411,87 @@ test('the verdict for leads does not assume a touch screen', () => {
   assert.doesNotMatch(o.sub, /\bTap\b/);
   assert.match(o.sub, /Open one to see where\./);
 });
+
+// ---------- the page behind the examples ----------
+
+function galleryKit() {
+  const { doc, node, $ } = makeDom();
+  doc.body.classList = { add() {}, remove() {} };
+  const top = node('topbar', doc.body);
+  node('demo', top).isConnected = true;
+  const main = node('main', doc.body);
+  const findings = node('findings', main);
+  const g = node('gallery', doc.body);
+  g.hidden = true;
+  const grid = node('galGrid', g);
+  grid.first = node('card', grid);
+  doc.querySelector = (sel) => (sel === 'main' ? main : null);
+  const env = {
+    $, document: doc, galleryOpen: false, galleryReturn: null, galleryInert: [],
+    reducedMotion: { matches: true },
+  };
+  const code = [slice('function inertBehindGallery(on) {', '\n}\n'), slice('function showGallery(e) {', '\n}\n'),
+    slice('function hideGallery(e) {', '\n}\n')].join('\n');
+  const api = lift(code, 'showGallery, hideGallery', env);
+  return { env, doc, $, api, top, main, findings };
+}
+
+test('the page behind the open examples is inert, and only that is undone on close', () => {
+  const k = galleryKit();
+  k.doc.activeElement = k.$('demo');
+  k.api.showGallery();
+  assert.equal(k.top.inert, true);
+  assert.equal(k.main.inert, true);
+  assert.equal(k.doc.activeElement, k.$('card'));
+  // The sheet makes part of the panel inert meanwhile; that stays.
+  k.findings.inert = true;
+  k.api.hideGallery();
+  assert.equal(k.top.inert, false);
+  assert.equal(k.main.inert, false);
+  assert.equal(k.findings.inert, true);
+  assert.equal(k.doc.activeElement, k.$('demo'), 'focus goes back once the page is live again');
+});
+
+test('the examples leave alone what was inert before they opened', () => {
+  const k = galleryKit();
+  k.main.inert = true; // set by someone else
+  k.doc.activeElement = k.doc.body;
+  k.api.showGallery();
+  assert.equal(k.top.inert, true);
+  k.api.hideGallery();
+  assert.equal(k.top.inert, false);
+  assert.equal(k.main.inert, true, 'not ours to undo');
+  // A second open and close behaves the same.
+  k.main.inert = false;
+  k.api.showGallery();
+  assert.equal(k.main.inert, true);
+  k.api.hideGallery();
+  assert.equal(k.main.inert, false);
+});
+
+// ---------- the last step closed with the arrow ----------
+
+test('ArrowRight on the last step from the page itself moves focus as Esc does', () => {
+  // The key handler passes the same refocus option to tourNext as Esc to closeTour.
+  const keys = slice("window.addEventListener('keydown'", '\n});\n');
+  assert.match(keys, /tourNext\(false, \{ refocus: t === document\.body \}\);/);
+  // tourNext hands it on to closeTour on the last step.
+  const k = closeKit();
+  k.env.steps = [{}, {}, {}, {}, {}];
+  const api = lift([slice('function tourNext(', '\n}\n'), slice('function closeTour(', '\n}\n'),
+    slice('function focusAfterTour() {', '\n}\n')].join('\n'), 'tourNext', k.env);
+  k.doc.activeElement = k.doc.body;
+  api.tourNext(false, { refocus: true });
+  assert.equal(k.env.tourStep, -1);
+  assert.equal(k.doc.activeElement, k.$('card1'));
+  assert.deepEqual(k.env.said, ['Walkthrough closed.']);
+  // Without it, focus on the page stays put.
+  const m = closeKit();
+  m.env.steps = [{}, {}, {}, {}, {}];
+  const api2 = lift([slice('function tourNext(', '\n}\n'), slice('function closeTour(', '\n}\n'),
+    slice('function focusAfterTour() {', '\n}\n')].join('\n'), 'tourNext', m.env);
+  m.doc.activeElement = m.doc.body;
+  api2.tourNext(false);
+  assert.equal(m.env.tourStep, -1);
+  assert.deepEqual(m.doc.focused, []);
+});

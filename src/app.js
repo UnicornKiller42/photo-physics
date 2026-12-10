@@ -3033,7 +3033,7 @@ window.addEventListener('keydown', (e) => {
   // nowhere in particular; elsewhere they belong to what has focus.
   const tourKeys = t === document.body || $('tour').contains(t);
   if (tourStep >= 0 && !state.pending && ui.view === 'home' && tourKeys) {
-    if (e.key === 'ArrowRight') { e.preventDefault(); tourNext(false); sayTourStep(); return; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); tourNext(false, { refocus: t === document.body }); sayTourStep(); return; }
     if (e.key === 'ArrowLeft') { e.preventDefault(); tourGo(tourStep - 1, false); sayTourStep(); return; }
   }
   if (e.key === 'Escape') {
@@ -3494,9 +3494,10 @@ function renderTourStale() {
   body.after(p);
 }
 
-function tourNext(animate) {
+// `opts` reaches closeTour when the last step closes the notes.
+function tourNext(animate, opts) {
   if (steps.length === 1) { tourApplied ? tourHide(animate) : tourGo(0, animate); return; }
-  if (tourStep === steps.length - 1 && tourApplied) { closeTour(animate); return; }
+  if (tourStep === steps.length - 1 && tourApplied) { closeTour(animate, opts); return; }
   tourGo(tourApplied ? tourStep + 1 : tourStep === 0 ? 1 : tourStep, animate);
 }
 
@@ -4221,6 +4222,19 @@ function buildGallery() {
 
 // The examples open as a full-screen page over everything, rising from the bottom.
 let galleryReturn = null;
+
+// While the examples are open the page behind them is inert, so a screen
+// reader's browse mode stays in the dialog as Tab does. Only what was set
+// here is undone: parts already inert (the sheet's) keep their state.
+let galleryInert = [];
+function inertBehindGallery(on) {
+  for (const n of galleryInert) n.inert = false;
+  galleryInert = [];
+  if (!on) return;
+  galleryInert = [$('topbar'), document.querySelector('main')].filter((n) => n && !n.inert);
+  for (const n of galleryInert) n.inert = true;
+}
+
 function showGallery(e) {
   // Any case opened from here needs the photo modules.
   warmPhotoModules();
@@ -4229,6 +4243,7 @@ function showGallery(e) {
   if (!g.hidden) return;
   galleryReturn = document.activeElement;
   g.hidden = false;
+  inertBehindGallery(true);
   galleryOpen = true;
   syncHistory();
   g.scrollTop = 0;
@@ -4255,6 +4270,7 @@ function hideGallery(e) {
   }
   const done = () => {
     g.hidden = true;
+    inertBehindGallery(false);
     document.body.classList.remove('browsing');
     back?.focus({ preventScroll: true });
   };
