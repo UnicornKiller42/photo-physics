@@ -87,9 +87,18 @@ export function download(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY);
 }
 
+/** How many characters of the photo's name a saved file keeps. */
+const NAME_LIMIT = 60;
+
+/**
+ * A photo's name made safe as the start of a download's file name. Letters,
+ * digits and combining marks of any script stay; everything else, including
+ * / \ : * ? " < > | and control characters, becomes one dash.
+ */
 export function baseName(name) {
-  const n = String(name || 'image').replace(/\.[a-z0-9]{2,5}$/i, '');
-  return n.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'image';
+  const n = String(name || 'image').normalize('NFC').replace(/\.[a-z0-9]{2,5}$/i, '');
+  const safe = n.replace(/[^\p{L}\p{N}\p{M}_.-]+/gu, '-').replace(/-{2,}/g, '-').replace(/^-+|-+$/g, '');
+  return Array.from(safe).slice(0, NAME_LIMIT).join('').replace(/-+$/, '') || 'image';
 }
 
 // ---------- the PNG report ----------
@@ -137,7 +146,8 @@ export function reportFindings(cards) {
       glyph: c.glyph || CHECKS[c.id]?.glyph || c.id,
       status: c.status,
       word: STATUS_WORD[c.status] || '',
-      summary: c.summary || '',
+      // A report is read by someone else: a check can word its row for them.
+      summary: c.print || c.summary || '',
       detail: [...(c.items || [])]
         .sort((a, b) => RANK[a.status] - RANK[b.status])
         .map((it) => `${it.text || ''}${it.progress || ''}`.trim())
@@ -575,6 +585,14 @@ export function wrapRich(g, text, width, ids, f = { size: 16, chip: 14 }) {
       else for (const piece of breakWord(g, part, width)) tokens.push({ text: piece, id: false });
     }
   }
+  // Punctuation hugs a chip: "S3, S4" and "(S3)" keep no gap beside the pill.
+  tokens.forEach((tk, i) => {
+    if (!tk.id) return;
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+    if (prev && !prev.id && OPEN_PUNCT.test(prev.text)) tk.tightL = true;
+    if (next && !next.id && CLOSE_PUNCT.test(next.text)) tk.tightR = true;
+  });
   const lines = [[]];
   let x = 0;
   for (const tk of tokens) {
@@ -590,12 +608,22 @@ export function wrapRich(g, text, width, ids, f = { size: 16, chip: 14 }) {
   return lines;
 }
 
+const OPEN_PUNCT = /[([{\u2018\u201c]$/;
+const CLOSE_PUNCT = /^[,.;:!?)\]}\u2019\u201d\u2026]/;
+
+// A chip's advance is its text plus chipPad: the pill's own padding
+// (chipInset each side) and a small margin (chipMargin) outside it on each
+// side. The margin is dropped next to punctuation, so a comma sits right
+// after the pill instead of a space-wide gap away.
 const chipPad = (f) => Math.round(f.chip * 0.7);
+const chipInset = (f) => Math.round(f.chip * 0.2);
+const chipMargin = (f) => (chipPad(f) - chipInset(f) * 2) / 2;
 
 function tokenWidth(g, tk, f) {
   if (tk.id) {
     g.font = `500 ${f.chip}px ${MONO}`;
-    return g.measureText(tk.text).width + chipPad(f);
+    const m = chipMargin(f);
+    return g.measureText(tk.text).width + chipPad(f) - (tk.tightL ? m : 0) - (tk.tightR ? m : 0);
   }
   g.font = `${f.size}px ${TEXT}`;
   return g.measureText(tk.text).width;
@@ -609,13 +637,15 @@ function drawRich(g, lines, x0, y0, f) {
     for (const tk of line) {
       const w = tokenWidth(g, tk, f);
       if (tk.id) {
+        g.font = `500 ${f.chip}px ${MONO}`;
+        const inset = chipInset(f);
+        const left = x + (tk.tightL ? 0 : chipMargin(f));
         g.fillStyle = LIGHT.chip;
         g.beginPath();
-        g.roundRect(x, y - f.size * 0.9, w - 3, f.size * 1.22, 7);
+        g.roundRect(left, y - f.size * 0.9, g.measureText(tk.text).width + inset * 2, f.size * 1.22, 7);
         g.fill();
         g.fillStyle = LIGHT.text;
-        g.font = `500 ${f.chip}px ${MONO}`;
-        g.fillText(tk.text, x + chipPad(f) / 2 - 1, y);
+        g.fillText(tk.text, left + inset, y);
       } else {
         g.fillStyle = LIGHT.text2;
         g.font = `${f.size}px ${TEXT}`;

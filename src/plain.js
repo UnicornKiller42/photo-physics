@@ -303,8 +303,10 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push(ctx.aiError || 'The check could not run in this browser.');
     } else if (f('wait')) {
       p.summary = 'Waiting for the other checks…';
+      p.print = 'Not run.';
     } else {
       p.summary = 'Not checked. Needs a one-time 100 MB download.';
+      p.print = 'Not run.';
       p.body.push('The model is downloaded once and then runs on this device for every photo. Nothing is uploaded.');
     }
     if (ctx.aiNote && (f('hit') || f('clean'))) p.body.push(ctx.aiNote);
