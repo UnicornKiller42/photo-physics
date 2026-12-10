@@ -169,21 +169,30 @@ test('a thumbnail that is the image turned on its side is routine, not a lead', 
 
 // ---------- formats whose metadata is not read ----------
 
-test('a TIFF file is not said to have no camera metadata', async () => {
-  // A TIFF can hold EXIF, but this tool does not read TIFF files. (HEIC and
-  // AVIF are read now: see metadata-heif.test.js.)
+test('a TIFF file is read; a BigTIFF one is said to be unread, not to have no metadata', async () => {
+  // A classic TIFF is read now (see metadata-tiff-gif.test.js): an empty IFD0
+  // gives the plain note, with the format named.
   const tif = Uint8Array.from([...enc('II*\0'), 8, 0, 0, 0, ...new Array(64).fill(0)]);
   const info = await readFileInfo(tif);
-  assert.equal(info.kind, 'tiff');
-  const items = fileFindings(info, { w: 4032, h: 3024 });
+  assert.equal(info.format, 'tiff');
+  assert.equal(info.truncated, false);
+  assert.ok(fileFindings(info).some((x) => /^File: TIFF with no camera metadata/.test(x.text)));
+  // BigTIFF can hold EXIF, but this tool does not read it.
+  const big = await readFileInfo(Uint8Array.from([...enc('II+\0'), 8, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, ...new Array(64).fill(0)]));
+  assert.equal(big.format, 'other');
+  assert.equal(big.kind, 'tiff');
+  const items = fileFindings(big, { w: 4032, h: 3024 });
   assert.ok(!items.some((x) => /no camera metadata/.test(x.text)), items.map((x) => x.text).join('\n'));
-  assert.ok(items.some((x) => /TIFF/.test(x.text) && /not read/.test(x.text)));
+  assert.ok(items.some((x) => /BigTIFF/.test(x.text) && /not read/.test(x.text)));
   const card = plainCard('file', keyed(items));
   assert.notEqual(card.summary, 'Nothing unusual in the file.');
   assert.notEqual(card.summary, 'No camera data. Common, and harmless on its own.');
-  // A GIF holds no camera data at all: the plain note stays.
-  const gif = await readFileInfo(Uint8Array.from(enc('GIF89a\x01\0\x01\0\0\0\0')));
-  assert.ok(fileFindings(gif).some((x) => /no camera metadata/.test(x.text)));
+  // A GIF holds no camera data at all: the plain note stays, without
+  // suggesting that anything was stripped.
+  const gif = await readFileInfo(Uint8Array.from(enc('GIF89a\x01\0\x01\0\0\0\0;')));
+  const note = fileFindings(gif).find((x) => /no camera metadata/.test(x.text));
+  assert.ok(note);
+  assert.doesNotMatch(note.text, /strip/);
 });
 
 // ---------- PNG eXIf written with the JPEG header ----------

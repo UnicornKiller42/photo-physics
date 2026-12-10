@@ -154,8 +154,13 @@ const EXIF_BYTES_LIMIT = 64 * 1024;
 // 13 is IFD, an offset like LONG: some TIFF writers type the EXIF pointer so.
 const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
 
-/** Parse a TIFF/EXIF block. Never throws on damaged data; skips what it cannot read. */
-export function parseExif(u8) {
+/**
+ * Readers over a TIFF structure (an EXIF block or a whole TIFF file), or null
+ * when the header is not a classic TIFF one. Never throws on damaged data.
+ * readIfd(off) gives { tags, next, cut, past }: cut when the IFD itself runs
+ * past the end, past the tags whose values do. Each IFD is read once.
+ */
+function tiffReader(u8) {
   if (u8.length < 8) return null;
   const le = u8[0] === 0x49 && u8[1] === 0x49;
   if (!le && !(u8[0] === 0x4d && u8[1] === 0x4d)) return null;
@@ -166,23 +171,29 @@ export function parseExif(u8) {
   const seen = new Set();
   function readIfd(off) {
     const tags = new Map();
-    if (!off || off + 2 > u8.length || seen.has(off)) return { tags, next: 0 };
+    const past = new Set();
+    if (!off || seen.has(off)) return { tags, next: 0, cut: false, past };
+    if (off + 2 > u8.length) return { tags, next: 0, cut: true, past };
     seen.add(off);
     const n = r16(off);
-    if (n > 1000) return { tags, next: 0 };
+    if (n > 1000) return { tags, next: 0, cut: false, past };
     for (let i = 0; i < n; i++) {
       const e = off + 2 + i * 12;
       if (e + 12 > u8.length) break;
       const tag = r16(e);
       const type = r16(e + 2);
       const count = r32(e + 4);
+      if (count > 1e6) continue;
       const size = (TYPE_SIZE[type] || 1) * count;
       const at = size <= 4 ? e + 8 : r32(e + 8);
-      if (at + size > u8.length || count > 1e6) continue;
+      if (at + size > u8.length) {
+        past.add(tag);
+        continue;
+      }
       tags.set(tag, { type, count, at, size });
     }
     const nx = off + 2 + n * 12;
-    return { tags, next: nx + 4 <= u8.length ? r32(nx) : 0 };
+    return { tags, next: nx + 4 <= u8.length ? r32(nx) : 0, cut: nx + 4 > u8.length, past };
   }
   function value(t) {
     if (!t) return null;
@@ -203,6 +214,20 @@ export function parseExif(u8) {
     // A copy, capped: a view would keep the whole file's buffer alive with the info.
     return u8.slice(at, at + Math.min(count, EXIF_BYTES_LIMIT));
   }
+  /** Element i of a SHORT or LONG (or IFD) tag, or null for other types. */
+  function item(t, i) {
+    if (t.type === 3) return r16(t.at + 2 * i);
+    if (t.type === 4 || t.type === 13) return r32(t.at + 4 * i);
+    return null;
+  }
+  return { le, r32, readIfd, value, item };
+}
+
+/** Parse a TIFF/EXIF block. Never throws on damaged data; skips what it cannot read. */
+export function parseExif(u8) {
+  const rd = tiffReader(u8);
+  if (!rd) return null;
+  const { le, r32, readIfd, value } = rd;
   /** A byte-type tag's bytes as a view, only for decoding to text on the
    * spot; never stored. Capped at the text limit (UCS-2 plus the 8-byte code). */
   function view(t) {
@@ -1196,6 +1221,148 @@ function parseHeif(u8) {
   return out;
 }
 
+// ---------- TIFF (and DNG) ----------
+
+/** Most IFDs walked in a TIFF file: pages, SubIFDs and the EXIF IFD. */
+const TIFF_IFDS = 64;
+/** Most strip or tile entries checked against the file's end, in all. */
+const TIFF_STRIPS = 1_000_000;
+/** C2PA manifest store in a TIFF (and DNG). */
+const TIFF_C2PA = 0xcd41;
+
+/** A classic TIFF file is one TIFF structure: the EXIF reader reads its IFD0
+ * and EXIF IFD as they are. BigTIFF (version 43) is not read here. */
+function parseTiff(u8) {
+  const out = { format: 'tiff', width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: false };
+  const rd = tiffReader(u8);
+  if (!rd) {
+    // A TIFF header with nothing after it.
+    out.truncated = true;
+    return out;
+  }
+  out.exif = parseExif(u8);
+  const { r32, readIfd, value, item } = rd;
+  let cut = false;
+  let strips = TIFF_STRIPS;
+  const pics = []; // { sub, w, h, child }: the IFDs that hold pictures
+  /** Read one IFD: note a cut and check its strips or tiles against the end. */
+  const visit = (off, child) => {
+    const d = readIfd(off);
+    if (d.cut) cut = true;
+    for (const t of [273, 279, 324, 325]) if (d.past.has(t)) cut = true;
+    for (const [o, c] of [[273, 279], [324, 325]]) {
+      const ot = d.tags.get(o);
+      const ct = d.tags.get(c);
+      if (!ot || !ct) continue;
+      const n = Math.min(ot.count, ct.count, strips);
+      strips -= n;
+      for (let i = 0; i < n; i++) {
+        const a = item(ot, i);
+        const b = item(ct, i);
+        if (a == null || b == null) break;
+        if (a + b > u8.length) { cut = true; break; }
+      }
+    }
+    const w = value(d.tags.get(256));
+    const h = value(d.tags.get(257));
+    const sub = value(d.tags.get(254));
+    if (typeof w === 'number' && typeof h === 'number') pics.push({ sub: typeof sub === 'number' ? sub : 0, w, h, child });
+    return d;
+  };
+  const ifd0 = visit(r32(4), false);
+  let budget = TIFF_IFDS;
+  // SubIFDs (DNG keeps the full-size picture there), then the EXIF IFD.
+  const subs = ifd0.tags.get(330);
+  for (let i = 0; subs && i < Math.min(subs.count, TIFF_IFDS); i++) {
+    const o = item(subs, i);
+    if (o != null && budget-- > 0) visit(o, true);
+  }
+  const exifAt = value(ifd0.tags.get(0x8769));
+  if (typeof exifAt === 'number') { const d = readIfd(exifAt); if (d.cut) cut = true; }
+  // Further pages: the IFD chain (the reader stops at loops).
+  for (let next = ifd0.next; next && budget-- > 0;) next = visit(next, false).next;
+  // Size: IFD0, unless it is a preview (NewSubfileType bit 0, as in DNG)
+  // and a SubIFD holds the full picture.
+  const main = (pics[0] && !pics[0].child && !(pics[0].sub & 1) ? pics[0] : null) || pics.find((x) => x.child && !(x.sub & 1)) || pics[0];
+  if (main) { out.width = main.w; out.height = main.h; }
+  // XMP: tag 700 (XMLPacket), BYTE or UNDEFINED by the spec.
+  const xmp = ifd0.tags.get(700);
+  if (xmp) out.xmpRaw = utf8(u8, xmp.at, xmp.at + Math.min(xmp.size, XMP_LIMIT));
+  const c2pa = ifd0.tags.get(TIFF_C2PA);
+  if (c2pa && c2pa.size > 0) out.c2pa = c2paHints(u8.subarray(c2pa.at, c2pa.at + c2pa.size));
+  out.truncated = cut;
+  return out;
+}
+
+// ---------- GIF ----------
+
+const GIF_XMP_ID = 'XMP DataXMP';
+
+/** Index after a run of GIF data sub-blocks starting at p (after the 0
+ * terminator), or -1 when they run past the end of the file. */
+function gifSkip(u8, p) {
+  while (p < u8.length) {
+    const n = u8[p];
+    if (n === 0) return p + 1;
+    p += n + 1;
+  }
+  return -1;
+}
+
+/** GIF has no place for EXIF; XMP may sit in an Application Extension. */
+function parseGif(u8) {
+  // Shorter than its header and screen descriptor: named, not read.
+  if (u8.length < 13) return null;
+  const out = { format: 'gif', width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: true };
+  out.width = u8[6] | (u8[7] << 8);
+  out.height = u8[8] | (u8[9] << 8);
+  let p = 13;
+  if (u8[10] & 0x80) p += 3 << ((u8[10] & 7) + 1); // global colour table
+  while (p < u8.length) {
+    const b = u8[p];
+    if (b === 0x3b) {
+      out.truncated = false;
+      break;
+    }
+    if (b === 0x21) {
+      if (p + 2 > u8.length) break;
+      const label = u8[p + 1];
+      p += 2;
+      if (label === 0xff && u8[p] === 11 && ascii(u8, p + 1, p + 12) === GIF_XMP_ID && out.xmpRaw == null) {
+        // The XMP is stored raw, not as sub-blocks, and ends with a "magic
+        // trailer" (0x01, 0xFF down to 0x00) that lets a reader skip it as
+        // sub-blocks. Keep the packet, not the trailer.
+        const s = p + 12;
+        const lim = Math.min(u8.length, s + XMP_LIMIT + 300);
+        let e = -1;
+        const endTag = indexOf(u8, '<?xpacket end', s, lim);
+        if (endTag >= 0) {
+          const close = indexOf(u8, '?>', endTag, Math.min(lim, endTag + 64));
+          if (close >= 0) e = close + 2;
+        }
+        if (e < 0) e = indexOf(u8, '\x01\xff\xfe', s, lim);
+        if (e < 0) e = lim;
+        out.xmpRaw = utf8(u8, s, Math.min(e, s + XMP_LIMIT));
+      }
+      p = gifSkip(u8, p);
+      if (p < 0) break;
+    } else if (b === 0x2c) {
+      // Image descriptor, local colour table, LZW code size, image data.
+      if (p + 10 > u8.length) break;
+      const f = u8[p + 9];
+      p += 10;
+      if (f & 0x80) p += 3 << ((f & 7) + 1);
+      p = gifSkip(u8, p + 1);
+      if (p < 0) break;
+    } else {
+      // Not a block: damaged rather than cut off; stop reading.
+      out.truncated = false;
+      break;
+    }
+  }
+  return out;
+}
+
 const hex = (u8, a, b) => {
   let s = '';
   for (let i = a; i < b; i++) s += (u8[i] < 16 ? '0' : '') + u8[i].toString(16);
@@ -1218,7 +1385,8 @@ export function sniffFormat(input) {
   if (ascii(u8, 0, 4) === 'RIFF' && ascii(u8, 8, 12) === 'WEBP') return 'webp';
   if (ascii(u8, 0, 4) === 'GIF8') return 'gif';
   if (ascii(u8, 0, 2) === 'BM') return 'bmp';
-  if (ascii(u8, 0, 4) === 'II*\0' || ascii(u8, 0, 4) === 'MM\0*') return 'tiff';
+  // BigTIFF ('+' for '*', version 43) too: browsers open it no better.
+  if (/^(II[*+]\0|MM\0[*+])$/.test(ascii(u8, 0, 4))) return 'tiff';
   if (ascii(u8, 4, 8) === 'ftyp') {
     const brands = ascii(u8, 8, Math.min(u8.length, 8 + Math.min(64, Math.max(8, u32be(u8, 0) - 8))));
     if (/avi[fs]/.test(brands)) return 'avif';
@@ -1243,7 +1411,9 @@ export async function readFileInfo(input) {
   else if (u8[0] === 0x89 && ascii(u8, 1, 4) === 'PNG') info = await parsePng(u8);
   else if (ascii(u8, 0, 4) === 'RIFF' && ascii(u8, 8, 12) === 'WEBP') info = parseWebp(u8);
   else if (ascii(u8, 4, 8) === 'ftyp') info = parseHeif(u8);
-  // Formats without a reader here (GIF, TIFF, SVG, ...) still get their name shown.
+  else if (ascii(u8, 0, 4) === 'GIF8') info = parseGif(u8);
+  else if (ascii(u8, 0, 4) === 'II*\0' || ascii(u8, 0, 4) === 'MM\0*') info = parseTiff(u8);
+  // Formats without a reader here (BigTIFF, BMP, SVG, ...) still get their name shown.
   if (!info) return { format: 'other', kind: sniffFormat(u8), bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
   info.bytes = u8.length;
   info.text = info.text || [];
@@ -1580,13 +1750,19 @@ export function fileFindings(info, ctx = {}) {
       status: 'info',
       text: `File: the metadata in ${unread} files is not read here, so camera data, dates and editing software are not checked. A copy converted to JPEG keeps most of it and can be checked.`,
     });
+  } else if (info.format === 'gif' && !info.xmp && !info.c2pa && !info.text.length) {
+    // GIF has no place for EXIF: nothing was taken out.
+    items.push({
+      status: 'info',
+      text: 'File: GIF with no camera metadata. The GIF format has no place for camera data (EXIF), and this file has no XMP, so that is normal for a GIF and says nothing about where the picture came from.',
+    });
   } else if (!hasExif && !info.xmp && !info.c2pa && !info.text.length) {
     const what = ex ? 'its EXIF has no camera, date or software fields, and there is no XMP or content credentials' : 'no EXIF, XMP or content credentials';
     items.push({
       status: 'info',
       text: `File: ${fmt ? `${fmt} with ` : ''}no camera metadata (${what}). That is common and says nothing on its own: most platforms and messaging apps strip metadata on upload, and so do many editors and converters.`,
     });
-  } else if (!hasExif && info.format !== 'png') {
+  } else if (!hasExif && info.format !== 'png' && info.format !== 'gif') {
     items.push({ status: 'info', text: 'File: no camera metadata (EXIF). Platforms and messaging apps usually strip it on upload, so this says nothing on its own.' });
   }
 
@@ -1662,11 +1838,12 @@ export function fileFindings(info, ctx = {}) {
 }
 
 /** Formats that can carry EXIF or XMP but have no reader here. HEIC and
- * AVIF files whose brand is not one read here (a sequence, say) stay too. */
-const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'TIFF' };
+ * AVIF files whose brand is not one read here (a sequence, say) stay too;
+ * the only TIFF files not read are BigTIFF ones. */
+const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'BigTIFF' };
 
 /** Names of the formats read here. */
-const FORMAT_NAME = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF' };
+const FORMAT_NAME = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF', tiff: 'TIFF', gif: 'GIF' };
 
 /** EXIF Make values (first word, any case) of phone makers whose camera
  * apps often write the plain libjpeg (IJG) tables at capture. */
@@ -1757,7 +1934,8 @@ export function fileRows(info, ctx = {}) {
   if (info.xmp?.digitalSourceType) rows.push(['Source type', info.xmp.digitalSourceType.split('/').pop()]);
   if (info.format === 'png' && info.text.length) rows.push(['Text chunks', info.text.map((t) => t.key).slice(0, 4).join(', ') + (info.text.length > 4 ? ' …' : '')]);
   rows.push(['Credentials', info.c2pa ? `${info.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, not verified` : 'none']);
-  if (!ex && info.format !== 'other') rows.push(['EXIF', 'none']);
+  // A GIF cannot hold EXIF, so "none" would read as taken out.
+  if (!ex && info.format !== 'other' && info.format !== 'gif') rows.push(['EXIF', 'none']);
   // Values come from the file: one line each, and never a wall of text.
   return rows.map(([k, v]) => [k, clip(v, ROW_MAX)]);
 }
