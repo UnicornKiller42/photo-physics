@@ -555,15 +555,19 @@ function autoItems() {
         + (shrunk ? ` This large photo was measured at ${shrunk}% size, which smooths some grain away.` : ''),
     });
   }
-  if (gr.patches.length) {
-    const p = gr.patches[0];
+  // Every odd area is outlined and labelled on the photo (drawGrain, and the
+  // report's figure), so each is a lead of its own, largest first, as the
+  // perspective areas are.
+  const many = gr.patches.length > 1;
+  gr.patches.forEach((p, i) => {
+    const what = many ? `smooth area G${i + 1}` : 'one smooth area';
     items.push({
       check: 'grain', key: 'patch', box: grainBox(p),
       status: 'lead',
-      text: `Lead: one smooth area (${p.blocks} blocks, outlined in the Grain view) ${PATCH_WHY}`,
-      print: `Lead: one smooth area (${p.blocks} blocks, outlined as G1 on the photo) ${PATCH_WHY}`,
+      text: `Lead: ${what} (${p.blocks} blocks, outlined in the Grain view) ${PATCH_WHY}`,
+      print: `Lead: ${what} (${p.blocks} blocks, outlined${many ? '' : ' as G1'} on the photo) ${PATCH_WHY}`,
     });
-  }
+  });
   return items;
 }
 
@@ -1022,7 +1026,14 @@ function renderCards(cards) {
   const running = !!state.auto?.running;
   ul.hidden = running || !cards.length;
   $('h-cards').hidden = ul.hidden;
-  const focused = document.activeElement?.closest?.('#cards [data-check]')?.dataset.check;
+  // Focus on a row, or on the AI row's Check now (which goes once the check
+  // starts), comes back to the same row: its button if it is still there,
+  // else the card. A row that went keeps focus at its place in the list.
+  const a = document.activeElement;
+  const row = a?.closest?.('#cards li');
+  const focused = row?.querySelector('[data-check]')?.dataset.check;
+  const onAct = !!a?.classList?.contains('card-act');
+  const at = row ? [...ul.children].indexOf(row) : -1;
   ul.replaceChildren();
   for (const c of cards) {
     const li = document.createElement('li');
@@ -1062,7 +1073,11 @@ function renderCards(cards) {
     }
     ul.append(li);
   }
-  if (focused) ul.querySelector(`[data-check="${focused}"]`)?.focus({ preventScroll: true });
+  if (!focused) return;
+  const li = ul.querySelector(`[data-check="${focused}"]`)?.closest('li');
+  const el = li ? (onAct && li.querySelector('.card-act')) || li.querySelector('[data-check]')
+    : ul.children[Math.min(at, ul.children.length - 1)]?.querySelector('[data-check]');
+  el?.focus({ preventScroll: true });
 }
 
 function renderDetail() {
@@ -1072,6 +1087,10 @@ function renderDetail() {
     goHome({ animate: false });
     return;
   }
+  // The marks may have changed under the open page (an analysis dropped on
+  // it, say): the photo dims around the finding's area as it stands now, as
+  // the sheet's reframing does (reframeBox), not the one it opened with.
+  if (ui.focus && !ui.focus.tour && ui.focus.check === c.id) ui.focus.box = c.box;
   $('dTile').replaceWith(Object.assign(statusTile(c.status, c.glyph), { id: 'dTile' }));
   $('dTitle').textContent = c.title;
   const st = $('dStatus');
@@ -1250,8 +1269,10 @@ function goHome({ animate = true } = {}) {
   setHint(null);
   draw();
   // Return focus to what opened the page: the finding's card, or the row.
+  // A finding whose marks went while it was open (an analysis dropped on it)
+  // has no card left: focus goes to Mark it yourself, not to the page.
   const card = back && $('cards').querySelector(`[data-check="${back}"]`);
-  moveFocus(card || (fromMark ? $('markBtn') : null));
+  moveFocus(card || (fromMark || back ? $('markBtn') : null));
 }
 
 function setMarking(on) {

@@ -191,7 +191,12 @@ export function plainCard(check, items, ctx = {}) {
     // The grain pass shrinks photos over 16 MP, which lowers the grain it sees.
     const shrunk = lvl?.data?.shrunk;
     const SHRUNK = `This photo is large, so it was measured at ${shrunk}% size, and shrinking smooths some grain away.`;
-    if (f('patch')) {
+    // Each odd area is its own item, and each is outlined on the photo.
+    const patches = items.filter((x) => x.key === 'patch').length;
+    if (patches > 1) {
+      p.summary = `${patches} smooth areas have much less grain than similar areas.`;
+      p.body.push(`Most of the smooth areas carry the fine grain a camera leaves, but ${patches} have far less. They may have been retouched, pasted or generated. The areas are outlined on the photo.`, SQUARES);
+    } else if (f('patch')) {
       p.summary = 'One smooth area has much less grain than similar areas.';
       p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
     } else if (lvl?.key === 'level-clean') {
