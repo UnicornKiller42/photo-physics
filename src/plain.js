@@ -42,7 +42,7 @@ export const CHECKS = {
 };
 
 // Shown instead of "Check now" when the browser lacks what the AI check
-// needs (WebAssembly SIMD and OffscreenCanvas). Nothing is downloaded then.
+// needs (WebAssembly SIMD and shared memory, and OffscreenCanvas). Nothing is downloaded then.
 export const AI_UNSUPPORTED = {
   summary: "This browser can't run the AI check.",
   body: 'The AI check needs a newer browser: iOS 16.4 or newer on iPhone and iPad, or a current Chrome, Edge, Firefox or Safari. Nothing was downloaded. The other checks work as usual.',
