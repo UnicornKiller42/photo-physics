@@ -801,7 +801,9 @@ function labelCanvas() {
   const c = ui.view === 'detail' ? ui.cards.find((x) => x.id === ui.check) : null;
   let t = state.name || 'The photo';
   if (c) t += `, showing the ${c.title} finding${c.box ? ', zoomed to where it applies' : ''}. Its marks are listed under Details.`;
-  else if (n) t += `, with ${n === 1 ? '1 mark' : `${n} marks`} drawn on it. They are listed under Mark it yourself.`;
+  // The calm photo draws no marks until marking, a finding or the notes show them.
+  else if (n && (ui.mark || ui.focus)) t += `, with ${n === 1 ? '1 mark' : `${n} marks`} drawn on it. They are listed under Mark it yourself.`;
+  else if (n) t += `. It has ${n === 1 ? '1 mark' : `${n} marks`}, not drawn until shown. They are listed under Mark it yourself.`;
   else t += '.';
   // While marking, the photo takes arrow keys (see the keyboard cursor), so
   // screen readers pass them through instead of reading on.
@@ -3596,6 +3598,7 @@ function tourGo(i, animate = true) {
   if (sheet?.enabled && sheet.detent === 'full') sheet.to('half', { animate });
   if (st.box) zoomToBox(st.box, animate);
   else fitView(animate);
+  labelCanvas();
   draw();
 }
 
@@ -3606,6 +3609,7 @@ function tourHide(animate = true) {
   state.selected = null;
   renderTour();
   fitView(animate);
+  labelCanvas();
   draw();
 }
 
@@ -3621,6 +3625,7 @@ function closeTour(animate = true, { refocus = false } = {}) {
   }
   tourApplied = false;
   renderTour();
+  labelCanvas();
   draw();
   if (held) {
     focusAfterTour();
@@ -3690,6 +3695,9 @@ function renderTour() {
   $('tourTitle').textContent = st.title;
   const body = $('tourText');
   body.textContent = '';
+  // A case opens on the calm photo (see loadImage), so notes that name marks
+  // say first where those marks are, before naming ones not drawn yet.
+  if (!multi && !tourApplied && MARKED_NOTE.has(st.mode)) body.append(NOTES_UNSHOWN + ' ');
   appendWithIds(body, st.text);
   renderTourStale();
   $('tourBack').disabled = tourStep === 0;
@@ -3724,6 +3732,10 @@ function renderTourStale() {
   p.append(em);
   body.after(p);
 }
+
+// The checks whose case notes name marks (S1, group A, R1).
+const MARKED_NOTE = new Set(['shadow', 'lines', 'reflect']);
+const NOTES_UNSHOWN = 'Show on photo draws the marks named here.';
 
 // `opts` reaches closeTour when the last step closes the notes.
 function tourNext(animate, opts) {
