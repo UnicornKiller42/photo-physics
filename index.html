@@ -53,7 +53,7 @@
     <div class="actions">
       <button class="bar-btn" id="demo" type="button" aria-haspopup="dialog"><i data-glyph="examples"></i><span>Examples</span></button>
       <label class="bar-btn primary" for="file"><i data-glyph="photo"></i><span>Open</span></label>
-      <input id="file" class="vh" type="file" accept="image/*">
+      <input id="file" class="vh" type="file" accept="image/*" aria-label="Open a photo">
     </div>
   </header>
 
@@ -297,7 +297,7 @@
     </aside>
   </main>
 
-  <div class="gallery" id="gallery" role="dialog" aria-labelledby="h-gal" hidden>
+  <div class="gallery" id="gallery" role="dialog" aria-modal="true" aria-labelledby="h-gal" hidden>
     <header class="gal-bar">
       <span></span>
       <button class="nav-done" id="galClose" type="button">Done</button>
