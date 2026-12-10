@@ -94,6 +94,11 @@ const COLORS = {
   ink: '#0d0e10',
 };
 const GROUP_COLORS = ['#b48cff', '#4fd1c5', '#f0a35e', '#e57aa8', '#a3cf6a', '#7cb4ff'];
+// Past six groups the colours come round again, dotted, so a seventh group
+// can't pass for the first. Detected groups are dashed (see drawAuto); the
+// user's own are solid, then dotted. Round caps on a zero-length dash make
+// the dots.
+const GROUP_DOTS = [0, 5];
 const MONO = '500 11px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
 
 const state = {
@@ -1508,7 +1513,7 @@ function renderGroupList() {
     pick.setAttribute('aria-pressed', String(gi === state.activeGroup));
     pick.setAttribute('aria-label', `Draw into group ${g.name}`);
     const sw = document.createElement('span');
-    sw.className = 'gswatch';
+    sw.className = g.dots ? 'gswatch dots' : 'gswatch';
     const nm = document.createElement('span');
     nm.className = 'gname';
     nm.textContent = g.name;
@@ -1650,11 +1655,22 @@ function addGroup() {
   const i = state.groups.length;
   state.groups.push({
     name: groupName(i),
-    color: GROUP_COLORS[i % GROUP_COLORS.length],
+    ...groupLook(state.groups),
     flat: false,
     segments: [],
   });
   state.activeGroup = i;
+}
+
+// The first colour and pattern no group has yet: the six colours solid, then
+// dotted. A removed group's look is free again; past twelve they repeat.
+function groupLook(groups) {
+  const n = GROUP_COLORS.length;
+  const taken = new Set(groups.map((g) => `${g.color}${g.dots ? '.' : ''}`));
+  let k = 0;
+  while (k < 2 * n && taken.has(`${GROUP_COLORS[k % n]}${k >= n ? '.' : ''}`)) k++;
+  if (k === 2 * n) k = groups.length % (2 * n);
+  return { color: GROUP_COLORS[k % n], dots: k >= n };
 }
 
 // ---------- mode ----------
@@ -2234,12 +2250,14 @@ function drawLines() {
       const isBad = bad.has(i);
       const a = toScreen(sg.a);
       const b = toScreen(sg.b);
-      ctx.lineWidth = sel ? 3 : 2;
+      ctx.lineWidth = (sel ? 3 : 2) + (g.dots ? 1 : 0);
       ctx.strokeStyle = isBad ? COLORS.bad : g.color;
+      if (g.dots) { ctx.setLineDash(GROUP_DOTS); ctx.lineCap = 'round'; }
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
+      if (g.dots) { ctx.setLineDash([]); ctx.lineCap = 'butt'; }
       handle(a, 'circle', isBad ? COLORS.bad : g.color, sel, isHover('line', gi, 'a', i), 4);
       handle(b, 'circle', isBad ? COLORS.bad : g.color, sel, isHover('line', gi, 'b', i), 4);
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -2919,11 +2937,15 @@ function addPoint(p, { keys = false } = {}) {
   p = refine(p);
   const snapped = p.x !== at.x || p.y !== at.y;
   hintQuiet = keys;
+  const hr = state.horizonResult;
   let done;
   try { done = placePoint(p); } finally { hintQuiet = false; }
   if (!keys || !done) return;
+  // The horizon's news when the mark was analysed and no result carried it:
+  // the hint shows it (see placePoint), but it is quiet from the keyboard.
+  const horizonSaid = state.horizonResult !== hr && !done.result && hzNews ? ` ${horizonHint()}` : '';
   if (done.tooClose) announce('Too close to the first point. Move the cursor a little further.');
-  else announce(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : '') + oddMarkText(done));
+  else announce(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : '') + horizonSaid + oddMarkText(done));
 }
 
 // A finished mark that the check flags, when the result has not said so already.

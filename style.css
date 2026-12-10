@@ -983,6 +983,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .gswatch { width: 12px; height: 12px; border-radius: 4px; background: var(--g); flex: none; }
 /* Detected groups are drawn dashed and thin, so their swatch is an outline. */
 #autoGroups .gswatch { background: none; box-shadow: inset 0 0 0 2px var(--g); }
+/* From the seventh group the colours repeat, drawn dotted: so is the swatch. */
+.gswatch.dots { background: radial-gradient(circle, var(--g) 1.75px, transparent 2.25px) center / 6px 6px; }
 /* Remove the selected line: a second line across its group's row. */
 .rows li.group .del-line { grid-column: 1 / -1; justify-self: start; margin: -6px 0 4px -8px; }
 .del-line {
