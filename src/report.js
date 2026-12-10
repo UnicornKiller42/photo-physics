@@ -402,7 +402,8 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0) {
     g.clip();
     g.drawImage(figure, fx, y, fwd, fh);
     const k = meta.w ? fwd / meta.w : 0;
-    grainBoxes(meta.cards).forEach((b, i) => outline(g, fx + b[0] * k, y + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k, `G${i + 1}`));
+    const fig = { x: fx, y, w: fwd, h: fh };
+    grainBoxes(meta.cards).forEach((b, i) => outline(g, fx + b[0] * k, y + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k, `G${i + 1}`, fig));
     g.restore();
     // A hairline edge, so a pale photo does not dissolve into the page.
     g.strokeStyle = LIGHT.sep;
@@ -443,6 +444,8 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0) {
     [F.name, LIGHT.text, fitLines(g, meta.name || 'Untitled image', tw0, F.name, 2)],
     [F.small, LIGHT.text2, `${meta.w} × ${meta.h} px${meta.hash ? ` · SHA-256 ${meta.hash.slice(0, 16)}…` : ''}`],
     [F.small, LIGHT.text2, `Saved ${meta.date || ''}`.trim()],
+    // Which build gave the verdict, as thresholds change between versions.
+    ...(meta.version ? [[F.small, LIGHT.text2, `App version ${meta.version}`]] : []),
     [F.name, LIGHT.tint, SITE],
   ];
   y -= 16;
@@ -474,8 +477,7 @@ function finding(g, f, ids, ry, draw, cap = 0) {
     det = det.slice(0, cap).map((rows) => {
       if (rows.length <= cap) return rows;
       const kept = rows.slice(0, cap);
-      const last = kept[cap - 1].slice(0, -1);
-      kept[cap - 1] = [...(last.length ? last : kept[cap - 1]), { text: ' …', id: false }];
+      kept[cap - 1] = ellipsize(g, kept[cap - 1], tw, DETAIL);
       return kept;
     });
     if (more > 0) det.push(wrapRich(g, `…and ${more} more not shown.`, tw, NO_IDS, DETAIL));
@@ -516,6 +518,23 @@ function finding(g, f, ids, ry, draw, cap = 0) {
   return Math.max(fy + 12, ry + 40 + TILE) + 40 - ry;
 }
 
+/** A cut line of runs ending in ' …' that still fits `width`: its last word
+ * goes (the cut shows), then more words, or letters of a word too long to
+ * drop, until the ellipsis fits too. */
+function ellipsize(g, line, width, f) {
+  const ell = { text: ' …', id: false };
+  const out = (line.length > 1 ? line.slice(0, -1) : line).map((tk) => ({ ...tk }));
+  const wOf = (l) => l.reduce((a, tk) => a + tokenWidth(g, tk, f), 0);
+  const room = width - tokenWidth(g, ell, f);
+  while (out.length && (wOf(out) > room || /^\s+$/.test(out[out.length - 1].text))) {
+    const tk = out[out.length - 1];
+    const seg = tk.id ? [] : graphemes(tk.text);
+    if (seg.length > 1 && out.length === 1) tk.text = seg.slice(0, -1).join('');
+    else out.pop();
+  }
+  return [...out, ell];
+}
+
 function card(g, x, y, w, h) {
   g.fillStyle = LIGHT.card;
   g.beginPath();
@@ -532,7 +551,10 @@ function header(g, text, y) {
 }
 
 
-function outline(g, x, y, w, h, label) {
+/** A dashed box with its label (G1, …) above it. The figure is clipped to
+ * `fig`, so a label that would sit above the photo's top edge, or run past its
+ * right edge, is moved inside: the findings name it, so it must show. */
+function outline(g, x, y, w, h, label, fig) {
   g.save();
   g.strokeStyle = LIGHT.tone.bad;
   g.lineWidth = 4;
@@ -541,12 +563,14 @@ function outline(g, x, y, w, h, label) {
   g.setLineDash([]);
   g.font = `600 24px ${MONO}`;
   const lw = g.measureText(label).width + 16;
+  const lx = Math.max(fig.x, Math.min(x, fig.x + fig.w - lw));
+  const ly = Math.max(fig.y, Math.min(y - 40 >= fig.y ? y - 40 : y + 8, fig.y + fig.h - 32));
   g.fillStyle = 'rgba(13, 14, 16, 0.86)';
   g.beginPath();
-  g.roundRect(x, Math.max(y - 40, 0), lw, 32, 6);
+  g.roundRect(lx, ly, lw, 32, 6);
   g.fill();
   g.fillStyle = '#ff5b4f';
-  g.fillText(label, x + 8, Math.max(y - 40, 0) + 24);
+  g.fillText(label, lx + 8, ly + 24);
   g.restore();
 }
 
