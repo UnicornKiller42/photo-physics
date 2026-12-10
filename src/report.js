@@ -41,6 +41,7 @@ export function serialize({ name, w, h, hash, constraints, groups, reflections }
  */
 export function parseAnalysis(obj) {
   if (!obj || typeof obj !== 'object') throw new Error('This file is not a Photo Physics analysis.');
+  if (obj.format === undefined) throw new Error('That file is not a Photo Physics analysis.');
   if (obj.format !== FORMAT) throw new Error(`Unsupported analysis format: ${cleanText(clipText(String(obj.format), 40))}`);
   const P = (p) => {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error('The analysis contains an invalid point.');

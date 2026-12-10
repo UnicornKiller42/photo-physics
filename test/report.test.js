@@ -216,3 +216,7 @@ test('a long file name in the footer keeps two lines and its end', () => {
   assert.ok(fit.includes('…'));
   assert.equal(fitLines(g, 'street.jpg', 400, '30px sans', 2), 'street.jpg');
 });
+
+test('a file with no format says it is not an analysis', () => {
+  assert.throws(() => parseAnalysis({ shadows: [null] }), /not a Photo Physics analysis/);
+});
