@@ -86,7 +86,10 @@ export function clipPolygon(poly, h) {
     const bIn = sb <= eps;
     if (aIn) out.push(a);
     if (aIn !== bIn) {
-      const t = sa / (sa - sb);
+      // A point kept by the tolerance can sit just outside the line, which
+      // puts the true crossing beyond the segment; clamp so a near-parallel
+      // edge cannot throw a vertex far outside the polygon.
+      const t = Math.min(1, Math.max(0, sa / (sa - sb)));
       out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
     }
   }
@@ -94,13 +97,24 @@ export function clipPolygon(poly, h) {
 }
 
 export function polygonArea(poly) {
+  if (poly.length < 3) return 0;
+  // Measured from the first vertex: far from the origin (the search area
+  // reaches 1e7 px) the plain shoelace products lose about 0.01 px^2 to
+  // rounding, more than the 1e-3 px^2 below which a region counts as empty.
+  const o = poly[0];
   let a = 0;
-  for (let i = 0; i < poly.length; i++) {
+  for (let i = 1; i < poly.length - 1; i++) {
     const p = poly[i];
-    const q = poly[(i + 1) % poly.length];
-    a += p.x * q.y - q.x * p.y;
+    const q = poly[i + 1];
+    a += (p.x - o.x) * (q.y - o.y) - (q.x - o.x) * (p.y - o.y);
   }
   return Math.abs(a) / 2;
+}
+
+/** True when every corner of the polygon satisfies the half-plane. */
+function within(poly, h) {
+  const eps = 1e-9 * (Math.abs(h.c) + 1);
+  return poly.every((p) => h.nx * p.x + h.ny * p.y - h.c <= eps);
 }
 
 /**
@@ -135,6 +149,12 @@ const isAttached = (k) => k.type === 'attached';
  * All pieces of the feasible light region. Cast shadows intersect convex
  * wedges; each attached shadow splits the search in two (its union of two
  * half-planes), so the result is a list of convex polygons.
+ *
+ * The two branches are kept apart (the first half-plane, then the second
+ * minus the first), and a piece that already lies inside either half-plane
+ * is not split at all. Overlapping branches would double the pieces with
+ * every attached shadow (2^k); disjoint pieces are cells of the line
+ * arrangement, so their number grows only polynomially.
  */
 export function feasibleRegions(constraints, flip = false, center = { x: 0, y: 0 }) {
   let poly = bigBox(center.x, center.y);
@@ -151,8 +171,10 @@ export function feasibleRegions(constraints, flip = false, center = { x: 0, y: 0
     if (pg.length < 3 || polygonArea(pg) <= 1e-3) return;
     if (j === attached.length) { out.push(pg); return; }
     const hs = attachedHalfPlanes(attached[j], flip);
-    if (!hs.length) { walk(pg, j + 1); return; }
-    for (const h of hs) walk(clipPolygon(pg, h), j + 1);
+    if (!hs.length || within(pg, hs[0]) || within(pg, hs[1])) { walk(pg, j + 1); return; }
+    const [h1, h2] = hs;
+    walk(clipPolygon(pg, h1), j + 1);
+    walk(clipPolygon(clipPolygon(pg, h2), { nx: -h1.nx, ny: -h1.ny, c: -h1.c }), j + 1);
   };
   walk(poly, 0);
   return out;
