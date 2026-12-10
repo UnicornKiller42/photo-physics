@@ -1482,6 +1482,8 @@ function select(sel) {
 function removeSelected(sel = state.selected) {
   // Only the user's own marks can be removed; a highlighted detected group has no index.
   if (!sel || sel.kind === 'auto' || !Number.isInteger(sel.i)) return;
+  // Not while a point is being dragged: the drag holds the mark's index.
+  if (drag?.kind === 'point') return;
   const before = takeMarks();
   const id = markId(sel);
   if (sel.kind === 'shadow') state.constraints.splice(sel.i, 1);
@@ -2275,6 +2277,8 @@ canvas.addEventListener('pointerdown', (e) => {
   pointers.set(e.pointerId, p);
   clearTimeout(holdTimer);
   if (pointers.size === 2) {
+    // A second finger ends a point drag first, so the move is kept as one step.
+    if (drag?.kind === 'point') finishPointDrag(drag);
     const [a, b] = [...pointers.values()];
     drag = { kind: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
     loupe = null;
@@ -2362,6 +2366,15 @@ canvas.addEventListener('pointermove', (e) => {
   if (changed || state.pending) draw();
 });
 
+/** A moved point snaps to the edge under it and becomes one undo step. */
+function finishPointDrag(d) {
+  if (!d.moved) return;
+  const ref = pointRef(d.hit);
+  ref[d.hit.which] = refine(ref[d.hit.which]);
+  commit(d.before, `${markId(d.hit)} moved`);
+  analyze();
+}
+
 function endPointer(e) {
   pointers.delete(e.pointerId);
   clearTimeout(holdTimer);
@@ -2380,12 +2393,7 @@ function endPointer(e) {
     return;
   }
   if (d.kind === 'point') {
-    if (d.moved) {
-      const ref = pointRef(d.hit);
-      ref[d.hit.which] = refine(ref[d.hit.which]);
-      commit(d.before, `${markId(d.hit)} moved`);
-      analyze();
-    }
+    finishPointDrag(d);
     return;
   }
   if (d.kind === 'pan' && !d.moved && e.type === 'pointerup') addPoint(toImage(p.x, p.y));
@@ -2664,7 +2672,7 @@ window.addEventListener('keydown', (e) => {
     } else if (sheet?.enabled && sheet.detent === 'full') {
       sheet.to('half', quiet);
     }
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && state.selected && state.selected.kind !== 'auto' && Number.isInteger(state.selected.i) && !(e.target instanceof HTMLButtonElement)) {
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && state.selected && state.selected.kind !== 'auto' && Number.isInteger(state.selected.i) && !(e.target instanceof HTMLButtonElement) && drag?.kind !== 'point') {
     e.preventDefault();
     const id = markId(state.selected);
     // From a slider, focus moves on to the next row as the row's × button does.
@@ -3611,9 +3619,12 @@ function restoreMarks(m) {
   setHint(null);
 }
 
-/** Undo (dir -1) or redo (dir 1) one step. A half-made mark is undone first. */
+/** Undo (dir -1) or redo (dir 1) one step. A half-made mark is undone first.
+ * Outside marking only the pill's Clear all can be undone, as before there was
+ * a history; never in the middle of a point drag. */
 function stepHistory(dir) {
-  if (!ui.mark || !state.img || drag?.kind === 'point') return false;
+  if (!state.img || drag?.kind === 'point') return false;
+  if (!ui.mark && !(dir < 0 && cleared && marksHistory.top() === cleared)) return false;
   if (dir < 0 && state.pending) {
     state.pending = null;
     setHint(null);
@@ -3624,7 +3635,8 @@ function stepHistory(dir) {
   }
   const step = dir < 0 ? marksHistory.undo(takeMarks()) : marksHistory.redo(takeMarks());
   if (!step) return false;
-  const back = listFocus();
+  // The side lists are only on screen while marking.
+  const back = ui.mark ? listFocus() : () => {};
   restoreMarks(step.marks);
   analyze();
   back();
@@ -3730,7 +3742,7 @@ function showUndo() {
     b.addEventListener('click', () => {
       const back = document.activeElement === b;
       undoClear();
-      if (back) $('clear').focus({ preventScroll: true });
+      if (back) focusAfterUndoPill();
     });
     undoPill.append(t, b);
     $('stage').append(undoPill);
@@ -3747,6 +3759,14 @@ function showUndo() {
   undoPill.hidden = false;
   clearTimeout(undoTimer);
   undoTimer = setTimeout(hideUndo, UNDO_MS);
+}
+// The pill hides once its clear is undone, so focus on its button moves to
+// what is on screen: Clear all while marking, else the open page's own start.
+const UNDO_FOCUS = { mark: 'clear', home: 'markBtn', detail: 'dTitle' };
+function focusAfterUndoPill() {
+  let el = $(UNDO_FOCUS[ui.view]);
+  if (!el || el.disabled || el.closest('[hidden], [inert]')) el = $('grip');
+  if (el && !el.closest('[hidden], [inert]')) el.focus({ preventScroll: true });
 }
 function hideUndo() {
   clearTimeout(undoTimer);
@@ -3779,6 +3799,8 @@ function setShadowKind(kind) {
   state.pending = null;
   for (const b of document.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
   setHint(null);
+  // Dropping a first point changes the Undo label and can disable Clear all.
+  renderLists();
   draw();
 }
 for (const b of document.querySelectorAll('[data-kind]')) b.addEventListener('click', () => setShadowKind(b.dataset.kind));
