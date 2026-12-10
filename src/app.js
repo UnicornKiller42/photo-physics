@@ -2835,20 +2835,42 @@ let stepsMeta = { label: 'Walkthrough', credit: null };
 let tourStep = -1;
 let pendingTour = false;
 
+/** The view that frames a (padded) box of the photo inside the visible rect.
+ * The scale fits the box, but never zooms in so far that it loses its context,
+ * and never out past the fit, unless the box reaches past the photo (the light
+ * area of the shadows can lie below it): then down to half the fit, so the
+ * photo and the part beyond it both show. The pan centres the box, then moves
+ * as little as needed so the screen shows no empty canvas the box does not
+ * need: content larger than the screen covers it edge to edge, and content
+ * smaller than the screen (photo plus box) stays whole inside it. */
+function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h) {
+  const boxS = Math.min((vr.w - pad * 2) / (x1 - x0), (vr.h - pad * 2) / (y1 - y0));
+  const outside = x0 < 0 || y0 < 0 || x1 > w || y1 > h;
+  const floor = outside ? Math.min(fitS, Math.max(fitS * 0.5, boxS)) : fitS;
+  const s = Math.max(floor, Math.min(4, fitS * 2.4, boxS));
+  // Per axis: centred on the box (or, when it is too long for the screen even
+  // at the floor, on its part on the photo; the arrow points on to the light),
+  // then clamped between where the content (photo and box together) meets one
+  // edge of the visible rect and where it meets the other.
+  const axis = (b0, b1, e0, e1, n, v0, vl) => {
+    const [c0, c1] = (b1 - b0) * s > vl - pad * 2 + 0.5 ? [Math.max(0, b0), Math.min(n, b1)] : [b0, b1];
+    const t = v0 + vl / 2 - ((c0 + c1) / 2) * s;
+    const a = v0 + vl - e1 * s;
+    const b = v0 - e0 * s;
+    return Math.min(Math.max(a, b), Math.max(Math.min(a, b), t));
+  };
+  return {
+    scale: s,
+    tx: axis(x0, x1, Math.min(0, x0), Math.max(w, x1), w, vr.x, vr.w),
+    ty: axis(y0, y1, Math.min(0, y0), Math.max(h, y1), h, vr.y, vr.h),
+  };
+}
+
 function zoomToBox(box, animate = true) {
   if (!box) { fitView(animate); return; }
-  const vr = visibleRect();
   const pad = stageRect().width < 600 ? 20 : 40;
-  const [x0, y0, x1, y1] = padBox(box, false);
-  const fitS = fitTarget().scale;
-  // Never zoom out past the fit, and never so far in that the area loses its context.
-  const s = Math.max(fitS, Math.min(4, fitS * 2.4, (vr.w - pad * 2) / (x1 - x0), (vr.h - pad * 2) / (y1 - y0)));
   autoFit = false;
-  animateViewTo({
-    scale: s,
-    tx: vr.x + vr.w / 2 - ((x0 + x1) / 2) * s,
-    ty: vr.y + vr.h / 2 - ((y0 + y1) / 2) * s,
-  }, animate);
+  animateViewTo(frameBox(padBox(box, false), visibleRect(), pad, fitTarget().scale, state.w, state.h), animate);
 }
 
 let tourApplied = false; // whether the current step is shown on the photo
