@@ -8,7 +8,7 @@ import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
 import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, openError,
-  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText } from './plain.js';
+  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 import { createHistory, snapshotMarks, sameMarks } from './history.js';
@@ -639,10 +639,14 @@ function verdictItems() {
   } else if (n === 1) {
     items.push({ check: 'shadows', key: 'one', status: 'info', text: `Shadows: one match cannot contradict itself.${why} Add at least two more.` });
   } else if (n >= 2 && sr.consistent) {
-    const where = sr.front.length ? 'in front of' : 'behind';
-    let t = `Shadows: all ${n} can come from one light source ${where} the camera.`;
+    // Behind the camera the green area is where the shadows point, which
+    // lies opposite the light, so the words say so.
+    const behind = !sr.front.length;
+    let t = behind
+      ? `Shadows: all ${n} can come from one light source behind the camera. The green area marks where the shadows point, opposite the light.`
+      : `Shadows: all ${n} can come from one light source in front of the camera.`;
     if (n === 2) t += `${why} Two seldom disagree, so add a third for a real test.`;
-    items.push({ check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, box: shadowLightBox(sr) });
+    items.push({ check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: { behind }, box: shadowLightBox(sr) });
   } else if (n >= 2) {
     let t = `Shadows ${joinList(sr.conflict.map(label))} cannot all come from one light source.`;
     if (sr.outliers.length === 1) t += ` Without ${label(sr.outliers[0])}, all the others agree, so it is the likeliest odd one out.`;
@@ -2078,7 +2082,7 @@ function drawShadows() {
       ctx.strokeStyle = COLORS.regionEdge;
       ctx.stroke();
     }
-    if (state.mode === 'shadow') offscreenArrow(nearestTo(region, { x: state.w / 2, y: state.h / 2 }), 'light is this way', COLORS.regionEdge, tagQueue);
+    if (state.mode === 'shadow') offscreenArrow(nearestTo(region, { x: state.w / 2, y: state.h / 2 }), shadowArrowText(!res.front.length), COLORS.regionEdge, tagQueue);
   }
 
   state.constraints.forEach((k, i) => {

@@ -231,7 +231,15 @@ export function plainCard(check, items, ctx = {}) {
     } else if (f('ok')) {
       p.summary = 'All shadows fit one light.';
       // A pass needs three or more; without a real count, no number.
-      p.body.push(`All ${n >= 3 ? n : 'the'} marked shadows can come from one light. The green area shows where the light can be; when it is off screen, an arrow points to it.`);
+      const all = `All ${n >= 3 ? n : 'the'} marked shadows can come from one light.`;
+      // With the light behind the camera the shadows point away from it, so
+      // the green area is where they meet, opposite the light (Kee, O'Brien
+      // and Farid): it must not be called the light.
+      if (f('ok').data?.behind) {
+        p.body.push(`${all} It is behind the photographer, so the shadows point away from it. The green area marks the point they all point towards, which lies opposite the light; when it is off screen, an arrow points to it, and the light is the other way.`);
+      } else {
+        p.body.push(`${all} The green area shows where the light can be; when it is off screen, an arrow points to it.`);
+      }
     } else {
       p.summary = n < 3 ? `Mark ${3 - n} more to test.` : 'Not enough to test yet.';
       p.body.push('Two shadows seldom disagree, so this check needs at least three.');
@@ -585,6 +593,15 @@ export function panToShow(s, vr, margin = 32) {
  * `first` is the first point of a mark; otherwise `id` names the mark just
  * added and `more` says whether the check still wants another one.
  */
+/**
+ * The tag on the arrow to the green shadow area when it lies off screen.
+ * In front of the camera that area is the light; behind it, the area is
+ * where the shadows point, and the light is the other way.
+ */
+export function shadowArrowText(behind = false) {
+  return behind ? 'shadows point this way; light behind camera' : 'light is this way';
+}
+
 export function keyPointText({ mode, shadowKind = 'cast', first, id = '', more = false, snapped = false }) {
   const snap = snapped ? ' Snapped to an edge.' : '';
   if (first) {
