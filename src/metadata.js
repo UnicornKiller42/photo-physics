@@ -916,6 +916,292 @@ function parseWebp(u8) {
 /** WebP chunks that hold picture data. */
 const WEBP_IMAGE = { 'VP8 ': 1, VP8L: 1, ALPH: 1, ANMF: 1 };
 
+// ---------- HEIC / HEIF / AVIF (ISO BMFF still images) ----------
+
+/** ftyp brands of HEIF still images (HEVC or AV1 coded); others stay unread. */
+const HEIF_BRANDS = { heic: 'heic', heix: 'heic', heim: 'heic', heis: 'heic', hevc: 'heic', mif1: 'heif', msf1: 'heif', avif: 'avif', avis: 'avif' };
+/** Boxes in a HEIF file, nesting depth: hostile files must not loop or nest without end. */
+const HEIF_BOXES = 20_000;
+const HEIF_DEPTH = 8;
+/** Items, extents and property associations read from one file. */
+const HEIF_ITEMS = 10_000;
+/** Most bytes kept from the Exif item (JPEG's APP1 holds at most 64 KB). */
+const HEIF_EXIF_LIMIT = 1024 * 1024;
+/** The C2PA manifest store box in BMFF files: a 'uuid' box with this type. */
+const C2PA_UUID = 'd8fec3d61b0e483c92975828877ec481';
+
+/** An unsigned big-endian integer of 0, 4 or 8 bytes; Infinity past 2^53. */
+function uintBE(u8, o, n) {
+  if (n === 0) return 0;
+  if (n === 4) return u32be(u8, o);
+  if (n === 8) {
+    const hi = u32be(u8, o);
+    return hi >= 0x200000 ? Infinity : hi * 4294967296 + u32be(u8, o + 4);
+  }
+  if (n === 2) return u16be(u8, o);
+  return NaN;
+}
+
+/**
+ * Read the boxes from `start` to `end` and call fn(type, s, e, p) for each:
+ * payload start and end, box start. A box that runs past the file marks it
+ * cut off and is read as far as it goes; one that runs past its parent (but
+ * not the file) is damaged and ends the walk of that parent.
+ */
+function heifBoxes(u8, start, end, st, fn) {
+  let p = start;
+  while (p + 8 <= end) {
+    if (++st.boxes > HEIF_BOXES) { st.damaged = true; return; }
+    let size = u32be(u8, p);
+    const type = ascii(u8, p + 4, p + 8);
+    let head = 8;
+    if (size === 1) {
+      if (p + 16 > end) { if (end >= u8.length) st.truncated = true; return; }
+      size = uintBE(u8, p + 8, 8);
+      head = 16;
+    } else if (size === 0) {
+      size = end - p; // to the end of the file (or of the parent)
+    }
+    if (type === 'uuid') head += 16;
+    if (size < head) { st.damaged = true; return; }
+    const e = p + size;
+    if (e > end) {
+      if (e > u8.length && end >= u8.length) {
+        // Past the file (and its parent ends there too): cut off. Read what arrived of it.
+        st.truncated = true;
+        if (p + head <= u8.length) fn(type, p + head, u8.length, p);
+      } else {
+        st.damaged = true; // past its parent, inside the file
+      }
+      return;
+    }
+    if (p + head > e) { st.damaged = true; return; }
+    fn(type, p + head, e, p);
+    p = e;
+  }
+  // Fewer than 8 bytes left: a cut-off header when at the file's end.
+  if (p < end && end >= u8.length) st.truncated = true;
+}
+
+/** A NUL-terminated string within [s, e); its end is after the NUL. */
+function cString(u8, s, e) {
+  let z = s;
+  while (z < e && u8[z] !== 0) z++;
+  return { text: latin1(u8, s, z), next: Math.min(e, z + 1) };
+}
+
+/** Parse the iloc box: item ID -> { method, extents: [{ off, len }] }. */
+function parseIloc(u8, s, e, st) {
+  const items = new Map();
+  if (s + 8 > e) return items;
+  const v = u8[s];
+  if (v > 2) return items;
+  let p = s + 4;
+  const offSize = u8[p] >> 4;
+  const lenSize = u8[p] & 15;
+  const baseSize = u8[p + 1] >> 4;
+  const idxSize = v >= 1 ? u8[p + 1] & 15 : 0;
+  const ok = (n) => n === 0 || n === 4 || n === 8;
+  if (!ok(offSize) || !ok(lenSize) || !ok(baseSize) || !ok(idxSize)) return items;
+  p += 2;
+  const count = v < 2 ? u16be(u8, p) : u32be(u8, p);
+  p += v < 2 ? 2 : 4;
+  for (let i = 0; i < count; i++) {
+    const idSize = v < 2 ? 2 : 4;
+    const fixed = idSize + (v >= 1 ? 2 : 0) + 2 + baseSize + 2;
+    if (p + fixed > e || st.items++ > HEIF_ITEMS) { st.damaged = p + fixed > e; return items; }
+    const id = v < 2 ? u16be(u8, p) : u32be(u8, p);
+    p += idSize;
+    let method = 0;
+    if (v >= 1) { method = u8[p + 1] & 15; p += 2; }
+    p += 2; // data_reference_index
+    const base = uintBE(u8, p, baseSize);
+    p += baseSize;
+    const n = u16be(u8, p);
+    p += 2;
+    const extents = [];
+    const each = idxSize + offSize + lenSize;
+    for (let k = 0; k < n; k++) {
+      if (p + each > e || st.items++ > HEIF_ITEMS) { st.damaged = p + each > e; return items; }
+      p += idxSize;
+      const off = uintBE(u8, p, offSize);
+      p += offSize;
+      const len = uintBE(u8, p, lenSize);
+      p += lenSize;
+      extents.push({ off: base + off, len });
+    }
+    if (!items.has(id)) items.set(id, { method, extents });
+  }
+  return items;
+}
+
+/**
+ * An item's bytes, its extents put together, at most `limit` of them. Null
+ * when they are not all in the file (cut off) or cannot be read here.
+ */
+function itemBytes(u8, item, idat, limit) {
+  if (!item || (item.method !== 0 && item.method !== 1)) return null;
+  const src = item.method === 1 ? idat : u8;
+  if (!src) return null;
+  const parts = [];
+  let total = 0;
+  for (const x of item.extents) {
+    const len = x.len === 0 ? src.length - x.off : x.len; // 0: to the end
+    if (!(x.off >= 0) || !(len >= 0) || x.off + len > src.length) return null;
+    const take = Math.min(len, limit - total);
+    if (take > 0) parts.push(src.subarray(x.off, x.off + take));
+    total += take;
+    if (total >= limit) break;
+  }
+  if (parts.length === 1) return parts[0];
+  const out = new Uint8Array(total);
+  let o = 0;
+  for (const b of parts) { out.set(b, o); o += b.length; }
+  return out;
+}
+
+/** Whether all of an item's extents lie inside the file (or the idat box). */
+function itemWhole(u8, item, idat) {
+  if (item.method === 2) return true; // within another item: not followed here
+  const src = item.method === 1 ? idat : u8;
+  if (!src) return false;
+  for (const x of item.extents) if (!(x.off >= 0) || !(x.len >= 0) || x.off + x.len > src.length || x.off > src.length) return false;
+  return true;
+}
+
+/** HEIF brands named in the ftyp box: major brand and compatible ones. */
+function heifBrands(u8) {
+  if (ascii(u8, 4, 8) !== 'ftyp') return null;
+  const size = u32be(u8, 0);
+  const end = Math.min(u8.length, size >= 16 ? size : 16, 8 + 4 * 64);
+  const brands = [];
+  for (let o = 8; o + 4 <= end; o += 4) if (o !== 12) brands.push(ascii(u8, o, o + 4));
+  return brands;
+}
+
+/** Read a HEIC, HEIF or AVIF still image: size, EXIF, XMP and C2PA. Null when the brand is not one. */
+function parseHeif(u8) {
+  const brands = heifBrands(u8);
+  if (!brands) return null;
+  const kinds = brands.map((b) => HEIF_BRANDS[b]).filter(Boolean);
+  if (!kinds.length) return null;
+  const out = {
+    format: kinds.includes('avif') ? 'avif' : kinds.includes('heic') ? 'heic' : 'heif',
+    width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: false, rotation: 0, mirror: null,
+  };
+  const st = { boxes: 0, items: 0, truncated: false, damaged: false };
+  let meta = null;
+  heifBoxes(u8, 0, u8.length, st, (type, s, e) => {
+    if (type === 'meta' && !meta) meta = { s, e };
+    else if (type === 'uuid' && !out.c2pa && hex(u8, s - 16, s) === C2PA_UUID) out.c2pa = c2paHints(u8.subarray(s, e));
+  });
+  if (!meta) {
+    out.truncated = st.truncated;
+    return out;
+  }
+  // meta is a full box; QuickTime writes it without version and flags.
+  let ms = meta.s + 4;
+  if (ascii(u8, meta.s + 4, meta.s + 8) === 'hdlr') ms = meta.s;
+  let handler = null;
+  let primary = null;
+  let iloc = new Map();
+  let idat = null;
+  const infos = new Map(); // item ID -> { type, mime }
+  const props = []; // ipco children, in order: { type, s, e }
+  const assoc = new Map(); // item ID -> property indices (1-based)
+  const walk = (s, e, depth, fn) => { if (depth <= HEIF_DEPTH) heifBoxes(u8, s, e, st, (t, a, b) => fn(t, a, b, depth)); };
+  walk(ms, meta.e, 1, (type, s, e, depth) => {
+    if (type === 'hdlr' && s + 12 <= e) handler = ascii(u8, s + 8, s + 12);
+    else if (type === 'pitm' && s + 6 <= e) primary = u8[s] === 0 ? u16be(u8, s + 4) : s + 8 <= e ? u32be(u8, s + 4) : null;
+    else if (type === 'iloc') iloc = parseIloc(u8, s, e, st);
+    else if (type === 'idat') idat = u8.subarray(s, e);
+    else if (type === 'iinf' && s + 6 <= e) {
+      const first = s + 4 + (u8[s] === 0 ? 2 : 4);
+      walk(first, e, depth + 1, (t, a, b) => {
+        if (t !== 'infe' || a + 12 > b || u8[a] < 2 || st.items++ > HEIF_ITEMS) return;
+        const v = u8[a];
+        let p = a + 4;
+        const id = v === 2 ? u16be(u8, p) : u32be(u8, p);
+        p += (v === 2 ? 2 : 4) + 2; // ID, protection index
+        if (p + 4 > b) return;
+        const itemType = ascii(u8, p, p + 4);
+        const name = cString(u8, p + 4, b);
+        const mime = itemType === 'mime' ? cString(u8, name.next, b).text.trim().toLowerCase() : null;
+        if (!infos.has(id)) infos.set(id, { type: itemType, mime });
+      });
+    } else if (type === 'iprp') {
+      walk(s, e, depth + 1, (t, a, b, d) => {
+        if (t === 'ipco') {
+          walk(a, b, d + 1, (pt, pa, pb) => { if (props.length < HEIF_ITEMS) props.push({ type: pt, s: pa, e: pb }); });
+        } else if (t === 'ipma' && a + 8 <= b) {
+          const v = u8[a];
+          const big = u8[a + 3] & 1;
+          let p = a + 4;
+          const n = u32be(u8, p);
+          p += 4;
+          for (let i = 0; i < n; i++) {
+            const idSize = v < 1 ? 2 : 4;
+            if (p + idSize + 1 > b || st.items++ > HEIF_ITEMS) return;
+            const id = v < 1 ? u16be(u8, p) : u32be(u8, p);
+            p += idSize;
+            const k = u8[p++];
+            const list = [];
+            for (let j = 0; j < k; j++) {
+              if (p + (big ? 2 : 1) > b) return;
+              list.push(big ? u16be(u8, p) & 0x7fff : u8[p] & 0x7f);
+              p += big ? 2 : 1;
+            }
+            if (!assoc.has(id)) assoc.set(id, list);
+          }
+        }
+      });
+    }
+  });
+  if (handler && handler !== 'pict') {
+    out.truncated = st.truncated;
+    return out;
+  }
+  // Size and turn of the primary image (for a grid, the grid's own ispe).
+  for (const i of assoc.get(primary) || []) {
+    const pr = props[i - 1];
+    if (!pr) continue;
+    if (pr.type === 'ispe' && pr.s + 12 <= pr.e && !out.width) {
+      out.width = u32be(u8, pr.s + 4);
+      out.height = u32be(u8, pr.s + 8);
+    } else if (pr.type === 'irot' && pr.s < pr.e) out.rotation = (u8[pr.s] & 3) * 90;
+    else if (pr.type === 'imir' && pr.s < pr.e) out.mirror = u8[pr.s] & 1 ? 'horizontal axis' : 'vertical axis';
+  }
+  // Metadata items.
+  let xmp = '';
+  for (const [id, inf] of infos) {
+    if (inf.type === 'Exif' && !out.exif) {
+      const b = itemBytes(u8, iloc.get(id), idat, HEIF_EXIF_LIMIT);
+      if (b && b.length > 4) {
+        // A 4-byte offset to the TIFF header, counted after itself.
+        const skip = u32be(b, 0);
+        const tiffAt = 4 + skip;
+        out.exif = tiffAt < b.length ? exifBlock(b.subarray(tiffAt)) : null;
+        if (!out.exif) out.exif = exifBlock(b.subarray(4));
+      }
+    } else if (inf.type === 'mime' && /^application\/rdf\+xml\b/.test(inf.mime || '') && xmp.length < XMP_LIMIT) {
+      const b = itemBytes(u8, iloc.get(id), idat, XMP_LIMIT - xmp.length);
+      if (b) xmp += utf8(b);
+    }
+  }
+  out.xmpRaw = xmp || null;
+  // Cut off: any item's data not all in the file, or the primary image's data missing.
+  for (const item of iloc.values()) if (!itemWhole(u8, item, idat)) st.truncated = true;
+  if (primary != null && !iloc.has(primary)) st.truncated = true;
+  out.truncated = st.truncated;
+  return out;
+}
+
+const hex = (u8, a, b) => {
+  let s = '';
+  for (let i = a; i < b; i++) s += (u8[i] < 16 ? '0' : '') + u8[i].toString(16);
+  return s;
+};
+
 // ---------- entry point ----------
 
 /**
@@ -956,7 +1242,8 @@ export async function readFileInfo(input) {
   if (u8[0] === 0xff && u8[1] === 0xd8) info = parseJpeg(u8);
   else if (u8[0] === 0x89 && ascii(u8, 1, 4) === 'PNG') info = await parsePng(u8);
   else if (ascii(u8, 0, 4) === 'RIFF' && ascii(u8, 8, 12) === 'WEBP') info = parseWebp(u8);
-  // Formats without a reader here (GIF, SVG, ...) still get their name shown.
+  else if (ascii(u8, 4, 8) === 'ftyp') info = parseHeif(u8);
+  // Formats without a reader here (GIF, TIFF, SVG, ...) still get their name shown.
   if (!info) return { format: 'other', kind: sniffFormat(u8), bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
   info.bytes = u8.length;
   info.text = info.text || [];
@@ -1234,7 +1521,7 @@ export function fileFindings(info, ctx = {}) {
   const items = [];
   if (!info) return items;
   const ex = info.exif;
-  const fmt = info.format === 'jpeg' ? 'JPEG' : info.format === 'png' ? 'PNG' : info.format === 'webp' ? 'WebP' : null;
+  const fmt = FORMAT_NAME[info.format] || null;
 
   // Generators: strongest metadata lead.
   if (info.generators.length) {
@@ -1374,8 +1661,12 @@ export function fileFindings(info, ctx = {}) {
   return items;
 }
 
-/** Formats that can carry EXIF or XMP but have no reader here. */
+/** Formats that can carry EXIF or XMP but have no reader here. HEIC and
+ * AVIF files whose brand is not one read here (a sequence, say) stay too. */
 const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'TIFF' };
+
+/** Names of the formats read here. */
+const FORMAT_NAME = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF' };
 
 /** EXIF Make values (first word, any case) of phone makers whose camera
  * apps often write the plain libjpeg (IJG) tables at capture. */
@@ -1439,7 +1730,7 @@ export function fileRows(info, ctx = {}) {
   if (!info) return [];
   const rows = [];
   const ex = info.exif;
-  const fmt = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP' }[info.format] || KIND_NAME[info.kind] || 'Other';
+  const fmt = FORMAT_NAME[info.format] || KIND_NAME[info.kind] || 'Other';
   const kb = info.bytes >= 1e6 ? `${(info.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(info.bytes / 1e3))} KB`;
   let f = `${fmt} · ${kb}`;
   if (info.format === 'jpeg') f = `${fmt}${info.progressive ? ' prog.' : ''}${info.subsampling ? ` · ${info.subsampling}` : ''} · ${kb}`;
