@@ -130,6 +130,7 @@ const state = {
   fileRun: 0,
   imgRun: 0, // fileRun of the image now shown
   thumbBusy: 0,
+  anaRun: 0, // the newest analysis file picked
 };
 
 // AI signal state (see the AI signal section below).
@@ -3416,7 +3417,10 @@ async function shareReport() {
 
 async function exportAnalysis() {
   if (!state.img) return;
+  const run = state.fileRun;
   const hash = await state.hashPromise;
+  // Another photo opened meanwhile: its marks must not go out under this one's fingerprint.
+  if (run !== state.fileRun) return;
   const { serialize, download, baseName } = reportMod;
   const data = serialize({ name: state.name, w: state.w, h: state.h, hash, constraints: state.constraints, groups: state.groups, reflections: state.reflections });
   download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${baseName(state.name)}-analysis.json`);
@@ -3430,6 +3434,9 @@ async function loadAnalysisFile(file) {
     setHint('Open the image first, then load its analysis.');
     return;
   }
+  // Only the newest pick counts, and only on the photo it was picked for.
+  const pick = ++state.anaRun;
+  const run = state.fileRun;
   let preset;
   try {
     preset = reportMod.parseAnalysis(JSON.parse(await file.text()));
@@ -3442,6 +3449,12 @@ async function loadAnalysisFile(file) {
     return;
   }
   const hash = await state.hashPromise;
+  if (pick !== state.anaRun) return;
+  // A photo that opened, or is still opening, would take the marks or wipe them.
+  if (run !== state.fileRun || settledSeq !== loadSeq) {
+    setHint('The photo changed while the analysis was read, so it was not applied. Load it again on its own photo.');
+    return;
+  }
   applyMarks(preset);
   state.baseMarks = marksKey();
   state.activeGroup = 0;
@@ -3712,6 +3725,8 @@ function applyMarks(preset) {
 // and only once it has decoded: a file that fails, or a slow one overtaken by
 // a newer pick, leaves the photo on screen and its findings untouched.
 let loadSeq = 0;
+// The newest request that has opened or failed; behind loadSeq while one is on its way.
+let settledSeq = 0;
 
 // Long names are cut in the middle, so the end that tells files apart
 // (IMG_4021-final-v12.jpg) stays readable. The full name is in the tooltip.
@@ -3724,6 +3739,7 @@ function setFileName(name) {
   el.title = name;
 }
 let ownedUrl = null; // object URL of the opened file, revoked when replaced
+const NO_SIZE = 'This picture has no size of its own in pixels (an SVG without a width and height), so it cannot be checked.';
 
 function loadImage(url, name, preset = null, bytes = null, hint = null, { mode = null, owned = false } = {}) {
   const img = new Image();
@@ -3745,14 +3761,23 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     img.onerror = null;
     bytes = null;
     if (seq !== loadSeq) { if (owned) URL.revokeObjectURL(url); return; }
+    // An SVG without a width and height decodes with no pixel size to check.
+    if (!img.naturalWidth || !img.naturalHeight) {
+      if (owned) URL.revokeObjectURL(url);
+      settledSeq = seq;
+      dropNotes(tour);
+      setHint(NO_SIZE);
+      return;
+    }
     try {
       await modsP;
     } catch {
       if (owned) URL.revokeObjectURL(url);
-      if (seq === loadSeq) { dropNotes(tour); setHint(MODULE_ERROR); }
+      if (seq === loadSeq) { settledSeq = seq; dropNotes(tour); setHint(MODULE_ERROR); }
       return;
     }
     if (seq !== loadSeq) { if (owned) URL.revokeObjectURL(url); return; }
+    settledSeq = seq;
     if (ownedUrl && ownedUrl !== url) URL.revokeObjectURL(ownedUrl);
     ownedUrl = owned ? url : null;
     const fileRun = ++state.fileRun;
@@ -3820,6 +3845,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   img.onerror = async () => {
     if (owned) URL.revokeObjectURL(url);
     if (seq !== loadSeq) return;
+    settledSeq = seq;
     dropNotes(tour);
     // Say why from the bytes: empty, not a picture, a format this browser
     // lacks, or a damaged picture. Without them openError gives a general reason.
@@ -3853,7 +3879,13 @@ function loadFile(file) {
   loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer(), null, { mode: 'lines', owned: true });
 }
 
-$('file').addEventListener('change', (e) => loadFile(e.target.files[0]));
+$('file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  // Cleared, so picking the same file again (after a failed open, or to start
+  // over) still fires change.
+  e.target.value = '';
+  if (f) loadFile(f);
+});
 // Clicking Open (or its label) starts the photo modules while the picker is up.
 $('file').addEventListener('click', warmPhotoModules);
 $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnalysisFile(e.target.files[0]); e.target.value = ''; });
@@ -4004,11 +4036,11 @@ async function openCase(c) {
     if (!res.ok) throw new Error(res.statusText);
     const data = await res.json();
     let report;
-    try { report = await reportP; } catch { setHint(MODULE_ERROR); return; }
+    try { report = await reportP; } catch { if (seq === loadSeq) { settledSeq = seq; setHint(MODULE_ERROR); } return; }
     preset = report.parseAnalysis(data);
     blob = await photoP;
   } catch {
-    if (seq === loadSeq) setHint('This example could not be loaded. Check your connection and try again.');
+    if (seq === loadSeq) { settledSeq = seq; setHint('This example could not be loaded. Check your connection and try again.'); }
     return;
   }
   // Another photo was opened while this one loaded.
@@ -4263,7 +4295,12 @@ function showUndo() {
   undoPill.style.top = h.hidden ? '' : `${h.offsetTop + h.offsetHeight + 8}px`;
   undoPill.hidden = false;
   clearTimeout(undoTimer);
-  undoTimer = setTimeout(hideUndo, UNDO_MS);
+  undoTimer = setTimeout(() => {
+    // Focus on the pill's button would be lost with it: it moves on as after an undo.
+    const held = undoPill.contains(document.activeElement);
+    hideUndo();
+    if (held) focusAfterUndoPill();
+  }, UNDO_MS);
 }
 // The pill hides once its clear is undone, so focus on its button moves to
 // what is on screen: Clear all while marking, else the open page's own start.
@@ -4326,9 +4363,14 @@ $('zfit').addEventListener('click', (e) => fitView(e.detail !== 0));
 stage.addEventListener('dragenter', warmPhotoModules);
 stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });
 stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
-stage.addEventListener('drop', (e) => {
-  e.preventDefault();
+// A file dropped beside the photo (on the panel, the top bar) is taken too:
+// left to the browser, it would open in the tab and drop the marks.
+const dragsFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+window.addEventListener('dragover', (e) => { if (dragsFiles(e)) e.preventDefault(); });
+window.addEventListener('drop', (e) => {
   stage.classList.remove('drag');
+  if (!dragsFiles(e) && !stage.contains(e.target)) return;
+  e.preventDefault();
   const f = e.dataTransfer.files[0];
   if (f && (f.type === 'application/json' || /\.json$/i.test(f.name))) loadAnalysisFile(f);
   else loadFile(f);
