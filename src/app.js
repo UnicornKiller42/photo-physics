@@ -920,9 +920,28 @@ function syncHistory() {
     history.back();
   }
 }
+// ?examples asks for the Examples page on arrival. Once a photo is open it no
+// longer describes the page, and a reload would cover the empty start page
+// with the gallery, so it is dropped. Only our base entry carries the address
+// worth fixing: while our own entry is on top (or a back() is on its way), the
+// change waits for popstate.
+let dropExamples = false;
+function settleUrl() {
+  if (!dropExamples || pushed || popSkip) return;
+  dropExamples = false;
+  const u = new URL(location.href);
+  if (!u.searchParams.has('examples')) return;
+  u.searchParams.delete('examples');
+  try { history.replaceState(history.state, '', u.pathname + u.search + u.hash); } catch {}
+}
+function forgetExamplesParam() {
+  dropExamples = true;
+  settleUrl();
+}
 window.addEventListener('popstate', () => {
   if (popSkip) {
     popSkip--;
+    settleUrl();
     return;
   }
   pushed = false;
@@ -931,6 +950,7 @@ window.addEventListener('popstate', () => {
     hideGallery();
     syncHistory(); // still on a finding page: keep one entry for it
   } else if (ui.view !== 'home') goHome();
+  settleUrl();
 });
 
 function showView(name, { animate = true, dir = 1 } = {}) {
@@ -2613,7 +2633,10 @@ window.addEventListener('keydown', (e) => {
   }
   // Leave browser and system shortcuts (Cmd+R, Ctrl+S) and text fields alone.
   if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-  if (typing) return;
+  // A slider has no text, so Delete or Backspace there removes its mark
+  // (focusing a tolerance slider selects that mark). Text fields keep them.
+  const sliderDelete = (e.key === 'Delete' || e.key === 'Backspace') && t instanceof HTMLInputElement && t.type === 'range';
+  if (typing && !sliderDelete) return;
   if (keysDialog.open) return; // the dialog handles Esc itself
   if (e.key === '?') { e.preventDefault(); showKeys(); return; }
   // Caps Lock or Shift should not break the letter shortcuts.
@@ -2644,7 +2667,10 @@ window.addEventListener('keydown', (e) => {
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && state.selected && state.selected.kind !== 'auto' && Number.isInteger(state.selected.i) && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault();
     const id = markId(state.selected);
+    // From a slider, focus moves on to the next row as the row's × button does.
+    const back = listFocus(t, true);
     removeSelected();
+    back();
     announce(`${id} removed.`);
   } else if (e.key === '+' || e.key === '=') {
     zoomAt(r.width / 2, r.height / 2, 1.25);
@@ -3310,6 +3336,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     ui.check = null;
     setMarking(false);
     if (ui.view !== 'home') showView('home', { animate: false });
+    forgetExamplesParam();
     const rose = layout(true);
     sheet?.to('peek', { animate: rose });
     // The name comes from the file: no control or bidi characters on screen.
