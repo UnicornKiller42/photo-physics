@@ -15,6 +15,9 @@
   --fill-2: rgba(120, 120, 128, 0.2);
   --material: rgba(248, 248, 250, 0.76);
   --material-solid: #f8f8fa;
+  /* Bars and the Undo pill carry tint labels over the photo: 4.5:1 for
+     --tint-text even over a black photo (0.76 gives 3.9:1). */
+  --bar-material: rgba(248, 248, 250, 0.82);
   --sheet: rgba(242, 242, 247, 0.9);
   --tint: #0a66e0;
   --tint-fill: rgba(10, 102, 224, 0.1);
@@ -82,6 +85,7 @@
     --fill-2: rgba(120, 120, 128, 0.32);
     --material: rgba(22, 22, 24, 0.72);
     --material-solid: #161618;
+    --bar-material: rgba(22, 22, 24, 0.82);  /* 4.5:1 over a white photo */
     --sheet: rgba(28, 28, 30, 0.88);
     --tint: #4c94ff;
     --tint-fill: rgba(76, 148, 255, 0.16);
@@ -182,7 +186,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 12px;
-  background: var(--material);
+  background: var(--bar-material);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
   box-shadow: 0 0.5px 0 var(--sep);
@@ -208,7 +212,7 @@ body.no-img .fname { display: none; }
 
 .bar-btn {
   font: 500 15px/1 var(--sans);
-  color: var(--tint);
+  color: var(--tint-text);
   background: none;
   border: 0;
   border-radius: 999px;
@@ -225,7 +229,8 @@ body.no-img .fname { display: none; }
 .bar-btn.primary { background: var(--tint-solid); color: #fff; padding: 0 14px 0 12px; }
 .bar-btn:active { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) {
-  .bar-btn:not(.primary):hover { background: var(--tint-fill); }
+  /* The wash sits on solid material, so the label keeps 4.5:1 over any photo. */
+  .bar-btn:not(.primary):hover { background: linear-gradient(var(--tint-fill), var(--tint-fill)), var(--material-solid); }
   .bar-btn.primary:hover { background: color-mix(in srgb, var(--tint-solid) 88%, #000); }
 }
 label.bar-btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-offset: 2px; }
@@ -333,7 +338,7 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 
 .text-btn {
   font: inherit;
-  color: var(--tint);
+  color: var(--tint-text);
   background: none;
   border: 0;
   padding: 0;
@@ -404,7 +409,7 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   max-width: calc(100% - 24px);
   padding: 4px 4px 4px 16px;
   border-radius: 999px;
-  background: var(--material);
+  background: var(--bar-material);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
   box-shadow: var(--shadow-float);
@@ -425,12 +430,12 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--tint);
+  color: var(--tint-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
-.undo-btn:active { background: var(--fill-2); }
+.undo-btn:active { background: linear-gradient(var(--fill-2), var(--fill-2)), var(--material-solid); }
 @media (pointer: coarse) {
   .undo-pill { font-size: 15px; }
   /* 44px for the finger; the negative margin takes the pill's own 4px
@@ -502,7 +507,7 @@ body.no-img .panel { display: none; }
 .nav-back {
   justify-self: start;
   font: 400 17px/1 var(--sans);
-  color: var(--tint);
+  color: var(--tint-text);
   background: none;
   border: 0;
   min-height: 44px;
@@ -519,7 +524,7 @@ body.no-img .panel { display: none; }
 .nav-done {
   justify-self: end;
   font: 600 17px/1 var(--sans);
-  color: var(--tint);
+  color: var(--tint-text);
   background: none;
   border: 0;
   min-height: 44px;
@@ -1078,7 +1083,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: var(--material);
+  background: var(--bar-material);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   backdrop-filter: blur(24px) saturate(180%);
   box-shadow: 0 0.5px 0 var(--sep);
@@ -1332,7 +1337,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 
 /* Solid bars and sheet: no blur, nothing showing through. */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  :root { --sheet: var(--bg); --material: var(--material-solid); }
+  :root { --sheet: var(--bg); --material: var(--material-solid); --bar-material: var(--material-solid); }
   .topbar, .gal-bar, .hint-pill, .undo-pill, .zoom { background: var(--material-solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .panel { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--bg); }
   .keys::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(0, 0, 0, 0.55); }
