@@ -381,7 +381,9 @@ function startAuto() {
       res.groups = res.groups.map((g, i) => ({
         ...g,
         name: autoGroupName(i),
-        color: g.vertical ? AUTO_VERTICAL : GROUP_COLORS[c++ % GROUP_COLORS.length],
+        // From the end of the palette, so detected groups don't take the
+        // colours of the user's first groups (A, B, C).
+        color: g.vertical ? AUTO_VERTICAL : GROUP_COLORS[GROUP_COLORS.length - 1 - (c++ % GROUP_COLORS.length)],
         flat: false,
         flagged: res.horizon.flagged.includes(i),
       }));
@@ -1538,7 +1540,19 @@ function renderGroupList() {
       analyze();
       return `Group ${g.name} removed.`;
     });
-    li.append(pick, flat, del);
+    // Lines have no rows of their own, so the group's row offers to remove
+    // its selected line, for fingers that have no Delete key (markLists shows it).
+    const rm = document.createElement('button');
+    rm.type = 'button';
+    rm.className = 'del-line';
+    rm.hidden = true;
+    const x = document.createElement('span');
+    x.className = 'x';
+    x.setAttribute('aria-hidden', 'true');
+    x.textContent = '×';
+    rm.append(x, document.createElement('span'));
+    rm.addEventListener('click', () => removeLine(gi));
+    li.append(pick, flat, del, rm);
     wrap.append(li);
   });
   markLists();
@@ -1584,7 +1598,30 @@ function markLists() {
     const g = state.groups[gi];
     if (txt && g) txt.textContent = `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}`;
     li.classList.toggle('sel', gi === state.activeGroup);
+    const rm = li.querySelector('.del-line');
+    if (rm) {
+      const s = state.selected;
+      const on = s?.kind === 'line' && s.g === gi && !!g?.segments[s.i];
+      rm.hidden = !on;
+      if (on) {
+        const name = `Remove ${markId(s)}`;
+        rm.lastChild.textContent = name;
+        rm.setAttribute('aria-label', name);
+      }
+    }
   });
+}
+
+// The selected line's Remove button in its group's row: the Delete key's path,
+// so it is one undo step. The rebuilt row keeps focus, on its group button.
+function removeLine(gi) {
+  const s = state.selected;
+  if (s?.kind !== 'line' || s.g !== gi) return;
+  const said = removeSelected(s);
+  if (!said) return;
+  const pick = $('groups').children[gi]?.querySelector('.gpick');
+  if (pick) pick.focus({ preventScroll: true });
+  announce(said);
 }
 
 function select(sel) {
@@ -2038,6 +2075,8 @@ function drawAuto() {
     ctx.lineWidth = sel ? 2.5 : flagged || bad ? 1.75 : 1.25;
     const manual = state.groups.some((mg) => mg.segments.length);
     ctx.globalAlpha = (state.selected?.kind === 'auto' && !sel) || manual ? 0.35 : 0.9;
+    // Dashed, where the user's own lines are solid.
+    ctx.setLineDash([6, 4]);
     ctx.beginPath();
     for (const sg of g.segments) {
       const p = toScreen(sg.a);
@@ -2046,6 +2085,7 @@ function drawAuto() {
       ctx.lineTo(q.x, q.y);
     }
     ctx.stroke();
+    ctx.setLineDash([]);
     ctx.globalAlpha = 1;
     if (!g.vp.infinite) {
       const q = toScreen(g.vp);
