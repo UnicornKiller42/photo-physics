@@ -30,9 +30,11 @@ test('on phones the framing leaves out the zoom and undo column, but not the row
   assert.equal(run([{ left: 319, width: 44, height: 132 }, { left: 0, width: 0, height: 0 }])(r), 56);
   // Very short screens lay the buttons out in a row above the photo.
   assert.equal(run([{ left: 240, width: 132, height: 44 }])(r), 0);
-  // visibleRect takes it off the width only while the sheet is on.
-  const vr = slice('function visibleRect() {', '\n}\n');
-  assert.match(vr, /Math\.max\(right, sheet\?\.enabled \? buttonColumn\(r\) : 0\)/);
+  // visibleRect takes it off the width by default only while the sheet is
+  // on; framing a finding asks for it everywhere (see zoom-framing).
+  const vr = slice('function visibleRect(', '\n}\n');
+  assert.match(vr, /function visibleRect\(buttons = !!sheet\?\.enabled\)/);
+  assert.match(vr, /Math\.max\(right, buttons \? buttonColumn\(r\) : 0\)/);
 });
 
 test('zoom boxes may reach past the photo, the dimmed area never does', () => {

@@ -66,7 +66,7 @@ test('while marking on a phone the framing starts below the hint pill', () => {
   pill.hidden = false;
   ui.mark = false;
   assert.equal(hintReach({ top: 0 }), 0);
-  const vr = slice('function visibleRect() {', '\n}\n');
+  const vr = slice('function visibleRect(', '\n}\n');
   assert.match(vr, /const top = Math\.max\(\$\('topbar'\)\.offsetHeight, sheet\?\.enabled \? hintReach\(r\) : 0\);/);
   // The fitted view follows the pill as it comes and goes.
   const sh = slice('function setHint(text) {', '\n}\n');

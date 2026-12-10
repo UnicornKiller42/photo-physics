@@ -163,8 +163,12 @@ function safeSides() {
   return { left: parseFloat(cs.paddingLeft) || 0, right: parseFloat(cs.paddingRight) || 0 };
 }
 
-/** The part of the stage not covered by the bars, the sheet or the notch. */
-function visibleRect() {
+/** The part of the stage not covered by the bars, the sheet or the notch.
+ * With `buttons` it also leaves out the column of zoom (and undo) buttons at
+ * the right edge: by default only on phones, where marks and labels keep
+ * clear of it. Framing a finding keeps its box clear of the column
+ * everywhere, but lets the photo itself fill the screen behind it. */
+function visibleRect(buttons = !!sheet?.enabled) {
   const r = stageRect();
   if (rectOverride) return { x: 0, y: 0, w: r.width, h: r.height };
   // While marking on a phone the hint pill stands over the top of the photo.
@@ -180,13 +184,13 @@ function visibleRect() {
   const under = Math.max(0, r.bottom - (root.clientHeight - safeBottom()));
   // The space the sheet will leave once it settles, at most half the screen.
   const bottom = Math.max(under, sheet?.enabled ? sheet.visibleOf(sheet.detent === 'full' ? 'half' : sheet.detent) : 0);
-  const w = Math.max(80, r.width - left - Math.max(right, sheet?.enabled ? buttonColumn(r) : 0));
+  const w = Math.max(80, r.width - left - Math.max(right, buttons ? buttonColumn(r) : 0));
   return { x: left, y: top, w, h: Math.max(80, r.height - top - bottom) };
 }
 
-// On phones the zoom buttons (and undo and redo while marking) stand in a
-// column at the right edge of the photo. The automatic framing keeps marks and
-// findings out from under it: how far the column reaches in from the right.
+// The zoom buttons (and undo and redo while marking) stand in a column at the
+// right edge of the photo. The automatic framing keeps findings (and on phones
+// all marks) out from under it: how far the column reaches in from the right.
 // In the row layout of very short screens it sits above the photo instead.
 function buttonColumn(r) {
   let reach = 0;
@@ -2835,34 +2839,47 @@ let stepsMeta = { label: 'Walkthrough', credit: null };
 let tourStep = -1;
 let pendingTour = false;
 
-/** The view that frames a (padded) box of the photo inside the visible rect.
+/** The view that frames a (padded) box of the photo. `vr` is where the box
+ * must fit: the visible part of the stage less the button column. `full` is
+ * the whole visible part, which the photo may fill behind the buttons.
  * The scale fits the box, but never zooms in so far that it loses its context,
  * and never out past the fit, unless the box reaches past the photo (the light
  * area of the shadows can lie below it): then down to half the fit, so the
- * photo and the part beyond it both show. The pan centres the box, then moves
- * as little as needed so the screen shows no empty canvas the box does not
- * need: content larger than the screen covers it edge to edge, and content
- * smaller than the screen (photo plus box) stays whole inside it. */
-function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h) {
+ * photo and the part beyond it both show. The pan shows no empty canvas the
+ * box does not need: content (photo and box together) larger than the screen
+ * covers it edge to edge, and content smaller than the screen is centred. */
+function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr) {
   const boxS = Math.min((vr.w - pad * 2) / (x1 - x0), (vr.h - pad * 2) / (y1 - y0));
   const outside = x0 < 0 || y0 < 0 || x1 > w || y1 > h;
   const floor = outside ? Math.min(fitS, Math.max(fitS * 0.5, boxS)) : fitS;
   const s = Math.max(floor, Math.min(4, fitS * 2.4, boxS));
-  // Per axis: centred on the box (or, when it is too long for the screen even
-  // at the floor, on its part on the photo; the arrow points on to the light),
-  // then clamped between where the content (photo and box together) meets one
-  // edge of the visible rect and where it meets the other.
-  const axis = (b0, b1, e0, e1, n, v0, vl) => {
-    const [c0, c1] = (b1 - b0) * s > vl - pad * 2 + 0.5 ? [Math.max(0, b0), Math.min(n, b1)] : [b0, b1];
-    const t = v0 + vl / 2 - ((c0 + c1) / 2) * s;
-    const a = v0 + vl - e1 * s;
-    const b = v0 - e0 * s;
-    return Math.min(Math.max(a, b), Math.max(Math.min(a, b), t));
+  const clamp = (t, lo, hi) => Math.min(hi, Math.max(lo, t));
+  // Per axis, with b0..b1 the box, e0..e1 the content, v the box's rect and
+  // f the full visible area.
+  const axis = (b0, b1, e0, e1, n, v0, vl, f0, fl) => {
+    // Where the content's far edge meets the screen's far edge, and its near
+    // edge the near edge.
+    const a = f0 + fl - e1 * s;
+    const b = f0 - e0 * s;
+    // A box too long for the screen even at the floor is centred on its part
+    // on the photo; the arrow points on to the light.
+    const long = (b1 - b0) * s > vl - pad * 2 + 0.5;
+    const [c0, c1] = long ? [Math.max(0, b0), Math.min(n, b1)] : [b0, b1];
+    // Content that fits is centred in the box's rect, and only moves as far
+    // as it must to stay whole; larger content is centred on the box and
+    // then covers the screen edge to edge.
+    let t = a >= b
+      ? clamp(v0 + vl / 2 - ((e0 + e1) / 2) * s, b, a)
+      : clamp(v0 + vl / 2 - ((c0 + c1) / 2) * s, a, b);
+    // The box itself stays out from under the buttons. That alone may leave a
+    // strip of empty canvas behind them.
+    if (!long) t = clamp(t, v0 - b0 * s, v0 + vl - b1 * s);
+    return t;
   };
   return {
     scale: s,
-    tx: axis(x0, x1, Math.min(0, x0), Math.max(w, x1), w, vr.x, vr.w),
-    ty: axis(y0, y1, Math.min(0, y0), Math.max(h, y1), h, vr.y, vr.h),
+    tx: axis(x0, x1, Math.min(0, x0), Math.max(w, x1), w, vr.x, vr.w, full.x, full.w),
+    ty: axis(y0, y1, Math.min(0, y0), Math.max(h, y1), h, vr.y, vr.h, full.y, full.h),
   };
 }
 
@@ -2870,7 +2887,8 @@ function zoomToBox(box, animate = true) {
   if (!box) { fitView(animate); return; }
   const pad = stageRect().width < 600 ? 20 : 40;
   autoFit = false;
-  animateViewTo(frameBox(padBox(box, false), visibleRect(), pad, fitTarget().scale, state.w, state.h), animate);
+  const t = frameBox(padBox(box, false), visibleRect(true), pad, fitTarget().scale, state.w, state.h, visibleRect(false));
+  animateViewTo(t, animate);
 }
 
 let tourApplied = false; // whether the current step is shown on the photo

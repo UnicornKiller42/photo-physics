@@ -114,9 +114,72 @@ test('a tiny photo keeps a fit above 4×', () => {
 
 test('zoomToBox frames through frameBox with the zoom box that may leave the photo', () => {
   const code = slice('function zoomToBox(', '\n}\n');
-  assert.match(code, /frameBox\(padBox\(box, false\), visibleRect\(\), pad, fitTarget\(\)\.scale, state\.w, state\.h\)/);
+  // The box fits beside the button column; the photo may fill behind it.
+  assert.match(code, /frameBox\(padBox\(box, false\), visibleRect\(true\), pad, fitTarget\(\)\.scale, state\.w, state\.h, visibleRect\(false\)\)/);
   assert.match(code, /animateViewTo\(/);
   // No pan or zoom clamp elsewhere would spring the view back to the fit
   // afterwards: pinch and the buttons share the wide 0.02–40 range.
   assert.equal(src.match(/Math\.min\(40, Math\.max\(0\.02, v\.scale \* f\)\)/g).length, 2);
+});
+
+// The same phone with the full visible width, the strip under the button
+// column included: the box keeps clear of the column, the photo need not.
+const PHONE_FULL = { x: 0, y: 56, w: 375, h: 400 };
+const COLUMN = PHONE.x + PHONE.w;
+
+test('phone: the photo fills the strip behind the buttons while the box stays clear of them', () => {
+  const [w, h] = [1200, 900];
+  const fitS = fitScale(PHONE, w, h, 12);
+  // A finding towards the right of a wide photo, zoomed in past the fit.
+  const box = [700, 300, 1050, 600];
+  const v = frameBox(box, PHONE, 20, fitS, w, h, PHONE_FULL);
+  assert.ok(v.scale > fitS);
+  assert.ok(inside(onScreen(box, v), PHONE), 'the box is beside the column, not under it');
+  assert.deepEqual(emptyBands(box, w, h, v, PHONE_FULL), { left: 0, top: 0, right: 0, bottom: 0 }, 'no empty strip under the buttons');
+  // Framed against the narrow rect alone, the photo stopped short of the
+  // screen's edge and left a strip under the buttons empty.
+  const old = frameBox(box, PHONE, 20, fitS, w, h);
+  assert.ok(emptyBands(box, w, h, old, PHONE_FULL).right > 20);
+});
+
+test('phone: a box at the photo\'s right edge keeps clear of the buttons, leaving less of a strip', () => {
+  const [w, h] = [1200, 900];
+  const fitS = fitScale(PHONE, w, h, 12);
+  const box = [800, 300, 1150, 600];
+  const v = frameBox(box, PHONE, 20, fitS, w, h, PHONE_FULL);
+  const old = frameBox(box, PHONE, 20, fitS, w, h);
+  assert.ok(inside(onScreen(box, v), PHONE), 'the box stays clear of the column');
+  const e = emptyBands(box, w, h, v, PHONE_FULL);
+  const eOld = emptyBands(box, w, h, old, PHONE_FULL);
+  assert.ok(Math.abs(eOld.right - (PHONE_FULL.w - COLUMN)) < EPS, 'the old framing left the whole strip empty');
+  assert.ok(e.right < eOld.right, 'less of it now');
+  assert.ok(v.tx > old.tx, 'and less of the photo cut off on the left');
+});
+
+test('desktop: a light area beside the photo lands beside the zoom buttons, not under them', () => {
+  const full = { x: 0, y: 48, w: 1000, h: 700 };
+  const vr = { ...full, w: 944 }; // the zoom column reaches 56 px in from the right
+  const [w, h] = [2000, 1500];
+  const fitS = fitScale(full, w, h, 28);
+  const box = [1100, 600, 2300, 1100]; // shadows and the light to the right of the photo
+  const v = frameBox(box, vr, 40, fitS, w, h, full);
+  assert.ok(inside(onScreen(box, v), vr), 'the whole box, light included, is clear of the buttons');
+  // Without the column reserved the light's end lay under the buttons.
+  const old = frameBox(box, full, 40, fitS, w, h);
+  assert.ok(onScreen(box, old)[2] > vr.x + vr.w);
+});
+
+test('content shorter than the screen is centred, not pinned to one edge', () => {
+  const vr = { x: 0, y: 48, w: 500, h: 720 };
+  const [w, h] = [1600, 1000];
+  const fitS = fitScale(vr, w, h, 28);
+  // A finding near the bottom: wide enough zoomed in to crop the sides, but
+  // the photo is still shorter than the screen.
+  const box = [200, 700, 500, 950];
+  const v = frameBox(box, vr, 40, fitS, w, h);
+  assert.ok(h * v.scale < vr.h, 'the photo is shorter than the screen');
+  assert.ok(inside(onScreen(box, v), vr));
+  const e = emptyBands(box, w, h, v, vr);
+  assert.ok(Math.abs(e.top - e.bottom) < EPS, 'the same band above and below');
+  assert.equal(e.left + e.right, 0, 'the sides still covered');
 });
