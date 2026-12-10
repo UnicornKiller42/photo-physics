@@ -151,7 +151,8 @@ function toU8(input) {
 /** Most bytes kept from an EXIF tag of a byte type (UNDEFINED, BYTE, ...). */
 const EXIF_BYTES_LIMIT = 64 * 1024;
 
-const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8 };
+// 13 is IFD, an offset like LONG: some TIFF writers type the EXIF pointer so.
+const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4 };
 
 /** Parse a TIFF/EXIF block. Never throws on damaged data; skips what it cannot read. */
 export function parseExif(u8) {
@@ -194,7 +195,7 @@ export function parseExif(u8) {
       return clean(exifText(u8, at, end));
     }
     if (type === 3) return count === 1 ? r16(at) : Array.from({ length: Math.min(count, 16) }, (_, i) => r16(at + 2 * i));
-    if (type === 4 || type === 9) return count === 1 ? r32(at) : Array.from({ length: Math.min(count, 16) }, (_, i) => r32(at + 4 * i));
+    if (type === 4 || type === 9 || type === 13) return count === 1 ? r32(at) : Array.from({ length: Math.min(count, 16) }, (_, i) => r32(at + 4 * i));
     if (type === 5 || type === 10) {
       const d = r32(at + 4);
       return d ? r32(at) / d : null;
@@ -205,7 +206,7 @@ export function parseExif(u8) {
   /** A byte-type tag's bytes as a view, only for decoding to text on the
    * spot; never stored. Capped at the text limit (UCS-2 plus the 8-byte code). */
   function view(t) {
-    if (!t || [2, 3, 4, 5, 9, 10].includes(t.type)) return null;
+    if (!t || [2, 3, 4, 5, 9, 10, 13].includes(t.type)) return null;
     return u8.subarray(t.at, t.at + Math.min(t.count, 8 + 2 * TEXT_LIMIT));
   }
 
@@ -754,11 +755,67 @@ export async function inflate(bytes, limit = TEXT_LIMIT) {
  * small compressed chunks must not add up to a bomb either. */
 const PNG_TEXT_TOTAL = 2_000_000;
 
+/** PNG text keys that hold metadata blocks, not text. Most bytes kept of
+ * each, before decoding: the hex profiles take two characters a byte. */
+const PNG_XMP_KEY = 'XML:com.adobe.xmp';
+const PROFILE_RE = /^Raw profile type (exif|APP1|xmp)$/i;
+const PNG_BLOCK_LIMIT = 2 * XMP_LIMIT + 256;
+
+/**
+ * Bytes of an ImageMagick "Raw profile" text chunk: a newline, the profile
+ * name, its length in bytes, then the bytes in hex over many lines. Null if
+ * it is damaged or shorter than it says.
+ */
+function rawProfile(b) {
+  const m = /^\s*[A-Za-z0-9-]+[ \t]*\r?\n\s*(\d{1,9})\s/.exec(latin1(b, 0, 64));
+  const n = m ? +m[1] : 0;
+  if (!n || n > XMP_LIMIT) return null;
+  const out = new Uint8Array(n);
+  let k = 0;
+  let hi = -1;
+  for (let i = m[0].length; i < b.length && k < n; i++) {
+    const c = b[i];
+    const v = c >= 48 && c <= 57 ? c - 48 : c >= 97 && c <= 102 ? c - 87 : c >= 65 && c <= 70 ? c - 55 : -1;
+    if (v < 0) {
+      if (c === 10 || c === 13 || c === 32 || c === 9) continue;
+      return null;
+    }
+    if (hi < 0) hi = v;
+    else { out[k++] = hi * 16 + v; hi = -1; }
+  }
+  return k === n ? out : null;
+}
+
+const exifBlock = (b) => parseExif(ascii(b, 0, 6) === 'Exif\0\0' ? b.subarray(6) : b);
+
 async function parsePng(u8) {
   const out = { format: 'png', width: 0, height: 0, text: [], exif: null, xmpRaw: null, c2pa: null, time: null, truncated: true };
   let p = 8;
   let budget = PNG_TEXT_TOTAL;
-  const take = (n) => { const k = Math.max(0, Math.min(n, TEXT_LIMIT, budget)); budget -= k; return k; };
+  const take = (n, cap = TEXT_LIMIT) => { const k = Math.max(0, Math.min(n, cap, budget)); budget -= k; return k; };
+  // EXIF and XMP found in text chunks; the eXIf and iTXt XMP chunks win.
+  let textExif = null;
+  let textXmp = null;
+  /** A text chunk's bytes (decompressed), as metadata or as text. */
+  const addText = (key, body, decode) => {
+    if (key === PNG_XMP_KEY) {
+      const v = utf8(body, 0, take(body.length, XMP_LIMIT));
+      if (decode === utf8) out.xmpRaw = v;
+      else textXmp = textXmp || v;
+      return;
+    }
+    const prof = PROFILE_RE.exec(key);
+    if (prof) {
+      const b = rawProfile(body.subarray(0, take(body.length, PNG_BLOCK_LIMIT)));
+      if (!b) return;
+      if (prof[1].toLowerCase() === 'xmp') textXmp = textXmp || utf8(b);
+      else textExif = textExif || exifBlock(b);
+      return;
+    }
+    out.text.push({ key, value: decode(body, 0, take(body.length)) });
+  };
+  /** Most output to inflate for a text chunk with this key. */
+  const room = (key) => Math.min(key === PNG_XMP_KEY ? XMP_LIMIT : PROFILE_RE.test(key) ? PNG_BLOCK_LIMIT : TEXT_LIMIT, budget);
   while (p + 12 <= u8.length) {
     const len = u32be(u8, p);
     const type = ascii(u8, p + 4, p + 8);
@@ -769,16 +826,17 @@ async function parsePng(u8) {
       out.width = u32be(u8, s);
       out.height = u32be(u8, s + 4);
     } else if (type === 'tEXt') {
-      const z = u8.indexOf(0, s);
-      if (z > s && z < e && budget > 0) out.text.push({ key: latin1(u8, s, z), value: latin1(u8, z + 1, z + 1 + take(e - z - 1)) });
+      const z = u8.subarray(s, e).indexOf(0) + s;
+      if (z > s && budget > 0) addText(latin1(u8, s, z), u8.subarray(z + 1, e), latin1);
     } else if (type === 'zTXt') {
-      const z = u8.indexOf(0, s);
-      if (z > s && z < e && budget > 0) {
-        const raw = await inflate(u8.subarray(z + 2, e), Math.min(TEXT_LIMIT, budget));
-        if (raw) out.text.push({ key: latin1(u8, s, z), value: latin1(raw, 0, take(raw.length)) });
+      const z = u8.subarray(s, e).indexOf(0) + s;
+      if (z > s && budget > 0) {
+        const key = latin1(u8, s, z);
+        const raw = await inflate(u8.subarray(z + 2, e), room(key));
+        if (raw) addText(key, raw, latin1);
       }
     } else if (type === 'iTXt') {
-      const z = u8.indexOf(0, s);
+      const z = u8.subarray(s, e).indexOf(0) + s;
       if (z > s && z + 3 < e) {
         const key = latin1(u8, s, z);
         const compressed = u8[z + 1] === 1;
@@ -786,16 +844,13 @@ async function parsePng(u8) {
         const tkey = lang >= 0 ? u8.indexOf(0, lang + 1) : -1;
         if (tkey >= 0 && tkey < e && budget > 0) {
           let body = u8.subarray(tkey + 1, e);
-          if (compressed) body = (await inflate(body, Math.min(TEXT_LIMIT, budget))) || new Uint8Array();
-          const value = utf8(body, 0, take(body.length));
-          if (key === 'XML:com.adobe.xmp') out.xmpRaw = value;
-          else out.text.push({ key, value });
+          if (compressed) body = (await inflate(body, room(key))) || new Uint8Array();
+          addText(key, body, utf8);
         }
       }
     } else if (type === 'eXIf') {
       // The spec says a bare TIFF block; some converters keep the JPEG header.
-      const off = ascii(u8, s, s + 6) === 'Exif\0\0' ? 6 : 0;
-      out.exif = parseExif(u8.subarray(s + off, e));
+      out.exif = exifBlock(u8.subarray(s, e));
     } else if (type === 'caBX') {
       out.c2pa = c2paHints(u8.subarray(s, e));
     } else if (type === 'tIME' && len === 7) {
@@ -807,20 +862,33 @@ async function parsePng(u8) {
     }
     p = e + 4;
   }
+  out.exif = out.exif || textExif;
+  out.xmpRaw = out.xmpRaw || textXmp;
   return out;
 }
 
 // ---------- WebP ----------
 
 function parseWebp(u8) {
-  const out = { format: 'webp', width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null };
+  const out = { format: 'webp', width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: false };
+  // The RIFF header says how long the file is. When fewer bytes arrived, the
+  // picture is cut off if its image data did not all arrive: EXIF and XMP
+  // chunks after a complete image are no loss to the picture.
+  const short = 8 + u32le(u8, 4) > u8.length;
+  let image = false; // a complete image chunk was read
+  let frames = false; // animated: later frames may be missing
   let p = 12;
   while (p + 8 <= u8.length) {
     const type = ascii(u8, p, p + 4);
     const len = u32le(u8, p + 4);
     const s = p + 8;
     const e = s + len;
-    if (e > u8.length) break;
+    if (e > u8.length) {
+      if (WEBP_IMAGE[type]) image = false;
+      break;
+    }
+    if (WEBP_IMAGE[type] && type !== 'ALPH') image = true; // ALPH comes before its VP8
+    if (type === 'ANMF') frames = true;
     if (type === 'VP8X') {
       out.width = 1 + (u8[s + 4] | (u8[s + 5] << 8) | (u8[s + 6] << 16));
       out.height = 1 + (u8[s + 7] | (u8[s + 8] << 8) | (u8[s + 9] << 16));
@@ -841,8 +909,12 @@ function parseWebp(u8) {
     }
     p = e + (len & 1);
   }
+  out.truncated = short && (!image || frames);
   return out;
 }
+
+/** WebP chunks that hold picture data. */
+const WEBP_IMAGE = { 'VP8 ': 1, VP8L: 1, ALPH: 1, ANMF: 1 };
 
 // ---------- entry point ----------
 
