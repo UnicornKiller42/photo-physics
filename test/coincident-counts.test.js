@@ -146,8 +146,8 @@ test('loaded tolerances are brought to the range their slider can show', () => {
   });
   assert.deepEqual(a.shadows.map((k) => k.deg), [30, 0.5, 12.5]);
   assert.deepEqual(a.reflections.map((r) => r.deg), [15, 0.5, 7]);
-  // Lines have no slider: their tolerance is kept.
-  assert.deepEqual(a.groups[0].segments.map((s) => s.deg), [40, 0.2]);
+  // Lines have no slider, so a hidden loose tolerance is kept to 0.5 to 5.
+  assert.deepEqual(a.groups[0].segments.map((s) => s.deg), [5, 0.5]);
   // A damaged value still gets the default.
   const d = parseAnalysis({ format: FORMAT, reflections: [{ object: P, reflection: Q, tolerance: 99 }] });
   assert.equal(d.reflections[0].deg, 2);

@@ -104,6 +104,8 @@ export function parseAnalysis(obj) {
   // A tolerance outside (0, 60] is damage and gets the default. One a
   // slider cannot show is brought to the slider's range (shadows 0.5 to 30,
   // reflections 0.5 to 15), so the slider, its caption and the analysis agree.
+  // Lines have no slider and the app always writes 1 degree, so a line's
+  // tolerance is kept to 0.5 to 5: a hidden 60 would let any line pass.
   const D = (v, dflt, lo = 0, hi = 60) => (Number.isFinite(v) && v > 0 && v <= 60 ? Math.min(hi, Math.max(lo, v)) : dflt);
   // Each entry must be an object; a null or a number is a damaged file.
   const arr = (a, what) => (Array.isArray(a) ? a : []).map((x) => {
@@ -132,7 +134,7 @@ export function parseAnalysis(obj) {
       ...(keepNames ? { name: g.name } : {}),
       ...(typeof g.color === 'string' && /^#[0-9a-f]{6}$/i.test(g.color) ? { color: g.color.toLowerCase(), dots: g.dots === true } : {}),
       flat: !!g.flat,
-      segments: arr(g.lines, 'line').map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1) })),
+      segments: arr(g.lines, 'line').map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1, 0.5, 5) })),
     })),
     reflections: arr(obj.reflections, 'reflection').map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2, 0.5, 15) })),
     // null for files from before the field: their opening leaves the ticks alone.
