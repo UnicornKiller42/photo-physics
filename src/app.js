@@ -1326,6 +1326,7 @@ function renderAutoGroups() {
       a.groups.splice(gi, 1);
       state.selected = null;
       analyze();
+      return `Detected group ${g.name} removed.`;
     }));
     wrap.append(li);
   });
@@ -1401,6 +1402,7 @@ function renderGroupList() {
       if (!state.groups.length) addGroup();
       commit(before, `group ${g.name} removed`);
       analyze();
+      return `Group ${g.name} removed.`;
     });
     li.append(pick, flat, del);
     wrap.append(li);
@@ -1408,13 +1410,22 @@ function renderGroupList() {
   markLists();
 }
 
+// A row's × rebuilds its list, so focus moves to the same control in the row
+// that takes its place, or the row above, or else stays in the section. The
+// button is passed in because a click doesn't focus buttons in Safari.
+// onClick returns what to announce.
 function deleteButton(aria, onClick) {
   const b = document.createElement('button');
   b.className = 'del';
   b.type = 'button';
   b.textContent = '×';
   b.setAttribute('aria-label', aria);
-  b.addEventListener('click', onClick);
+  b.addEventListener('click', () => {
+    const back = listFocus(b, true);
+    const said = onClick();
+    back();
+    announce(said);
+  });
   return b;
 }
 
@@ -1459,6 +1470,7 @@ function removeSelected(sel = state.selected) {
   state.selected = null;
   commit(before, `${id} removed`);
   analyze();
+  return `${id} removed.`;
 }
 
 function addGroup() {
@@ -3593,21 +3605,36 @@ function stepHistory(dir) {
   return true;
 }
 
-// The side lists are rebuilt after an undo. Focus inside one goes back to the
-// same control in the same row, or the row above when that one is gone.
-function listFocus() {
-  const a = document.activeElement;
+// The side lists are rebuilt after an undo or a removal. Focus inside one goes
+// back to the same control in the same row, or the row above when that one is
+// gone. With no rows left it goes to the photo while marking, or with inSection
+// first to the section's own button or heading.
+const SECTION_FOCUS = { groups: 'newGroup', autoGroups: 'redetect' };
+function listFocus(a = document.activeElement, inSection = false) {
   const ul = a?.closest?.('#panel ul.rows[id]');
   const li = ul && a.closest('li');
   if (!li) return () => {};
   const controls = (row) => [...row.querySelectorAll('button, input')];
   const row = [...ul.children].indexOf(li);
   const k = controls(li).indexOf(a);
+  const section = ul.closest('section');
   return () => {
     if (a.isConnected) return;
     const list = $(ul.id);
     const r = list?.children[Math.min(row, list.children.length - 1)];
-    const el = r && (controls(r)[k] || controls(r)[0]);
+    // Rows differ (a vertical detected group has no checkbox), so the same
+    // kind of control is matched before the same position.
+    const same = r && controls(r).find((c) => c.className === a.className && c.type === a.type);
+    let el = r && (same || controls(r)[k] || controls(r)[0]);
+    if (!el && inSection && section && !section.hidden) {
+      const b = $(SECTION_FOCUS[ul.id]);
+      const h = $(section.getAttribute('aria-labelledby'));
+      if (b && !b.hidden && !b.disabled) el = b;
+      else if (h) {
+        if (!h.hasAttribute('tabindex')) h.tabIndex = -1;
+        el = h;
+      }
+    }
     if (el) el.focus({ preventScroll: true });
     else if (canvas.tabIndex === 0) canvas.focus({ preventScroll: true });
   };
