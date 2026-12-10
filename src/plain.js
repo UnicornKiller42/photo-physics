@@ -17,7 +17,7 @@ export const CHECKS = {
   lines: {
     title: 'Your lines',
     glyph: 'lines',
-    how: 'Edges marked as parallel must meet at one point. Groups marked as lying flat on the ground must meet on one horizon.',
+    how: 'Edges marked as parallel must meet at one point. Groups marked On ground must meet on one horizon.',
   },
   reflections: {
     title: 'Reflections',
@@ -143,8 +143,8 @@ export function plainCard(check, items, ctx = {}) {
     const region = f('region');
     const flag = f('flag');
     if (f('strict-bad')) {
-      p.summary = "The surfaces marked as level can't share one horizon.";
-      p.body.push('You marked some groups of lines as lying flat on the ground. Flat lines must all meet on one horizon, and these can’t. One of them is tilted, or comes from another photo.');
+      p.summary = "The groups marked On ground can't share one horizon.";
+      p.body.push('Lines on the ground must all meet on one horizon, and these can’t. One of the groups is tilted, or comes from another photo.');
     } else if (region) {
       p.summary = "One object's edges don't line up with the rest of the scene.";
       p.body.push('The edges of one object meet at a different horizon from everything else in the photo. That happens when something is pasted in from another photo or drawn for another camera angle.');
@@ -157,8 +157,8 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push(`Lines that are level in the real world should all point at one horizon. One group points ${off}.`);
       p.body.push('Roofs, ramps, awnings and leaning things do this honestly. A box or building standing on level ground should not.');
     } else if (f('strict-ok')) {
-      p.summary = 'The surfaces marked as level share one horizon.';
-      p.body.push('Every group marked as lying flat points at the same horizon, as it should in one photo.');
+      p.summary = 'The groups marked On ground share one horizon.';
+      p.body.push('Every group marked On ground points at the same horizon, as it should in one photo.');
     } else if (f('ok')) {
       p.summary = 'Straight edges agree on one horizon.';
       p.body.push('The straight edges in the photo meet where one camera would put them. Small groups of a few edges are not judged, because they can meet by chance.');
@@ -218,21 +218,31 @@ export function plainCard(check, items, ctx = {}) {
   }
 
   if (check === 'lines') {
-    if (f('hz-bad')) {
-      p.summary = "The surfaces marked as level can't share one horizon.";
-      p.body.push('Groups marked as lying flat point at different horizons. One of them is tilted, or belongs to another photo. Its lines are drawn in red.');
+    const hz = f('hz-bad');
+    if (hz) {
+      const alsoBad = f('bad');
+      p.summary = alsoBad
+        ? "The groups marked On ground can't share one horizon, and some lines don't meet at one point."
+        : "The groups marked On ground can't share one horizon.";
+      p.body.push('Groups marked On ground point at different horizons. One of them is tilted, or belongs to another photo.');
+      // The analysis names the odd group only when leaving it out settles it
+      // (it then frames that group); otherwise no single group is to blame.
+      p.body.push(hz.box
+        ? 'The likeliest odd one out is named under Details, and its name is red in Your groups.'
+        : 'The marks don’t show which group is off. Another group marked On ground can tell.');
+      if (alsoBad) p.body.push('Separately, the edges in at least one group don’t meet at one point. Those lines are drawn in red.');
     } else if (f('bad')) {
       p.summary = "Some marked lines don't meet at one point.";
       p.body.push('Edges in one group should meet at one point, and some don’t. They may not be parallel in the real world, or one part of the photo may come from somewhere else.');
     } else if (f('ok') || f('hz-ok')) {
       p.summary = 'Your lines agree.';
       if (!f('need')) {
-        p.body.push('Each group meets at one point, and the flat groups share one horizon where enough of them are marked.');
+        p.body.push('Each group meets at one point, and the groups marked On ground share one horizon where enough of them are marked.');
       } else if (f('ok')) {
         p.body.push('The groups with three or more lines meet at one point. A group with fewer still needs more lines to be tested.');
       } else {
         // Only the horizon passed: no group has enough lines of its own yet.
-        p.body.push('The flat groups share one horizon. Each group still needs at least three lines to be tested on its own.');
+        p.body.push('The groups marked On ground share one horizon. Each group still needs at least three lines to be tested on its own.');
       }
     } else {
       p.summary = 'Mark at least three lines per group.';
@@ -313,6 +323,23 @@ export function plainCard(check, items, ctx = {}) {
     return p;
   }
   return p;
+}
+
+// The note under a finding that doesn't add up: what else, besides an edit,
+// makes that check fail. Each names the honest causes for its own check.
+const CAVEATS = {
+  shadows: 'a wrong pairing or a second light',
+  reflections: 'a mismatched pair or a curved or rippled surface',
+  lines: 'a group marked On ground that isn’t, or a curved edge',
+  perspective: 'a group marked On ground that isn’t, or a curved edge',
+};
+
+/** The caveat shown under a card whose status is bad. */
+export function badCaveat(check) {
+  const why = CAVEATS[check];
+  return why
+    ? `Check each mark before concluding anything: ${why} causes this too.`
+    : 'Check each mark before concluding anything.';
 }
 
 /** "A", "A and B", "A, B and C". */
