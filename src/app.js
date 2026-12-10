@@ -647,16 +647,22 @@ function shadowBox(ix) {
   const ks = ix ? ix.map((i) => state.constraints[i]) : state.constraints;
   return bboxOf(ks.flatMap((k) => (k.type === 'attached' ? [k.p, k.n] : [k.s, k.o])));
 }
+/** The light area's point nearest the shadows, or null when there is none
+ * or it lies far off the photo. */
+function shadowLightPoint(sr, box = shadowBox()) {
+  const region = sr.front?.length ? sr.front : sr.behind;
+  if (!box || !region?.length) return null;
+  const p = nearestTo(region, { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 });
+  const far = 0.5 * Math.max(state.w, state.h);
+  return p && p.x > -far && p.y > -far && p.x < state.w + far && p.y < state.h + far ? p : null;
+}
 /** The shadows and the nearest part of the green light area, so zooming to
  * the finding shows both. A light far off the photo is left out: the
  * finding then frames the shadows, and an arrow points to the light. */
 function shadowLightBox(sr) {
   const box = shadowBox();
-  const region = sr.front.length ? sr.front : sr.behind;
-  if (!box || !region?.length) return box;
-  const p = nearestTo(region, { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 });
-  const far = 0.5 * Math.max(state.w, state.h);
-  if (!p || !(p.x > -far && p.y > -far && p.x < state.w + far && p.y < state.h + far)) return box;
+  const p = box && shadowLightPoint(sr, box);
+  if (!p) return box;
   return [Math.min(box[0], p.x), Math.min(box[1], p.y), Math.max(box[2], p.x), Math.max(box[3], p.y)];
 }
 /** Grain-canvas → photo scale per axis (the grain pass may run on a reduced copy). */
@@ -2839,55 +2845,150 @@ let stepsMeta = { label: 'Walkthrough', credit: null };
 let tourStep = -1;
 let pendingTour = false;
 
-/** The view that frames a (padded) box of the photo. `vr` is where the box
- * must fit: the visible part of the stage less the button column. `full` is
- * the whole visible part, which the photo may fill behind the buttons.
- * The scale fits the box, but never zooms in so far that it loses its context,
- * and never out past the fit, unless the box reaches past the photo (the light
- * area of the shadows can lie below it): then down to half the fit, so the
- * photo and the part beyond it both show. The pan shows no empty canvas the
- * box does not need: content (photo and box together) larger than the screen
- * covers it edge to edge, and content smaller than the screen is centred. */
-function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr) {
-  const boxS = Math.min((vr.w - pad * 2) / (x1 - x0), (vr.h - pad * 2) / (y1 - y0));
+/** The view that frames a (padded) box of the photo. `full` is the visible
+ * part of the stage, `buttons` the rects of the zoom and undo groups standing
+ * over it (stage pixels), and `content` what really matters inside the box:
+ * the marks and the light point, as rects in photo pixels, each kept clear of
+ * the buttons with `margin` (screen pixels: the dot and its label) around it.
+ * Without `content` the box itself is the content; without `buttons`, the
+ * part of `full` right of `vr` is one full-height button strip.
+ *  1. The scale fits the box in the full area, but never zooms in so far that
+ *     it loses its context, and never out past the fit, unless the box reaches
+ *     past the photo (the light area of the shadows can lie below it): then
+ *     down to half the fit, so the photo and the part beyond it both show.
+ *  2. The box is centred, then the pan moves only as far as it must so that
+ *     content (photo and box together) larger than the screen covers it edge
+ *     to edge, and content smaller than it stays whole.
+ *  3. Content under a button is nudged out by the smallest move that keeps 2.
+ *     Only if none exists does the view zoom out a step or two, and at last
+ *     give up on 2 rather than leave a mark under a button. */
+function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = null, buttons = null, margin = null) {
+  const btns = buttons || (vr.x + vr.w < full.x + full.w - 0.5
+    ? [{ x0: vr.x + vr.w, y0: full.y, x1: full.x + full.w, y1: full.y + full.h }]
+    : []);
+  const items = content && content.length ? content : [[x0, y0, x1, y1]];
+  const m = margin || { l: 0, t: 0, r: 0, b: 0 };
+  const boxS = Math.min((full.w - pad * 2) / (x1 - x0), (full.h - pad * 2) / (y1 - y0));
   const outside = x0 < 0 || y0 < 0 || x1 > w || y1 > h;
   const floor = outside ? Math.min(fitS, Math.max(fitS * 0.5, boxS)) : fitS;
-  const s = Math.max(floor, Math.min(4, fitS * 2.4, boxS));
+  const s0 = Math.max(floor, Math.min(4, fitS * 2.4, boxS));
   const clamp = (t, lo, hi) => Math.min(hi, Math.max(lo, t));
-  // Per axis, with b0..b1 the box, e0..e1 the content, v the box's rect and
-  // f the full visible area.
-  const axis = (b0, b1, e0, e1, n, v0, vl, f0, fl) => {
+  // Per axis, with b0..b1 the box, e0..e1 the content and f the full visible
+  // area: the centred pan and the range rule 2 allows around it.
+  const axis = (s, b0, b1, e0, e1, n, f0, fl) => {
     // Where the content's far edge meets the screen's far edge, and its near
     // edge the near edge.
     const a = f0 + fl - e1 * s;
     const b = f0 - e0 * s;
     // A box too long for the screen even at the floor is centred on its part
     // on the photo; the arrow points on to the light.
-    const long = (b1 - b0) * s > vl - pad * 2 + 0.5;
+    const long = (b1 - b0) * s > fl - pad * 2 + 0.5;
     const [c0, c1] = long ? [Math.max(0, b0), Math.min(n, b1)] : [b0, b1];
-    // Content that fits is centred in the box's rect, and only moves as far
-    // as it must to stay whole; larger content is centred on the box and
-    // then covers the screen edge to edge.
-    let t = a >= b
-      ? clamp(v0 + vl / 2 - ((e0 + e1) / 2) * s, b, a)
-      : clamp(v0 + vl / 2 - ((c0 + c1) / 2) * s, a, b);
-    // The box itself stays out from under the buttons. That alone may leave a
-    // strip of empty canvas behind them.
-    if (!long) t = clamp(t, v0 - b0 * s, v0 + vl - b1 * s);
-    return t;
+    // Content that fits is centred, and only moves as far as it must to stay
+    // whole; larger content is centred on the box and then covers the screen
+    // edge to edge.
+    const t = a >= b
+      ? clamp(f0 + fl / 2 - ((e0 + e1) / 2) * s, b, a)
+      : clamp(f0 + fl / 2 - ((c0 + c1) / 2) * s, a, b);
+    return { t, lo: Math.min(a, b), hi: Math.max(a, b) };
   };
-  return {
-    scale: s,
-    tx: axis(x0, x1, Math.min(0, x0), Math.max(w, x1), w, vr.x, vr.w, full.x, full.w),
-    ty: axis(y0, y1, Math.min(0, y0), Math.max(h, y1), h, vr.y, vr.h, full.y, full.h),
+  // Content rects on screen under a pan, dot and label margin included.
+  const rects = (s, tx, ty) => items.map(([a0, a1, a2, a3]) => [a0 * s + tx - m.l, a1 * s + ty - m.t, a2 * s + tx + m.r, a3 * s + ty + m.b]);
+  const hits = (r, q) => r[0] < q.x1 && r[2] > q.x0 && r[1] < q.y1 && r[3] > q.y0;
+  // On screen: the mark itself, or with its dot (labels flip at the edges).
+  const within = (r, d) => r[0] + d.l >= full.x - 0.5 && r[1] + d.t >= full.y - 0.5 &&
+    r[2] - d.r <= full.x + full.w + 0.5 && r[3] - d.b <= full.y + full.h + 0.5;
+  const bare = { l: m.l, t: m.t, r: m.r, b: m.b };
+  const dot = { l: 0, t: 0, r: m.r - Math.min(m.r, m.l), b: 0 };
+  // The smallest move of (tx, ty) within the ranges that clears every button
+  // and keeps on screen the marks that were, with room for their dots;
+  // null if there is none.
+  const clear = (s, X, Y, free) => {
+    const rs = rects(s, X.t, Y.t);
+    if (!rs.some((r) => btns.some((q) => hits(r, q)))) return { tx: X.t, ty: Y.t };
+    const shown = rs.map((r) => within(r, bare));
+    const dxs = [0];
+    const dys = [0];
+    for (const r of rs) {
+      for (const q of btns) {
+        dxs.push(q.x0 - r[2], q.x1 - r[0]);
+        dys.push(q.y0 - r[3], q.y1 - r[1]);
+      }
+    }
+    let best = null;
+    for (const dx of dxs) {
+      for (const dy of dys) {
+        const d = Math.hypot(dx, dy);
+        if (best && d >= best.d) continue;
+        const tx = X.t + dx;
+        const ty = Y.t + dy;
+        if (!free && (tx < X.lo - 1e-6 || tx > X.hi + 1e-6 || ty < Y.lo - 1e-6 || ty > Y.hi + 1e-6)) continue;
+        const moved = rects(s, tx, ty);
+        if (moved.some((r, i) => (shown[i] && !within(r, dot)) || btns.some((q) => hits(r, q)))) continue;
+        best = { tx, ty, d };
+      }
+    }
+    return best && { tx: best.tx, ty: best.ty };
   };
+  const at = (s) => [
+    axis(s, x0, x1, Math.min(0, x0), Math.max(w, x1), w, full.x, full.w),
+    axis(s, y0, y1, Math.min(0, y0), Math.max(h, y1), h, full.y, full.h),
+  ];
+  // The scale as it fits the box, then up to two smaller steps (not below
+  // the floor); only then may the move leave empty canvas on screen.
+  const scales = [s0];
+  while (scales.length < 3 && scales[scales.length - 1] * 0.9 >= floor - 1e-9) scales.push(scales[scales.length - 1] * 0.9);
+  for (const free of [false, true]) {
+    for (const s of scales) {
+      const [X, Y] = at(s);
+      const p = clear(s, X, Y, free);
+      if (p) return { scale: s, tx: p.tx, ty: p.ty };
+    }
+  }
+  const [X, Y] = at(s0);
+  return { scale: s0, tx: X.t, ty: Y.t };
+}
+
+// What a finding's marks are inside its box: every mark point there and the
+// nearest point of the light area, as rects in photo pixels. The box may stop
+// at the photo's edge only because the padding did; that edge is no mark.
+function framingContent(box) {
+  const [x0, y0, x1, y1] = box;
+  const pts = [];
+  for (const k of state.constraints) pts.push(...(k.type === 'attached' ? [k.p, k.n] : [k.s, k.o]));
+  // Line and reflection labels stand at the middle of their line.
+  const seg = (sg) => pts.push(sg.a, sg.b, sg.a && sg.b ? { x: (sg.a.x + sg.b.x) / 2, y: (sg.a.y + sg.b.y) / 2 } : null);
+  for (const g of state.groups) g.segments.forEach(seg);
+  state.reflections.forEach(seg);
+  const sr = state.shadowResult;
+  const light = sr?.consistent && state.constraints.length >= 2 ? shadowLightPoint(sr) : null;
+  if (light) pts.push(light);
+  const tol = 1;
+  const inBox = pts.filter((p) => p && p.x >= x0 - tol && p.x <= x1 + tol && p.y >= y0 - tol && p.y <= y1 + tol);
+  return inBox.length ? inBox.map((p) => [p.x, p.y, p.x, p.y]) : [box];
+}
+
+// The zoom group and the undo group, each where it stands over the stage.
+function buttonRects(r) {
+  const out = [];
+  for (const el of stage.querySelectorAll('.zoom')) {
+    const b = el.getBoundingClientRect();
+    if (!b.width || !b.height) continue;
+    out.push({ x0: b.left - r.left - 4, y0: b.top - r.top - 4, x1: b.right - r.left + 4, y1: b.bottom - r.top + 4 });
+  }
+  return out;
 }
 
 function zoomToBox(box, animate = true) {
   if (!box) { fitView(animate); return; }
-  const pad = stageRect().width < 600 ? 20 : 40;
+  const r = stageRect();
+  const pad = r.width < 600 ? 20 : 40;
   autoFit = false;
-  const t = frameBox(padBox(box, false), visibleRect(true), pad, fitTarget().scale, state.w, state.h, visibleRect(false));
+  // A dot and its label: labels sit up and to the right of their point, and
+  // on phones flip to its left when the buttons are in the way (see tag()).
+  const margin = { l: 10, t: 22, r: sheet?.enabled ? 10 : 48, b: 10 };
+  const t = frameBox(padBox(box, false), visibleRect(true), pad, fitTarget().scale, state.w, state.h, visibleRect(false),
+    framingContent(box), buttonRects(r), margin);
   animateViewTo(t, animate);
 }
 

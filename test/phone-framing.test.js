@@ -52,7 +52,7 @@ test('zoom boxes may reach past the photo, the dimmed area never does', () => {
 });
 
 test('the shadows finding frames the light area too, unless it lies far off the photo', () => {
-  const code = slice('function shadowLightBox(sr) {', '\n}\n') + slice('function nearestTo(', '\n}\n');
+  const code = slice('function shadowLightPoint(', '\n}\n') + slice('function shadowLightBox(sr) {', '\n}\n') + slice('function nearestTo(', '\n}\n');
   let box = [300, 200, 500, 400];
   const fn = new Function('state', 'shadowBox', `${code}; return shadowLightBox;`)({ w: 1000, h: 800 }, () => box);
   const square = (x0, y0, x1, y1) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];

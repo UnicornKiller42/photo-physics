@@ -115,7 +115,7 @@ test('a tiny photo keeps a fit above 4×', () => {
 test('zoomToBox frames through frameBox with the zoom box that may leave the photo', () => {
   const code = slice('function zoomToBox(', '\n}\n');
   // The box fits beside the button column; the photo may fill behind it.
-  assert.match(code, /frameBox\(padBox\(box, false\), visibleRect\(true\), pad, fitTarget\(\)\.scale, state\.w, state\.h, visibleRect\(false\)\)/);
+  assert.match(code, /frameBox\(padBox\(box, false\), visibleRect\(true\), pad, fitTarget\(\)\.scale, state\.w, state\.h, visibleRect\(false\),\s*framingContent\(box\), buttonRects\(r\), margin\)/);
   assert.match(code, /animateViewTo\(/);
   // No pan or zoom clamp elsewhere would spring the view back to the fit
   // afterwards: pinch and the buttons share the wide 0.02–40 range.
@@ -182,4 +182,132 @@ test('content shorter than the screen is centred, not pinned to one edge', () =>
   const e = emptyBands(box, w, h, v, vr);
   assert.ok(Math.abs(e.top - e.bottom) < EPS, 'the same band above and below');
   assert.equal(e.left + e.right, 0, 'the sides still covered');
+});
+
+// ---------- content clear of the real button rects, no empty strip ----------
+// Measured at 4c5f73f: the box was kept out of a full-height column, so a box
+// reaching the photo's right edge pinned that edge to the column and left a
+// 49–57 px strip of empty canvas down the right, on phones and on desktop.
+
+// The marks (and their labels) must not sit under a button rect.
+const PHONE_BUTTONS = [{ x0: 319, y0: 64, x1: 363, y1: 196 }];
+const PHONE_MARGIN = { l: 10, t: 22, r: 10, b: 10 };
+const DESK_MARGIN = { l: 10, t: 22, r: 48, b: 10 };
+const pts = (list) => list.map(([x, y]) => [x, y, x, y]);
+function underButtons(content, v, buttons, m) {
+  return content.some(([x0, y0, x1, y1]) => {
+    const r = [x0 * v.scale + v.tx - m.l, y0 * v.scale + v.ty - m.t, x1 * v.scale + v.tx + m.r, y1 * v.scale + v.ty + m.b];
+    return buttons.some((q) => r[0] < q.x1 && r[2] > q.x0 && r[1] < q.y1 && r[3] > q.y0);
+  });
+}
+
+test('phone, Rue Monge case notes: a box ending at the photo\'s right edge leaves no strip, marks clear of the buttons', () => {
+  const [w, h] = [1440, 1139];
+  const fitS = fitScale(PHONE_FULL, w, h, 12);
+  const box = [600, 500, 1440, 1139];
+  // The line ends and middles of groups A and B; one end sits at x 1438.
+  const content = pts([[718.8, 638.9], [852.5, 1125], [764.9, 674.6], [1046, 1120.4], [1054, 684.6],
+    [1233.8, 727.6], [1274.7, 771.4], [1438.2, 819.8], [1328, 1000]]);
+  const v = frameBox(box, PHONE, 20, fitS, w, h, PHONE_FULL, content, PHONE_BUTTONS, PHONE_MARGIN);
+  assert.deepEqual(emptyBands(box, w, h, v, PHONE_FULL), { left: 0, top: 0, right: 0, bottom: 0 }, 'no empty strip');
+  assert.ok(!underButtons(content, v, PHONE_BUTTONS, PHONE_MARGIN), 'no mark under the buttons');
+  assert.ok(v.scale > fitS, 'still zoomed in on the finding');
+  // The edge-pinned box alone (the old rule) left the strip.
+  const old = frameBox(box, PHONE, 20, fitS, w, h);
+  assert.ok(emptyBands(box, w, h, old, PHONE_FULL).right > 40);
+});
+
+test('phone, Shadows detail: shadows at the photo\'s right edge fill the screen; a mark level with the buttons is nudged clear', () => {
+  const [w, h] = [1200, 1600];
+  const fitS = fitScale(PHONE_FULL, w, h, 12);
+  // Shadows and the light point to the right of the photo's middle.
+  const raw = [760, 600, 1150, 980];
+  const box = [690, 530, 1200, 1050]; // padded, clipped at the photo's right edge
+  const content = pts([[760, 600], [1150, 640], [800, 900], [1100, 980], [950, 760]]);
+  const v = frameBox(box, PHONE, 20, fitS, w, h, PHONE_FULL, content, PHONE_BUTTONS, PHONE_MARGIN);
+  assert.deepEqual(emptyBands(box, w, h, v, PHONE_FULL), { left: 0, top: 0, right: 0, bottom: 0 });
+  assert.ok(!underButtons(content, v, PHONE_BUTTONS, PHONE_MARGIN));
+  assert.ok(inside(onScreen(raw, v), PHONE_FULL), 'all the marks on screen');
+});
+
+test('phone: a mark at the right edge below the buttons stays where centring puts it', () => {
+  const [w, h] = [1200, 900];
+  const fitS = fitScale(PHONE_FULL, w, h, 12);
+  const box = [800, 300, 1200, 600];
+  const content = pts([[850, 380], [1190, 520]]);
+  const v = frameBox(box, PHONE, 20, fitS, w, h, PHONE_FULL, content, PHONE_BUTTONS, PHONE_MARGIN);
+  // Nothing to clear: the pan is the plain covered, centred one.
+  const plain = frameBox(box, PHONE_FULL, 20, fitS, w, h, PHONE_FULL, content, [], PHONE_MARGIN);
+  assert.deepEqual(v, plain);
+  assert.deepEqual(emptyBands(box, w, h, v, PHONE_FULL), { left: 0, top: 0, right: 0, bottom: 0 });
+  assert.ok(onScreen([1190, 520, 1190, 520], v)[0] > 319, 'the mark is beside the column\'s x range, below it');
+});
+
+// 1024×768 desktop: the stage beside the panel is 640×720 under a 48 px bar,
+// and the zoom buttons stand in its bottom-right corner only.
+const DESK = { x: 0, y: 48, w: 640, h: 720 };
+const DESK_VR = { ...DESK, w: 584 };
+const DESK_BUTTONS = [{ x0: 584, y0: 632, x1: 624, y1: 752 }];
+
+test('desktop, Shadows detail at the right edge: no full-height strip for corner buttons', () => {
+  const [w, h] = [1600, 1200];
+  const fitS = fitScale(DESK, w, h, 28);
+  const box = [1300, 250, 1600, 800];
+  const content = pts([[1420, 330], [1560, 400], [1450, 600], [1580, 700]]);
+  const v = frameBox(box, DESK_VR, 40, fitS, w, h, DESK, content, DESK_BUTTONS, DESK_MARGIN);
+  assert.deepEqual(emptyBands(box, w, h, v, DESK), { left: 0, top: 0, right: 0, bottom: 0 });
+  assert.ok(!underButtons(content, v, DESK_BUTTONS, DESK_MARGIN));
+  const old = frameBox(box, DESK_VR, 40, fitS, w, h, DESK);
+  assert.ok(emptyBands(box, w, h, old, DESK).right > 40, 'the full-height column left a strip');
+});
+
+test('desktop: a mark that would land under the corner buttons moves the least it must', () => {
+  const [w, h] = [3000, 2400];
+  const fitS = fitScale(DESK, w, h, 28);
+  const box = [1200, 1000, 1500, 1300];
+  // Centred, this mark would land under the buttons.
+  const free = frameBox(box, DESK, 40, fitS, w, h, DESK, pts([[1350, 1150]]), [], DESK_MARGIN);
+  const at = onScreen([1350, 1150, 1350, 1150], free);
+  const hidden = { x: (DESK_BUTTONS[0].x0 + DESK_BUTTONS[0].x1) / 2, y: (DESK_BUTTONS[0].y0 + DESK_BUTTONS[0].y1) / 2 };
+  const mark = [1350 + (hidden.x - at[0]) / free.scale, 1150 + (hidden.y - at[1]) / free.scale];
+  const content = pts([[1350, 1150], mark]);
+  const v = frameBox(box, DESK_VR, 40, fitS, w, h, DESK, content, DESK_BUTTONS, DESK_MARGIN);
+  assert.ok(!underButtons(content, v, DESK_BUTTONS, DESK_MARGIN));
+  assert.deepEqual(emptyBands(box, w, h, v, DESK), { left: 0, top: 0, right: 0, bottom: 0 });
+  assert.equal(v.scale, free.scale, 'no zooming out for it');
+  const moved = Math.hypot(v.tx - free.tx, v.ty - free.ty);
+  assert.ok(moved < 100, `a small nudge (${moved.toFixed(1)} px)`);
+});
+
+test('a mark in the photo\'s corner under the buttons: only then an empty strip, and the mark is clear', () => {
+  const [w, h] = [1600, 1200];
+  const fitS = fitScale(DESK, w, h, 28);
+  const box = [1300, 900, 1600, 1200];
+  const content = pts([[1560, 1160], [1400, 1000]]);
+  const plain = frameBox(box, DESK_VR, 40, fitS, w, h, DESK, content, [], DESK_MARGIN);
+  assert.ok(underButtons(content, plain, DESK_BUTTONS, DESK_MARGIN), 'covering the screen puts it under the buttons');
+  const v = frameBox(box, DESK_VR, 40, fitS, w, h, DESK, content, DESK_BUTTONS, DESK_MARGIN);
+  assert.ok(!underButtons(content, v, DESK_BUTTONS, DESK_MARGIN), 'the corner mark is clear');
+  assert.ok(inside(onScreen([1560, 1160, 1560, 1160], v), DESK), 'and on screen');
+  const e = emptyBands(box, w, h, v, DESK);
+  assert.ok(e.right + e.bottom > 0 && e.right + e.bottom < 80, 'a narrow strip (the label\'s width), accepted only here');
+});
+
+test('zoomToBox measures the marks and the real button rects', () => {
+  const fc = slice('function framingContent(', '\n}\n');
+  // Marks, line middles (where labels stand) and the light point, inside the box.
+  const state = {
+    constraints: [{ type: 'cast', s: { x: 100, y: 100 }, o: { x: 150, y: 120 } }, { type: 'attached', p: { x: 900, y: 900 }, n: { x: 910, y: 910 } }],
+    groups: [{ segments: [{ a: { x: 120, y: 200 }, b: { x: 180, y: 260 } }] }],
+    reflections: [],
+    shadowResult: { consistent: true },
+  };
+  const fn = new Function('state', 'shadowLightPoint', `${fc}; return framingContent;`)(state, () => ({ x: 190, y: 90 }));
+  assert.deepEqual(fn([90, 80, 200, 270]), pts([[100, 100], [150, 120], [120, 200], [180, 260], [150, 230], [190, 90]]));
+  // A box with no marks in it (a grain patch, a region) is its own content.
+  assert.deepEqual(fn([400, 400, 500, 500]), [[400, 400, 500, 500]]);
+  const br = slice('function buttonRects(', '\n}\n');
+  const rects = [{ left: 584, top: 632, right: 624, bottom: 752, width: 40, height: 120 }, { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }];
+  const run = new Function('stage', `${br}; return buttonRects;`)({ querySelectorAll: () => rects.map((b) => ({ getBoundingClientRect: () => b })) });
+  assert.deepEqual(run({ left: 0, top: 0 }), [{ x0: 580, y0: 628, x1: 628, y1: 756 }]);
 });
