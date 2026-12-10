@@ -346,6 +346,12 @@ export function measureDistortion(segs, w, h, opt = {}) {
     return { ...base, status: 'info', measured: false, significant: false, k1, sigma: fit.sigma, lines: fit.used, bow, reason: 'inconsistent' };
   }
   const significant = Math.abs(k1) >= minK && Math.abs(k1) > 3 * fit.sigma;
+  // An estimate above minK that is too uncertain to correct with is not
+  // "straight": the edges disagree (e.g. an off-centre crop, whose lens
+  // centre is not the image centre the model assumes).
+  if (!significant && Math.abs(k1) >= minK) {
+    return { ...base, status: 'info', measured: false, significant: false, k1, sigma: fit.sigma, lines: fit.used, bow, reason: 'inconsistent' };
+  }
   return {
     ...base,
     status: significant ? 'info' : 'ok',

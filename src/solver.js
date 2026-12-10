@@ -171,27 +171,40 @@ export function feasibleRegion(constraints, flip = false, center = { x: 0, y: 0 
   return all.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a));
 }
 
+/** A mark with both points on one spot has no direction and constrains nothing. */
+function isDead(k) {
+  const a = isAttached(k) ? k.p : k.s;
+  const b = isAttached(k) ? k.n : k.o;
+  return !(Math.hypot(b.x - a.x, b.y - a.y) >= 1e-9);
+}
+
 /**
  * Check a whole set of shadow constraints.
  * @returns {{consistent:boolean, front:Array, behind:Array, frontAll:Array, behindAll:Array,
- *   conflict:number[]|null, outliers:number[]}}
+ *   conflict:number[]|null, outliers:number[], dead:number[]}}
  *   front / behind: largest feasible region for a light in front of or
  *   behind the camera (frontAll / behindAll: every piece). conflict: indices
- *   of a smallest set of constraints that cannot all hold together.
+ *   of a smallest set of constraints that cannot all hold together. dead:
+ *   indices of marks with both points on one spot, which are left out.
  */
 export function analyzeShadows(constraints, center = { x: 0, y: 0 }) {
-  const frontAll = feasibleRegions(constraints, false, center);
-  const behindAll = feasibleRegions(constraints, true, center);
+  const dead = [];
+  const ix = [];
+  constraints.forEach((k, i) => (isDead(k) ? dead : ix).push(i));
+  const live = ix.map((i) => constraints[i]);
+  const frontAll = feasibleRegions(live, false, center);
+  const behindAll = feasibleRegions(live, true, center);
   const pick = (all) => (all.length ? all.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a)) : []);
-  const consistent = constraints.length === 0 || frontAll.length > 0 || behindAll.length > 0;
+  const consistent = live.length === 0 || frontAll.length > 0 || behindAll.length > 0;
   return {
     consistent,
     front: pick(frontAll),
     behind: pick(behindAll),
     frontAll,
     behindAll,
-    conflict: consistent ? null : minimalConflict(constraints, center),
-    outliers: consistent ? [] : outliers(constraints, center),
+    conflict: consistent ? null : minimalConflict(live, center).map((j) => ix[j]),
+    outliers: consistent ? [] : outliers(live, center).map((j) => ix[j]),
+    dead,
   };
 }
 
@@ -214,11 +227,17 @@ export function outliers(constraints, center = { x: 0, y: 0 }) {
   return out;
 }
 
+/** Up to this many marks, a conflict of more than two or three is checked
+ *  against every pair and triple, so the set drawn in red is as small as
+ *  possible. */
+const SMALL_SEARCH = 20;
 
 /**
  * Deletion filter: drop each constraint in turn, and keep it out if the rest
  * still conflict. What remains is a set in which every member is needed for
- * the conflict (an irreducible inconsistent subset).
+ * the conflict (an irreducible inconsistent subset). Such a set can still be
+ * larger than needed (S3, S4 and S5 when S1 and S5 alone conflict), so a
+ * smaller one is looked for among the pairs and then the triples.
  */
 export function minimalConflict(constraints, center = { x: 0, y: 0 }) {
   let keep = constraints.map((_, i) => i);
@@ -226,6 +245,15 @@ export function minimalConflict(constraints, center = { x: 0, y: 0 }) {
   for (const i of [...keep]) {
     const trial = keep.filter((j) => j !== i);
     if (!feasibleEither(trial.map((j) => constraints[j]), center)) keep = trial;
+  }
+  const n = constraints.length;
+  if (n > SMALL_SEARCH) return keep;
+  const clash = (ix) => !feasibleEither(ix.map((i) => constraints[i]), center);
+  if (keep.length > 2) {
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (clash([i, j])) return [i, j];
+  }
+  if (keep.length > 3) {
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let m = j + 1; m < n; m++) if (clash([i, j, m])) return [i, j, m];
   }
   return keep;
 }

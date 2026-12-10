@@ -73,7 +73,7 @@
           <dt>Light behind the camera</dt>
           <dd>Its projection lands on the opposite side and flips every wedge. The photo counts as consistent if either the normal or the flipped wedges share a point.</dd>
           <dt>Smallest conflict</dt>
-          <dd>When nothing remains, a deletion filter drops matches one at a time as long as the rest still conflict. What is left is a set where every match is needed for the contradiction. It is drawn in red.</dd>
+          <dd>When nothing remains, a deletion filter drops matches one at a time as long as the rest still conflict. What is left is a set where every match is needed for the contradiction. If it has more than two matches, every pair and then every triple is tried in case a smaller one also conflicts. It is drawn in red.</dd>
           <dt>Attached shadows</dt>
           <dd>Where light turns to shade on an object's own surface, the surface faces at right angles to the light. That puts the light on the lit side of that boundary: one half-plane. With a tolerance the boundary may turn a few degrees either way, so the solver tries both extremes.</dd>
           <dt>Odd one out</dt>

@@ -171,7 +171,7 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('This check needs buildings, roads, furniture or other straight edges.');
     }
     const lens = f('lens');
-    if (lens?.data?.corrected) p.body.push('The lens bends straight lines a little, as wide-angle lenses do. The edges were straightened before checking, so this result is a little less exact.');
+    if (lens?.data?.corrected) p.body.push('The lens bends straight lines, as wide-angle and zoom lenses often do. The edges were straightened before checking, so this result is a little less exact.');
     else if (lens && !lens.data?.measured) p.body.push('The lens could not be measured. If this was taken with a wide-angle lens, bent edges near the frame can cause leads.');
     return p;
   }
@@ -234,7 +234,7 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push(`All ${n >= 3 ? n : 'the'} marked shadows can come from one light. The green area shows where the light can be; when it is off screen, an arrow points to it.`);
     } else {
       p.summary = n < 3 ? `Mark ${3 - n} more to test.` : 'Not enough to test yet.';
-      p.body.push('Two shadows always agree, so this check needs at least three.');
+      p.body.push('Two shadows seldom disagree, so this check needs at least three.');
     }
     return p;
   }

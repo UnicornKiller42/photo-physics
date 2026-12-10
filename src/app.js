@@ -556,7 +556,7 @@ function lensItem(a) {
     check: 'perspective', key: 'lens', data: { measured: false },
     status: 'info',
     text: L.reason === 'inconsistent'
-      ? 'Lens: the long edges disagree on how the lens bends them (some may be curved in the world), so distortion was not measured or corrected. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.'
+      ? 'Lens: the long edges disagree on how the lens bends them (some may be curved in the world, or the photo is cropped off-centre), so distortion was not measured or corrected. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.'
       : `Lens: too few long straight edges (${L.chains}) to measure lens distortion. If this photo was taken with a wide-angle lens, bent edges near the frame can cause perspective leads.`,
   };
 }
@@ -620,13 +620,20 @@ function verdictItems() {
   const aiIt = state.auto?.running ? null : aiItem();
   if (aiIt) items.push(aiIt);
   const sr = state.shadowResult;
-  const n = state.constraints.length;
-  if (n === 1) {
-    items.push({ check: 'shadows', key: 'one', status: 'info', text: 'Shadows: one match cannot contradict itself. Add at least two more.' });
+  // Pairs with both points on one spot, which the analysis does not count.
+  const dead = sr?.dead || [];
+  const n = state.constraints.length - dead.length;
+  const why = !dead.length ? ''
+    : dead.length === 1 ? ` ${label(dead[0])} has both points on the same spot, so it doesn\u2019t count.`
+      : ` ${joinList(dead.map(label))} have both points on the same spot, so they don\u2019t count.`;
+  if (n === 0 && dead.length) {
+    items.push({ check: 'shadows', key: 'one', status: 'info', text: `Shadows:${why} Mark at least three.` });
+  } else if (n === 1) {
+    items.push({ check: 'shadows', key: 'one', status: 'info', text: `Shadows: one match cannot contradict itself.${why} Add at least two more.` });
   } else if (n >= 2 && sr.consistent) {
     const where = sr.front.length ? 'in front of' : 'behind';
     let t = `Shadows: all ${n} can come from one light source ${where} the camera.`;
-    if (n === 2) t += ' Two always agree, so add a third for a real test.';
+    if (n === 2) t += `${why} Two seldom disagree, so add a third for a real test.`;
     items.push({ check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, box: shadowLightBox(sr) });
   } else if (n >= 2) {
     let t = `Shadows ${joinList(sr.conflict.map(label))} cannot all come from one light source.`;
@@ -772,7 +779,7 @@ function cardsModel() {
     const pc = plainCard(id, its, {
       running: !!a?.running,
       failed: !!a?.failed || (id === 'perspective' && !!a?.linesFailed) || (id === 'grain' && !!a?.grainFailed),
-      count: state.constraints.length,
+      count: state.constraints.length - (state.shadowResult?.dead?.length || 0),
       stage: ai.stage,
       aiError: ai.error,
       aiNote: ai.note,
@@ -3094,7 +3101,7 @@ function markStatus() {
     return !r || r.status === 'need-more' ? 'need' : r.status === 'ok' ? 'ok' : 'bad';
   }
   const sr = state.shadowResult;
-  const n = state.constraints.length;
+  const n = state.constraints.length - (sr?.dead?.length || 0);
   if (!sr || n < 2) return 'need';
   if (!sr.consistent) return 'bad';
   return n >= 3 ? 'ok' : 'need';
@@ -3118,7 +3125,7 @@ function markResultText(status) {
   }
   const sr = state.shadowResult;
   return status === 'ok'
-    ? `All ${state.constraints.length} shadows fit one light.${end}`
+    ? `All ${state.constraints.length - (sr?.dead?.length || 0)} shadows fit one light.${end}`
     : `${joinList(sr.conflict.map(label))} can\u2019t share one light.${end}`;
 }
 
@@ -3155,7 +3162,7 @@ function placePoint(p) {
   } else if (state.mode === 'shadow') {
     state.constraints.push({ s: state.pending, o: p, deg: 3 });
     state.selected = { kind: 'shadow', i: state.constraints.length - 1 };
-    more = state.constraints.length < 3;
+    more = state.constraints.length - (state.shadowResult?.dead?.length || 0) < 3;
     setHint(more ? 'Good. Click a point on another shadow.' : null);
   } else {
     const g = state.groups[state.activeGroup];
