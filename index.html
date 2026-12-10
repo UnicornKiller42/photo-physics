@@ -224,7 +224,7 @@
           <ul class="list">
             <li id="expShareItem" hidden><button class="row primary" id="expShare" type="button" disabled><span class="row-icon"><i data-glyph="share"></i></span><span class="row-text"><span class="row-title">Share</span><span class="row-sub">The report with the findings and a link</span></span></button></li>
             <li><button class="row" id="expPng" type="button" disabled><span class="row-icon"><i data-glyph="save"></i></span><span class="row-text"><span class="row-title">Save report</span><span class="row-sub">PNG with the marked photo and findings</span></span></button></li>
-            <li><button class="row" id="expJson" type="button" disabled><span class="row-icon"><i data-glyph="save"></i></span><span class="row-text"><span class="row-title">Save analysis</span><span class="row-sub">JSON, to continue later</span></span></button></li>
+            <li><button class="row" id="expJson" type="button" disabled><span class="row-icon"><i data-glyph="save"></i></span><span class="row-text"><span class="row-title">Save analysis</span><span class="row-sub">Your marks only, not the photo. Reopen the photo, then this file.</span></span></button></li>
             <li><label class="row" for="anaFile"><span class="row-icon"><i data-glyph="open"></i></span><span class="row-text"><span class="row-title">Open a saved analysis</span></span></label><input id="anaFile" class="vh" type="file" accept="application/json,.json"></li>
           </ul>
 
@@ -235,7 +235,7 @@
               <ul class="limits">
                 <li><strong>Several lights</strong> (lamps and daylight, flash and a window) cast honest shadows that disagree.</li>
                 <li><strong>Soft light</strong> leaves shadows without clear tips. Raise the tolerance or skip them.</li>
-                <li><strong>Wrong pairings</strong> make a genuine image look inconsistent. Mark only points you can identify with certainty.</li>
+                <li><strong>Wrong pairings</strong> make a genuine photo look inconsistent. Mark only points you can identify with certainty.</li>
                 <li><strong>Uneven surfaces</strong> bend shadows; <strong>lens distortion</strong> bends lines; <strong>curved or rippled surfaces</strong> bend reflections.</li>
                 <li><strong>Not really parallel or flat</strong>: old buildings, sagging roofs and sloping streets break the rules honestly.</li>
                 <li><strong>A clean result proves nothing.</strong> Careful forgeries and some generated images pass.</li>
@@ -325,7 +325,7 @@
 
           <section class="mark-sect" id="listCard" aria-labelledby="h-shadows">
             <div class="seg small" role="group" aria-label="Kind of shadow">
-              <button type="button" data-kind="cast" aria-pressed="true">Cast shadow</button>
+              <button type="button" data-kind="cast" aria-pressed="true">Cast</button>
               <button type="button" data-kind="attached" aria-pressed="false" aria-keyshortcuts="A">Attached</button>
             </div>
             <h3 class="group-label" id="h-shadows">Your shadows <span class="label-hint" aria-hidden="true">tolerance</span></h3>
@@ -348,18 +348,14 @@
             <ul class="rows" id="reflList"></ul>
           </section>
 
-          <ul class="list">
-            <li><label class="row switch-row"><span class="row-icon"><i data-glyph="magnet"></i></span><span class="row-text"><span class="row-title">Snap to edges</span><span class="row-sub">Move points to the nearest strong edge</span></span><input class="switch" id="snap" type="checkbox" role="switch" aria-keyshortcuts="E"></label></li>
-            <li><button class="row destructive" id="clear" type="button" disabled><span class="row-icon"><i data-glyph="trash"></i></span><span class="row-text"><span class="row-title">Clear all marks</span></span></button></li>
-          </ul>
-
-          <details class="method">
+          <details class="method" id="howto">
             <summary><span>How to mark</span><i data-glyph="chevron" class="chev"></i></summary>
             <div id="shadowHelp">
               <ol class="steps">
-                <li>Tap a sharp point on a <strong>shadow</strong>, such as the tip of a post's shadow.</li>
-                <li>Tap the point on the <strong>object</strong> that casts it.</li>
+                <li>Mark a sharp point on a <strong>shadow</strong>, such as the tip of a post's shadow.</li>
+                <li>Mark the point on the <strong>object</strong> that casts it.</li>
                 <li>Repeat for three or more objects, spread across the photo. Raise the tolerance for soft shadows.</li>
+                <li>For an attached shadow, switch to <strong>Attached</strong>, mark a point where light turns to shade on the object, then a point a short way into the lit part.</li>
               </ol>
               <p class="note">Every shadow point, its object point and the light lie on one line. If no single light fits every pair, the shadows contradict each other.</p>
             </div>
@@ -383,6 +379,12 @@
             <p class="note touch-only">On a touch screen, touch and hold to aim with a magnifier. Drag a placed point to adjust it.</p>
             <p class="note"><button class="text-btn" type="button" data-tour>Play the walkthrough</button></p>
           </details>
+
+          <ul class="list">
+            <li><label class="row switch-row"><span class="row-icon"><i data-glyph="magnet"></i></span><span class="row-text"><span class="row-title">Snap to edges</span><span class="row-sub">Move points to the nearest strong edge</span></span><input class="switch" id="snap" type="checkbox" role="switch" aria-keyshortcuts="E"></label></li>
+            <li><button class="row destructive" id="clear" type="button" disabled><span class="row-icon"><i data-glyph="trash"></i></span><span class="row-text"><span class="row-title">Clear all marks</span><span class="row-sub">Shadows, lines and reflections</span></span></button></li>
+          </ul>
+
         </div>
       </div>
     </aside>

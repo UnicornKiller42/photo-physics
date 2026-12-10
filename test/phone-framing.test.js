@@ -193,7 +193,7 @@ test('the wordmark goes back to the start, and holds changed marks for a second 
 
 test('a finding that does not add up says where its marks are', () => {
   const o = overall([{ check: 'shadows', status: 'bad' }, { check: 'file', status: 'info' }]);
-  assert.match(o.sub, /Open Shadows below to see the marks that disagree\./);
+  assert.match(o.sub, /Open Shadows below to see which marks disagree\./);
   assert.doesNotMatch(o.sub, /check them first/);
   assert.doesNotMatch(o.print, /Open/);
   const two = overall([{ check: 'reflections', status: 'bad' }, { check: 'lines', status: 'bad' }]);

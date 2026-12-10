@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { clearedText } from '../src/plain.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 
@@ -264,7 +265,7 @@ test('of two analysis files picked in a row, only the newer one is applied', asy
   await a;
   assert.deepEqual(env.applied, ['second']);
   // The stub names no image, so nothing was compared and no match is claimed.
-  assert.deepEqual(env.hints, ['Analysis loaded. It does not say which image it was made on. Check that the marks line up.']);
+  assert.deepEqual(env.hints, ['Analysis loaded. It does not say which photo it was made on. Check that the marks line up.']);
 });
 
 test('saving an analysis while another photo opens saves nothing under the wrong fingerprint', async () => {
@@ -315,12 +316,13 @@ test('the Clear all pill hides after its timeout, handing on focus held by its b
     setTimeout: (f, ms) => { timers.push({ f, ms }); return timers.length; },
     clearTimeout: () => {},
     focusAfterUndoPill: () => focused.push('moved'),
+    clearedText,
   };
   const code = [slice('function showUndo() {', '\n}\n'), slice('function hideUndo() {', '\n}\n')].join('\n');
   const api = lift(code, 'showUndo', env);
   api.showUndo();
   assert.equal(pill.hidden, false);
-  assert.match(env.said[0], /^2 marks cleared\. Undo/);
+  assert.match(env.said[0], /^2 shadows cleared\. Undo/);
   assert.equal(timers.at(-1).ms, 6000);
   timers.at(-1).f();
   assert.equal(pill.hidden, true);

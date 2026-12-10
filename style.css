@@ -1065,6 +1065,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .method { margin-top: 14px; background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); overflow: hidden; }
 .method > div, .method > p { padding: 0 16px; }
 .method > p:last-child { padding-bottom: 16px; }
+.method + .list { margin-top: 14px; }
 .steps { margin: 4px 0 0; padding-left: 20px; font-size: 15px; line-height: 1.45; }
 .steps li { margin-bottom: 6px; }
 .touch-only { display: none; }

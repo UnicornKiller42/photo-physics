@@ -69,6 +69,7 @@ Even very large photos, such as a 60 MP scan, leave the page usable while the ch
 - **Doesn't add up** means the matches and lines as drawn cannot all belong to one scene with one point light and one camera. Either a match or line is wrong, the scene has more than one light, the "parallel" or "flat" things are not, or something in the picture was added or altered.
 - **Worth a closer look** means a lead: an automatic check, the file or the AI check found something that edits and generators often cause, but genuine photos sometimes do too. The finding shows where to look. It is not proof.
 - **Nothing stood out** means exactly that. It is **not** proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.
+- **Looks consistent**, on a finding card, means this one check passed. Like **Nothing stood out**, it is not proof.
 
 ## Sample case and worked examples
 
@@ -216,7 +217,7 @@ On AI images kept at their original size it caught between a fifth and a third, 
 
 ## Mark it yourself
 
-Shadows, reflections and your own lines are marked by hand. Choose **Mark it yourself** under the findings, then **Shadows**, **Lines** or **Reflections** at the top (keys `S`, `L` and `R`). **How to mark** at the bottom repeats the steps below.
+Shadows, reflections and your own lines are marked by hand. Choose **Mark it yourself** under the findings, then **Shadows**, **Lines** or **Reflections** at the top (keys `S`, `L` and `R`). **How to mark**, below the list of marks, repeats the steps below. It opens by itself while the open check has no marks, until you close it once.
 
 Once a check has enough marks to be tested, and again whenever its answer changes, the hint over the photo says how it came out, such as "All 3 shadows fit one light." When you go back, what you marked appears as a finding card of its own.
 
@@ -228,7 +229,7 @@ Shadows and reflections stay manual on purpose. Deciding which shadow belongs to
 2. Click the point on the **object** that casts it.
 3. Repeat for three or more objects, ideally spread across the picture.
 4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider.
-5. No crisp cast shadow? Switch from **Cast shadow** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click towards the lit side.
+5. No crisp cast shadow? Switch from **Cast** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click a short way from it, into the lit part.
 
 A match whose two points sit on one spot has no direction, so it does not count. When the shadows agree, the **Shadows** finding shows in green where the light can be. If that area lies far off the photo, the finding frames the shadows and an arrow points towards the light.
 
@@ -259,7 +260,7 @@ To remove one mark, select it by clicking or tapping one of its points, then pre
 
 Under **Detected lines**, × leaves a detected group out of the test (Undo brings it back with its **On ground** tick), and **Detect again** finds the groups afresh.
 
-**Clear all marks** removes every mark at once. A pill then offers **Undo** for a few seconds. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
+**Clear all marks** removes every mark at once. A pill then says what went, such as "4 shadows, 6 lines cleared", and offers **Undo** for a few seconds. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
 
 ## Keyboard shortcuts
 
@@ -295,7 +296,7 @@ The file is named after the photo, and letters from any script, such as Greek or
 - The detected groups themselves are not saved, since detection runs again on the photo. Once it has finished, those ticks go back on the detected groups that point the same way, and one that matches no group is named in the message.
 - Lines have no tolerance slider and the app always saves 1°, so a line tolerance read from a file is kept between 0.5° and 5°. Shadow and reflection tolerances are brought into their sliders' ranges.
 
-**Open a saved analysis** loads it back onto the same image so you or a colleague can check and continue the work. Loading is one step in the history, so Undo while marking brings back the marks that were there before.
+**Open a saved analysis** loads it back onto the same photo so you or a colleague can check and continue the work. Loading is one step in the history, so Undo while marking brings back the marks that were there before.
 
 The message says what was compared: the fingerprint, or the image size for a file that has no fingerprint, and whether it matches.
 

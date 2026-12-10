@@ -98,7 +98,7 @@ test('a match is claimed only for what was compared', async () => {
   // No fingerprint on one side: only the size was compared, and the message says so.
   const size = analysisKit({ image: { name: 'a.jpg', width: 800, height: 600, sha256: 'abc' }, hash: null });
   await size.load();
-  assert.deepEqual(size.env.hints, ['Analysis loaded. The image size matches.']);
+  assert.deepEqual(size.env.hints, ['Analysis loaded. The photo size matches.']);
 });
 
 test('the different-file warning names the image the analysis was made on', async () => {
@@ -108,7 +108,7 @@ test('the different-file warning names the image the analysis was made on', asyn
   // Another shape: the marks are not scaled (see report-real-inputs.test.js).
   const resized = analysisKit({ image: { name: '', width: 400, height: 400, sha256: null }, hash: 'def' });
   await resized.load();
-  assert.deepEqual(resized.env.hints, ['Analysis loaded, but it was made on an image of another size. Check that the marks line up.']);
+  assert.deepEqual(resized.env.hints, ['Analysis loaded, but it was made on a photo of another size. Check that the marks line up.']);
   for (const t of [...other.env.hints, ...resized.env.hints]) assert.doesNotMatch(t, /!/);
 });
 

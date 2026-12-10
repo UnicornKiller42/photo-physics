@@ -140,7 +140,7 @@ export function plainCard(check, items, ctx = {}) {
 
   if (check === 'perspective') {
     if (ctx.running) return { status: 'info', summary: 'Checking…', body: [] };
-    if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: ['The automatic analysis could not run on this image.'] };
+    if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: ['The automatic analysis could not run on this photo.'] };
     const region = f('region');
     const flag = f('flag');
     if (f('strict-bad')) {
@@ -216,7 +216,7 @@ export function plainCard(check, items, ctx = {}) {
       if (lvl.data?.squares) p.body.push("Blue squares on the photo mark smooth areas with less grain than the rest. A few are normal in any photo, and here they don't gather into an odd area.");
     } else if (lvl?.data?.why === 'small') {
       p.summary = 'Too small to measure.';
-      p.body.push('Grain is measured in squares of 32 pixels in smooth areas. This image is too small to hold enough of them.');
+      p.body.push('Grain is measured in squares of 32 pixels in smooth areas. This photo is too small to hold enough of them.');
     } else if (lvl?.data?.why === 'clipped') {
       p.summary = 'Too dark or too bright to measure.';
       p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. It doesn't survive in black shadows or blown highlights, and most of this photo is like that.");
@@ -348,7 +348,7 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('SVG files hold shapes and text, not camera pixels. The checks look at the picture as the browser draws it, but grain and camera data say nothing here.');
     } else if (keys.includes('editor')) {
       p.summary = 'The file names an editing app.';
-      p.body.push('The metadata says the image passed through editing software. That is normal for many photos and says nothing about what was changed.');
+      p.body.push('The metadata says the photo passed through editing software. That is normal for many photos and says nothing about what was changed.');
     } else if (keys.includes('unread')) {
       p.summary = "This file type's metadata isn't read here.";
       p.body.push('The File check reads camera data from JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF and GIF files. This file may hold camera data too, but the tool cannot read it, so the check has nothing to say either way.');
@@ -432,9 +432,9 @@ export function overall(items, { manual = false } = {}) {
     return {
       status: 'bad',
       title: `${things(nBad)} ${nBad === 1 ? "doesn't" : "don't"} add up`,
-      sub: `Some marks can't all belong to one real scene, or two were paired wrongly. ${names ? `Open ${names} below to see the marks that disagree.` : 'Open the finding below to see the marks that disagree.'}`,
+      sub: `The marks can't all belong to one real scene. Either something was altered, or a mark is misplaced. ${names ? `Open ${names} below to see which marks disagree.` : 'Open the finding below to see which marks disagree.'}`,
       // The saved report is a picture: nothing to open there.
-      print: "Some marks can't all belong to one real scene, or two were paired wrongly. The findings below show the marks that disagree.",
+      print: "The marks can't all belong to one real scene. Either something was altered, or a mark is misplaced. The findings below show which marks disagree.",
     };
   }
   if (nLead) {
@@ -629,12 +629,26 @@ export function shadowArrowText(behind = false) {
   return behind ? 'shadows point this way; light behind camera' : 'light is this way';
 }
 
+/**
+ * What Clear all marks took away, for the Undo pill: "4 shadows, 6 lines
+ * cleared". Marks are the snapshot's constraints, line segments and reflections.
+ */
+export function clearedText(m) {
+  const n = (k, one, many) => (k ? [`${k} ${k === 1 ? one : many}`] : []);
+  const parts = [
+    ...n(m.constraints.length, 'shadow', 'shadows'),
+    ...n(m.groups.reduce((s, g) => s + g.segments.length, 0), 'line', 'lines'),
+    ...n(m.reflections.length, 'reflection', 'reflections'),
+  ];
+  return parts.length ? `${parts.join(', ')} cleared` : 'Marks cleared';
+}
+
 export function keyPointText({ mode, shadowKind = 'cast', first, id = '', more = false, snapped = false }) {
   const snap = snapped ? ' Snapped to an edge.' : '';
   if (first) {
     if (mode === 'lines') return `First end placed.${snap} Now the other end.`;
     if (mode === 'reflect') return `Object point placed.${snap} Now the same point in the reflection.`;
-    if (shadowKind === 'attached') return `Shade point placed.${snap} Now a point towards the lit side.`;
+    if (shadowKind === 'attached') return `Shade point placed.${snap} Now a point a short way into the lit part.`;
     return `Shadow point placed.${snap} Now the point that casts it.`;
   }
   const next = !more ? ''

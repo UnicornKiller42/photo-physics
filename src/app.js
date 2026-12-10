@@ -5,7 +5,7 @@ import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
 import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, openError,
-  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText } from './plain.js';
+  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 import { createHistory, snapshotMarks, sameMarks } from './history.js';
@@ -453,7 +453,7 @@ function startAuto() {
     .catch(() => {
       if (run !== state.autoRun) return;
       state.auto = { failed: true };
-      setHint('The automatic analysis could not run on this image.');
+      setHint('The automatic analysis could not run on this photo.');
     })
     .finally(() => {
       if (run !== state.autoRun) return;
@@ -466,7 +466,7 @@ function startAuto() {
 // The automatic leads name the view that outlines their area on screen. The
 // report has no views, so its copy (`print`) names the label on its photo.
 const REGION_WHY = 'An object there may come from another photo or another camera angle, or it may simply be tilted, such as a box lying on a slope.';
-const PATCH_WHY = 'has far less grain than similar areas in the same image. It may have been retouched, pasted or generated.';
+const PATCH_WHY = 'has far less grain than similar areas in the same photo. It may have been retouched, pasted or generated.';
 
 /** A detected group removed with × is left out of the test: the automatic
  * horizon (status, flagged group, line) is worked out again from the groups
@@ -584,10 +584,10 @@ function autoItems() {
     const colour = gr.colour || 0, tone = skipped - colour;
     const why = all < 8 ? 'small' : skipped <= gr.total ? 'texture'
       : tone >= 2 * colour ? 'clipped' : colour >= 2 * tone ? 'colour' : 'mixed';
-    const text = why === 'small' ? 'Grain: the image is too small to measure.'
-      : why === 'clipped' ? 'Grain: most of the image is too dark or too bright to measure, as no grain survives in black shadows or blown highlights.'
-      : why === 'colour' ? 'Grain: most of the image has colours too strong to measure, as no grain survives where a colour channel sits at 0 or 255.'
-      : why === 'mixed' ? 'Grain: most of the image is too dark, too bright or too strongly coloured to measure, as no grain survives in black shadows, blown highlights or a colour channel at 0 or 255.'
+    const text = why === 'small' ? 'Grain: the photo is too small to measure.'
+      : why === 'clipped' ? 'Grain: most of the photo is too dark or too bright to measure, as no grain survives in black shadows or blown highlights.'
+      : why === 'colour' ? 'Grain: most of the photo has colours too strong to measure, as no grain survives where a colour channel sits at 0 or 255.'
+      : why === 'mixed' ? 'Grain: most of the photo is too dark, too bright or too strongly coloured to measure, as no grain survives in black shadows, blown highlights or a colour channel at 0 or 255.'
       : 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.';
     items.push({ check: 'grain', key: 'level-none', status: 'info', data: { why }, text });
   } else if (gr.level === 'grainy') {
@@ -631,7 +631,7 @@ function lensItem(a) {
     return {
       check: 'perspective', key: 'lens', data: { corrected: true, measured: true },
       status: 'info',
-      text: `Lens: ${L.lines} long straight edges ${kind}; lens bend ${k}. An edge across the top of the frame bends by about ${bow < 1 ? bow.toFixed(1) : Math.round(bow)}% of the image height. The automatic perspective check straightens the edges before grouping them, using a simple one-parameter lens model centred on the image, so its leads are less exact than in an undistorted photo. Your own lines are not corrected: prefer edges near the centre.`,
+      text: `Lens: ${L.lines} long straight edges ${kind}; lens bend ${k}. An edge across the top of the frame bends by about ${bow < 1 ? bow.toFixed(1) : Math.round(bow)}% of the photo height. The automatic perspective check straightens the edges before grouping them, using a simple one-parameter lens model centred on the photo, so its leads are less exact than in an undistorted photo. Your own lines are not corrected: prefer edges near the centre.`,
     };
   }
   if (L.measured) {
@@ -1056,7 +1056,7 @@ function renderSummary(items) {
   }
   const manual = state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length;
   const o = state.auto?.failed && !items.some((x) => x.status !== 'info')
-    ? { status: 'info', title: "Couldn't analyse this photo", sub: 'The automatic checks could not run on this image. You can still mark it yourself.' }
+    ? { status: 'info', title: "Couldn't analyse this photo", sub: 'The automatic checks could not run on this photo. You can still mark it yourself.' }
     : overall(items, { manual });
   const tile = statusTile(o.status, o.status === 'ok' ? 'ok' : o.status, 'sum-glyph');
   const h = document.createElement('h2');
@@ -1517,6 +1517,7 @@ function renderLists() {
   updateHistoryButtons();
   $('clear').disabled = !state.constraints.length && !state.groups.some((g) => g.segments.length) &&
     !state.reflections.length && !state.pending;
+  syncHowto();
 }
 
 function renderReflList() {
@@ -1634,9 +1635,9 @@ function renderAutoGroups() {
   const wrap = $('autoGroups');
   wrap.innerHTML = '';
   const a = state.auto;
-  $('autoNote').textContent = !a ? '' : a.running ? 'Detecting…' : a.failed || a.linesFailed ? 'Detection failed on this image.'
+  $('autoNote').textContent = !a ? '' : a.running ? 'Detecting…' : a.failed || a.linesFailed ? "Edges couldn't be detected on this photo. You can still mark them yourself above, or press Detect again."
     : a.groups.length ? `${a.groups.length} group${a.groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. Tick On ground for the ones on the ground, such as floors, roads and paving.`
-      : 'No straight-line structure found.';
+      : 'No straight edges found. You can still mark edges yourself above.';
   if (!a?.groups) return;
   a.groups.forEach((g, gi) => {
     const li = document.createElement('li');
@@ -1707,7 +1708,7 @@ function renderGrainCard() {
   el.textContent = '';
   if (!gr) {
     el.textContent = state.auto?.running ? 'Measuring…'
-      : state.auto?.grainFailed || state.auto?.failed ? "Grain couldn't be measured on this photo." : 'Open an image to measure its grain.';
+      : state.auto?.grainFailed || state.auto?.failed ? "Grain couldn't be measured on this photo." : 'Open a photo to measure its grain.';
     return;
   }
   // Of the whole grid: blocks too dark, too bright or too strongly coloured
@@ -1716,8 +1717,8 @@ function renderGrainCard() {
   const all = gr.cols * gr.rows, skipped = all - gr.total;
   const colour = gr.colour || 0, tone = skipped - colour;
   const rows = [
-    ['Smooth areas', gr.level !== 'none' ? `${Math.round((gr.measured / Math.max(1, all)) * 100)}% of the image`
-      : all < 8 ? 'image too small to measure'
+    ['Smooth areas', gr.level !== 'none' ? `${Math.round((gr.measured / Math.max(1, all)) * 100)}% of the photo`
+      : all < 8 ? 'photo too small to measure'
       : skipped <= gr.total ? 'too few to measure'
       : tone >= 2 * colour ? 'too dark or too bright to measure'
       : colour >= 2 * tone ? 'colours too strong to measure'
@@ -1951,6 +1952,30 @@ function setMode(mode) {
   if (state.img && ui.mark) setHint(null);
   analyze();
 }
+
+// "How to mark" opens by itself while the open check has no marks of its own,
+// and stays as the user leaves it once marks appear. After it has been closed
+// by hand once, it is left closed for good.
+const modeHasMarks = (mode) => (mode === 'lines' ? state.groups.some((g) => g.segments.length)
+  : mode === 'reflect' ? state.reflections.length > 0 : state.constraints.length > 0);
+let howtoClosed = false;
+try { howtoClosed = localStorage.getItem('pp-howto') === 'closed'; } catch {}
+let howtoKey = '';
+function syncHowto() {
+  if (howtoClosed) return;
+  const empty = !modeHasMarks(state.mode);
+  const key = `${state.mode} ${empty}`;
+  if (key === howtoKey) return;
+  // A change of check, or its first mark or last removed: open while empty.
+  howtoKey = key;
+  $('howto').open = empty;
+}
+// A click (or Enter or Space) on the summary of an open box closes it.
+$('howto').querySelector('summary').addEventListener('click', () => {
+  if (!$('howto').open) return;
+  howtoClosed = true;
+  try { localStorage.setItem('pp-howto', 'closed'); } catch {}
+});
 
 function setLinesHint() {
   setHint(null);
@@ -3430,7 +3455,7 @@ function placePoint(p) {
     state.pending = p;
     setHint({
       shadow: state.shadowKind === 'attached'
-        ? 'Now click a little way towards the lit side.'
+        ? 'Now click a short way from it, into the lit part.'
         : 'Now click the matching point on the object that casts this shadow.',
       lines: 'Now click the other end of the edge.',
       reflect: 'Now click the same point in the reflection.',
@@ -3531,13 +3556,13 @@ function refitForHint(wasHidden) {
 }
 
 function defaultHint() {
-  if (!state.img) return 'Open an image to begin.';
+  if (!state.img) return 'Open a photo to begin.';
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
     return g ? `Click both ends of an edge to add it to group ${g.name}.` : 'Click both ends of an edge.';
   }
   if (state.mode === 'reflect') return 'Click a point on an object, then the same point in its reflection.';
-  if (state.shadowKind === 'attached') return 'Click where light turns to shade on an object, then towards the lit side.';
+  if (state.shadowKind === 'attached') return 'Click a point where light turns to shade on an object.';
   return 'Click a sharp point on a shadow, then the point that casts it.';
 }
 
@@ -4267,7 +4292,7 @@ async function exportAnalysis() {
   download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${baseName(state.name)}-analysis.json`);
   // Saved marks are safe to leave: the wordmark and the update pill no longer hold them.
   state.baseMarks = marksKey();
-  setHint('Analysis saved. Open it later on the same image to continue.');
+  setHint('Analysis saved. Open the same photo later, then Open a saved analysis.');
 }
 
 /** A saved analysis with every point scaled by sx and sy. */
@@ -4283,7 +4308,7 @@ function scalePreset(preset, sx, sy) {
 
 async function loadAnalysisFile(file) {
   if (!state.img) {
-    setHint('Open the image first, then load its analysis.');
+    setHint('Open the photo first, then load its analysis.');
     return;
   }
   // Only the newest pick counts, and only on the photo it was picked for.
@@ -4342,10 +4367,10 @@ async function loadAnalysisFile(file) {
     msg = img.sha256 === hash ? 'Analysis loaded. The file matches.'
       : `Analysis loaded, but it was made on a different file${named}. ${check}`;
   } else if (img.width && img.height) {
-    msg = img.width === state.w && img.height === state.h ? 'Analysis loaded. The image size matches.'
-      : `Analysis loaded, but it was made on an image of another size${named}. ${check}`;
+    msg = img.width === state.w && img.height === state.h ? 'Analysis loaded. The photo size matches.'
+      : `Analysis loaded, but it was made on a photo of another size${named}. ${check}`;
   } else {
-    msg = `Analysis loaded. It does not say which image it was made on. ${check}`;
+    msg = `Analysis loaded. It does not say which photo it was made on. ${check}`;
   }
   setHint(tickNote ? `${msg} ${tickNote}` : msg);
 }
@@ -4785,7 +4810,7 @@ function loadFile(file) {
   // nothing); the notes stay with the photo on screen until the new one opens.
   hideGallery();
   if (!file || !(file.type.startsWith('image/') || IMAGE_EXT.test(file.name))) {
-    setHint(file ? openError(null) : 'Please choose an image file.');
+    setHint(file ? openError(null) : 'Please choose a photo file.');
     return;
   }
   loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer(), null, { mode: 'lines', owned: true });
@@ -5274,9 +5299,7 @@ function showUndo() {
     undoPill.append(t, b);
     $('stage').append(undoPill);
   }
-  const m = cleared.marks;
-  const n = m.constraints.length + m.reflections.length + m.groups.reduce((s, g) => s + g.segments.length, 0);
-  const said = n === 1 ? '1 mark cleared' : `${n} marks cleared`;
+  const said = clearedText(cleared.marks);
   undoPill.querySelector('.undo-text').textContent = said;
   // The pill is new or was hidden, so a live region on it would be missed.
   announce(`${said}. Undo is above the photo for a few seconds.`);
@@ -5433,7 +5456,7 @@ function layout(rise = false) {
 }
 phone.addEventListener('change', () => { layout(); if (state.img) fit(); });
 
-$('aiIntro').textContent = `A trained model (Community Forensics, CVPR 2025) looks for traces of image generators. It downloads about 100 MB once, then runs on this device, on every image you open. In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files. Below its threshold it says nothing about authenticity.`;
+$('aiIntro').textContent = `A trained model (Community Forensics, CVPR 2025) looks for traces of image generators. It downloads about 100 MB once, then runs on this device, on every photo you open. In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files. Below its threshold it says nothing about authenticity.`;
 
 new ResizeObserver(() => { resize(); sheet.refresh(); }).observe(stage);
 layout();

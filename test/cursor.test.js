@@ -51,7 +51,7 @@ test('the view pans just enough to keep the cursor in view', () => {
 
 test('what a keyboard placement says', () => {
   assert.equal(keyPointText({ mode: 'shadow', first: true }), 'Shadow point placed. Now the point that casts it.');
-  assert.equal(keyPointText({ mode: 'shadow', shadowKind: 'attached', first: true }), 'Shade point placed. Now a point towards the lit side.');
+  assert.equal(keyPointText({ mode: 'shadow', shadowKind: 'attached', first: true }), 'Shade point placed. Now a point a short way into the lit part.');
   assert.equal(keyPointText({ mode: 'lines', first: true, snapped: true }), 'First end placed. Snapped to an edge. Now the other end.');
   assert.equal(keyPointText({ mode: 'reflect', first: true }), 'Object point placed. Now the same point in the reflection.');
   assert.equal(keyPointText({ mode: 'shadow', id: 'S2', more: true }), 'S2 added. Next, a point on another shadow.');
