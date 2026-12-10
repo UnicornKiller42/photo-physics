@@ -535,9 +535,23 @@ function subsampling(comps) {
   return `${y.h}x${y.v},${cb.h}x${cb.v}`;
 }
 
-/** Whether an FF D9 (end of image) marker sits anywhere from `from` on. */
+/**
+ * Whether this picture's own FF D9 (end of image) marker comes from `from` on.
+ * Pictures embedded in metadata (the EXIF thumbnail, maker-note previews)
+ * carry their own FF D8 ... FF D9, so a cut-off photo can still hold an end
+ * marker: each start marker found on the way cancels the next end marker. A
+ * real start marker is followed by another marker (FF D8 FF), which keeps
+ * stray bytes in binary metadata from counting. The first end marker left
+ * over is the photo's; whatever follows it (an MPF second image, a phone
+ * maker's trailer) is not read.
+ */
 function hasEnd(u8, from) {
-  for (let i = u8.length - 2; i >= from; i--) if (u8[i] === 0xff && u8[i + 1] === 0xd9) return true;
+  let depth = 0;
+  for (let i = u8.indexOf(0xff, from); i >= 0 && i + 1 < u8.length; i = u8.indexOf(0xff, i + 1)) {
+    const m = u8[i + 1];
+    if (m === 0xd8 && u8[i + 2] === 0xff) depth++;
+    else if (m === 0xd9 && depth-- === 0) return true;
+  }
   return false;
 }
 
@@ -552,14 +566,24 @@ export function parseJpeg(u8, { nested = false } = {}) {
   let p = 2;
   let comps = null;
   let lost = false; // a segment length did not end on a marker
-  while (p + 4 <= u8.length) {
+  for (;;) {
+    if (p + 4 > u8.length) {
+      // The file ended before the image data began: cut off in the headers
+      // (an end marker here would be a header-only file, not a cut one).
+      if (!nested) out.truncated = !(u8[p] === 0xff && u8[p + 1] === 0xd9);
+      break;
+    }
     if (u8[p] !== 0xff) { lost = true; p++; continue; } // tolerate padding
     const m = u8[p + 1];
     if (m === 0xff) { p++; continue; }
     // Out of step after a damaged length, a start-of-image marker is an
     // embedded picture (the EXIF thumbnail), not this one: stop rather than
-    // read its size and tables as the photo's.
-    if (lost && m === 0xd8) break;
+    // read its size and tables as the photo's. The file is still whole if
+    // the photo's own end marker comes after that picture's.
+    if (lost && m === 0xd8) {
+      if (!nested) out.truncated = !hasEnd(u8, p);
+      break;
+    }
     if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { p += 2; continue; }
     if (m === 0xd9) break;
     const len = u16be(u8, p + 2);
@@ -898,7 +922,7 @@ function dedupe(list) {
 
 /**
  * Find the picture inside a thumbnail: cameras pad thumbnails of other
- * shapes with black (sometimes grey or white) bars.
+ * shapes to their fixed box (often 160 x 120) with black, grey or white bars.
  */
 export function trimBars(gray, w, h) {
   const rowStat = (y) => {
@@ -915,19 +939,22 @@ export function trimBars(gray, w, h) {
     const m = s / h;
     return { m, sd: Math.sqrt(Math.max(0, s2 / h - m * m)) };
   };
-  // Bars are near-black and even on both sides (letterbox or pillarbox), so a
-  // plain sky or wall at one edge is not mistaken for one.
-  const bar = (st) => st.sd < 3 && st.m < 24;
-  let top = 0;
-  let bottom = h;
-  let left = 0;
-  let right = w;
-  while (top < h * 0.3 && bar(rowStat(top))) top++;
-  while (bottom > h * 0.7 && bar(rowStat(bottom - 1))) bottom--;
-  if (top < 2 || h - bottom < 2 || Math.abs(top - (h - bottom)) > Math.max(2, 0.25 * Math.max(top, h - bottom))) { top = 0; bottom = h; }
-  while (left < w * 0.3 && bar(colStat(left))) left++;
-  while (right > w * 0.7 && bar(colStat(right - 1))) right--;
-  if (left < 2 || w - right < 2 || Math.abs(left - (w - right)) > Math.max(2, 0.25 * Math.max(left, w - right))) { left = 0; right = w; }
+  // Bars are flat rows or columns of one level (black, grey or white), the
+  // same level and about as thick on both sides (letterbox or pillarbox), so
+  // a plain sky or wall at one edge is not mistaken for one.
+  const flat = (st, level) => st.sd < 3 && Math.abs(st.m - level) < 8;
+  const sides = (stat, n) => {
+    const a = stat(0).m;
+    const b = stat(n - 1).m;
+    let lo = 0;
+    let hi = n;
+    while (lo < n * 0.3 && flat(stat(lo), a)) lo++;
+    while (hi > n * 0.7 && flat(stat(hi - 1), b)) hi--;
+    const even = lo >= 2 && n - hi >= 2 && Math.abs(lo - (n - hi)) <= Math.max(2, 0.25 * Math.max(lo, n - hi));
+    return even && Math.abs(a - b) < 8 ? [lo, hi] : [0, n];
+  };
+  const [top, bottom] = sides(rowStat, h);
+  const [left, right] = sides(colStat, w);
   return { x: left, y: top, w: right - left, h: bottom - top };
 }
 
