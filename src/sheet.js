@@ -117,9 +117,13 @@ export function createSheet(el, o) {
 
   // ---------- tracking ----------
 
-  function begin(clientY) {
+  // `t`: when the finger was at clientY. A drag that starts once the finger
+  // has crossed the slop passes the time it went down, so its first moves
+  // are not read as covering the slop in no time (a flick that lifts after
+  // one move would carry no speed, a longer one far too much).
+  function begin(clientY, t = performance.now()) {
     stopAnim();
-    drag = { startY: clientY, startPos: y, samples: [{ t: performance.now(), y: clientY }] };
+    drag = { startY: clientY, startPos: y, samples: [{ t, y: clientY }] };
     el.classList.add('dragging');
   }
 
@@ -180,12 +184,16 @@ export function createSheet(el, o) {
   el.addEventListener('touchstart', (e) => {
     const t = e.touches[0];
     if (t?.touchType === 'stylus') return;
+    // A mouse or pen press already owns the sheet (a palm resting on an
+    // iPad while the pencil drags): a finger must not start a second drag
+    // from its own position, which would make the sheet jump.
+    if (p0) { t0 = null; return; }
     if (!enabled || e.touches.length !== 1) {
       if (drag && !p0) end();
       t0 = null;
       return;
     }
-    t0 = { x: t.clientX, y: t.clientY, lastY: t.clientY, decided: false, dragging: false, scrolling: false, inHeader: o.header.contains(e.target) || o.grip.contains(e.target) };
+    t0 = { x: t.clientX, y: t.clientY, t: performance.now(), lastY: t.clientY, decided: false, dragging: false, scrolling: false, inHeader: o.header.contains(e.target) || o.grip.contains(e.target) };
     if (anim) { begin(t.clientY); t0.decided = true; t0.dragging = true; } // catch it mid-flight
   }, { passive: true });
 
@@ -201,7 +209,7 @@ export function createSheet(el, o) {
       const vertical = Math.abs(dy) > Math.abs(dx);
       t0.dragging = vertical && sheetTakes(dy, t0.inHeader);
       t0.scrolling = !t0.dragging && vertical;
-      if (t0.dragging) begin(t0.y);
+      if (t0.dragging) begin(t0.y, t0.t);
     } else if (t0.scrolling && detent !== 'peek' && o.scroller.scrollTop <= 0 && t.clientY > t0.lastY) {
       // The list was scrolled back to its top and the finger keeps pulling
       // down: the same gesture hands over to the sheet, from where the
@@ -239,7 +247,7 @@ export function createSheet(el, o) {
     p0.dragging = true;
     try { el.setPointerCapture(p0.id); } catch {}
     window.getSelection?.()?.removeAllRanges();
-    begin(p0.y);
+    begin(p0.y, p0.t);
   };
   const onPointerMove = (e) => {
     if (!p0 || e.pointerId !== p0.id) return;
@@ -295,7 +303,7 @@ export function createSheet(el, o) {
     if (p0 || drag) return;
     if (e.target.closest?.(FIELD)) return;
     p0 = {
-      id: e.pointerId, x: e.clientX, y: e.clientY, decided: false, dragging: false,
+      id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), decided: false, dragging: false,
       inHeader: o.header.contains(e.target) || o.grip.contains(e.target),
     };
     window.addEventListener('pointermove', onPointerMove, true);
