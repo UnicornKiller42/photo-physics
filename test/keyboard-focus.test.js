@@ -409,7 +409,7 @@ test('the verdict for leads does not assume a touch screen', () => {
   const o = overall([{ check: 'perspective', key: 'lead', status: 'lead', text: 'x' }]);
   assert.equal(o.status, 'lead');
   assert.doesNotMatch(o.sub, /\bTap\b/);
-  assert.match(o.sub, /Open one to see where\./);
+  assert.match(o.sub, /Each finding below says where\./);
 });
 
 // ---------- the page behind the examples ----------

@@ -953,6 +953,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .rows li.sel { background: var(--tint-fill); }
 .rows li.conflict .tid, .rows li.conflict .gname { color: var(--red); }
 .tid { font: 600 12px var(--mono); color: var(--text); }
+.tid-kind { display: block; font: 500 11px/1.2 var(--sans); color: var(--text-2); }
 .val { font: 12px var(--mono); color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
 .rows input[type=range] { width: 100%; accent-color: var(--tint); height: 22px; margin: 0; }
 .del {

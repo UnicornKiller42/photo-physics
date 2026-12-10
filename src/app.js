@@ -1419,8 +1419,17 @@ function renderShadowList() {
     const li = document.createElement('li');
     const id = document.createElement('span');
     id.className = 'tid';
-    id.textContent = k.type === 'attached' ? `S${i + 1} att` : `S${i + 1}`;
-    if (k.type === 'attached') id.title = 'Attached shadow';
+    // Named like a cast shadow, with the word the shadow-kind switch uses
+    // under it. In the 52px label column the word only fits in the smaller
+    // sans face, not in the monospace one.
+    id.textContent = `S${i + 1}`;
+    if (k.type === 'attached') {
+      id.title = 'Attached shadow';
+      const kind = document.createElement('span');
+      kind.textContent = 'Attached';
+      kind.className = 'tid-kind';
+      id.append(kind);
+    }
     const range = document.createElement('input');
     range.type = 'range';
     range.min = '0.5';
@@ -4426,7 +4435,7 @@ async function demo() {
 // lead (its grain is very clean, which is only a note), and the lakeside
 // city gives one, a strip of sky with far less grain.
 const AUTO_VERDICT = { 'generated-tailor': 'clear', 'generated-lake': 'lead' };
-const VERDICT_WORD = { ok: 'Consistent', bad: "Doesn't add up", lead: 'Worth a closer look', clear: 'Nothing stood out', auto: 'Automatic checks' };
+const VERDICT_WORD = { ok: 'Nothing stood out', bad: "Doesn't add up", lead: 'Worth a closer look', clear: 'Nothing stood out', auto: 'Automatic checks' };
 const caseVerdict = (c) => (c.verdict === 'auto' && AUTO_VERDICT[c.id]) || c.verdict;
 let galleryBuilt = false;
 

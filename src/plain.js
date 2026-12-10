@@ -336,7 +336,7 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'Waiting for the other checks…';
       p.print = 'Not run.';
     } else {
-      p.summary = 'Not checked. Needs a one-time 100 MB download.';
+      p.summary = 'Not checked. Needs a one‑time 100 MB download.';
       p.print = 'Not run.';
       p.body.push('The model is downloaded once and then runs on this device for every photo. Nothing is uploaded.');
     }
@@ -393,7 +393,9 @@ export function overall(items, { manual = false } = {}) {
     return {
       status: 'lead',
       title: `${things(nLead)} worth a closer look`,
-      sub: 'These are leads, not proof. Open one to see where.',
+      // Say where the findings are, not "open one": on a phone the sheet may
+      // sit at its peek height, where no finding card is in view yet.
+      sub: 'These are leads, not proof. Each finding below says where.',
       // The saved report is a picture: nothing to tap there.
       print: 'These are leads, not proof. Each finding below says where.',
     };
