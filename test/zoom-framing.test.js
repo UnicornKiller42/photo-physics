@@ -311,3 +311,95 @@ test('zoomToBox measures the marks and the real button rects', () => {
   const run = new Function('stage', `${br}; return buttonRects;`)({ querySelectorAll: () => rects.map((b) => ({ getBoundingClientRect: () => b })) });
   assert.deepEqual(run({ left: 0, top: 0 }), [{ x0: 580, y0: 628, x1: 628, y1: 756 }]);
 });
+
+// ---------- measured at c63ac09 ----------
+// Phone 375×812 (visible y 52–390 above the sheet), "Stone bollards,
+// doctored", Shadows detail: S6's object sits 13 px below the photo's top, so
+// keeping room above it for a label (which flips below at the top bar
+// anyway) pushed the photo 30 px down from the top bar.
+const DOC_FULL = { x: 0, y: 52, w: 375, h: 338 };
+const DOC_VR = { ...DOC_FULL, w: 319 };
+// S3, S5, S6 (shadow and object each): the conflict the finding frames.
+const DOC_MARKS = [[1882, 790], [1877, 487], [1307, 244], [1494.6, 44.5], [1405, 206.9], [1615, 13]];
+
+test('phone, doctored bollards Shadows detail: no band under the top bar, dots on screen and clear of the buttons', () => {
+  const [w, h] = [1920, 1278];
+  const fitS = fitScale(DOC_VR, w, h, 12);
+  const box = [1167.14, 0, 1920, 929.86]; // padBox of S3, S5, S6, clipped at the photo's top and right
+  const content = pts(DOC_MARKS);
+  const v = frameBox(box, DOC_VR, 20, fitS, w, h, DOC_FULL, content, PHONE_BUTTONS, PHONE_MARGIN);
+  assert.deepEqual(emptyBands(box, w, h, v, DOC_FULL), { left: 0, top: 0, right: 0, bottom: 0 }, 'no empty band');
+  assert.ok(!underButtons(content, v, PHONE_BUTTONS, PHONE_MARGIN), 'no mark or label under the buttons');
+  for (const [x, y] of DOC_MARKS) {
+    const [sx, sy] = onScreen([x, y, x, y], v);
+    assert.ok(sx >= DOC_FULL.x && sx <= DOC_FULL.x + DOC_FULL.w && sy >= DOC_FULL.y && sy <= DOC_FULL.y + DOC_FULL.h, `mark ${x},${y} on screen`);
+  }
+  // S6's object as far below the top bar as the photo allows: the photo's
+  // top meets the bar.
+  assert.ok(Math.abs(v.ty - DOC_FULL.y) < EPS);
+  assert.ok(v.scale >= fitS);
+});
+
+test('a mark near the photo\'s edge needs only as much room as the photo has there', () => {
+  // The same finding without the buttons in the way: nothing to move.
+  const [w, h] = [1920, 1278];
+  const fitS = fitScale(DOC_VR, w, h, 12);
+  const box = [1167.14, 0, 1920, 929.86];
+  const v = frameBox(box, DOC_FULL, 20, fitS, w, h, DOC_FULL, pts(DOC_MARKS), [], PHONE_MARGIN);
+  assert.deepEqual(emptyBands(box, w, h, v, DOC_FULL), { left: 0, top: 0, right: 0, bottom: 0 });
+});
+
+test('phone, bollards pairing: when every view leaves some canvas, the one that leaves the least', () => {
+  const [w, h] = [1920, 1278];
+  const fitS = fitScale(DOC_VR, w, h, 12);
+  const marks = [[1100, 480], [832, 195], [960, 427], [835, 265], [1882, 790], [1877, 487]];
+  const box = [643, 6, 1920, 979];
+  const content = pts(marks);
+  const v = frameBox(box, DOC_VR, 20, fitS, w, h, DOC_FULL, content, PHONE_BUTTONS, PHONE_MARGIN);
+  assert.ok(!underButtons(content, v, PHONE_BUTTONS, PHONE_MARGIN));
+  const e = emptyBands(box, w, h, v, DOC_FULL);
+  // c63ac09 showed a 38 px band at the top; a zoom-out step that kept the
+  // photo whole would leave more (63 px above and 4 below).
+  assert.ok(e.left + e.top + e.right + e.bottom < 30, `less canvas (${JSON.stringify(e)})`);
+});
+
+// Desktop 1024×768, "Stone bollards, Moscow", Shadows detail: the light's
+// nearest point was kept clear of the zoom buttons, but the green area drawn
+// beyond it reached under them (622–639 × 616–665 against 584–624 × 632–752).
+const MOSCOW_LIGHT = [[1873.6, 1247.2], [1907.2, 1280.5], [1911.8, 1369.5], [1872.1, 1330.1]];
+
+test('framingContent counts the light area\'s corners near its nearest point', () => {
+  const fc = slice('function framingContent(', '\n}\n');
+  const region = [...MOSCOW_LIGHT.map(([x, y]) => ({ x, y })), { x: 1e7, y: 1e7 }];
+  const state = {
+    constraints: [{ type: 'cast', s: { x: 1100, y: 480 }, o: { x: 832, y: 195 } }, { type: 'cast', s: { x: 1882, y: 790 }, o: { x: 600, y: 150 } }],
+    groups: [],
+    reflections: [],
+    shadowResult: { consistent: true, front: [], behind: region },
+  };
+  const fn = new Function('state', 'shadowLightPoint', `${fc}; return framingContent;`)(state, () => region[0]);
+  const got = fn([600, 150, 1882, 1247.2]);
+  for (const [x, y] of MOSCOW_LIGHT) assert.ok(got.some((r) => r[0] === x && r[1] === y), `corner ${x},${y}`);
+  assert.ok(!got.some((r) => r[0] === 1e7), 'not a far corner');
+  // Without a light point in the box, no area either.
+  const none = new Function('state', 'shadowLightPoint', `${fc}; return framingContent;`)(state, () => null);
+  assert.equal(none([600, 150, 1882, 1247.2]).length, 4);
+});
+
+test('desktop, Moscow Shadows detail: the green light area stays clear of the zoom buttons', () => {
+  const [w, h] = [1920, 1278];
+  const full = { x: 0, y: 52, w: 640, h: 716 };
+  const vr = { ...full, w: 584 };
+  const buttons = [{ x0: 580, y0: 628, x1: 628, y1: 756 }];
+  const fitS = fitScale(full, w, h, 28);
+  const box = [369.24, 0, 1920, 1278];
+  const marks = [[1100, 480], [832, 195], [960, 427], [660, 150], [1882, 790], [1877, 487], [640, 450], [600, 470]];
+  const light = pts(MOSCOW_LIGHT);
+  const v = frameBox(box, vr, 40, fitS, w, h, full, [...pts(marks), ...light], buttons, DESK_MARGIN);
+  assert.ok(!underButtons(light, v, buttons, { l: 0, t: 0, r: 0, b: 0 }), 'the area is clear of the buttons');
+  assert.ok(!underButtons(pts(marks), v, buttons, DESK_MARGIN));
+  for (const r of light) assert.ok(inside(onScreen(r, v), full), 'and on screen');
+  // With only its nearest point as content, the area ran under them.
+  const old = frameBox(box, vr, 40, fitS, w, h, full, [...pts(marks), light[0]], buttons, DESK_MARGIN);
+  assert.ok(underButtons(light, old, buttons, { l: 0, t: 0, r: 0, b: 0 }));
+});

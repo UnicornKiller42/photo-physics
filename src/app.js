@@ -2860,8 +2860,10 @@ let pendingTour = false;
  *     content (photo and box together) larger than the screen covers it edge
  *     to edge, and content smaller than it stays whole.
  *  3. Content under a button is nudged out by the smallest move that keeps 2.
- *     Only if none exists does the view zoom out a step or two, and at last
- *     give up on 2 rather than leave a mark under a button. */
+ *     Only if none exists does the view zoom out a step or two, then in one
+ *     (as far as the unpadded box still fits), and at last give up on 2
+ *     rather than leave a mark under a button: of those views, the one that
+ *     leaves the least empty canvas on screen. */
 function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = null, buttons = null, margin = null) {
   const btns = buttons || (vr.x + vr.w < full.x + full.w - 0.5
     ? [{ x0: vr.x + vr.w, y0: full.y, x1: full.x + full.w, y1: full.y + full.h }]
@@ -2899,7 +2901,18 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
   const within = (r, d) => r[0] + d.l >= full.x - 0.5 && r[1] + d.t >= full.y - 0.5 &&
     r[2] - d.r <= full.x + full.w + 0.5 && r[3] - d.b <= full.y + full.h + 0.5;
   const bare = { l: m.l, t: m.t, r: m.r, b: m.b };
-  const dot = { l: 0, t: 0, r: m.r - Math.min(m.r, m.l), b: 0 };
+  // The room a dot needs from each screen edge: its label flips left at the
+  // right and below at the top (see tag()), so only the dot's own room there.
+  // A mark nearer the photo's edge than that gets only as much as the photo
+  // has, so covering the screen never gives way for it.
+  const E = [Math.min(0, x0), Math.min(0, y0), Math.max(w, x1), Math.max(h, y1)];
+  const room = (s) => items.map(([a0, a1, a2, a3]) => {
+    const l = Math.min(m.l, Math.max(0, (a0 - E[0]) * s));
+    const t = Math.min(m.t, m.b, Math.max(0, (a1 - E[1]) * s));
+    const r = Math.min(m.r, m.l, Math.max(0, (E[2] - a2) * s));
+    const b = Math.min(m.b, Math.max(0, (E[3] - a3) * s));
+    return { l: m.l - l, t: m.t - t, r: m.r - r, b: m.b - b };
+  });
   // The smallest move of (tx, ty) within the ranges that clears every button
   // and keeps on screen the marks that were, with room for their dots;
   // null if there is none.
@@ -2907,6 +2920,7 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
     const rs = rects(s, X.t, Y.t);
     if (!rs.some((r) => btns.some((q) => hits(r, q)))) return { tx: X.t, ty: Y.t };
     const shown = rs.map((r) => within(r, bare));
+    const dots = room(s);
     const dxs = [0];
     const dys = [0];
     for (const r of rs) {
@@ -2924,7 +2938,7 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
         const ty = Y.t + dy;
         if (!free && (tx < X.lo - 1e-6 || tx > X.hi + 1e-6 || ty < Y.lo - 1e-6 || ty > Y.hi + 1e-6)) continue;
         const moved = rects(s, tx, ty);
-        if (moved.some((r, i) => (shown[i] && !within(r, dot)) || btns.some((q) => hits(r, q)))) continue;
+        if (moved.some((r, i) => (shown[i] && !within(r, dots[i])) || btns.some((q) => hits(r, q)))) continue;
         best = { tx, ty, d };
       }
     }
@@ -2935,23 +2949,40 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
     axis(s, y0, y1, Math.min(0, y0), Math.max(h, y1), h, full.y, full.h),
   ];
   // The scale as it fits the box, then up to two smaller steps (not below
-  // the floor); only then may the move leave empty canvas on screen.
+  // the floor), then one larger as long as the box without its padding still
+  // fits; only then may the move leave empty canvas on screen.
   const scales = [s0];
   while (scales.length < 3 && scales[scales.length - 1] * 0.9 >= floor - 1e-9) scales.push(scales[scales.length - 1] * 0.9);
+  const tight = Math.min(4, fitS * 2.4, full.w / (x1 - x0), full.h / (y1 - y0));
+  if (s0 / 0.9 <= tight + 1e-9) scales.push(s0 / 0.9);
+  // The box's own scale wins if it can keep 2, as does any view that leaves
+  // no empty canvas; failing that, the one that leaves the least (a smaller
+  // photo leaves some too).
+  const empty = (s, tx, ty) => {
+    const cw = Math.max(0, Math.min(full.x + full.w, E[2] * s + tx) - Math.max(full.x, E[0] * s + tx));
+    const ch = Math.max(0, Math.min(full.y + full.h, E[3] * s + ty) - Math.max(full.y, E[1] * s + ty));
+    return full.w * full.h - cw * ch;
+  };
+  let best = null;
   for (const free of [false, true]) {
     for (const s of scales) {
       const [X, Y] = at(s);
       const p = clear(s, X, Y, free);
-      if (p) return { scale: s, tx: p.tx, ty: p.ty };
+      if (!p) continue;
+      const e = empty(s, p.tx, p.ty);
+      if ((!free && s === s0) || e < 1) return { scale: s, tx: p.tx, ty: p.ty };
+      if (!best || e < best.e - 1) best = { scale: s, tx: p.tx, ty: p.ty, e };
     }
   }
+  if (best) return { scale: best.scale, tx: best.tx, ty: best.ty };
   const [X, Y] = at(s0);
   return { scale: s0, tx: X.t, ty: Y.t };
 }
 
 // What a finding's marks are inside its box: every mark point there and the
-// nearest point of the light area, as rects in photo pixels. The box may stop
-// at the photo's edge only because the padding did; that edge is no mark.
+// nearest point of the light area with the area's corners close to it, as
+// rects in photo pixels. The box may stop at the photo's edge only because
+// the padding did; that edge is no mark.
 function framingContent(box) {
   const [x0, y0, x1, y1] = box;
   const pts = [];
@@ -2965,6 +2996,13 @@ function framingContent(box) {
   if (light) pts.push(light);
   const tol = 1;
   const inBox = pts.filter((p) => p && p.x >= x0 - tol && p.x <= x1 + tol && p.y >= y0 - tol && p.y <= y1 + tol);
+  // The green light area is drawn beyond its nearest point: its corners near
+  // that point count too, so the area does not end under the buttons.
+  if (light && inBox.includes(light)) {
+    const near = 0.25 * Math.max(x1 - x0, y1 - y0);
+    const region = sr.front?.length ? sr.front : sr.behind || [];
+    for (const p of region) if (Math.hypot(p.x - light.x, p.y - light.y) <= near) inBox.push(p);
+  }
   return inBox.length ? inBox.map((p) => [p.x, p.y, p.x, p.y]) : [box];
 }
 
