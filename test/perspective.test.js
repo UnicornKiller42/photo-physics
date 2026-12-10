@@ -71,8 +71,10 @@ test('lines parallel to the image plane give a vanishing point at infinity', () 
 test('a line from another perspective is flagged and named', () => {
   const pr = camera();
   const g = segs(pr, [1, 0, 0], [[-3, 0, 6], [-2, 0, 9], [-4, 0.8, 12], [-1, 2.5, 8]]);
-  // A pasted object's edge, turned about 19 degrees from the others.
-  g.push(...segs(pr, [1, 0, 0.35], [[0, 1, 7]]));
+  // A pasted object's edge, climbing about 17 degrees where the others run
+  // flat: it misses every point the others could meet at by several degrees
+  // (still bad at a 5 degree tolerance), not by a fraction of one.
+  g.push(...segs(pr, [1, 0.3, 0], [[0, 1, 7]]));
   const r = analyzeGroup(g, W, H);
   assert.equal(r.status, 'bad');
   assert.ok(r.bad.includes(4));

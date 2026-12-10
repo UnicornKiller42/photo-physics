@@ -157,18 +157,51 @@ export function analyzeGroup(segments, w, h) {
   const vp = N.from(vph);
   const errors = segments.map((sg) => angleToVP(sg, vp));
   const bad = errors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
+  // The least-squares point minimizes squared distances, not angles, so it
+  // can sit where a few honest lines miss by more than their tolerance while
+  // another point fits them all. The group is only off when no point does.
+  if (bad.length) {
+    const mm = minimaxPoint(realSegs, N, vph);
+    if (mm) {
+      const mvp = N.from(mm.vph);
+      const merrors = segments.map((sg) => angleToVP(sg, mvp));
+      if (merrors.every((e, i) => e <= tol(segments[i]))) {
+        return {
+          status: 'ok', vph: mm.vph, vp: mvp, errors: merrors, bad: [], outliers: [],
+          looErrors: segments.map(() => 0), minimax: true,
+        };
+      }
+    }
+  }
   // Leave-one-out: fit without each line, then see how far that line misses.
   // A line whose removal makes the rest agree is a candidate odd one out;
   // candidates are ranked by how badly they miss the others' vanishing point.
+  // The others agree when some point fits them all: their least-squares
+  // point, or else their minimax point (the same rule as for the group).
   let outliers = [];
   const looErrors = segments.map(() => 0);
+  const looVph = segments.map(() => null);
   if (bad.length && real >= 4) {
     const cand = [];
     for (let i = 0; i < segments.length; i++) {
       const rest = segments.filter((_, j) => j !== i);
-      const v = N.from(vanishingPointH(rest, N));
+      let rv = vanishingPointH(rest, N);
+      let v = N.from(rv);
+      let fits = rest.every((sg) => angleToVP(sg, v) <= tol(sg));
+      if (!fits) {
+        const mm = minimaxPoint(realSegs.filter((sg) => sg !== segments[i]), N, rv);
+        if (mm) {
+          const mv = N.from(mm.vph);
+          if (rest.every((sg) => angleToVP(sg, mv) <= tol(sg))) {
+            rv = mm.vph;
+            v = mv;
+            fits = true;
+          }
+        }
+      }
+      looVph[i] = rv;
       looErrors[i] = angleToVP(segments[i], v);
-      if (rest.every((sg) => angleToVP(sg, v) <= tol(sg))) cand.push(i);
+      if (fits) cand.push(i);
     }
     outliers = cand.sort((p, q) => looErrors[q] - looErrors[p]);
   }
@@ -176,7 +209,7 @@ export function analyzeGroup(segments, w, h) {
     // One bad line drags a least-squares fit and can make good lines look
     // wrong. Re-judge every line against the point the others agree on.
     const odd = outliers[0];
-    const rvph = vanishingPointH(segments.filter((_, j) => j !== odd), N);
+    const rvph = looVph[odd];
     const rvp = N.from(rvph);
     const rerrors = segments.map((sg) => angleToVP(sg, rvp));
     const rbad = rerrors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
@@ -189,6 +222,119 @@ export function analyzeGroup(segments, w, h) {
 }
 
 const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
+
+/**
+ * A point every segment meets within its tolerance, chosen to minimize the
+ * largest error relative to tolerance (minimax), or null if none exists.
+ *
+ * Works on directions from the camera (normalized homogeneous points), so
+ * points at infinity are ordinary. For a segment with midpoint m, unit
+ * direction d and normal nu, a point v is within angle a when
+ * |n . v| <= tan(a) * s * (e . v), with n = (nu, -nu.m), e = (d, -d.m) and
+ * s = +-1 saying on which side of the midpoint the point lies. With the
+ * sides fixed, every constraint is linear in v; v = v0 + x b1 + y b2 turns
+ * them into half-planes in (x, y), whose intersection is clipped out of a
+ * large square. Bisection on the scale of all tolerances gives the minimax
+ * point. The sides are taken from a few starting points: the least-squares
+ * point, each leave-one-out point and each pair's intersection.
+ */
+function minimaxPoint(segments, N, vph) {
+  const lines = segments.map((sg) => {
+    const a = N.to(sg.a);
+    const b = N.to(sg.b);
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    const mx = (a[0] + b[0]) / 2;
+    const my = (a[1] + b[1]) / 2;
+    return {
+      n: [-d[1], d[0], d[1] * mx - d[0] * my],
+      e: [d[0], d[1], -(d[0] * mx + d[1] * my)],
+      deg: tol(sg),
+      l: lineThrough(a, b),
+    };
+  });
+  const k = lines.length;
+  const starts = [vph];
+  for (let i = 0; i < k; i++) starts.push(smallestNull(lines.filter((_, j) => j !== i).map((ln) => ln.l)));
+  for (let i = 0; i < k; i++) for (let j = i + 1; j < k; j++) starts.push(cross(lines[i].l, lines[j].l));
+  const seen = new Set();
+  let best = null;
+  for (const st of starts) {
+    const sl = Math.hypot(st[0], st[1], st[2]);
+    if (!(sl > 1e-12)) continue;
+    let v0 = [st[0] / sl, st[1] / sl, st[2] / sl];
+    let sides = lines.map((ln) => (dot(ln.e, v0) < 0 ? -1 : 1));
+    if (sides[0] < 0) {
+      v0 = v0.map((c) => -c);
+      sides = sides.map((c) => -c);
+    }
+    const key = sides.join('');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const ax = Math.abs(v0[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0];
+    let b1 = cross(v0, ax);
+    const bl = Math.hypot(b1[0], b1[1], b1[2]);
+    b1 = [b1[0] / bl, b1[1] / bl, b1[2] / bl];
+    const b2 = cross(v0, b1);
+    const region = (scale) => {
+      const R = 1e6;
+      let poly = [[-R, -R], [R, -R], [R, R], [-R, R]];
+      for (let i = 0; i < k && poly.length; i++) {
+        const ln = lines[i];
+        const t = Math.tan((Math.min(89.9, scale * ln.deg) * Math.PI) / 180) * sides[i];
+        for (const sgn of [-1, 1]) {
+          const c = [0, 1, 2].map((q) => t * ln.e[q] + sgn * ln.n[q]);
+          poly = clip(poly, dot(c, v0), dot(c, b1), dot(c, b2));
+          if (!poly.length) break;
+        }
+      }
+      return poly.length ? poly : null;
+    };
+    let poly = region(1);
+    if (!poly) continue;
+    let lo = 0;
+    let hi = 1;
+    for (let it = 0; it < 16; it++) {
+      const mid = (lo + hi) / 2;
+      const p = region(mid);
+      if (p) {
+        hi = mid;
+        poly = p;
+      } else lo = mid;
+    }
+    if (best && best.scale <= hi) continue;
+    let x = 0;
+    let y = 0;
+    for (const p of poly) {
+      x += p[0];
+      y += p[1];
+    }
+    x /= poly.length;
+    y /= poly.length;
+    best = { scale: hi, vph: [0, 1, 2].map((q) => v0[q] + x * b1[q] + y * b2[q]) };
+  }
+  return best;
+}
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** Clip a convex polygon to c0 + c1 x + c2 y >= 0 (Sutherland-Hodgman). */
+function clip(poly, c0, c1, c2) {
+  const out = [];
+  const f = (p) => c0 + c1 * p[0] + c2 * p[1];
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i];
+    const q = poly[(i + 1) % poly.length];
+    const fp = f(p);
+    const fq = f(q);
+    if (fp >= 0) out.push(p);
+    if ((fp >= 0) !== (fq >= 0)) {
+      const t = fp / (fp - fq);
+      out.push([p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])]);
+    }
+  }
+  return out;
+}
 
 /**
  * Do the segments (all of non-zero length) fail to fix a vanishing point?

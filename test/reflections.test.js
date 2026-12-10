@@ -53,7 +53,10 @@ test('pairs that all fit the refitted point pass instead of failing with nobody 
 });
 
 test('a real odd one out is still named', () => {
-  const { state, items, card } = run([[100, 100, 100, 400], [300, 100, 300, 400], [500, 100, 500, 400], [700, 100, 760, 400]]);
+  // R4 leans 22 degrees where the others are vertical. (At 11 degrees, R1, R2
+  // and R4 still fit one far point within 2 degrees, so R3 could be the odd
+  // one out as well, and the card rightly named nobody.)
+  const { state, items, card } = run([[100, 100, 100, 400], [300, 100, 300, 400], [500, 100, 500, 400], [700, 100, 820, 400]]);
   assert.equal(state.reflResult.status, 'bad');
   assert.deepEqual(state.reflResult.bad, [3]);
   assert.match(items[0].text, /^Reflections do not meet at one point: R4 \(off by \d+\.\d°\)\./);
