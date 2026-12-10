@@ -151,7 +151,10 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('It also happens honestly when the object is tilted, like a box lying on a slope. The area is outlined on the photo.');
     } else if (flag) {
       p.summary = "One set of lines doesn't point at the scene's horizon.";
-      p.body.push(`Lines that are level in the real world should all point at one horizon. One group points about ${Math.round(flag.data?.err ?? 0)}° away from it.`);
+      // An unknown angle is left out rather than shown as 0° or NaN°.
+      const err = Math.abs(flag.data?.err);
+      const off = Number.isFinite(err) && err >= 0.5 ? `about ${Math.round(err)}° away from it` : 'away from it';
+      p.body.push(`Lines that are level in the real world should all point at one horizon. One group points ${off}.`);
       p.body.push('Roofs, ramps, awnings and leaning things do this honestly. A box or building standing on level ground should not.');
     } else if (f('strict-ok')) {
       p.summary = 'The surfaces marked as level share one horizon.';
@@ -179,9 +182,12 @@ export function plainCard(check, items, ctx = {}) {
     if (f('patch')) {
       p.summary = 'One smooth area has much less grain than similar areas.';
       p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may have been retouched, pasted or generated. The area is outlined on the photo.');
-    } else if (lvl?.key === 'level-clean' || lvl?.key === 'level-fairly') {
+    } else if (lvl?.key === 'level-clean') {
       p.summary = 'Very clean. Common in generated images, and in edited photos too.';
       p.body.push('Smooth areas show almost no camera grain. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.');
+    } else if (lvl?.key === 'level-fairly') {
+      p.summary = 'Fairly clean. Common in generated images, and in edited photos too.';
+      p.body.push('Smooth areas show less camera grain than usual. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.');
     } else if (lvl?.key === 'level-grainy') {
       p.summary = 'Ordinary camera grain.';
       p.body.push('Smooth areas show the fine grain a camera sensor leaves, and no area stands out.');
@@ -199,7 +205,8 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('No single light can cast every marked shadow. One of the objects may have been lit differently, which happens when something is pasted in. The shadows that disagree are drawn in red.');
     } else if (f('ok')) {
       p.summary = 'All shadows fit one light.';
-      p.body.push(`All ${n} marked shadows can come from one light. The green area shows where the light can be; when it is off screen, an arrow points to it.`);
+      // A pass needs three or more; without a real count, no number.
+      p.body.push(`All ${n >= 3 ? n : 'the'} marked shadows can come from one light. The green area shows where the light can be; when it is off screen, an arrow points to it.`);
     } else {
       p.summary = n < 3 ? `Mark ${3 - n} more to test.` : 'Not enough to test yet.';
       p.body.push('Two shadows always agree, so this check needs at least three.');

@@ -3,6 +3,8 @@
 // is read out when the change is undone or redone. Copies are whole, small
 // snapshots of the marks (a few hundred points at most), so restoring one is
 // simple and cannot drift. The oldest steps are dropped past the limit.
+// Each stack keeps its own copy, so editing the marks after handing them over
+// never changes a saved step.
 
 export const HISTORY_LIMIT = 100;
 
@@ -25,9 +27,10 @@ export function sameMarks(a, b) {
 export function createHistory({ limit = HISTORY_LIMIT } = {}) {
   const past = [];
   const future = [];
+  const keep = (marks) => structuredClone(marks);
   return {
     push(marks, label = '') {
-      const step = { marks, label };
+      const step = { marks: keep(marks), label };
       past.push(step);
       if (past.length > limit) past.splice(0, past.length - limit);
       future.length = 0;
@@ -36,13 +39,13 @@ export function createHistory({ limit = HISTORY_LIMIT } = {}) {
     undo(current) {
       const step = past.pop();
       if (!step) return null;
-      future.push({ marks: current, label: step.label });
+      future.push({ marks: keep(current), label: step.label });
       return step;
     },
     redo(current) {
       const step = future.pop();
       if (!step) return null;
-      past.push({ marks: current, label: step.label });
+      past.push({ marks: keep(current), label: step.label });
       return step;
     },
     reset() {
