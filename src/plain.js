@@ -343,7 +343,7 @@ export function overall(items, { manual = false } = {}) {
     return {
       status: 'lead',
       title: `${things(nLead)} worth a closer look`,
-      sub: 'These are leads, not proof. Tap one to see where.',
+      sub: 'These are leads, not proof. Open one to see where.',
       // The saved report is a picture: nothing to tap there.
       print: 'These are leads, not proof. Each finding below says where.',
     };

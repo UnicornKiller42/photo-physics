@@ -143,6 +143,8 @@ test('focus after the pill goes to a visible control for the open view', () => {
   // Never a hidden one: the clear button in a hidden marking page.
   assert.deepEqual(run('mark', all()), ['grip']);
   assert.deepEqual(run('mark', { ...all(), grip: el('grip', { hidden: true }) }), []);
+  // Clear all just disabled by a clear: the photo takes focus while marking.
+  assert.deepEqual(run('mark', { ...all(), clear: el('clear', { disabled: true }), canvas: el('canvas') }), ['canvas']);
 });
 
 test('switching Cast/Attached refreshes the lists, so Undo and Clear all follow the dropped point', () => {

@@ -2823,7 +2823,24 @@ function addPoint(p, { keys = false } = {}) {
   try { done = placePoint(p); } finally { hintQuiet = false; }
   if (!keys || !done) return;
   if (done.tooClose) announce('Too close to the first point. Move the cursor a little further.');
-  else announce(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : ''));
+  else announce(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : '') + oddMarkText(done));
+}
+
+// A finished mark that the check flags, when the result has not said so already.
+function oddMarkText(done) {
+  if (!done.id || done.result || !markDisagrees(state.selected)) return '';
+  return ` ${done.id} disagrees with the others.`;
+}
+
+/** Whether a mark is one the analysis flags (drawn red, its row marked). */
+function markDisagrees(sel) {
+  if (!sel || !Number.isInteger(sel.i)) return false;
+  if (sel.kind === 'shadow') return !!state.shadowResult?.conflict?.includes(sel.i);
+  if (sel.kind === 'refl') return !!state.reflResult?.bad?.includes(sel.i);
+  if (sel.kind === 'line') {
+    return !!state.groupResults[sel.g]?.bad?.includes(sel.i);
+  }
+  return false;
 }
 
 // Where the check being marked stands: 'need' (too few to test), 'ok' or 'bad'.
@@ -3012,9 +3029,12 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   const quiet = { animate: false };
-  if (tourStep >= 0 && !state.pending && ui.view === 'home') {
-    if (e.key === 'ArrowRight') { tourNext(false); return; }
-    if (e.key === 'ArrowLeft') { tourGo(tourStep - 1, false); return; }
+  // The arrows step the walkthrough only from the notes themselves or from
+  // nowhere in particular; elsewhere they belong to what has focus.
+  const tourKeys = t === document.body || $('tour').contains(t);
+  if (tourStep >= 0 && !state.pending && ui.view === 'home' && tourKeys) {
+    if (e.key === 'ArrowRight') { e.preventDefault(); tourNext(false); sayTourStep(); return; }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); tourGo(tourStep - 1, false); sayTourStep(); return; }
   }
   if (e.key === 'Escape') {
     if (state.pending) {
@@ -3025,7 +3045,7 @@ window.addEventListener('keydown', (e) => {
     } else if (ui.view !== 'home') {
       goHome(quiet);
     } else if (tourStep >= 0) {
-      closeTour(false);
+      closeTour(false, { refocus: t === document.body });
     } else if (sheet?.enabled && sheet.detent === 'full') {
       sheet.to('half', quiet);
     }
@@ -3044,12 +3064,12 @@ window.addEventListener('keydown', (e) => {
     zoomAt(r.width / 2, r.height / 2, 0.8);
   } else if (e.key === '0') {
     fit();
-  } else if (key === 's') {
-    openMark('shadow', quiet);
-  } else if (key === 'l') {
-    openMark('lines', quiet);
-  } else if (key === 'r') {
-    openMark('reflect', quiet);
+  } else if (key === 's' || key === 'l' || key === 'r') {
+    // Elsewhere focus moves to the marking page's title, which says it.
+    const onPhoto = t === canvas;
+    const mode = MODE_KEYS[key];
+    openMark(mode, quiet);
+    if (onPhoto && state.img) announce(MODE_SAID[mode]);
   } else if (key === 'p') {
     openDetail('perspective', quiet);
   } else if (key === 'g') {
@@ -3058,10 +3078,17 @@ window.addEventListener('keydown', (e) => {
     openDetail('file', quiet);
   } else if (key === 'e') {
     setSnap(!state.snap);
+    // A focused checkbox speaks its own change.
+    if (t !== $('snap')) announce(`Snap to edges ${state.snap ? 'on' : 'off'}.`);
   } else if (key === 'a' && ui.mark && state.mode === 'shadow') {
     setShadowKind(state.shadowKind === 'cast' ? 'attached' : 'cast');
+    if (!t.closest?.('button[data-kind]')) announce(state.shadowKind === 'attached' ? 'Attached shadow.' : 'Cast shadow.');
   }
 });
+
+// What the S, L and R keys open, and what they say when pressed on the photo.
+const MODE_KEYS = { s: 'shadow', l: 'lines', r: 'reflect' };
+const MODE_SAID = { shadow: 'Shadows.', lines: 'Lines.', reflect: 'Reflections.' };
 
 // ---------- walkthrough ----------
 
@@ -3097,6 +3124,7 @@ let steps = TOUR; // the walkthrough, or one case's notes
 let stepsMeta = { label: 'Walkthrough', credit: null };
 let tourStep = -1;
 let pendingTour = false;
+let pendingTourFocus = null; // where the gallery put focus back, if it did
 
 /** The view that frames a (padded) box of the photo. `full` is the visible
  * part of the stage, `buttons` the rects of the zoom and undo groups standing
@@ -3328,7 +3356,10 @@ function tourGo(i, animate = true) {
   state.mode = st.mode;
   state.selected = st.sel;
   ui.focus = { check: checkForMode(st.mode), box: st.box || null, tour: true };
+  // Back is disabled on the first step; focus on it moves on to Next.
+  const onBack = tourStep === 0 && document.activeElement === $('tourBack');
   renderTour();
+  if (onBack) $('tourNext').focus({ preventScroll: true });
   // The notes are read at half height; a sheet raised to full would keep
   // covering the photo, so it comes down to show it. (Its move refits too.)
   if (sheet?.enabled && sheet.detent === 'full') sheet.to('half', { animate });
@@ -3347,8 +3378,10 @@ function tourHide(animate = true) {
   draw();
 }
 
-function closeTour(animate = true) {
+function closeTour(animate = true, { refocus = false } = {}) {
   const was = tourStep >= 0;
+  // Focus in the notes would be lost as they hide.
+  const held = was && (refocus || $('tour').contains(document.activeElement));
   tourStep = -1;
   if (ui.focus?.tour) {
     ui.focus = null;
@@ -3358,6 +3391,46 @@ function closeTour(animate = true) {
   tourApplied = false;
   renderTour();
   draw();
+  if (held) {
+    focusAfterTour();
+    announce(`${stepsMeta.label} closed.`);
+  }
+}
+
+// After the notes close, focus goes to the first finding, or the findings
+// heading, or the summary, whichever shows; at the sheet's lowest detent,
+// where they are inert, to the grip.
+function focusAfterTour() {
+  const cards = $('cards');
+  let el = cards.hidden ? null : cards.querySelector('button.card');
+  if (!el) el = $('h-cards').hidden ? $('sumTitle') : $('h-cards');
+  if (el && !(el instanceof HTMLButtonElement) && !el.hasAttribute('tabindex')) el.tabIndex = -1;
+  if (!el || el.closest('[hidden], [inert]')) el = $('grip');
+  if (el && !el.closest('[hidden], [inert]')) el.focus();
+}
+
+/** Say the step the arrow keys moved to, and bring the notes into view. */
+function sayTourStep() {
+  if (tourStep < 0) return; // the last step closed them, which says so
+  const st = steps[tourStep];
+  if (steps.length > 1) announce(`${tourStep + 1} of ${steps.length}. ${st.title}`);
+  else announce(tourApplied ? 'Shown on the photo.' : 'Whole photo.');
+  $('tour').scrollIntoView({ block: 'nearest' });
+}
+
+// A walkthrough that opens with a new photo takes focus when focus was lost
+// with the page that started it, or went back to the Examples button as the
+// gallery closed (`back`); elsewhere focus stays where it is.
+function offerTour(back) {
+  const a = document.activeElement;
+  const lost = !a || a === document.body || (back && a === back) || !!a.closest?.('[hidden], [inert]');
+  if (lost) {
+    let el = $('tourTitle');
+    if (!el.hasAttribute('tabindex')) el.tabIndex = -1;
+    if (el.closest('[inert]')) el = $('grip');
+    if (el && !el.closest('[hidden], [inert]')) el.focus();
+  }
+  announce(`${stepsMeta.label} open.`);
 }
 
 function renderTour() {
@@ -3906,7 +3979,9 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   // The sample's walkthrough or a case's notes belong to this request only:
   // a request that fails or is overtaken must not leave them for the next photo.
   const tour = pendingTour;
+  const tourBack = pendingTourFocus;
   pendingTour = false;
+  pendingTourFocus = null;
   // Start reading the bytes now; the results are only used if the image opens.
   // The photo modules were usually started when the file was picked; the
   // photo shows once they are in.
@@ -3999,6 +4074,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       tourStep = 0;
       tourApplied = false;
       renderTour();
+      offerTour(tourBack);
     } else closeTour(false);
   };
   img.onerror = async () => {
@@ -4063,7 +4139,7 @@ for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('cl
 $('expJson').addEventListener('click', exportAnalysis);
 
 async function demo() {
-  hideGallery();
+  const back = hideGallery();
   closeTour();
   warmPhotoModules();
   // A newer request (an example, a file) wins over this one.
@@ -4080,6 +4156,7 @@ async function demo() {
   steps = TOUR;
   stepsMeta = { label: 'Walkthrough', credit: null };
   pendingTour = true;
+  pendingTourFocus = back || null;
   loadImage(d.url, d.name, d, fetch(d.url).then((r) => r.arrayBuffer()));
 }
 
@@ -4166,10 +4243,12 @@ function showGallery(e) {
   $('galGrid').querySelector('button')?.focus({ preventScroll: true });
 }
 
+/** Close the examples; returns where focus went back to, if it was inside. */
 function hideGallery(e) {
   const g = $('gallery');
-  if (g.hidden) return;
+  if (g.hidden) return null;
   const hadFocus = g.contains(document.activeElement);
+  const back = hadFocus ? (galleryReturn?.isConnected ? galleryReturn : $('demo')) : null;
   if (galleryOpen) {
     galleryOpen = false;
     syncHistory();
@@ -4177,7 +4256,7 @@ function hideGallery(e) {
   const done = () => {
     g.hidden = true;
     document.body.classList.remove('browsing');
-    if (hadFocus) (galleryReturn?.isConnected ? galleryReturn : $('demo')).focus({ preventScroll: true });
+    back?.focus({ preventScroll: true });
   };
   // Leave the way it came, a little faster than it arrived.
   if (e?.detail > 0 && !reducedMotion.matches) {
@@ -4186,11 +4265,12 @@ function hideGallery(e) {
       { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
     ).finished.then(done, done);
   } else done();
+  return back;
 }
 
 async function openCase(c) {
   if (c.id === 'sample') { demo(); return; }
-  hideGallery();
+  const back = hideGallery();
   closeTour();
   setHint(`Loading ${c.title}…`);
   // A newer request (another example, a file) wins over this one.
@@ -4222,6 +4302,7 @@ async function openCase(c) {
   steps = [{ mode: c.note.mode, box: c.note.box || null, sel: c.note.sel || null, title: c.note.title, text: c.note.text }];
   stepsMeta = { label: 'Case notes', credit: c.credit };
   pendingTour = true;
+  pendingTourFocus = back || null;
   loadImage(URL.createObjectURL(blob), c.title, preset, blob.arrayBuffer(), null, { owned: true });
 }
 
@@ -4481,7 +4562,10 @@ function showUndo() {
 const UNDO_FOCUS = { mark: 'clear', home: 'markBtn', detail: 'dTitle' };
 function focusAfterUndoPill() {
   let el = $(UNDO_FOCUS[ui.view]);
-  if (!el || el.disabled || el.closest('[hidden], [inert]')) el = $('grip');
+  const usable = (x) => x && !x.disabled && !x.closest('[hidden], [inert]');
+  // While marking, a disabled Clear all (just cleared) hands focus to the photo.
+  if (!usable(el) && ui.view === 'mark') el = $('canvas');
+  if (!usable(el)) el = $('grip');
   if (el && !el.closest('[hidden], [inert]')) el.focus({ preventScroll: true });
 }
 function hideUndo() {
@@ -4494,7 +4578,13 @@ function dropUndo() {
   hideUndo();
 }
 
-$('clear').addEventListener('click', clearMarks);
+// Clear all is disabled once the marks are gone, so focus on it moves to the
+// pill's Undo; focusAfterUndoPill moves it on when the pill hides.
+$('clear').addEventListener('click', () => {
+  const held = document.activeElement === $('clear');
+  clearMarks();
+  if (held && cleared && undoPill && !undoPill.hidden) undoPill.querySelector('.undo-btn').focus({ preventScroll: true });
+});
 
 $('redetect').addEventListener('click', () => { if (state.img) startAuto(); });
 $('newGroup').addEventListener('click', () => {
