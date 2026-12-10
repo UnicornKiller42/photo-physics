@@ -3212,7 +3212,7 @@ function renderFigure(show) {
   const cv = document.createElement('canvas');
   cv.width = fw;
   cv.height = fh;
-  const saved = { ctx, view: { ...state.view }, sel: state.selected, hover: state.hover, pending: state.pending, tagArea };
+  const saved = { ctx, view: { ...state.view }, sel: state.selected, hover: state.hover, pending: state.pending, tagBounds, tagArea };
   ctx = cv.getContext('2d');
   const z = Math.max(1, fw / 400);
   ctx.scale(z, z);
@@ -3221,6 +3221,9 @@ function renderFigure(show) {
   state.selected = null;
   state.hover = null;
   state.pending = null;
+  // Labels flip against the figure's own edges, not the screen's bars and
+  // sheet: this is what visibleRect() gives under rectOverride.
+  tagBounds = { x: 0, y: 0, w: fw / z, h: fh / z };
   tagArea = null;
   try {
     ctx.imageSmoothingQuality = 'high';
@@ -3239,6 +3242,7 @@ function renderFigure(show) {
     state.hover = saved.hover;
     state.pending = saved.pending;
     tagArea = saved.tagArea;
+    tagBounds = saved.tagBounds;
   }
   return cv;
 }
@@ -3349,7 +3353,11 @@ async function loadAnalysisFile(file) {
   try {
     preset = reportMod.parseAnalysis(JSON.parse(await file.text()));
   } catch (err) {
-    setHint(err instanceof SyntaxError ? 'That file is not valid JSON.' : err.message);
+    // parseAnalysis throws plain Errors with readable messages; anything else
+    // (a TypeError, a read failure) is the engine talking, not for the user.
+    setHint(err instanceof SyntaxError ? 'That file is not valid JSON.'
+      : err?.constructor === Error && err.message ? err.message
+        : 'That file could not be read as a Photo Physics analysis.');
     return;
   }
   const hash = await state.hashPromise;
@@ -3651,6 +3659,10 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   const hashP = bytes ? Promise.all([bytes, loadReport()]).then(([b, r]) => r.sha256(b)).catch(() => null) : Promise.resolve(null);
   const infoP = bytes ? Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.readFileInfo(b)).catch(() => null) : null;
   img.onload = async () => {
+    // The image stays as state.img: drop the error handler, whose closure
+    // holds the file's bytes, so the buffer can be freed.
+    img.onerror = null;
+    bytes = null;
     if (seq !== loadSeq) { if (owned) URL.revokeObjectURL(url); return; }
     try {
       await modsP;

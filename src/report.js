@@ -47,7 +47,11 @@ export function parseAnalysis(obj) {
     return { x: p.x, y: p.y };
   };
   const D = (v, dflt) => (Number.isFinite(v) && v > 0 && v <= 60 ? v : dflt);
-  const arr = (a) => (Array.isArray(a) ? a : []);
+  // Each entry must be an object; a null or a number is a damaged file.
+  const arr = (a, what) => (Array.isArray(a) ? a : []).map((x) => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`The analysis contains an invalid ${what}.`);
+    return x;
+  });
   return {
     image: {
       name: String(obj.image?.name ?? ''),
@@ -55,14 +59,14 @@ export function parseAnalysis(obj) {
       height: Number(obj.image?.height) || 0,
       sha256: typeof obj.image?.sha256 === 'string' ? obj.image.sha256 : null,
     },
-    shadows: arr(obj.shadows).map((k) => (k.kind === 'attached'
+    shadows: arr(obj.shadows, 'shadow').map((k) => (k.kind === 'attached'
       ? { type: 'attached', p: P(k.point), n: P(k.litSide), deg: D(k.tolerance, 5) }
       : { s: P(k.shadow), o: P(k.object), deg: D(k.tolerance, 3) })),
-    groups: arr(obj.lineGroups).map((g) => ({
+    groups: arr(obj.lineGroups, 'line group').map((g) => ({
       flat: !!g.flat,
-      segments: arr(g.lines).map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1) })),
+      segments: arr(g.lines, 'line').map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1) })),
     })),
-    reflections: arr(obj.reflections).map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2) })),
+    reflections: arr(obj.reflections, 'reflection').map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2) })),
   };
 }
 
@@ -190,6 +194,25 @@ const DETAIL = { size: 34, chip: 30 };
 /** Width the report shows the photo at; render the figure at this width. */
 export const FIGURE_WIDTH = INNER;
 
+/** Tallest the photo is drawn on the page: a very tall screenshot is scaled
+ * down to this height, keeping its aspect, so the page stays a page. */
+export const MAX_FIGURE_HEIGHT = INNER * 3;
+/** Largest page in pixels: Safari refuses canvases above 16,777,216 (its
+ * toBlob then gives null), so the page keeps some room below that. */
+export const MAX_PAGE_PIXELS = 16000000;
+
+/**
+ * Where the photo goes inside the INNER-wide column: full width, or narrower
+ * and centred when its height is capped.
+ * @returns {{x:number,w:number,h:number}} offset from M, drawn width and height
+ */
+export function figureBox(fw, fh, maxH = MAX_FIGURE_HEIGHT) {
+  const full = fw > 0 ? (fh * INNER) / fw : 0;
+  const h = Math.max(1, Math.round(Math.min(full, Math.max(1, maxH))));
+  const w = h < full ? Math.max(1, Math.round((INNER * h) / full)) : INNER;
+  return { x: Math.round((INNER - w) / 2), w, h };
+}
+
 /**
  * Lay out the report page.
  * @param {HTMLCanvasElement} figure the photo with the relevant marks drawn
@@ -200,17 +223,24 @@ export function renderReport(figure, meta) {
   const probe = document.createElement('canvas');
   probe.width = W;
   probe.height = 1;
-  const H = paint(probe.getContext('2d'), figure, meta);
+  let maxH = MAX_FIGURE_HEIGHT;
+  let H = paint(probe.getContext('2d'), figure, meta, maxH);
+  // Still too big (a long list of findings): give the photo less room.
+  if (figure && Math.ceil(H) * W > MAX_PAGE_PIXELS) {
+    const fh = figureBox(figure.width, figure.height, maxH).h;
+    maxH = Math.max(INNER / 4, fh - (Math.ceil(H) - Math.floor(MAX_PAGE_PIXELS / W)));
+    H = paint(probe.getContext('2d'), figure, meta, maxH);
+  }
   const cv = document.createElement('canvas');
   cv.width = W;
-  cv.height = Math.ceil(H);
-  paint(cv.getContext('2d'), figure, meta);
+  cv.height = Math.min(Math.ceil(H), Math.floor(MAX_PAGE_PIXELS / W));
+  paint(cv.getContext('2d'), figure, meta, maxH);
   return cv;
 }
 
 /** Draw the page and return its height. The order follows how a reader
  * checks a claim: the answer, the photo it is about, then the reasons. */
-function paint(g, figure, meta) {
+function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT) {
   const ids = new Set(meta.ids || []);
   g.textBaseline = 'alphabetic';
   g.fillStyle = LIGHT.bg;
@@ -252,20 +282,24 @@ function paint(g, figure, meta) {
   if (figure) {
     const shown = [...new Set([...figureChecks(meta.cards)].map((id) => CHECKS[id === 'regions' ? 'perspective' : id]?.title))].filter(Boolean);
     y = header(g, 'Photo', y);
-    const fh = Math.round((figure.height * INNER) / figure.width);
+    // The marks are drawn into the figure, so they scale with the photo.
+    const box = figureBox(figure.width, figure.height, maxH);
+    const fx = M + box.x;
+    const fwd = box.w;
+    const fh = box.h;
     g.save();
     g.beginPath();
-    g.roundRect(M, y, INNER, fh, R);
+    g.roundRect(fx, y, fwd, fh, R);
     g.clip();
-    g.drawImage(figure, M, y, INNER, fh);
-    const k = meta.w ? INNER / meta.w : 0;
-    grainBoxes(meta.cards).forEach((b, i) => outline(g, M + b[0] * k, y + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k, `G${i + 1}`));
+    g.drawImage(figure, fx, y, fwd, fh);
+    const k = meta.w ? fwd / meta.w : 0;
+    grainBoxes(meta.cards).forEach((b, i) => outline(g, fx + b[0] * k, y + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k, `G${i + 1}`));
     g.restore();
     // A hairline edge, so a pale photo does not dissolve into the page.
     g.strokeStyle = LIGHT.sep;
     g.lineWidth = 2;
     g.beginPath();
-    g.roundRect(M + 1, y + 1, INNER - 2, fh - 2, R - 1);
+    g.roundRect(fx + 1, y + 1, fwd - 2, fh - 2, R - 1);
     g.stroke();
     y += fh + 16;
     const cap = lines(g, shown.length ? `Marks shown: ${shown.join(', ')}.` : 'No marks drawn: no finding points at one area.', tw0, F.small);
