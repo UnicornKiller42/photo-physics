@@ -11,7 +11,7 @@
 // Bump VERSION when the SHELL list changes. test/pwa.test.js checks that
 // every SHELL entry exists.
 
-const VERSION = '2026-12-10.3';
+const VERSION = '2026-12-10.4';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 const RUNTIME_CACHE = `${PREFIX}runtime-${VERSION}`;
@@ -105,7 +105,9 @@ async function page(url, path) {
   const shell = await caches.open(SHELL_CACHE);
   const target = new URL(path === '' ? 'index.html' : path, scope());
   try {
-    const res = await fetch(url);
+    // no-cache: ask the server (a cheap 304 when unchanged) rather than reuse
+    // the browser's own copy, which GitHub Pages keeps for ten minutes.
+    const res = await fetch(url, { cache: 'no-cache' });
     if (res.ok && res.type === 'basic' && !url.search) shell.put(target, res.clone()).catch(() => {});
     return res;
   } catch {
@@ -119,7 +121,8 @@ async function page(url, path) {
 async function asset(event) {
   const req = event.request;
   try {
-    const res = await fetch(req);
+    const own = new URL(req.url).origin === location.origin;
+    const res = await fetch(req, own ? { cache: 'no-cache' } : undefined);
     if (res.ok && res.type === 'basic') {
       const copy = res.clone();
       const inShell = await caches.match(req, { cacheName: SHELL_CACHE });
