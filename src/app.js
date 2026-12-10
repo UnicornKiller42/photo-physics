@@ -3840,7 +3840,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       tourStep = 0;
       tourApplied = false;
       renderTour();
-    }
+    } else closeTour(false);
   };
   img.onerror = async () => {
     if (owned) URL.revokeObjectURL(url);
@@ -3874,8 +3874,9 @@ function loadFile(file) {
     setHint(file ? openError(null) : 'Please choose an image file.');
     return;
   }
+  // The gallery goes now, so the hint over the photo is seen if the file
+  // fails; the notes stay with the photo on screen until the new one opens.
   hideGallery();
-  closeTour();
   loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer(), null, { mode: 'lines', owned: true });
 }
 
@@ -3902,12 +3903,13 @@ async function demo() {
   hideGallery();
   closeTour();
   warmPhotoModules();
-  const seq = loadSeq;
+  // A newer request (an example, a file) wins over this one.
+  const seq = ++loadSeq;
   let d;
   try {
     d = (await loadDemo()).renderDemo();
   } catch {
-    setHint(MODULE_ERROR);
+    if (seq === loadSeq) { settledSeq = seq; setHint(MODULE_ERROR); }
     return;
   }
   // Another photo was opened while the sample loaded.
@@ -4361,14 +4363,23 @@ $('zfit').addEventListener('click', (e) => fitView(e.detail !== 0));
 // The photo modules start once per drag, when it enters the stage: dragover
 // fires many times a second and would restart a failing import each time.
 stage.addEventListener('dragenter', warmPhotoModules);
+// Moving over the photo's own parts leaves one and enters the next, so the
+// highlight goes only once every enter is matched by a leave.
+let dragDepth = 0;
+const endDrag = () => { dragDepth = 0; stage.classList.remove('drag'); };
+stage.addEventListener('dragenter', () => { dragDepth += 1; });
 stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });
-stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
+stage.addEventListener('dragleave', () => {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) stage.classList.remove('drag');
+});
+window.addEventListener('dragend', endDrag);
 // A file dropped beside the photo (on the panel, the top bar) is taken too:
 // left to the browser, it would open in the tab and drop the marks.
 const dragsFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 window.addEventListener('dragover', (e) => { if (dragsFiles(e)) e.preventDefault(); });
 window.addEventListener('drop', (e) => {
-  stage.classList.remove('drag');
+  endDrag();
   if (!dragsFiles(e) && !stage.contains(e.target)) return;
   e.preventDefault();
   const f = e.dataTransfer.files[0];

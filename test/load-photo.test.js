@@ -370,3 +370,135 @@ test('a mark placed from the keyboard is selected, so Delete removes it', () => 
   const canvasKeys = slice("canvas.addEventListener('keydown', (e) => {", '\n});');
   assert.match(canvasKeys, /if \(!dir && !place\) return;/);
 });
+
+// ---------- the drawn sample ----------
+
+function demoKit() {
+  let finish;
+  const env = {
+    hints: [],
+    opened: [],
+    loadSeq: 0,
+    settledSeq: 0,
+    pendingTour: false,
+    MODULE_ERROR: 'modules',
+    setHint: (t) => env.hints.push(t),
+    loadDemo: () => new Promise((resolve, reject) => { finish = (ok) => (ok ? resolve({ renderDemo: () => ({ url: 'data:sample', name: 'sample' }) }) : reject(new Error('offline'))); }),
+    fetch: () => new Promise(() => {}),
+    loadImage: (url) => { env.loadSeq += 1; env.opened.push(url); },
+  };
+  const api = lift(slice('async function demo() {', '\n}\n'), 'demo', env);
+  return { env, api, finish: (ok) => finish(ok) };
+}
+
+test('the sample counts as a photo on its way from the start, so an analysis waits for it', async () => {
+  const { env, api, finish } = demoKit();
+  const done = api.demo();
+  assert.equal(env.loadSeq, 1);
+  assert.notEqual(env.settledSeq, env.loadSeq, 'loadAnalysisFile sees a photo opening');
+  finish(true);
+  await done;
+  assert.deepEqual(env.opened, ['data:sample']);
+});
+
+test('a sample overtaken while its module loads stays quiet, and a failed newest one settles', async () => {
+  const kit = demoKit();
+  const done = kit.api.demo();
+  kit.env.loadSeq += 1; // a file picked meanwhile
+  kit.finish(false);
+  await done;
+  assert.deepEqual(kit.env.hints, []);
+  assert.equal(kit.env.settledSeq, 0, 'the newer request settles itself');
+  const own = demoKit();
+  const failed = own.api.demo();
+  own.finish(false);
+  await failed;
+  assert.deepEqual(own.env.hints, ['modules']);
+  assert.equal(own.env.settledSeq, own.env.loadSeq);
+  assert.deepEqual(own.env.opened, []);
+});
+
+// ---------- notes while a file opens ----------
+
+test('a file that fails to open leaves the notes on the photo; one that opens closes them', async () => {
+  const closed = [];
+  const env = {
+    hidden: 0,
+    loaded: [],
+    URL: { createObjectURL: () => 'blob:f' },
+    IMAGE_EXT: /\.(jpe?g|png)$/i,
+    hideGallery: () => { env.hidden += 1; },
+    closeTour: () => closed.push('file'),
+    loadImage: (url) => env.loaded.push(url),
+  };
+  const api = lift(slice('function loadFile(file) {', '\n}\n'), 'loadFile', env);
+  api.loadFile({ name: 'a.jpg', type: 'image/jpeg', arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) });
+  assert.deepEqual(env.loaded, ['blob:f']);
+  assert.equal(env.hidden, 1, 'the gallery goes, so the hint is seen');
+  assert.deepEqual(closed, [], 'the notes wait for the photo to open');
+
+  const kit = loadKit();
+  kit.env.closeTour = () => closed.push('open');
+  const bad = kit.open('blob:bad');
+  await bad.onerror();
+  assert.deepEqual(closed, []);
+  const good = kit.open('blob:good');
+  good.onload();
+  await tick();
+  assert.equal(kit.env.state.img, good);
+  assert.deepEqual(closed, ['open']);
+});
+
+// ---------- the drag highlight ----------
+
+function dragKit() {
+  const env = { listeners: {}, stageListeners: {}, classes: new Set() };
+  const on = (map) => (t, f) => { (map[t] ||= []).push(f); };
+  const code = slice("stage.addEventListener('dragenter', warmPhotoModules);", "window.addEventListener('paste'");
+  lift(code.slice(0, code.lastIndexOf('window.addEventListener')), '', Object.assign(env, {
+    window: { addEventListener: on(env.listeners) },
+    stage: {
+      addEventListener: on(env.stageListeners),
+      classList: { add: (c) => env.classes.add(c), remove: (c) => env.classes.delete(c) },
+      contains: () => true,
+    },
+    loadFile: () => {},
+    loadAnalysisFile: () => {},
+  }));
+  const fire = (map, t) => {
+    const e = { target: {}, dataTransfer: { types: ['Files'], files: [] }, preventDefault() {} };
+    for (const f of map[t] || []) f(e);
+  };
+  return { env, stage: (t) => fire(env.stageListeners, t), win: (t) => fire(env.listeners, t) };
+}
+
+test('the drag highlight holds over the photo\'s own parts and goes on leave, drop or dragend', () => {
+  const { env, stage, win } = dragKit();
+  stage('dragenter');
+  stage('dragover');
+  assert.ok(env.classes.has('drag'));
+  // Onto a child: it is entered before the stage is left.
+  stage('dragenter');
+  stage('dragleave');
+  stage('dragover');
+  assert.ok(env.classes.has('drag'), 'no flicker over a child');
+  stage('dragleave');
+  assert.equal(env.classes.has('drag'), false, 'gone once off the stage');
+
+  // Dropped on a child: no leave follows, so the drop clears it and the count.
+  stage('dragenter');
+  stage('dragenter');
+  stage('dragover');
+  win('drop');
+  assert.equal(env.classes.has('drag'), false);
+  stage('dragenter');
+  stage('dragover');
+  stage('dragleave');
+  assert.equal(env.classes.has('drag'), false, 'the count started again from zero');
+
+  // A drag from the page that ends elsewhere (Escape, a drop outside).
+  stage('dragenter');
+  stage('dragover');
+  win('dragend');
+  assert.equal(env.classes.has('drag'), false);
+});
