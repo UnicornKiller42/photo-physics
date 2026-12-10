@@ -22,33 +22,63 @@ export function grainGrid(w, h) {
   return { cols: Math.max(0, Math.floor((w - 6) / BLOCK)), rows: Math.max(0, Math.floor((h - 6) / BLOCK)) };
 }
 
+/**
+ * Grey levels and channel clipping from RGBA, for the first `m` pixels.
+ * gray is as toGray in segments.js, to the bit. clip[i] is 1 where any
+ * channel is at 0 or 255: a blown red sign (R = 255, G and B fine) has an
+ * ordinary grey level, but no grain survives in its red channel, so its grey
+ * grain is diluted all the same.
+ * @param {Uint8ClampedArray|Uint8Array} rgba
+ * @param {Float32Array} gray
+ * @param {Uint8Array} clip
+ * @param {number} m
+ */
+export function readPixels(rgba, gray, clip, m) {
+  for (let i = 0, j = 0; i < m; i++, j += 4) {
+    const r = rgba[j], g = rgba[j + 1], b = rgba[j + 2];
+    gray[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    clip[i] = r === 0 || r === 255 || g === 0 || g === 255 || b === 0 || b === 255 ? 1 : 0;
+  }
+}
+
+/** readPixels over a whole w x h RGBA image. */
+export function toGrayClip(rgba, w, h) {
+  const gray = new Float32Array(w * h), clip = new Uint8Array(w * h);
+  readPixels(rgba, gray, clip, w * h);
+  return { gray, clip };
+}
+
 /** Image rows that block row `by` reads: from by * BLOCK to (by + 1) * BLOCK + 4. */
 export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
 
 /**
  * Measures one row of blocks. `gray` may hold only part of the image: the
  * rows from `top` on, at least those rowSpan(by) names. Smooth blocks are
- * pushed to `out`; returns how many blocks were not clipped.
+ * pushed to `out`; returns how many blocks were not clipped. A pixel counts
+ * as clipped when its grey level is below 1 or above 254, or when `clip`
+ * (laid out as gray, from readPixels) marks a channel at 0 or 255.
  * @param {Float32Array} gray luminance 0..255
  * @param {number} w image width
  * @param {number} top image row that gray starts at
  * @param {number} by block row
  * @param {number} cols blocks per row
  * @param {Array} out
+ * @param {Uint8Array} [clip] per-pixel channel clipping; without it only
+ *   the grey level is checked
  */
-export function grainRow(gray, w, top, by, cols, out) {
+export function grainRow(gray, w, top, by, cols, out, clip) {
   let total = 0;
   const n = BLOCK * BLOCK;
   for (let bx = 0; bx < cols; bx++) {
     const x0 = 1 + bx * BLOCK, y0 = 1 + by * BLOCK;
-    let sum = 0, mean = 0, slope = 0, clip = 0;
+    let sum = 0, mean = 0, slope = 0, clipped = 0;
     for (let y = y0; y < y0 + BLOCK; y++) {
       const r = (y - top) * w;
       for (let x = x0; x < x0 + BLOCK; x++) {
         const i = r + x;
         const v = gray[i];
         mean += v;
-        if (v < 1 || v > 254) clip++; // black or blown
+        if (v < 1 || v > 254 || (clip && clip[i])) clipped++; // black or blown, in any channel
         // 3x3 kernel [1 -2 1; -2 4 -2; 1 -2 1]
         const k = gray[i - w - 1] - 2 * gray[i - w] + gray[i - w + 1]
           - 2 * gray[i - 1] + 4 * v - 2 * gray[i + 1]
@@ -64,7 +94,7 @@ export function grainRow(gray, w, top, by, cols, out) {
     // block with a blown part beside a grainy one (sky over a roofline, a
     // window in a wall) can have an ordinary mean, but its grain is diluted,
     // and a row of such blocks reads as a clean patch.
-    if (mean < 12 || mean > 243 || clip > n / 4) continue;
+    if (mean < 12 || mean > 243 || clipped > n / 4) continue;
     total++;
     if (slope >= STRUCTURE_MAX) continue;
     out.push({ x: bx, y: by, sigma: (C * sum) / n, mean });
@@ -93,14 +123,16 @@ export function grainResult(blocks, cols, rows, total) {
  * @param {Float32Array} gray luminance 0..255, native resolution
  * @param {number} w
  * @param {number} h
+ * @param {Uint8Array} [clip] channel clipping from toGrayClip; pass it when
+ *   the image is in colour, or a blown single channel goes unnoticed
  * @returns {{blocks: Array<{x,y,sigma,mean}>, cols:number, rows:number, measured:number,
  *   total:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array}}
  */
-export function analyzeGrain(gray, w, h) {
+export function analyzeGrain(gray, w, h, clip) {
   const { cols, rows } = grainGrid(w, h);
   const blocks = [];
   let total = 0;
-  for (let by = 0; by < rows; by++) total += grainRow(gray, w, 0, by, cols, blocks);
+  for (let by = 0; by < rows; by++) total += grainRow(gray, w, 0, by, cols, blocks, clip);
   return grainResult(blocks, cols, rows, total);
 }
 

@@ -6,8 +6,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { measureGrain, runAuto } from '../src/auto.js';
-import { analyzeGrain, grainGrid, grainRow, grainResult } from '../src/grain.js';
+import { analyzeGrain, grainGrid, grainRow, grainResult, toGrayClip } from '../src/grain.js';
 import { toGray } from '../src/segments.js';
+
+// The whole-image reference, with the same channel clipping measureGrain uses.
+const grainOf = (rgba, w, h) => { const { gray, clip } = toGrayClip(rgba, w, h); return analyzeGrain(gray, w, h, clip); };
 import { fitCanvas } from '../src/canvas.js';
 
 // A synthetic photo: shading, fine noise, a few hard edges, clipped corners
@@ -102,7 +105,7 @@ test('a photo within the cap is read 1:1 in bands, never whole, with the same gr
   const fit = fitCanvas(w, h);
   assert.equal(fit.scale, 1);
   const got = await measureGrain({}, fit);
-  same(got, analyzeGrain(toGray(rgba, w, h), w, h));
+  same(got, grainOf(rgba, w, h));
   assert.ok(reads.length >= 4, `read in ${reads.length} bands`);
   for (const r of reads) assert.ok(r.w * r.h <= 1.1e6, `band of ${r.w} x ${r.h}`);
   for (const cv of canvases) assert.deepEqual([cv.width, cv.height], [0, 0], 'canvas released');
@@ -115,7 +118,7 @@ test('a photo over the cap is shrunk once and that copy read in bands', async ()
   const rgba = photo(fw, fh, 3);
   const { canvases, reads } = fakeDocument(rgba, fw);
   const got = await measureGrain({}, { w: fw, h: fh, scale: 0.6 });
-  same(got, analyzeGrain(toGray(rgba, fw, fh), fw, fh));
+  same(got, grainOf(rgba, fw, fh));
   assert.equal(canvases.length, 1, 'one canvas, of the shrunk size');
   assert.ok(reads.length >= 3);
   for (const r of reads) assert.ok(r.w * r.h <= 1.1e6);
@@ -139,7 +142,7 @@ test('runAuto on a 12 MP-shaped photo makes no canvas the size of the photo', as
   const { sizes } = fakeDocument(rgba, w);
   const res = await runAuto({}, w, h);
   assert.equal(res.grainFailed, false);
-  same(res.grain, analyzeGrain(toGray(rgba, w, h), w, h));
+  same(res.grain, grainOf(rgba, w, h));
   assert.ok(sizes.length >= 2);
   for (const a of sizes) assert.ok(a > 0 && a <= 1.1e6, `canvas of ${a} px`);
 });

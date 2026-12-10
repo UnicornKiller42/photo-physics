@@ -5,7 +5,7 @@
 
 import { detectSegments } from './segments.js';
 import { groupByVanishingPoint, autoHorizon } from './vanish.js';
-import { BLOCK, grainGrid, grainRow, grainResult, rowSpan } from './grain.js';
+import { BLOCK, grainGrid, grainRow, grainResult, rowSpan, readPixels } from './grain.js';
 import { measureDistortion, undistortSegments, distort } from './lens.js';
 import { fitCanvas, MAX_CANVAS_PIXELS } from './canvas.js';
 
@@ -184,6 +184,7 @@ export async function measureGrain(img, fit, stale = () => false) {
       g.imageSmoothingEnabled = false;
     }
     const gray = new Float32Array(fw * bandRows);
+    const clip = new Uint8Array(fw * bandRows); // a channel at 0 or 255
     let since = Date.now();
     for (let by = 0; by < rows; by += per) {
       const last = Math.min(rows, by + per) - 1;
@@ -195,11 +196,8 @@ export async function measureGrain(img, fit, stale = () => false) {
         g.drawImage(img, 0, top, fw, n, 0, 0, fw, n);
         rgba = g.getImageData(0, 0, fw, n).data;
       }
-      // As toGray in segments.js, to the bit.
-      for (let i = 0, j = 0, m = fw * n; i < m; i++, j += 4) {
-        gray[i] = 0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2];
-      }
-      for (let r = by; r <= last; r++) total += grainRow(gray, fw, top, r, cols, blocks);
+      readPixels(rgba, gray, clip, fw * n); // grey as toGray, to the bit
+      for (let r = by; r <= last; r++) total += grainRow(gray, fw, top, r, cols, blocks, clip);
       if (Date.now() - since > SLICE_MS) {
         await yieldTask();
         if (stale()) throw superseded();
