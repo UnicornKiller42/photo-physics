@@ -97,18 +97,24 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || !url.href.startsWith(scope())) return;
   const path = url.pathname.slice(new URL(scope()).pathname.length);
   if (SELF_CACHED.test(path)) return;
-  event.respondWith(req.mode === 'navigate' ? page(url, path) : asset(event));
+  event.respondWith(req.mode === 'navigate' ? page(event, url, path) : asset(event));
 });
 
 /** Pages: the network first (so a new version shows at once), then the cached copy, then the app itself. */
-async function page(url, path) {
+async function page(event, url, path) {
   const shell = await caches.open(SHELL_CACHE);
   const target = new URL(path === '' ? 'index.html' : path, scope());
   try {
     // no-cache: ask the server (a cheap 304 when unchanged) rather than reuse
     // the browser's own copy, which GitHub Pages keeps for ten minutes.
     const res = await fetch(url, { cache: 'no-cache' });
-    if (res.ok && res.type === 'basic' && !url.search) shell.put(target, res.clone()).catch(() => {});
+    // A navigation may not be answered with a followed redirect; let the
+    // browser follow it itself, and keep it out of the shell.
+    if (res.redirected) return Response.redirect(res.url, 302);
+    if (res.ok && res.type === 'basic' && !url.search) {
+      if (pushed(await shell.match(target), res)) event.waitUntil(refreshShell());
+      shell.put(target, res.clone()).catch(() => {});
+    }
     return res;
   } catch {
     return (await shell.match(target, { ignoreSearch: true }))
@@ -126,6 +132,7 @@ async function asset(event) {
     if (res.ok && res.type === 'basic') {
       const copy = res.clone();
       const inShell = await caches.match(req, { cacheName: SHELL_CACHE });
+      if (pushed(inShell, res)) event.waitUntil(refreshShell());
       const name = inShell ? SHELL_CACHE : RUNTIME_CACHE;
       event.waitUntil(caches.open(name).then((c) => c.put(req, copy)).catch(() => {}));
     }
@@ -136,4 +143,34 @@ async function asset(event) {
     if (hit) return hit;
     throw err;
   }
+}
+
+// sw.js changes only with the SHELL list, so most pushes install no new
+// worker and the shell is kept fresh only by the copies written back above.
+// A module the visit never imports (src/report.js, src/demo.js, ...) would
+// then stay old beside the new src/app.js and break the app offline. So a
+// shell file that comes back different from its cached copy fetches the
+// whole shell again (a cheap 304 for each file that did not change), and
+// stores it only once every file arrived.
+const validator = (res) => res.headers.get('etag') || res.headers.get('last-modified');
+
+function pushed(cached, res) {
+  if (!cached) return false;
+  const was = validator(cached);
+  const now = validator(res);
+  return !!(was && now && was !== now);
+}
+
+let refreshing = null;
+function refreshShell() {
+  if (!refreshing) {
+    refreshing = (async () => {
+      const reqs = SHELL.map((p) => new Request(new URL(p, scope()), { cache: 'no-cache' }));
+      const fresh = await Promise.all(reqs.map((r) => fetch(r)));
+      if (!fresh.every((r) => r.ok && r.type === 'basic')) return;
+      const cache = await caches.open(SHELL_CACHE);
+      await Promise.all(reqs.map((r, i) => cache.put(r, fresh[i])));
+    })().catch(() => {}).then(() => { refreshing = null; });
+  }
+  return refreshing;
 }

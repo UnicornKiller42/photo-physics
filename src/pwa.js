@@ -61,7 +61,12 @@ function offer(worker, reg) {
     if (!window.dispatchEvent(new CustomEvent('pwa-reload', { cancelable: true }))) return;
     reloading = true;
     pill.disabled = true;
-    (offeredReg?.waiting || offered).postMessage({ type: 'skip-waiting' });
+    const next = offeredReg?.waiting || (offered.state === 'installed' ? offered : null);
+    // Nothing waits when another tab or window already woke this version: it
+    // controls this page too by now, so no controllerchange will come and a
+    // reload is all that is left.
+    if (next) next.postMessage({ type: 'skip-waiting' });
+    else location.reload();
   });
   // Its place is the top bar, after the app's name (style.css): never over
   // the photo, the hint or the sheet.
