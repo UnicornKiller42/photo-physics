@@ -129,6 +129,7 @@ const state = {
   reflResult: null,
   auto: null, // automatic pass: {running} or {groups, horizon, grain, segCount}
   autoRun: 0,
+  autoPending: null, // On ground ticks from an opened analysis, waiting for the detection: [{name, vph}]
   autoStrict: null, // horizon test over detected groups the user marked as on the ground
   file: null, // what the file's own bytes say (src/metadata.js)
   fileThumb: null, // EXIF thumbnail compared with the image
@@ -408,6 +409,8 @@ function startAuto() {
         flagged: res.horizon.flagged.includes(i),
       }));
       state.auto = res;
+      const tickNote = applyAutoTicks();
+      if (tickNote) setHint(tickNote);
       ui.progress = 4;
     })
     .catch(() => {
@@ -3961,7 +3964,11 @@ async function exportAnalysis() {
     return;
   }
   const { serialize, download, baseName } = reportMod;
-  const data = serialize({ name: state.name, w: state.w, h: state.h, hash, constraints: state.constraints, groups: state.groups, reflections: state.reflections });
+  // Ticks on detected groups; while an opened analysis's ticks still wait
+  // for the detection, those are kept as they were.
+  const autoGround = state.auto?.groups ? state.auto.groups.filter((g) => g.flat && !g.vertical && g.vph).map((g) => ({ name: g.name, vph: g.vph }))
+    : state.autoPending;
+  const data = serialize({ name: state.name, w: state.w, h: state.h, hash, constraints: state.constraints, groups: state.groups, reflections: state.reflections, autoGround });
   download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${baseName(state.name)}-analysis.json`);
   // Saved marks are safe to leave: the wordmark and the update pill no longer hold them.
   state.baseMarks = marksKey();
@@ -4017,6 +4024,9 @@ async function loadAnalysisFile(file) {
   const before = takeMarks();
   applyMarks(preset);
   state.baseMarks = marksKey();
+  // Saved ticks on detected groups go on now if the detection has finished,
+  // else when it does; either way they are part of this one step.
+  const tickNote = state.auto?.groups ? applyAutoTicks() : '';
   // Lines go into the active group: marking lines needs one, as after Undo.
   if (state.mode === 'lines' && !state.groups.length) addGroup();
   state.activeGroup = 0;
@@ -4030,17 +4040,38 @@ async function loadAnalysisFile(file) {
   const name = img.name ? clipText(cleanText(img.name).trim(), 48) : '';
   const named = name ? ` (${name})` : '';
   const check = 'Check that the marks line up.';
+  let msg;
   if (scaled) {
-    setHint(`Analysis loaded. It was made on a copy of another size${named}, so its marks were scaled to this one. ${check}`);
+    msg = `Analysis loaded. It was made on a copy of another size${named}, so its marks were scaled to this one. ${check}`;
   } else if (img.sha256 && hash) {
-    setHint(img.sha256 === hash ? 'Analysis loaded. The file matches.'
-      : `Analysis loaded, but it was made on a different file${named}. ${check}`);
+    msg = img.sha256 === hash ? 'Analysis loaded. The file matches.'
+      : `Analysis loaded, but it was made on a different file${named}. ${check}`;
   } else if (img.width && img.height) {
-    setHint(img.width === state.w && img.height === state.h ? 'Analysis loaded. The image size matches.'
-      : `Analysis loaded, but it was made on an image of another size${named}. ${check}`);
+    msg = img.width === state.w && img.height === state.h ? 'Analysis loaded. The image size matches.'
+      : `Analysis loaded, but it was made on an image of another size${named}. ${check}`;
   } else {
-    setHint(`Analysis loaded. It does not say which image it was made on. ${check}`);
+    msg = `Analysis loaded. It does not say which image it was made on. ${check}`;
   }
+  setHint(tickNote ? `${msg} ${tickNote}` : msg);
+}
+
+/** Put the On ground ticks an opened analysis saved on the detected groups
+ * of the finished detection, matched by vanishing direction. Returns a
+ * sentence naming the ticks no group matched, or ''. */
+function applyAutoTicks() {
+  const saved = state.autoPending;
+  state.autoPending = null;
+  const groups = state.auto?.groups;
+  if (!saved || !groups) return '';
+  const { ticks, missed } = reportMod.matchAutoTicks(saved, groups);
+  groups.forEach((g, i) => { g.flat = ticks.includes(i); });
+  if (!missed.length) return '';
+  const named = missed.filter((t) => t.name).map((t) => t.name);
+  const one = missed.length === 1;
+  const which = named.length === missed.length ? ` on ${joinList(named)}` : '';
+  return one
+    ? `The saved On ground tick${which} matches none of the line groups found this time, so it is not ticked. Tick the group again if it is still there.`
+    : `${missed.length} saved On ground ticks${which} match none of the line groups found this time, so they are not ticked. Tick the groups again if they are still there.`;
 }
 
 // ---------- AI signal (experimental) ----------
@@ -4296,6 +4327,9 @@ function applyMarks(preset) {
     ng.segments = g.segments.map((sg) => ({ a: copy(sg.a), b: copy(sg.b), deg: sg.deg ?? LINE_DEG }));
   }
   state.reflections = (preset?.reflections || []).map((k) => ({ a: copy(k.a), b: copy(k.b), deg: k.deg ?? REFL_DEG }));
+  // Ticks on detected groups wait for the detection (a file from before
+  // they were saved has none and leaves the ticks alone).
+  state.autoPending = preset?.autoGround ? preset.autoGround.map((t) => ({ name: t.name, vph: t.vph.slice() })) : null;
 }
 
 // Each open request gets a number. Only the newest may take over the screen,
@@ -4743,7 +4777,7 @@ const marksHistory = createHistory();
 // The detected groups are not marks, but their On ground ticks go through the
 // history too. A step keeps the ticks with the detection run they came from,
 // by group name, so after Detect again or another photo they are left alone.
-const autoTicks = () => ({ run: state.autoRun, flat: (state.auto?.groups || []).filter((g) => g.flat).map((g) => g.name) });
+const autoTicks = () => ({ run: state.autoRun, flat: (state.auto?.groups || []).filter((g) => g.flat).map((g) => g.name), pending: state.autoPending || null });
 const takeMarks = () => ({ ...snapshotMarks(state), auto: autoTicks() });
 
 /** Save the marks as they were before a change; returns the saved step. */
@@ -4768,10 +4802,14 @@ function restoreMarks(m) {
   if (m.auto?.run === state.autoRun) {
     for (const g of state.auto?.groups || []) g.flat = m.auto.flat.includes(g.name);
   }
+  // Ticks an opened analysis still had waiting go on now if the detection
+  // has finished meanwhile.
+  state.autoPending = m.auto?.pending ? structuredClone(m.auto.pending) : null;
+  const tickNote = state.autoPending && state.auto?.groups ? applyAutoTicks() : '';
   if (state.mode === 'lines' && !state.groups.length) addGroup();
   state.pending = null;
   state.selected = null;
-  setHint(null);
+  setHint(tickNote || null);
 }
 
 /** Undo (dir -1) or redo (dir 1) one step. A half-made mark is undone first.

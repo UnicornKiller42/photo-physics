@@ -18,7 +18,7 @@ const pt = (p) => ({ x: round(p.x), y: round(p.y) });
 const round = (v) => Math.round(v * 100) / 100;
 
 /** Everything needed to reproduce an analysis, as plain JSON. */
-export function serialize({ name, w, h, hash, constraints, groups, reflections }) {
+export function serialize({ name, w, h, hash, constraints, groups, reflections, autoGround = null }) {
   return {
     format: FORMAT,
     created: new Date().toISOString(),
@@ -35,6 +35,57 @@ export function serialize({ name, w, h, hash, constraints, groups, reflections }
       lines: g.segments.map((s) => ({ a: pt(s.a), b: pt(s.b), tolerance: s.deg })),
     })),
     reflections: reflections.map((r) => ({ object: pt(r.a), reflection: pt(r.b), tolerance: r.deg })),
+    // The detected line groups ticked On ground. Detection runs again when
+    // the analysis is opened, so each tick keeps its group's vanishing
+    // direction (unit homogeneous vector in the image's normalized frame,
+    // which does not change when the photo is scaled) to find it again.
+    // Left out when there was no detection to read, so opening the file
+    // then leaves the ticks alone, as files without the field do.
+    ...(autoGround ? {
+      detectedOnGround: autoGround.map((t) => {
+        const v = Array.from(t.vph, Number);
+        const n = Math.hypot(...v) || 1;
+        return { name: t.name, direction: v.map((x) => Math.round((x / n) * 1e6) / 1e6) };
+      }),
+    } : {}),
+  };
+}
+
+/** Angle in degrees between two vanishing directions (homogeneous, sign-free). */
+function dirAngle(u, v) {
+  const d = Math.abs(u[0] * v[0] + u[1] * v[1] + u[2] * v[2]);
+  const n = Math.hypot(...u) * Math.hypot(...v) || 1;
+  return (Math.acos(Math.min(1, d / n)) * 180) / Math.PI;
+}
+
+/** How far apart, in degrees, a saved tick and a detected group may point and still match. */
+export const TICK_MATCH_DEG = 2;
+
+/**
+ * Match saved On ground ticks ({name, vph}) to freshly detected groups.
+ * Detection is deterministic for the same pixels, but a copy of another
+ * size or a changed detector can renumber or shift the groups, so ticks
+ * match by vanishing direction within maxDeg, closest pairs first; the name
+ * only breaks ties. Vertical groups take no tick. Returns the indices of
+ * the groups to tick and the saved ticks no group matched.
+ */
+export function matchAutoTicks(saved, groups, maxDeg = TICK_MATCH_DEG) {
+  const pairs = [];
+  saved.forEach((t, si) => groups.forEach((g, gi) => {
+    if (g.vertical || !g.vph) return;
+    const a = dirAngle(t.vph, Array.from(g.vph));
+    if (a <= maxDeg) pairs.push({ si, gi, a, other: t.name === g.name ? 0 : 1 });
+  }));
+  pairs.sort((p, q) => p.a - q.a || p.other - q.other);
+  const usedS = new Set(), usedG = new Set();
+  for (const p of pairs) {
+    if (usedS.has(p.si) || usedG.has(p.gi)) continue;
+    usedS.add(p.si);
+    usedG.add(p.gi);
+  }
+  return {
+    ticks: [...usedG].sort((x, y) => x - y),
+    missed: saved.filter((_, si) => !usedS.has(si)),
   };
 }
 
@@ -84,6 +135,14 @@ export function parseAnalysis(obj) {
       segments: arr(g.lines, 'line').map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1) })),
     })),
     reflections: arr(obj.reflections, 'reflection').map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2, 0.5, 15) })),
+    // null for files from before the field: their opening leaves the ticks alone.
+    autoGround: obj.detectedOnGround === undefined ? null : arr(obj.detectedOnGround, 'detected group').map((t) => {
+      const v = t.direction;
+      if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite) || !v.some((x) => x !== 0)) {
+        throw new Error('The analysis contains an invalid detected group.');
+      }
+      return { name: typeof t.name === 'string' && /^V[1-9][0-9]{0,2}$/.test(t.name) ? t.name : null, vph: v.slice() };
+    }),
   };
 }
 
