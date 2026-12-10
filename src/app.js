@@ -3641,13 +3641,14 @@ function stepHistory(dir) {
   const step = dir < 0 ? marksHistory.undo(takeMarks()) : marksHistory.redo(takeMarks());
   if (!step) return false;
   // The side lists are only on screen while marking.
+  const dropped = dir > 0 && !!state.pending; // restoring marks drops a half-made one
   const onPill = !!undoPill?.contains(document.activeElement);
   const back = ui.mark ? listFocus() : () => {};
   restoreMarks(step.marks);
   analyze();
   back();
   if (onPill) focusAfterUndoPill(); // the pill hides once its clear is undone
-  announce(`${dir < 0 ? 'Undone' : 'Redone'}: ${step.label}.`);
+  announce(`${dir < 0 ? 'Undone' : 'Redone'}: ${step.label}.${dropped ? ' First point dropped.' : ''}`);
   return true;
 }
 
