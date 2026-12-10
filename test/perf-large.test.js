@@ -163,6 +163,7 @@ function previewKit() {
   const code = [
     slice('const PREVIEW_PIXELS = ', '\n'),
     slice('const SCREEN_PIXELS = ', '\n'),
+    slice('function previewSize(w, h, max) {', '\n}\n'),
     slice('function makePreview(img, w, h) {', '\n}\n'),
     slice('function photoFor(px) {', '\n}\n'),
   ].join('\n');
@@ -175,8 +176,8 @@ function previewKit() {
     },
   };
   const state = {};
-  const api = new Function('document', 'state', 'fitCanvas', 'MAX_CANVAS_PIXELS', 'releaseCanvas',
-    `${code}\nreturn { makePreview, photoFor };`)(document, state, fitCanvas, 16e6, () => {});
+  const api = new Function('document', 'state', 'fitCanvas', 'MAX_CANVAS_PIXELS', 'MAX_CANVAS_SIDE', 'releaseCanvas',
+    `${code}\nreturn { makePreview, photoFor };`)(document, state, fitCanvas, 16e6, 16384, () => {});
   return { ...api, state, drawn };
 }
 

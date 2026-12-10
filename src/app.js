@@ -1,7 +1,7 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { toGray, snapToEdge } from './snap.js';
-import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, fitMargin, buttonEdges, fitPhoto } from './canvas.js';
+import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, fitMargin, buttonEdges, fitPhoto } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { horizonPath } from './lens.js';
 import { BLOCK, sigmaText } from './grain.js';
@@ -1296,9 +1296,11 @@ async function checkThumb(run) {
   } catch {
     try { bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/jpeg' })); } catch { return; }
   }
-  if (run !== state.fileRun) return;
+  // The bitmap holds decoded pixels until closed, not until collected.
+  if (run !== state.fileRun) { bmp.close?.(); return; }
   const o = state.file.exif.orientation || 1;
   const tc = orientedCanvas(bmp, bmp.width, bmp.height, o, 256);
+  bmp.close?.();
   // The browser already shows the main image upright.
   const mc = orientedCanvas(state.img, state.w, state.h, 1, 384);
   const res = metaMod.compareThumb(grayOf(tc), grayOf(mc));
@@ -1901,6 +1903,14 @@ const PREVIEW_PIXELS = 8e6;
 // About a phone screen's worth (2048 x 1536 at 4:3), made for photos of
 // more than twice that.
 const SCREEN_PIXELS = 3e6;
+/** A reduced copy's size: at most `max` pixels, and no side past what
+ * browsers allow a canvas (a 40000 x 500 panorama would otherwise get one
+ * about 25000 wide, which fails), keeping the aspect ratio. */
+function previewSize(w, h, max) {
+  const f = fitCanvas(w, h, max);
+  const k = Math.min(1, MAX_CANVAS_SIDE / Math.max(f.w, f.h));
+  return k < 1 ? { w: Math.max(1, Math.floor(f.w * k)), h: Math.max(1, Math.floor(f.h * k)) } : f;
+}
 /** The reduced copies of a w x h photo, smallest first (empty for small ones). */
 function makePreview(img, w, h) {
   const out = [];
@@ -1909,7 +1919,7 @@ function makePreview(img, w, h) {
     if (w * h <= over) continue;
     let cv = null;
     try {
-      const f = fitCanvas(w, h, max);
+      const f = previewSize(w, h, max);
       cv = document.createElement('canvas');
       cv.width = f.w;
       cv.height = f.h;
@@ -2745,6 +2755,18 @@ function abandonGesture() {
   loupe = null;
   if (d?.kind === 'point') finishPointDrag(d);
   if (d) draw();
+}
+
+// Another photo opening ends a press without finishing it: a point dragged
+// on the old photo must not move the new one's mark at the same index, or
+// save a step with the old marks; an aim or a tap must not place a point.
+// The pointer's release then finds nothing to end.
+function dropGesture() {
+  clearTimeout(holdTimer);
+  pointers.clear();
+  drag = null;
+  loupe = null;
+  canvas.classList.remove('grab');
 }
 
 canvas.addEventListener('pointerdown', (e) => {
@@ -4474,6 +4496,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     state.activeGroup = 0;
     state.pending = null;
     state.selected = null;
+    dropGesture();
     resetHistory();
     $('empty').hidden = true;
     stage.classList.add('has-img');
@@ -4535,13 +4558,14 @@ function dropNotes(tour) {
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|hei[cf])$/i;
 
 function loadFile(file) {
+  // The gallery goes now, so the hint over the photo is seen if the file is
+  // refused or fails (a PDF dropped on the Examples page would otherwise say
+  // nothing); the notes stay with the photo on screen until the new one opens.
+  hideGallery();
   if (!file || !(file.type.startsWith('image/') || IMAGE_EXT.test(file.name))) {
     setHint(file ? openError(null) : 'Please choose an image file.');
     return;
   }
-  // The gallery goes now, so the hint over the photo is seen if the file
-  // fails; the notes stay with the photo on screen until the new one opens.
-  hideGallery();
   loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer(), null, { mode: 'lines', owned: true });
 }
 
@@ -4694,8 +4718,14 @@ function showGallery(e) {
 function hideGallery(e) {
   const g = $('gallery');
   if (g.hidden) return null;
-  const hadFocus = g.contains(document.activeElement);
-  const back = hadFocus ? (galleryReturn?.isConnected ? galleryReturn : $('demo')) : null;
+  // Focus inside goes back, and so does focus that fell to the page: a click
+  // on the gallery's background drops it there. The opener counts only if it
+  // was a control: Safari does not focus a tapped button, and ?examples
+  // opens the page with nothing focused, so galleryReturn is often <body>.
+  const a = document.activeElement;
+  const hadFocus = !a || a === document.body || g.contains(a);
+  const opener = galleryReturn?.isConnected && galleryReturn !== document.body ? galleryReturn : null;
+  const back = hadFocus ? (opener || $('demo')) : null;
   if (galleryOpen) {
     galleryOpen = false;
     syncHistory();

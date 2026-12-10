@@ -313,7 +313,9 @@ test('the gallery hands back where it put focus, and the sample and notes pass i
   assert.equal(doc.activeElement, examples);
   assert.equal(api.hideGallery(), null, 'already closed');
   g.hidden = false;
-  doc.activeElement = doc.body;
+  // Focus on <body> counts as fallen out of the gallery and goes back (see
+  // open-flow.test.js); focus on a real control outside it stays put.
+  node('keys', doc.body).focus();
   assert.equal(api.hideGallery(), null, 'focus was not inside');
   // The tour branch of loadImage offers it the request's own focus target.
   const load = slice('function loadImage(url', '\n}\n');
