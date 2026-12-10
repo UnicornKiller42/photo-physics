@@ -1759,9 +1759,13 @@ function draw() {
       // A calm photo: overlays only for the finding that is open.
       drawFocus(ui.focus);
     }
+    // The half-made point and the keyboard cursor go over the labels, which
+    // still keep clear of where they are.
+    if (state.pending) markAt(toScreen(state.pending), 10);
+    if (keyCursorShown && keyCursor && ui.mark && !rectOverride && document.activeElement === canvas) markAt(toScreen(keyCursor), 14);
+    placeLabels();
     drawPending();
     drawKeyCursor();
-    placeLabels();
   } finally {
     // A frame cut short must not leave later labels queued and never drawn.
     tagQueue = null;
@@ -2329,7 +2333,8 @@ function tag(p, text, color) {
 
 /** Note a mark drawn this frame, for the labels to keep clear of. */
 function markAt(p, r) {
-  if (tagQueue) tagQueue.push({ x: p.x, y: p.y, r });
+  // Faint marks (the checks not in use) don't push labels aside.
+  if (tagQueue && ctx.globalAlpha >= 1) tagQueue.push({ x: p.x, y: p.y, r });
 }
 
 /** Note text drawn this frame outside the queue, for the labels to keep clear of. */
@@ -3570,7 +3575,10 @@ async function exportAnalysis() {
   const run = state.fileRun;
   const hash = await state.hashPromise;
   // Another photo opened meanwhile: its marks must not go out under this one's fingerprint.
-  if (run !== state.fileRun) return;
+  if (run !== state.fileRun) {
+    setHint('The photo changed before the analysis was saved. Save it again.');
+    return;
+  }
   const { serialize, download, baseName } = reportMod;
   const data = serialize({ name: state.name, w: state.w, h: state.h, hash, constraints: state.constraints, groups: state.groups, reflections: state.reflections });
   download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${baseName(state.name)}-analysis.json`);
@@ -3591,6 +3599,7 @@ async function loadAnalysisFile(file) {
   try {
     preset = reportMod.parseAnalysis(JSON.parse(await file.text()));
   } catch (err) {
+    if (pick !== state.anaRun) return;
     // parseAnalysis throws plain Errors with readable messages; anything else
     // (a TypeError, a read failure) is the engine talking, not for the user.
     setHint(err instanceof SyntaxError ? 'That file is not valid JSON.'

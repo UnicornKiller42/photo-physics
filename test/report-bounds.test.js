@@ -127,7 +127,7 @@ test('loading an analysis shows a plain message for engine errors', async () => 
   const code = slice('async function loadAnalysisFile(file) {', '\n}\n');
   const hints = [];
   const make = (thrown) => new Function('hints', 'thrown', `
-    const state = { img: {} };
+    const state = { img: {}, anaRun: 0, fileRun: 0 };
     const setHint = (t) => hints.push(t);
     const reportMod = { parseAnalysis: () => { throw thrown; } };
     ${code}

@@ -139,7 +139,9 @@ test('every frame queues its labels and sets them down before the loupe', () => 
   const draw = slice('function draw() {', '\n}\n');
   assert.match(draw, /tagQueue = \[\];/);
   assert.ok(draw.indexOf('tagQueue = []') < draw.indexOf('drawShadows()'));
-  assert.ok(draw.indexOf('placeLabels()') > draw.indexOf('drawPending()'));
+  assert.ok(draw.indexOf('placeLabels()') < draw.indexOf('drawPending()'));
+  assert.ok(draw.indexOf('placeLabels()') < draw.indexOf('drawKeyCursor()'));
+  assert.ok(draw.indexOf('markAt(toScreen(state.pending)') < draw.indexOf('placeLabels()'));
   assert.ok(draw.indexOf('placeLabels()') < draw.indexOf('drawLoupe()'));
   assert.match(slice('function handle(', '\n}\n'), /markAt\(p, r \+ 1\);/);
   assert.equal(src.match(/offscreenArrow\([^\n]*, tagQueue\);/g).length, 2);
