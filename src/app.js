@@ -4,7 +4,7 @@ import { toGray, snapToEdge } from './snap.js';
 import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { horizonPath } from './lens.js';
-import { BLOCK } from './grain.js';
+import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
 import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, openError,
@@ -487,16 +487,27 @@ function autoItems() {
 
   const gr = a.grain;
   if (!gr) return items; // the grain pass failed on its own; the Grain card says so
-  const sig = gr.median?.toFixed(1);
+  const sig = gr.median == null ? '' : sigmaText(gr.median);
   if (gr.level === 'none') {
-    items.push({ check: 'grain', key: 'level-none', status: 'info', text: 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.' });
+    // At least 8 measured blocks are needed (grainResult); blocks that are
+    // mostly black or blown out are not measured at all.
+    const all = gr.cols * gr.rows;
+    const why = all < 8 ? 'small' : all - gr.total > gr.total ? 'clipped' : 'texture';
+    const text = why === 'small' ? 'Grain: the image is too small to measure.'
+      : why === 'clipped' ? 'Grain: most of the image is too dark or too bright to measure, as no grain survives in black shadows or blown highlights.'
+      : 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.';
+    items.push({ check: 'grain', key: 'level-none', status: 'info', data: { why }, text });
   } else if (gr.level === 'grainy') {
-    items.push({ check: 'grain', key: 'level-grainy', status: 'info', text: `Grain: smooth areas show ordinary camera grain (σ ${sig}).` });
+    // The blue squares drawGrain puts on the photo.
+    const squares = gr.blocks.filter((b) => b.sigma < 1).length;
+    items.push({ check: 'grain', key: 'level-grainy', status: 'info', data: { squares }, text: `Grain: smooth areas show ordinary camera grain (σ ${sig}).` });
   } else {
+    const shrunk = gr.reduced ? Math.round(gr.scale * 100) : null;
     items.push({
       check: 'grain', key: gr.level === 'clean' ? 'level-clean' : 'level-fairly',
-      status: 'info',
-      text: `Grain: smooth areas are ${gr.level === 'clean' ? 'very clean' : 'fairly clean'} (σ ${sig}). AI-generated images often look like this, but so do photos that were denoised, resized or compressed. On its own, this proves nothing.`,
+      status: 'info', data: { shrunk },
+      text: `Grain: smooth areas are ${gr.level === 'clean' ? 'very clean' : 'fairly clean'} (σ ${sig}). AI-generated images often look like this, but so do photos that were denoised, resized or compressed. On its own, this proves nothing.`
+        + (shrunk ? ` This large photo was measured at ${shrunk}% size, which smooths some grain away.` : ''),
     });
   }
   if (gr.patches.length) {
@@ -1510,8 +1521,9 @@ function renderGrainCard() {
     return;
   }
   const rows = [
-    ['Smooth areas', gr.level === 'none' ? 'too few to measure' : `${Math.round((gr.measured / Math.max(1, gr.total)) * 100)}% of the image`],
-    ['Typical grain', gr.median == null || gr.level === 'none' ? '–' : `σ ${gr.median.toFixed(2)}`],
+    // Of the whole grid: blocks too dark or too bright to measure count too.
+    ['Smooth areas', gr.level === 'none' ? 'too few to measure' : `${Math.round((gr.measured / Math.max(1, gr.cols * gr.rows)) * 100)}% of the image`],
+    ['Typical grain', gr.median == null || gr.level === 'none' ? '–' : `σ ${sigmaText(gr.median)}`],
     ['Odd areas', String(gr.patches.length)],
   ];
   if (gr.reduced) rows.push(['Measured at', `${Math.round(gr.scale * 100)}% size`]);

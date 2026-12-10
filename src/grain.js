@@ -38,15 +38,17 @@ export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
  */
 export function grainRow(gray, w, top, by, cols, out) {
   let total = 0;
+  const n = BLOCK * BLOCK;
   for (let bx = 0; bx < cols; bx++) {
     const x0 = 1 + bx * BLOCK, y0 = 1 + by * BLOCK;
-    let sum = 0, mean = 0, slope = 0;
+    let sum = 0, mean = 0, slope = 0, clip = 0;
     for (let y = y0; y < y0 + BLOCK; y++) {
       const r = (y - top) * w;
       for (let x = x0; x < x0 + BLOCK; x++) {
         const i = r + x;
         const v = gray[i];
         mean += v;
+        if (v < 1 || v > 254) clip++; // black or blown
         // 3x3 kernel [1 -2 1; -2 4 -2; 1 -2 1]
         const k = gray[i - w - 1] - 2 * gray[i - w] + gray[i - w + 1]
           - 2 * gray[i - 1] + 4 * v - 2 * gray[i + 1]
@@ -56,16 +58,26 @@ export function grainRow(gray, w, top, by, cols, out) {
         slope += (Math.abs(gray[i + 4] - v) + Math.abs(gray[i + 4 * w] - v)) / 8;
       }
     }
-    const n = BLOCK * BLOCK;
     mean /= n;
     slope /= n;
-    if (mean < 12 || mean > 243) continue; // clipped: no grain survives
+    // Clipped: no grain survives in black shadows or blown highlights. A
+    // block with a blown part beside a grainy one (sky over a roofline, a
+    // window in a wall) can have an ordinary mean, but its grain is diluted,
+    // and a row of such blocks reads as a clean patch.
+    if (mean < 12 || mean > 243 || clip > n / 4) continue;
     total++;
     if (slope >= STRUCTURE_MAX) continue;
     out.push({ x: bx, y: by, sigma: (C * sum) / n, mean });
   }
   return total;
 }
+
+/**
+ * Sigma as the app shows it: two decimals, rounded down, so a value just
+ * under a level's threshold (0.996 is "low", not "grainy") never shows as
+ * the threshold itself.
+ */
+export const sigmaText = (s) => (Math.floor(s * 100 + 1e-9) / 100).toFixed(2);
 
 /** The verdict from the measured blocks, as analyzeGrain returns it. */
 export function grainResult(blocks, cols, rows, total) {

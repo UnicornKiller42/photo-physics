@@ -183,18 +183,33 @@ export function plainCard(check, items, ctx = {}) {
     // What the overlay on the photo shows (drawGrain): smooth areas with
     // little grain in blue, brighter where there is hardly any.
     const SQUARES = 'Blue squares on the photo mark smooth areas with little grain; the brighter ones have hardly any.';
+    // The grain pass shrinks photos over 16 MP, which lowers the grain it sees.
+    const shrunk = lvl?.data?.shrunk;
+    const SHRUNK = `This photo is large, so it was measured at ${shrunk}% size, and shrinking smooths some grain away.`;
     if (f('patch')) {
       p.summary = 'One smooth area has much less grain than similar areas.';
       p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
     } else if (lvl?.key === 'level-clean') {
       p.summary = 'Very clean. Common in generated images, and in edited photos too.';
-      p.body.push('Smooth areas show almost no camera grain. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.', SQUARES);
+      p.body.push('Smooth areas show almost no camera grain. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.');
+      if (shrunk) p.body.push(SHRUNK);
+      p.body.push(SQUARES);
     } else if (lvl?.key === 'level-fairly') {
       p.summary = 'Fairly clean. Common in generated images, and in edited photos too.';
-      p.body.push('Smooth areas show less camera grain than usual. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.', SQUARES);
+      p.body.push('Smooth areas show less camera grain than usual. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.');
+      if (shrunk) p.body.push(SHRUNK);
+      p.body.push(SQUARES);
     } else if (lvl?.key === 'level-grainy') {
       p.summary = 'Ordinary camera grain.';
       p.body.push('Smooth areas show the fine grain a camera sensor leaves, and no area stands out.');
+      // drawGrain still marks the blocks below 1, so say what they are.
+      if (lvl.data?.squares) p.body.push("Blue squares on the photo mark smooth areas with less grain than the rest. A few are normal in any photo, and here they don't gather into an odd area.");
+    } else if (lvl?.data?.why === 'small') {
+      p.summary = 'Too small to measure.';
+      p.body.push('Grain is measured in squares of 32 pixels in smooth areas. This image is too small to hold enough of them.');
+    } else if (lvl?.data?.why === 'clipped') {
+      p.summary = 'Too dark or too bright to measure.';
+      p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. It doesn't survive in black shadows or blown highlights, and most of this photo is like that.");
     } else {
       p.summary = 'Too few smooth areas to measure.';
       p.body.push('Grain is measured in smooth areas such as sky, walls and plain surfaces. This photo has too few of them.');
