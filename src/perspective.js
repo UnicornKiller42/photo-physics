@@ -132,8 +132,11 @@ export function angleToVP(sg, vp) {
  */
 export function analyzeGroup(segments, w, h) {
   const N = normalizer(w, h);
-  if (segments.length < 3) {
-    const vph = segments.length === 2 ? vanishingPointH(segments, N) : null;
+  // A line whose two ends coincide has no direction: it fits any point, so
+  // it must not count towards the lines a test needs.
+  const real = segments.filter((sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9).length;
+  if (real < 3) {
+    const vph = real === 2 ? vanishingPointH(segments, N) : null;
     return {
       status: 'need-more',
       vph,
@@ -152,7 +155,7 @@ export function analyzeGroup(segments, w, h) {
   // candidates are ranked by how badly they miss the others' vanishing point.
   let outliers = [];
   const looErrors = segments.map(() => 0);
-  if (bad.length && segments.length >= 4) {
+  if (bad.length && real >= 4) {
     const cand = [];
     for (let i = 0; i < segments.length; i++) {
       const rest = segments.filter((_, j) => j !== i);

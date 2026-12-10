@@ -7,7 +7,7 @@
 // the ground plane (or any level plane) end up in groups whose vanishing
 // points share one horizon; that is what the horizon check then tests.
 
-import { normalizer, lineThrough, cross, vanishingPointH, angleToVP } from './perspective.js';
+import { normalizer, lineThrough, cross, vanishingPointH, angleToVP, smallestNull } from './perspective.js';
 
 /** Small deterministic PRNG, so results do not change between runs. */
 function rng(seed) {
@@ -170,25 +170,12 @@ function fitHorizon(vphs) {
   let l;
   if (u.length === 2) l = cross(u[0], u[1]);
   else {
-    // Smallest eigenvector of sum(v v^T), via the helper in perspective.js.
-    l = smallestNullLocal(u);
+    // Smallest eigenvector of sum(v v^T). Jacobi, not power iteration: the
+    // latter converges too slowly when the points lie close together.
+    l = smallestNull(u);
   }
   const n = Math.hypot(l[0], l[1], l[2]) || 1;
   return [l[0] / n, l[1] / n, l[2] / n];
-}
-
-function smallestNullLocal(rows) {
-  // Power iteration on (trace*I - M) finds the smallest eigenvector of M.
-  const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
-  for (const r of rows) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) M[i][j] += r[i] * r[j];
-  const tr = M[0][0] + M[1][1] + M[2][2];
-  let v = [0.3, 0.5, 0.8];
-  for (let k = 0; k < 200; k++) {
-    const nv = [0, 1, 2].map((i) => tr * v[i] - (M[i][0] * v[0] + M[i][1] * v[1] + M[i][2] * v[2]));
-    const n = Math.hypot(...nv) || 1;
-    v = nv.map((x) => x / n);
-  }
-  return v;
 }
 
 /** Angle in degrees between a vanishing point and a horizon plane. */

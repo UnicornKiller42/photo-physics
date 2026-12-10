@@ -20,14 +20,16 @@ function mag(g, w, h, x, y) {
 // Returns the refined point, or the original when no edge is clearly present.
 // `minContrast` is the smallest Sobel magnitude that counts as an edge.
 export function snapToEdge(gray, w, h, p, radius = 6, minContrast = 60) {
-  const cx = Math.round(p.x);
-  const cy = Math.round(p.y);
+  // Pixel (x, y) covers [x, x + 1) x [y, y + 1); distances are measured to
+  // its centre, the point it snaps to.
+  const cx = Math.floor(p.x);
+  const cy = Math.floor(p.y);
   let best = null;
   let bestScore = 0;
   for (let y = cy - radius; y <= cy + radius; y++) {
     for (let x = cx - radius; x <= cx + radius; x++) {
       if (x < 0 || y < 0 || x >= w || y >= h) continue;
-      const d = Math.hypot(x - p.x, y - p.y);
+      const d = Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y);
       if (d > radius) continue;
       const m = mag(gray, w, h, x, y);
       if (m < minContrast) continue;
