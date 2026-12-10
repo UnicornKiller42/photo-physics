@@ -1533,7 +1533,11 @@ function renderGrainCard() {
   }
   const rows = [
     // Of the whole grid: blocks too dark or too bright to measure count too.
-    ['Smooth areas', gr.level === 'none' ? 'too few to measure' : `${Math.round((gr.measured / Math.max(1, gr.cols * gr.rows)) * 100)}% of the image`],
+    // With none measured, give the Grain card's reason (autoItems' level-none).
+    ['Smooth areas', gr.level !== 'none' ? `${Math.round((gr.measured / Math.max(1, gr.cols * gr.rows)) * 100)}% of the image`
+      : gr.cols * gr.rows < 8 ? 'image too small to measure'
+      : gr.cols * gr.rows - gr.total > gr.total ? 'too dark or too bright to measure'
+      : 'too few to measure'],
     ['Typical grain', gr.median == null || gr.level === 'none' ? '–' : `σ ${sigmaText(gr.median)}`],
     ['Odd areas', String(gr.patches.length)],
   ];

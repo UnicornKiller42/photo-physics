@@ -90,8 +90,9 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
   /* The footer's link: 44px tall without opening up its line. */
   .doc .foot a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; margin: -12px -6px; }
 }
-/* Diagram labels stay readable when the figure shrinks to phone width. */
+/* Diagram labels stay readable when the figure shrinks to phone width:
+   at 375 px the 560-unit diagram is 319 px wide, so 22 units draw 12.5 px. */
 @media (max-width: 560px) {
   .doc figure { padding: 12px; }
-  .doc svg .t { font-size: 18px; }
+  .doc svg .t { font-size: 22px; }
 }
