@@ -17,6 +17,66 @@ export const BLOCK = 32;
 const STRUCTURE_MAX = 2.0; // mean 4-pixel slope (levels per pixel) for "smooth"
 const C = Math.sqrt(Math.PI / 2) / 6;
 
+/** The block grid analyzeGrain measures on a w x h image. */
+export function grainGrid(w, h) {
+  return { cols: Math.max(0, Math.floor((w - 6) / BLOCK)), rows: Math.max(0, Math.floor((h - 6) / BLOCK)) };
+}
+
+/** Image rows that block row `by` reads: from by * BLOCK to (by + 1) * BLOCK + 4. */
+export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
+
+/**
+ * Measures one row of blocks. `gray` may hold only part of the image: the
+ * rows from `top` on, at least those rowSpan(by) names. Smooth blocks are
+ * pushed to `out`; returns how many blocks were not clipped.
+ * @param {Float32Array} gray luminance 0..255
+ * @param {number} w image width
+ * @param {number} top image row that gray starts at
+ * @param {number} by block row
+ * @param {number} cols blocks per row
+ * @param {Array} out
+ */
+export function grainRow(gray, w, top, by, cols, out) {
+  let total = 0;
+  for (let bx = 0; bx < cols; bx++) {
+    const x0 = 1 + bx * BLOCK, y0 = 1 + by * BLOCK;
+    let sum = 0, mean = 0, slope = 0;
+    for (let y = y0; y < y0 + BLOCK; y++) {
+      const r = (y - top) * w;
+      for (let x = x0; x < x0 + BLOCK; x++) {
+        const i = r + x;
+        const v = gray[i];
+        mean += v;
+        // 3x3 kernel [1 -2 1; -2 4 -2; 1 -2 1]
+        const k = gray[i - w - 1] - 2 * gray[i - w] + gray[i - w + 1]
+          - 2 * gray[i - 1] + 4 * v - 2 * gray[i + 1]
+          + gray[i + w - 1] - 2 * gray[i + w] + gray[i + w + 1];
+        sum += Math.abs(k);
+        // Structure: slope over 4 pixels, which averages noise away.
+        slope += (Math.abs(gray[i + 4] - v) + Math.abs(gray[i + 4 * w] - v)) / 8;
+      }
+    }
+    const n = BLOCK * BLOCK;
+    mean /= n;
+    slope /= n;
+    if (mean < 12 || mean > 243) continue; // clipped: no grain survives
+    total++;
+    if (slope >= STRUCTURE_MAX) continue;
+    out.push({ x: bx, y: by, sigma: (C * sum) / n, mean });
+  }
+  return total;
+}
+
+/** The verdict from the measured blocks, as analyzeGrain returns it. */
+export function grainResult(blocks, cols, rows, total) {
+  const measured = blocks.length;
+  const sig = blocks.map((b) => b.sigma).sort((a, b) => a - b);
+  const median = measured ? sig[Math.floor(measured / 2)] : null;
+  let level = 'none';
+  if (measured >= Math.max(8, total * 0.03)) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
+  return { blocks, cols, rows, measured, total, median, level, patches: findPatches(blocks) };
+}
+
 /**
  * @param {Float32Array} gray luminance 0..255, native resolution
  * @param {number} w
@@ -25,44 +85,11 @@ const C = Math.sqrt(Math.PI / 2) / 6;
  *   total:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array}}
  */
 export function analyzeGrain(gray, w, h) {
-  const cols = Math.max(0, Math.floor((w - 6) / BLOCK));
-  const rows = Math.max(0, Math.floor((h - 6) / BLOCK));
+  const { cols, rows } = grainGrid(w, h);
   const blocks = [];
   let total = 0;
-  for (let by = 0; by < rows; by++) {
-    for (let bx = 0; bx < cols; bx++) {
-      const x0 = 1 + bx * BLOCK, y0 = 1 + by * BLOCK;
-      let sum = 0, mean = 0, slope = 0;
-      for (let y = y0; y < y0 + BLOCK; y++) {
-        const r = y * w;
-        for (let x = x0; x < x0 + BLOCK; x++) {
-          const i = r + x;
-          const v = gray[i];
-          mean += v;
-          // 3x3 kernel [1 -2 1; -2 4 -2; 1 -2 1]
-          const k = gray[i - w - 1] - 2 * gray[i - w] + gray[i - w + 1]
-            - 2 * gray[i - 1] + 4 * v - 2 * gray[i + 1]
-            + gray[i + w - 1] - 2 * gray[i + w] + gray[i + w + 1];
-          sum += Math.abs(k);
-          // Structure: slope over 4 pixels, which averages noise away.
-          slope += (Math.abs(gray[i + 4] - v) + Math.abs(gray[i + 4 * w] - v)) / 8;
-        }
-      }
-      const n = BLOCK * BLOCK;
-      mean /= n;
-      slope /= n;
-      if (mean < 12 || mean > 243) continue; // clipped: no grain survives
-      total++;
-      if (slope >= STRUCTURE_MAX) continue;
-      blocks.push({ x: bx, y: by, sigma: (C * sum) / n, mean });
-    }
-  }
-  const measured = blocks.length;
-  const sig = blocks.map((b) => b.sigma).sort((a, b) => a - b);
-  const median = measured ? sig[Math.floor(measured / 2)] : null;
-  let level = 'none';
-  if (measured >= Math.max(8, total * 0.03)) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
-  return { blocks, cols, rows, measured, total, median, level, patches: findPatches(blocks) };
+  for (let by = 0; by < rows; by++) total += grainRow(gray, w, 0, by, cols, blocks);
+  return grainResult(blocks, cols, rows, total);
 }
 
 /**

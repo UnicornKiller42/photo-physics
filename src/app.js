@@ -98,7 +98,7 @@ const MONO = '500 11px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
 
 const state = {
   img: null,
-  preview: null, // reduced copy of a very large photo, for drawing on screen
+  preview: null, // reduced copies of a large photo, smallest first, for drawing on screen
   src: '', // URL of the opened file, for the AI signal
   name: '',
   hash: null, // SHA-256 of the opened file
@@ -1707,30 +1707,50 @@ function checkerTile() {
 
 // A very large photo (a 60 MP scan, a panorama) is decoded again for every
 // draw once the browser drops its decoded copy, half a second each time.
-// The screen is drawn from a reduced copy made once; the full photo is still
-// used for analysis, snapping and close zoom.
+// And every pan or zoom frame that draws a 12 MP photo onto a phone screen
+// shrinks all 12 MP again with high-quality smoothing. The screen is drawn
+// from reduced copies made once, smallest first that is sharp enough; the
+// full photo is still used for analysis, snapping and close zoom.
 const PREVIEW_PIXELS = 8e6;
+// About a phone screen's worth (2048 x 1536 at 4:3), made for photos of
+// more than twice that.
+const SCREEN_PIXELS = 3e6;
+/** The reduced copies of a w x h photo, smallest first (empty for small ones). */
 function makePreview(img, w, h) {
-  if (w * h <= MAX_CANVAS_PIXELS) return null;
-  let cv = null;
-  try {
-    const f = fitCanvas(w, h, PREVIEW_PIXELS);
-    cv = document.createElement('canvas');
-    cv.width = f.w;
-    cv.height = f.h;
-    const g = cv.getContext('2d');
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(img, 0, 0, f.w, f.h);
-    return cv;
-  } catch {
-    releaseCanvas(cv);
-    return null;
+  const out = [];
+  let src = img;
+  for (const [max, over] of [[PREVIEW_PIXELS, MAX_CANVAS_PIXELS], [SCREEN_PIXELS, 2 * SCREEN_PIXELS]]) {
+    if (w * h <= over) continue;
+    let cv = null;
+    try {
+      const f = fitCanvas(w, h, max);
+      cv = document.createElement('canvas');
+      cv.width = f.w;
+      cv.height = f.h;
+      const g = cv.getContext('2d');
+      g.imageSmoothingQuality = 'high';
+      // From the next larger copy: a fraction of the work of the full photo.
+      g.drawImage(src, 0, 0, f.w, f.h);
+      out.unshift(cv);
+      src = cv;
+    } catch {
+      releaseCanvas(cv);
+    }
   }
+  return out;
 }
 /** What to draw the photo from when it fills `px` device pixels across. */
 function photoFor(px) {
-  const p = state.preview;
-  return p && px <= p.width * 1.01 ? p : state.img;
+  for (const p of state.preview || []) if (px <= p.width * 1.01) return p;
+  return state.img;
+}
+
+// The checkerboard pattern, made once per context rather than every frame.
+let checkerFill = null;
+let checkerCtx = null;
+function checkerPattern() {
+  if (checkerCtx !== ctx) { checkerFill = ctx.createPattern(checkerTile(), 'repeat'); checkerCtx = ctx; }
+  return checkerFill;
 }
 
 function draw() {
@@ -1747,7 +1767,7 @@ function draw() {
     ctx.imageSmoothingQuality = 'high';
     // A checkerboard under the photo, so transparent parts of a PNG don't
     // vanish into the dark stage. Opaque photos cover it completely.
-    ctx.fillStyle = ctx.createPattern(checkerTile(), 'repeat');
+    ctx.fillStyle = checkerPattern();
     ctx.fillRect(v.tx, v.ty, state.w * v.scale, state.h * v.scale);
     ctx.drawImage(photoFor(state.w * v.scale * (window.devicePixelRatio || 1)), v.tx, v.ty, state.w * v.scale, state.h * v.scale);
 
@@ -4068,7 +4088,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     });
     if (mode) state.mode = mode;
     state.img = img;
-    releaseCanvas(state.preview);
+    state.preview?.forEach((cv) => releaseCanvas(cv));
     state.preview = makePreview(img, img.naturalWidth, img.naturalHeight);
     state.src = url;
     // A new photo is announced even when its verdict reads like the last one's.

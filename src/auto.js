@@ -3,9 +3,9 @@
 // Browser glue around the pure modules segments.js, lens.js, vanish.js and
 // grain.js.
 
-import { toGray, detectSegments } from './segments.js';
+import { detectSegments } from './segments.js';
 import { groupByVanishingPoint, autoHorizon } from './vanish.js';
-import { analyzeGrain } from './grain.js';
+import { BLOCK, grainGrid, grainRow, grainResult, rowSpan } from './grain.js';
 import { measureDistortion, undistortSegments, distort } from './lens.js';
 import { fitCanvas, MAX_CANVAS_PIXELS } from './canvas.js';
 
@@ -23,23 +23,6 @@ const tick = () => new Promise((resolve) => {
   timer = setTimeout(go, 100);
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
 });
-
-function pixels(img, w, h) {
-  const cv = document.createElement('canvas');
-  cv.width = w;
-  cv.height = h;
-  try {
-    const g = cv.getContext('2d', { willReadFrequently: true });
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(img, 0, 0, w, h);
-    return g.getImageData(0, 0, w, h).data;
-  } finally {
-    // Up to 16.7 MP: let its memory go now, not when it is collected, as
-    // iOS Safari counts canvas memory against a limit.
-    cv.width = 0;
-    cv.height = 0;
-  }
-}
 
 // Thrown when another photo has opened; startAuto drops the result silently.
 const superseded = () => new Error('superseded');
@@ -163,6 +146,76 @@ async function lineGray(img, w, h, lw, lh, stale = () => false) {
   return shrink.result();
 }
 
+// Grain is read in bands of block rows of about this many pixels: about
+// 20 ms of work each on a laptop, so a phone stays near SLICE_MS.
+const GRAIN_BAND_PIXELS = 5e5;
+
+/**
+ * Grain in smooth areas, measured band by band: the grey image is never held
+ * whole (64 MB at 16 MP, besides the 64 MB of RGBA it came from), and the
+ * page gets a turn every SLICE_MS. A photo within MAX_GRAIN_PIXELS is read
+ * at 1:1 through a strip canvas, so no canvas the size of the photo is made;
+ * a larger one is shrunk once into a canvas of fit.w x fit.h, read in bands.
+ * Same result as analyzeGrain(toGray(all pixels)).
+ * @param {{w:number, h:number, scale:number}} fit the measuring size
+ */
+export async function measureGrain(img, fit, stale = () => false) {
+  const fw = fit.w, fh = fit.h;
+  const { cols, rows } = grainGrid(fw, fh);
+  const per = Math.max(1, Math.floor(GRAIN_BAND_PIXELS / (fw * BLOCK)));
+  const bandRows = Math.min(fh, per * BLOCK + 5);
+  let whole = null, strip = null;
+  const blocks = [];
+  let total = 0;
+  try {
+    let g;
+    if (rows && fit.scale < 1) {
+      whole = document.createElement('canvas');
+      whole.width = fw;
+      whole.height = fh;
+      g = whole.getContext('2d', { willReadFrequently: true });
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(img, 0, 0, fw, fh);
+    } else if (rows) {
+      strip = document.createElement('canvas');
+      strip.width = fw;
+      strip.height = bandRows;
+      g = strip.getContext('2d', { willReadFrequently: true });
+      g.imageSmoothingEnabled = false;
+    }
+    const gray = new Float32Array(fw * bandRows);
+    let since = Date.now();
+    for (let by = 0; by < rows; by += per) {
+      const last = Math.min(rows, by + per) - 1;
+      const top = rowSpan(by).y0, n = Math.min(fh, rowSpan(last).y1) - top;
+      let rgba;
+      if (whole) rgba = g.getImageData(0, top, fw, n).data;
+      else {
+        g.clearRect(0, 0, fw, bandRows);
+        g.drawImage(img, 0, top, fw, n, 0, 0, fw, n);
+        rgba = g.getImageData(0, 0, fw, n).data;
+      }
+      // As toGray in segments.js, to the bit.
+      for (let i = 0, j = 0, m = fw * n; i < m; i++, j += 4) {
+        gray[i] = 0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2];
+      }
+      for (let r = by; r <= last; r++) total += grainRow(gray, fw, top, r, cols, blocks);
+      if (Date.now() - since > SLICE_MS) {
+        await yieldTask();
+        if (stale()) throw superseded();
+        since = Date.now();
+      }
+    }
+  } finally {
+    // Up to 16 MP: let its memory go now, not when it is collected, as iOS
+    // Safari counts canvas memory against a limit.
+    for (const cv of [whole, strip]) if (cv) { cv.width = 0; cv.height = 0; }
+  }
+  await yieldTask();
+  if (stale()) throw superseded();
+  return grainResult(blocks, cols, rows, total);
+}
+
 /**
  * @param {HTMLImageElement} img
  * @param {number} w natural width
@@ -200,15 +253,7 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
   let grain = null, grainError = null;
   try {
     const fit = fitCanvas(w, h, MAX_GRAIN_PIXELS);
-    // Three steps of up to half a second each on a large photo: let the
-    // page respond between them, and stop if another photo opened meanwhile.
-    const rgba = pixels(img, fit.w, fit.h);
-    await yieldTask();
-    if (stale()) throw superseded();
-    const gray = toGray(rgba, fit.w, fit.h);
-    await yieldTask();
-    if (stale()) throw superseded();
-    grain = analyzeGrain(gray, fit.w, fit.h);
+    grain = await measureGrain(img, fit, stale);
     grain.scale = fit.scale; // nominal, for "measured at N% size"
     grain.sx = fit.sx; // exact per axis: photo x = grain x / sx
     grain.sy = fit.sy;
