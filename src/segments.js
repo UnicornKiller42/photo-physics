@@ -17,6 +17,7 @@ export function toGray(rgba, w, h) {
 
 /** Separable Gaussian blur, sigma in pixels. */
 export function blur(src, w, h, sigma) {
+  if (!(sigma > 0)) return Float32Array.from(src);
   const r = Math.max(1, Math.ceil(sigma * 3));
   const k = new Float32Array(r * 2 + 1);
   let sum = 0;

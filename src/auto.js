@@ -186,6 +186,8 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
 
     onStep('Measuring lens distortion and grouping lines…');
     await tick();
+    // Caught below as linesError; the check after the try throws it again.
+    if (stale()) throw superseded();
     lines = analyzeLines(found, small, lw, lh, w, h);
   } catch (err) {
     linesError = err;
@@ -241,12 +243,12 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
  * @param {object} [opt] options for autoHorizon
  */
 export function analyzeLines(found, small, lw, lh, w, h, opt = {}) {
-  const k = Math.min(1, LINE_SIDE / Math.max(w, h)); // as in runAuto
-  const segs = found.map((s) => ({
-    a: { x: s.a.x / k, y: s.a.y / k },
-    b: { x: s.b.x / k, y: s.b.y / k },
-    length: s.length / k,
-  }));
+  // Per axis: runAuto rounds each side of the working image on its own.
+  const kx = lw / w, ky = lh / h;
+  const segs = found.map((s) => {
+    const a = { x: s.a.x / kx, y: s.a.y / ky }, b = { x: s.b.x / kx, y: s.b.y / ky };
+    return { a, b, length: Math.hypot(b.x - a.x, b.y - a.y) };
+  });
   // k1 is in units of the half-diagonal, so it carries over to full size.
   const lens = measureDistortion(found, lw, lh, { gray: small });
   lens.corrected = lens.significant;

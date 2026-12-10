@@ -364,10 +364,14 @@ export function measureDistortion(segs, w, h, opt = {}) {
 /** Segments with undistorted ends for analysis; each keeps the detected
  *  segment as `orig` so results can be drawn where the edges really are. */
 export function undistortSegments(segs, k1, w, h) {
-  return segs.map((s) => {
+  const out = [];
+  for (const s of segs) {
     const a = undistort(s.a, k1, w, h), b = undistort(s.b, k1, w, h);
-    return { a, b, length: Math.hypot(b.x - a.x, b.y - a.y), orig: s };
-  });
+    // An end beyond the lens's field has no undistorted position.
+    if (!Number.isFinite(a.x + a.y + b.x + b.y)) continue;
+    out.push({ a, b, length: Math.hypot(b.x - a.x, b.y - a.y), orig: s });
+  }
+  return out;
 }
 
 /** Points along a horizon given in undistorted, normalized coordinates (as

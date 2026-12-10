@@ -25,8 +25,8 @@ const C = Math.sqrt(Math.PI / 2) / 6;
  *   total:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array}}
  */
 export function analyzeGrain(gray, w, h) {
-  const cols = Math.floor((w - 6) / BLOCK);
-  const rows = Math.floor((h - 6) / BLOCK);
+  const cols = Math.max(0, Math.floor((w - 6) / BLOCK));
+  const rows = Math.max(0, Math.floor((h - 6) / BLOCK));
   const blocks = [];
   let total = 0;
   for (let by = 0; by < rows; by++) {
