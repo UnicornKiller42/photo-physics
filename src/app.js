@@ -161,6 +161,14 @@ function viewMoved() {
   autoFit = false;
   framedBox = null;
 }
+// What a sheet move frames again: while the finding's page is open, its box
+// as the marks stand now (they may have been added, moved or deleted since it
+// opened; no box left means the fit), else the box last framed.
+function reframeBox() {
+  const f = ui.view === 'detail' && ui.focus && !ui.focus.tour ? ui.focus : null;
+  const c = f && ui.cards.find((x) => x.id === f.check);
+  return c ? c.box : framedBox;
+}
 
 // The safe-area insets (notch, rounded corners, home indicator), read from a
 // hidden probe that style.css sizes with the --sai-* properties.
@@ -1106,6 +1114,9 @@ function openMark(mode, { animate = true } = {}) {
   if (!state.img) return;
   ui.check = null;
   ui.focus = null;
+  // Marking keeps the view where it is: a finding left for it is not framed
+  // again when the sheet moves (the fit still follows it).
+  framedBox = null;
   if (tourStep >= 0) { tourApplied = false; renderTour(); }
   setMarking(true);
   showView('mark', { animate, dir: 1 });
@@ -2318,8 +2329,9 @@ function offscreenArrow(target, text, color) {
   ctx.font = MONO;
   const tw = ctx.measureText(text).width;
   const lx = Math.min(r.width - tw - 8, Math.max(8, ax - tw / 2 - Math.cos(ang) * 40));
-  // Keep clear of the hint pill at the top.
-  const ly = Math.min(vr.y + vr.h - 8, Math.max(64, ay - Math.sin(ang) * 26));
+  // Keep clear of the top bar and the hint pill, which visibleRect() leaves
+  // out at the top; the baseline sits a line below its edge.
+  const ly = Math.min(vr.y + vr.h - 8, Math.max(vr.y + 14, ay - Math.sin(ang) * 26));
   ctx.lineWidth = 3;
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
   ctx.strokeText(text, lx, ly);
@@ -3685,6 +3697,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     document.body.classList.remove('no-img');
     stopViewAnim();
     ui.focus = null;
+    framedBox = null;
     ui.check = null;
     setMarking(false);
     if (ui.view !== 'home') showView('home', { animate: false });
@@ -4251,7 +4264,7 @@ sheet = createSheet($('panel'), {
     if (d === 'full' || !state.img) return;
     if (drag && from === d) return;
     if (autoFit) fitView(true);
-    else if (framedBox) zoomToBox(framedBox, true);
+    else if (framedBox) zoomToBox(reframeBox(), true);
   },
 });
 

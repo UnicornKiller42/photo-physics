@@ -80,11 +80,14 @@ test('a drag let go at another detent tells the app where the sheet went, and fr
 function makeOnTarget({ autoFit = false, framedBox = null } = {}) {
   const body = slice('onTarget: (d, { from, drag } = {}) => {', '\n  },');
   const log = [];
-  const fn = new Function('state', 'autoFit', 'framedBox', 'fitView', 'zoomToBox',
+  // reframeBox (see finding-reframe.test.js) is the framed box here: no
+  // finding's page is open with marks changed under it.
+  const fn = new Function('state', 'autoFit', 'framedBox', 'fitView', 'zoomToBox', 'reframeBox',
     `return ({ ${body} }).onTarget;`)(
     { img: {} }, autoFit, framedBox,
     (a) => log.push(['fit', a]),
-    (b, a) => log.push(['frame', b, a]));
+    (b, a) => log.push(['frame', b, a]),
+    () => framedBox);
   return (d, how) => { log.length = 0; fn(d, how); return log.slice(); };
 }
 
