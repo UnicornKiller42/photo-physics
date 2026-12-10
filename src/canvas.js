@@ -42,3 +42,46 @@ export function snapWindow(p, radius, w, h) {
   const y1 = Math.max(y0 + 1, Math.min(h, cy + r + 1));
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
+
+// ---------- fitting the photo into the stage ----------
+
+/** The margin around the fitted photo: tighter on a phone-size stage. */
+export const fitMargin = (stageWidth) => (stageWidth < 600 ? 12 : 28);
+
+/**
+ * Where the floating button groups (zoom, and undo while marking) stop the
+ * fit, from their on-screen rects. `stage` and `rects` are in viewport pixels,
+ * as getBoundingClientRect gives them; the answer is in stage pixels. A group
+ * taller than wide is a column at the right edge: the photo ends at its left
+ * edge (`right`). Very short phone screens lay the group out as a row above
+ * the photo: the photo starts below it (`top`). Hidden groups measure zero
+ * and count for nothing.
+ * @returns {{right:number, top:number}}
+ */
+export function buttonEdges(stage, rects) {
+  let right = stage.width;
+  let top = 0;
+  for (const b of rects) {
+    if (!b.width || !b.height) continue;
+    if (b.height >= b.width) right = Math.min(right, b.left - stage.left);
+    else top = Math.max(top, b.bottom - stage.top);
+  }
+  return { right, top };
+}
+
+/**
+ * The view that fits a w x h photo whole into the visible rect `vr` (stage
+ * pixels) with `pad` around it, centred in what is left once the buttons'
+ * `edges` (see buttonEdges) are taken out. Without edges it is the plain
+ * fit. Before layout settles the area can be tiny: it never drops below
+ * 80 px a side, and the scale stays positive.
+ * @returns {{scale:number, tx:number, ty:number}}
+ */
+export function fitPhoto(w, h, vr, pad, edges = null) {
+  const x1 = edges ? Math.min(vr.x + vr.w, edges.right) : vr.x + vr.w;
+  const y0 = edges ? Math.max(vr.y, edges.top) : vr.y;
+  const aw = Math.max(80, x1 - vr.x);
+  const ah = Math.max(80, vr.y + vr.h - y0);
+  const s = Math.max(0.01, Math.min((aw - pad * 2) / w, (ah - pad * 2) / h));
+  return { scale: s, tx: vr.x + (aw - w * s) / 2, ty: y0 + (ah - h * s) / 2 };
+}

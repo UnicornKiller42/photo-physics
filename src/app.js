@@ -1,7 +1,7 @@
 import { analyzeShadows, clipPolygon, clampDeg, MIN_DEG } from './solver.js';
 import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspective.js';
 import { toGray, snapToEdge } from './snap.js';
-import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS } from './canvas.js';
+import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, fitMargin, buttonEdges, fitPhoto } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { horizonPath } from './lens.js';
 import { BLOCK, sigmaText } from './grain.js';
@@ -238,14 +238,16 @@ function hintReach(r) {
 }
 
 function fitTarget() {
-  const vr = visibleRect();
+  const r = stageRect();
+  const vr = visibleRect(false);
+  // Keep the photo out from under the zoom buttons wherever they stand over
+  // it: the column on phones and narrow stages, the row on very short
+  // screens. The edges come from the buttons' measured rects.
+  const reserve = !rectOverride && (!!sheet?.enabled || r.width < 600);
+  const edges = reserve ? buttonEdges(r, [...stage.querySelectorAll('.zoom')].map((el) => el.getBoundingClientRect())) : null;
   // The margin follows the stage's size, not the safe part of it, so the
   // notch does not also swap in the tighter phone margin.
-  const pad = stageRect().width < 600 ? 12 : 28;
-  // Before layout settles the stage can be tiny; keep a sane scale and
-  // refit when it resizes (see resize()).
-  const s = Math.max(0.01, Math.min((vr.w - pad * 2) / state.w, (vr.h - pad * 2) / state.h));
-  return { scale: s, tx: vr.x + (vr.w - state.w * s) / 2, ty: vr.y + (vr.h - state.h * s) / 2 };
+  return fitPhoto(state.w, state.h, vr, fitMargin(r.width), edges);
 }
 
 function fit() {
