@@ -20,6 +20,8 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 }
 /* The page clears the tap highlight, so a pressed link in the contents shows it here. */
 .doc .toc a:active { background: var(--fill-2); }
+/* Links in the text and the wordmark dim on press for the same reason. */
+.doc main a:active, .doc-page a.wordmark:active { opacity: 0.5; }
 .doc h1 { font: 700 34px/1.1 var(--display); letter-spacing: -0.03em; margin: 0 0 14px; }
 .doc h2 { font: 700 22px/1.2 var(--display); letter-spacing: -0.02em; color: var(--text); margin: 0 0 12px; }
 .doc section { margin-top: 48px; }

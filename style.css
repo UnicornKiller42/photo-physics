@@ -129,7 +129,10 @@ html {
 /* Controls fire on tap without the double-tap wait, and long-press does not select their labels
    (nor the bars' titles: the phone sheet's header is also its drag handle). */
 button, a, label, summary { touch-action: manipulation; }
-button, label.btn, label.row, label.bar-btn, summary, .card, .row, .gflat, .topbar, .panel-nav { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+button, label.btn, label.row, label.bar-btn, summary, .card, .row, .gflat, .topbar, .gal-bar, .panel-nav { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* Form fields at 16px or more, so iOS does not zoom the page when one takes focus. */
+input, select, textarea { font-size: max(16px, 1em); }
 
 /* Visually hidden but focusable, so the file pickers are reachable with Tab. */
 .vh {
@@ -284,6 +287,7 @@ body.marking canvas.over-handle { cursor: move; }
   background: var(--bg);
   overflow-y: auto;
   touch-action: pan-y;
+  overscroll-behavior: contain;
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;
@@ -764,6 +768,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 }
 .colophon .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-2); }
 .colophon .mono { font-size: 11px; }
+/* Links in running text: the tap highlight is cleared, so a press dims them. */
+.colophon a:active, .hero-foot a:active, .notes-credit a:active, a.wordmark:active { opacity: 0.5; }
 .local { display: inline-flex; align-items: center; gap: 6px; }
 .local::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 #coords:empty, #zoomPct:empty, #dims:empty { display: none; }
@@ -1132,6 +1138,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   background: var(--card);
   color: var(--text);
   box-shadow: var(--shadow-float);
+  overscroll-behavior: contain;
 }
 .keys::backdrop { background: rgba(0, 0, 0, 0.3); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
 .keys-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
@@ -1157,6 +1164,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
     left: 0;
     right: 0;
     bottom: 0;
+    height: calc(100% - var(--bar-h) - 6px);
     height: calc(100dvh - var(--bar-h) - 6px);
     padding-top: 0;
     border-radius: 18px 18px 0 0;
@@ -1264,7 +1272,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 
 /* Very short screens: give the sheet every pixel it can have. */
 @media (max-width: 759px) and (max-height: 520px) {
-  .panel { height: calc(100dvh - var(--bar-h)); border-radius: 12px 12px 0 0; }
+  .panel { height: calc(100% - var(--bar-h)); height: calc(100dvh - var(--bar-h)); border-radius: 12px 12px 0 0; }
   .grip-wrap { height: 18px; }
   .grip { margin: -13px 0; }
   .grip::before { top: 19px; }
@@ -1320,7 +1328,10 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 /* ---------- accessibility ---------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .btn:active, .bar-btn:active, .case:active, .icon-btn:active { transform: none; }
+  .btn:active, .bar-btn:active, .case:active, .icon-btn:active, .btn:active:not(:disabled) { transform: none; }
+  /* (The last selector matches the specificity of the scale it undoes.)
+     Without the scale these would show nothing on press: dim them instead. */
+  .btn:active:not(:disabled), .bar-btn:active, .case:active, .icon-btn:active { opacity: 0.7; }
   .cards li:has(.card:active) { transform: none; }
   .checklist li.active .step-mark::after { animation: none; border-color: var(--tint); opacity: 0.5; }
   .step-mark .tick { transform: none; }
@@ -1454,7 +1465,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
   @starting-style { .pwa-pill { transform: none; } }
-  .pwa-pill:active { transform: none; }
+  .pwa-pill:active { transform: none; opacity: 0.7; }
 }
 @media (forced-colors: active) {
   .pwa-pill { border: 1px solid ButtonText; }
