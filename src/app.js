@@ -1249,6 +1249,7 @@ function renderReflList() {
     });
     range.addEventListener('change', () => { commit(before, `R${i + 1} tolerance`); before = null; });
     range.addEventListener('focus', () => select({ kind: 'refl', i }));
+    Object.assign(range.dataset, { kind: 'refl', i });
     const del = deleteButton(`Remove R${i + 1}`, () => removeSelected({ kind: 'refl', i }));
     li.append(id, range, val, del);
     li.addEventListener('mouseenter', () => select({ kind: 'refl', i }));
@@ -1289,6 +1290,7 @@ function renderShadowList() {
     });
     range.addEventListener('change', () => { commit(before, `S${i + 1} tolerance`); before = null; });
     range.addEventListener('focus', () => select({ kind: 'shadow', i }));
+    Object.assign(range.dataset, { kind: 'shadow', i });
     const del = deleteButton(`Remove S${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
     li.append(id, range, val, del);
     li.addEventListener('mouseenter', () => select({ kind: 'shadow', i }));
@@ -2645,6 +2647,8 @@ window.addEventListener('keydown', (e) => {
   // (focusing a tolerance slider selects that mark). Text fields keep them.
   const sliderDelete = (e.key === 'Delete' || e.key === 'Backspace') && t instanceof HTMLInputElement && t.type === 'range';
   if (typing && !sliderDelete) return;
+  // A slider deletes its own mark, even if the mouse rests on another row.
+  const delSel = sliderDelete && t.dataset.kind ? { kind: t.dataset.kind, i: Number(t.dataset.i) } : state.selected;
   if (keysDialog.open) return; // the dialog handles Esc itself
   if (e.key === '?') { e.preventDefault(); showKeys(); return; }
   // Caps Lock or Shift should not break the letter shortcuts.
@@ -2672,12 +2676,13 @@ window.addEventListener('keydown', (e) => {
     } else if (sheet?.enabled && sheet.detent === 'full') {
       sheet.to('half', quiet);
     }
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && state.selected && state.selected.kind !== 'auto' && Number.isInteger(state.selected.i) && !(e.target instanceof HTMLButtonElement) && drag?.kind !== 'point') {
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && delSel && delSel.kind !== 'auto' && Number.isInteger(delSel.i) && !(e.target instanceof HTMLButtonElement) && drag?.kind !== 'point') {
     e.preventDefault();
-    const id = markId(state.selected);
+    if (delSel !== state.selected) select(delSel);
+    const id = markId(delSel);
     // From a slider, focus moves on to the next row as the row's × button does.
     const back = listFocus(t, true);
-    removeSelected();
+    removeSelected(delSel);
     back();
     announce(`${id} removed.`);
   } else if (e.key === '+' || e.key === '=') {
@@ -3624,7 +3629,7 @@ function restoreMarks(m) {
  * a history; never in the middle of a point drag. */
 function stepHistory(dir) {
   if (!state.img || drag?.kind === 'point') return false;
-  if (!ui.mark && !(dir < 0 && cleared && marksHistory.top() === cleared)) return false;
+  if (!ui.mark && !(dir < 0 && cleared && undoPill && !undoPill.hidden && marksHistory.top() === cleared)) return false;
   if (dir < 0 && state.pending) {
     state.pending = null;
     setHint(null);
@@ -3636,10 +3641,12 @@ function stepHistory(dir) {
   const step = dir < 0 ? marksHistory.undo(takeMarks()) : marksHistory.redo(takeMarks());
   if (!step) return false;
   // The side lists are only on screen while marking.
+  const onPill = !!undoPill?.contains(document.activeElement);
   const back = ui.mark ? listFocus() : () => {};
   restoreMarks(step.marks);
   analyze();
   back();
+  if (onPill) focusAfterUndoPill(); // the pill hides once its clear is undone
   announce(`${dir < 0 ? 'Undone' : 'Redone'}: ${step.label}.`);
   return true;
 }

@@ -32,6 +32,8 @@ function undoKit({ mark }) {
     listFocusCalls: 0,
     said: [],
     dropped: 0,
+    pill: { hidden: false, contains: () => false },
+    pillFocus: 0,
   };
   const make = new Function('env', 'createHistory', 'snapshotMarks', 'sameMarks', `
     const ui = env.ui, state = env.state;
@@ -41,6 +43,8 @@ function undoKit({ mark }) {
     const setHint = () => {}, renderLists = () => {}, draw = () => {}, analyze = () => {};
     const announce = (s) => env.said.push(s);
     const listFocus = () => { env.listFocusCalls++; return () => {}; };
+    const undoPill = env.pill, document = { activeElement: null };
+    const focusAfterUndoPill = () => { env.pillFocus++; };
     const dropUndo = () => { env.dropped++; env.cleared = null; };
     function restoreMarks(m) {
       state.constraints = m.constraints; state.groups = m.groups; state.reflections = m.reflections;
@@ -74,6 +78,23 @@ test('the pill and Cmd+Z bring back a Clear all after leaving marking', () => {
   k.env.ui.mark = false;
   assert.equal(k.api.stepHistory(-1), true, 'Cmd+Z');
   assert.equal(k.env.state.constraints.length, 1);
+});
+
+test('once the pill has timed out, Cmd+Z outside marking leaves the clear alone', () => {
+  const kit = undoKit({ mark: true });
+  clearAll(kit);
+  kit.env.ui.mark = false;
+  kit.env.pill.hidden = true;
+  assert.equal(kit.api.stepHistory(-1), false);
+  assert.equal(kit.env.state.constraints.length, 0);
+});
+
+test('Cmd+Z with the pill button focused hands focus on', () => {
+  const kit = undoKit({ mark: false });
+  clearAll(kit);
+  kit.env.pill.contains = () => true;
+  assert.equal(kit.api.stepHistory(-1), true);
+  assert.equal(kit.env.pillFocus, 1);
 });
 
 test('outside marking, only the pill clear can be undone, and nothing is redone', () => {
