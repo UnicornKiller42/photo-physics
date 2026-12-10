@@ -1189,6 +1189,20 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .hist { top: calc(var(--bar-h) + 152px); bottom: auto; }
   .hint-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); font-size: 15px; }
   .undo-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); }
+  /* With the sheet at full height the photo is covered, so messages from the
+     sheet's rows (Report saved, a different file) show low on the screen,
+     above the sheet. While marking the pill stays over the photo, where the
+     framing leaves room for it (hintReach in src/app.js). */
+  body.sheet-on:not(.marking) .workspace:has(> .panel[data-detent="full"]) .hint-pill {
+    position: fixed;
+    z-index: 35;
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 20px);
+    left: 50%;
+    max-width: calc(100% - 32px);
+    background: var(--material-solid);
+    box-shadow: var(--shadow-float), 0 0 0 0.5px var(--sep);
+  }
   .empty { inset: var(--bar-h) 0 0; }
   .hero-title { font-size: 32px; }
   .hero-actions { flex-direction: column; align-self: stretch; }

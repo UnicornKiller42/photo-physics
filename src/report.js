@@ -150,7 +150,7 @@ export function reportFindings(cards) {
       summary: c.print || c.summary || '',
       detail: [...(c.items || [])]
         .sort((a, b) => RANK[a.status] - RANK[b.status])
-        .map((it) => `${it.text || ''}${it.progress || ''}`.trim())
+        .map((it) => `${it.print || it.text || ''}${it.progress || ''}`.trim())
         .filter(Boolean),
     }));
 }

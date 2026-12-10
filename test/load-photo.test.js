@@ -263,7 +263,8 @@ test('of two analysis files picked in a row, only the newer one is applied', asy
   first.open();
   await a;
   assert.deepEqual(env.applied, ['second']);
-  assert.deepEqual(env.hints, ['Analysis loaded. The file matches.']);
+  // The stub names no image, so nothing was compared and no match is claimed.
+  assert.deepEqual(env.hints, ['Analysis loaded. It does not say which image it was made on. Check that the marks line up.']);
 });
 
 test('saving an analysis while another photo opens saves nothing under the wrong fingerprint', async () => {

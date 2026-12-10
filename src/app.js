@@ -401,6 +401,11 @@ function startAuto() {
     });
 }
 
+// The automatic leads name the view that outlines their area on screen. The
+// report has no views, so its copy (`print`) names the label on its photo.
+const REGION_WHY = 'An object there may come from another photo or another camera angle, or it may simply be tilted, such as a box lying on a slope.';
+const PATCH_WHY = 'has far less grain than similar areas in the same image. It may have been retouched, pasted or generated.';
+
 function autoItems() {
   const items = [];
   const a = state.auto;
@@ -458,7 +463,8 @@ function autoItems() {
     items.push({
       check: 'perspective', key: 'region', data: { i, kind: r.kind }, box: [r.x0, r.y0, r.x1, r.y1],
       status: 'lead',
-      text: `Lead: in area P${i + 1} (outlined in the Perspective view), ${what}. An object there may come from another photo or another camera angle, or it may simply be tilted, such as a box lying on a slope.`,
+      text: `Lead: in area P${i + 1} (outlined in the Perspective view), ${what}. ${REGION_WHY}`,
+      print: `Lead: in area P${i + 1} (outlined on the photo), ${what}. ${REGION_WHY}`,
     });
   });
 
@@ -481,7 +487,8 @@ function autoItems() {
     items.push({
       check: 'grain', key: 'patch', box: grainBox(p),
       status: 'lead',
-      text: `Lead: one smooth area (${p.blocks} blocks, outlined in the Grain view) has far less grain than similar areas in the same image. It may have been retouched, pasted or generated.`,
+      text: `Lead: one smooth area (${p.blocks} blocks, outlined in the Grain view) ${PATCH_WHY}`,
+      print: `Lead: one smooth area (${p.blocks} blocks, outlined as G1 on the photo) ${PATCH_WHY}`,
     });
   }
   return items;
@@ -3506,7 +3513,9 @@ function tourNext(animate, opts) {
 const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 
 /** The image with the given checks' overlays, sized for the report. Marks are
- * drawn as on a phone-width photo (z), so they stay legible when shared. */
+ * drawn as on a photo about 520 px wide (z): large enough to read when the
+ * report is shared to a phone, small enough that tags on a busy photo do not
+ * crowd each other or the photo. */
 function renderFigure(show) {
   // A camera spring still running would keep writing to the view this replaces.
   stopViewAnim();
@@ -3519,7 +3528,7 @@ function renderFigure(show) {
   cv.height = fh;
   const saved = { ctx, view: { ...state.view }, sel: state.selected, hover: state.hover, pending: state.pending, tagBounds, tagArea };
   ctx = cv.getContext('2d');
-  const z = Math.max(1, fw / 400);
+  const z = Math.max(1, fw / 520);
   ctx.scale(z, z);
   state.view = { scale: k / z, tx: 0, ty: 0 };
   rectOverride = { width: fw / z, height: fh / z, left: 0, top: 0 };
@@ -3582,12 +3591,29 @@ async function buildReport() {
   return { img, blob, filename: `${baseName(state.name)}-photo-physics-report.png`, headline: summary.title, at: Date.now() };
 }
 
+// Building the report takes about a second. Meanwhile the row says so, and
+// a second press does not start a second download.
+let savingReport = false;
 async function exportReport() {
-  if (!state.img) return;
-  const r = await buildReport();
-  if (!r) { setHint('The report could not be created.'); return; }
-  reportMod.download(r.blob, r.filename);
-  setHint('Report saved.');
+  if (!state.img || savingReport) return;
+  savingReport = true;
+  const row = $('expPng');
+  const title = row.querySelector('.row-title');
+  const label = title?.textContent;
+  row.setAttribute('aria-busy', 'true');
+  if (title) title.textContent = 'Saving report…';
+  try {
+    const r = await buildReport();
+    if (!r) { setHint('The report could not be created.'); return; }
+    reportMod.download(r.blob, r.filename);
+    setHint('Report saved.');
+  } catch {
+    setHint('The report could not be created.');
+  } finally {
+    savingReport = false;
+    row.removeAttribute('aria-busy');
+    if (title) title.textContent = label;
+  }
 }
 
 // ---------- share ----------
@@ -3688,19 +3714,31 @@ async function loadAnalysisFile(file) {
     setHint('The photo changed while the analysis was read, so it was not applied. Load it again on its own photo.');
     return;
   }
+  // One step in the history, like any other change: Undo brings back the
+  // marks that were there before, and the steps before them stay.
+  const before = takeMarks();
   applyMarks(preset);
   state.baseMarks = marksKey();
   state.activeGroup = 0;
   state.selected = null;
   state.pending = null;
-  resetHistory();
+  commit(before, 'Analysis loaded');
   analyze();
-  const warnings = [];
-  if (preset.image.sha256 && hash && preset.image.sha256 !== hash) warnings.push('it was made on a different file');
-  else if (preset.image.width && (preset.image.width !== state.w || preset.image.height !== state.h)) warnings.push('the image size differs');
-  setHint(warnings.length
-    ? `Analysis loaded, but ${warnings.join(' and ')}. Check that the marks line up.`
-    : 'Analysis loaded. The file matches.');
+  // A match is only claimed when the fingerprint, or failing that the
+  // image size, was actually compared.
+  const img = preset.image || {};
+  const name = img.name ? clipText(cleanText(img.name).trim(), 48) : '';
+  const named = name ? ` (${name})` : '';
+  const check = 'Check that the marks line up.';
+  if (img.sha256 && hash) {
+    setHint(img.sha256 === hash ? 'Analysis loaded. The file matches.'
+      : `Analysis loaded, but it was made on a different file${named}. ${check}`);
+  } else if (img.width && img.height) {
+    setHint(img.width === state.w && img.height === state.h ? 'Analysis loaded. The image size matches.'
+      : `Analysis loaded, but it was made on an image of another size${named}. ${check}`);
+  } else {
+    setHint(`Analysis loaded. It does not say which image it was made on. ${check}`);
+  }
 }
 
 // ---------- AI signal (experimental) ----------
@@ -4139,6 +4177,9 @@ $('tourClose').addEventListener('click', (e) => closeTour(e.detail !== 0));
 for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', demo);
 $('expJson').addEventListener('click', exportAnalysis);
 
+// The drawn sample is named as in the gallery, and so are its report and
+// analysis files.
+const sampleName = () => EXAMPLES.find((c) => c.id === 'sample')?.title;
 async function demo() {
   const back = hideGallery();
   closeTour();
@@ -4158,7 +4199,7 @@ async function demo() {
   stepsMeta = { label: 'Walkthrough', credit: null };
   pendingTour = true;
   pendingTourFocus = back || null;
-  loadImage(d.url, d.name, d, fetch(d.url).then((r) => r.arrayBuffer()));
+  loadImage(d.url, sampleName() || d.name, d, fetch(d.url).then((r) => r.arrayBuffer()));
 }
 
 // ---------- example gallery ----------
@@ -4384,7 +4425,8 @@ $('navDone').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }
 // Cmd/Ctrl+Z steps back through placing, moving and removing marks, new and
 // removed groups, On ground ticks, tolerances and Clear all marks, and
 // Shift+Cmd/Ctrl+Z (or Ctrl+Y) steps forward again. A drag or a slide is one
-// step, saved when it ends. Another image or a loaded analysis starts afresh.
+// step, saved when it ends, and so is loading an analysis file. Another image
+// starts afresh.
 const marksHistory = createHistory();
 const takeMarks = () => snapshotMarks(state);
 
