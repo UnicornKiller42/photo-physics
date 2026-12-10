@@ -74,6 +74,7 @@ function fakeDocument(rgba, iw, { onRead = () => {} } = {}) {
 const same = (a, b) => {
   assert.equal(a.total, b.total);
   assert.equal(a.measured, b.measured);
+  assert.equal(a.colour, b.colour);
   assert.equal(a.median, b.median);
   assert.equal(a.level, b.level);
   assert.deepEqual(a.blocks, b.blocks);

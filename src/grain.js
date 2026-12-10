@@ -57,6 +57,9 @@ export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
  * pushed to `out`; returns how many blocks were not clipped. A pixel counts
  * as clipped when its grey level is below 1 or above 254, or when `clip`
  * (laid out as gray, from readPixels) marks a channel at 0 or 255.
+ * Blocks skipped only for a channel at 0 or 255 (their grey level is fine:
+ * a strongly coloured sign, not black or blown) are added to
+ * `skips.colour`, so the app can say why too little was measured.
  * @param {Float32Array} gray luminance 0..255
  * @param {number} w image width
  * @param {number} top image row that gray starts at
@@ -65,20 +68,22 @@ export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
  * @param {Array} out
  * @param {Uint8Array} [clip] per-pixel channel clipping; without it only
  *   the grey level is checked
+ * @param {{colour:number}} [skips] counts blocks skipped for colour alone
  */
-export function grainRow(gray, w, top, by, cols, out, clip) {
+export function grainRow(gray, w, top, by, cols, out, clip, skips) {
   let total = 0;
   const n = BLOCK * BLOCK;
   for (let bx = 0; bx < cols; bx++) {
     const x0 = 1 + bx * BLOCK, y0 = 1 + by * BLOCK;
-    let sum = 0, mean = 0, slope = 0, clipped = 0;
+    let sum = 0, mean = 0, slope = 0, clipped = 0, dark = 0;
     for (let y = y0; y < y0 + BLOCK; y++) {
       const r = (y - top) * w;
       for (let x = x0; x < x0 + BLOCK; x++) {
         const i = r + x;
         const v = gray[i];
         mean += v;
-        if (v < 1 || v > 254 || (clip && clip[i])) clipped++; // black or blown, in any channel
+        if (v < 1 || v > 254) { dark++; clipped++; } // black or blown grey
+        else if (clip && clip[i]) clipped++; // a single channel at 0 or 255
         // 3x3 kernel [1 -2 1; -2 4 -2; 1 -2 1]
         const k = gray[i - w - 1] - 2 * gray[i - w] + gray[i - w + 1]
           - 2 * gray[i - 1] + 4 * v - 2 * gray[i + 1]
@@ -94,7 +99,9 @@ export function grainRow(gray, w, top, by, cols, out, clip) {
     // block with a blown part beside a grainy one (sky over a roofline, a
     // window in a wall) can have an ordinary mean, but its grain is diluted,
     // and a row of such blocks reads as a clean patch.
-    if (mean < 12 || mean > 243 || clipped > n / 4) continue;
+    if (mean < 12 || mean > 243 || dark > n / 4) continue;
+    // Grey level fine, but a channel pinned: a strongly coloured area.
+    if (clipped > n / 4) { if (skips) skips.colour++; continue; }
     total++;
     if (slope >= STRUCTURE_MAX) continue;
     out.push({ x: bx, y: by, sigma: (C * sum) / n, mean });
@@ -109,14 +116,19 @@ export function grainRow(gray, w, top, by, cols, out, clip) {
  */
 export const sigmaText = (s) => (Math.floor(s * 100 + 1e-9) / 100).toFixed(2);
 
-/** The verdict from the measured blocks, as analyzeGrain returns it. */
-export function grainResult(blocks, cols, rows, total) {
+/**
+ * The verdict from the measured blocks, as analyzeGrain returns it.
+ * `colour` is how many of the cols * rows - total skipped blocks were
+ * skipped only for a channel at 0 or 255 (grainRow's skips.colour); the
+ * rest were too dark or too bright.
+ */
+export function grainResult(blocks, cols, rows, total, colour = 0) {
   const measured = blocks.length;
   const sig = blocks.map((b) => b.sigma).sort((a, b) => a - b);
   const median = measured ? sig[Math.floor(measured / 2)] : null;
   let level = 'none';
   if (measured >= Math.max(8, total * 0.03)) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
-  return { blocks, cols, rows, measured, total, median, level, patches: findPatches(blocks) };
+  return { blocks, cols, rows, measured, total, colour, median, level, patches: findPatches(blocks) };
 }
 
 /**
@@ -126,14 +138,15 @@ export function grainResult(blocks, cols, rows, total) {
  * @param {Uint8Array} [clip] channel clipping from toGrayClip; pass it when
  *   the image is in colour, or a blown single channel goes unnoticed
  * @returns {{blocks: Array<{x,y,sigma,mean}>, cols:number, rows:number, measured:number,
- *   total:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array}}
+ *   total:number, colour:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array}}
  */
 export function analyzeGrain(gray, w, h, clip) {
   const { cols, rows } = grainGrid(w, h);
   const blocks = [];
   let total = 0;
-  for (let by = 0; by < rows; by++) total += grainRow(gray, w, 0, by, cols, blocks, clip);
-  return grainResult(blocks, cols, rows, total);
+  const skips = { colour: 0 };
+  for (let by = 0; by < rows; by++) total += grainRow(gray, w, 0, by, cols, blocks, clip, skips);
+  return grainResult(blocks, cols, rows, total, skips.colour);
 }
 
 /**

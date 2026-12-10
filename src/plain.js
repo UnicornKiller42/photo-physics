@@ -210,6 +210,12 @@ export function plainCard(check, items, ctx = {}) {
     } else if (lvl?.data?.why === 'clipped') {
       p.summary = 'Too dark or too bright to measure.';
       p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. It doesn't survive in black shadows or blown highlights, and most of this photo is like that.");
+    } else if (lvl?.data?.why === 'colour') {
+      p.summary = 'Colours too strong to measure.';
+      p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. Most of this photo has colours too strong to keep grain: one colour is at its very limit, as on a bright red sign, and grain doesn't survive there.");
+    } else if (lvl?.data?.why === 'mixed') {
+      p.summary = 'Too dark, too bright or too strongly coloured to measure.';
+      p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. It doesn't survive in black shadows, blown highlights or colours at their very limit, as on a bright red sign, and most of this photo is like that.");
     } else {
       p.summary = 'Too few smooth areas to measure.';
       p.body.push('Grain is measured in smooth areas such as sky, walls and plain surfaces. This photo has too few of them.');

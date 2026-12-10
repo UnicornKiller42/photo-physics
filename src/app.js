@@ -492,11 +492,18 @@ function autoItems() {
   const sig = gr.median == null ? '' : sigmaText(gr.median);
   if (gr.level === 'none') {
     // At least 8 measured blocks are needed (grainResult); blocks that are
-    // mostly black or blown out are not measured at all.
-    const all = gr.cols * gr.rows;
-    const why = all < 8 ? 'small' : all - gr.total > gr.total ? 'clipped' : 'texture';
+    // mostly black or blown out, or whose colour pins a channel at 0 or 255
+    // (gr.colour of them), are not measured at all. When skipped blocks are
+    // most of the grid, the larger kind gives the reason; when neither is
+    // twice the other, both are named.
+    const all = gr.cols * gr.rows, skipped = all - gr.total;
+    const colour = gr.colour || 0, tone = skipped - colour;
+    const why = all < 8 ? 'small' : skipped <= gr.total ? 'texture'
+      : tone >= 2 * colour ? 'clipped' : colour >= 2 * tone ? 'colour' : 'mixed';
     const text = why === 'small' ? 'Grain: the image is too small to measure.'
       : why === 'clipped' ? 'Grain: most of the image is too dark or too bright to measure, as no grain survives in black shadows or blown highlights.'
+      : why === 'colour' ? 'Grain: most of the image has colours too strong to measure, as no grain survives where a colour channel sits at 0 or 255.'
+      : why === 'mixed' ? 'Grain: most of the image is too dark, too bright or too strongly coloured to measure, as no grain survives in black shadows, blown highlights or a colour channel at 0 or 255.'
       : 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.';
     items.push({ check: 'grain', key: 'level-none', status: 'info', data: { why }, text });
   } else if (gr.level === 'grainy') {
@@ -1533,13 +1540,18 @@ function renderGrainCard() {
       : state.auto?.grainFailed || state.auto?.failed ? "Grain couldn't be measured on this photo." : 'Open an image to measure its grain.';
     return;
   }
+  // Of the whole grid: blocks too dark, too bright or too strongly coloured
+  // to measure count too. With none measured, give the Grain card's reason
+  // (autoItems' level-none), by the same rule.
+  const all = gr.cols * gr.rows, skipped = all - gr.total;
+  const colour = gr.colour || 0, tone = skipped - colour;
   const rows = [
-    // Of the whole grid: blocks too dark or too bright to measure count too.
-    // With none measured, give the Grain card's reason (autoItems' level-none).
-    ['Smooth areas', gr.level !== 'none' ? `${Math.round((gr.measured / Math.max(1, gr.cols * gr.rows)) * 100)}% of the image`
-      : gr.cols * gr.rows < 8 ? 'image too small to measure'
-      : gr.cols * gr.rows - gr.total > gr.total ? 'too dark or too bright to measure'
-      : 'too few to measure'],
+    ['Smooth areas', gr.level !== 'none' ? `${Math.round((gr.measured / Math.max(1, all)) * 100)}% of the image`
+      : all < 8 ? 'image too small to measure'
+      : skipped <= gr.total ? 'too few to measure'
+      : tone >= 2 * colour ? 'too dark or too bright to measure'
+      : colour >= 2 * tone ? 'colours too strong to measure'
+      : 'too dark, too bright or too strongly coloured to measure'],
     ['Typical grain', gr.median == null || gr.level === 'none' ? '–' : `σ ${sigmaText(gr.median)}`],
     ['Odd areas', String(gr.patches.length)],
   ];

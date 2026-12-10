@@ -83,7 +83,7 @@ test('with the channel mask the red blocks count as clipped and leave the estima
   assert.deepEqual(fixed.blocks, keep);
   assert.ok(fixed.blocks.filter(greyOnly).length === old.blocks.filter(greyOnly).length);
   // So the estimate is the grey half's own.
-  assert.deepEqual(fixed, grainResult(keep, old.cols, old.rows, fixed.total));
+  assert.deepEqual(fixed, grainResult(keep, old.cols, old.rows, fixed.total, fixed.colour));
   const greySig = fixed.blocks.filter(greyOnly).map((b) => b.sigma).sort((a, b) => a - b);
   assert.ok(Math.abs(fixed.median - greySig[Math.floor(greySig.length / 2)]) < 0.05,
     `median ${fixed.median.toFixed(3)} is the grey half's`);

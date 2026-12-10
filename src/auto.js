@@ -167,6 +167,7 @@ export async function measureGrain(img, fit, stale = () => false) {
   let whole = null, strip = null;
   const blocks = [];
   let total = 0;
+  const skips = { colour: 0 }; // blocks skipped for a channel at 0 or 255 alone
   try {
     let g;
     if (rows && fit.scale < 1) {
@@ -197,7 +198,7 @@ export async function measureGrain(img, fit, stale = () => false) {
         rgba = g.getImageData(0, 0, fw, n).data;
       }
       readPixels(rgba, gray, clip, fw * n); // grey as toGray, to the bit
-      for (let r = by; r <= last; r++) total += grainRow(gray, fw, top, r, cols, blocks, clip);
+      for (let r = by; r <= last; r++) total += grainRow(gray, fw, top, r, cols, blocks, clip, skips);
       if (Date.now() - since > SLICE_MS) {
         await yieldTask();
         if (stale()) throw superseded();
@@ -211,7 +212,7 @@ export async function measureGrain(img, fit, stale = () => false) {
   }
   await yieldTask();
   if (stale()) throw superseded();
-  return grainResult(blocks, cols, rows, total);
+  return grainResult(blocks, cols, rows, total, skips.colour);
 }
 
 /**
