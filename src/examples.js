@@ -87,7 +87,7 @@ export const EXAMPLES = [
       mode: 'shadow',
       sel: { kind: 'shadow', i: 4 },
       title: 'A pasted bollard',
-      text: 'This copy was edited on purpose: the middle bollard was copied, mirrored, shrunk and pasted onto the road at the top right. At a glance it fits. But its shadow, marked S5 and S6, falls the wrong way, and no single light can satisfy S5, S6 and S3 together.',
+      text: 'This copy was edited on purpose: the middle bollard was copied, mirrored, shrunk and pasted onto the road at the top right. At a glance it fits. But its shadow, marked S5 and S6, falls the wrong way: no single light can cast both S5 and S1, the shadow of a real bollard.',
     },
   },
   {

@@ -334,7 +334,7 @@ test('zoomToBox measures the marks and the real button rects', () => {
 // anyway) pushed the photo 30 px down from the top bar.
 const DOC_FULL = { x: 0, y: 52, w: 375, h: 338 };
 const DOC_VR = { ...DOC_FULL, w: 319 };
-// S3, S5, S6 (shadow and object each): the conflict the finding frames.
+// S3, S5, S6 (shadow and object each): a conflict spread over the top right.
 const DOC_MARKS = [[1882, 790], [1877, 487], [1307, 244], [1494.6, 44.5], [1405, 206.9], [1615, 13]];
 
 test('phone, doctored bollards Shadows detail: no band under the top bar, dots on screen and clear of the buttons', () => {
