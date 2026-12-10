@@ -320,13 +320,15 @@ export function renderReport(figure, meta) {
   const probe = document.createElement('canvas');
   probe.width = W;
   probe.height = 1;
+  // The page may be laid out several times; each detail row is wrapped once.
+  const wrapped = new Map();
   let maxH = MAX_FIGURE_HEIGHT;
-  let H = paint(probe.getContext('2d'), figure, meta, maxH);
+  let H = paint(probe.getContext('2d'), figure, meta, maxH, 0, wrapped);
   // Still too big (a long list of findings): give the photo less room.
   if (figure && Math.ceil(H) * W > MAX_PAGE_PIXELS) {
     const fh = figureBox(figure.width, figure.height, maxH).h;
     maxH = Math.max(INNER / 4, fh - (Math.ceil(H) - Math.floor(MAX_PAGE_PIXELS / W)));
-    H = paint(probe.getContext('2d'), figure, meta, maxH);
+    H = paint(probe.getContext('2d'), figure, meta, maxH, 0, wrapped);
   }
   // Still too big (hundreds of marks, a file with a hundred groups): list
   // fewer rows per finding and fewer lines per row, so the page ends with
@@ -335,21 +337,26 @@ export function renderReport(figure, meta) {
   for (const c of DETAIL_CAPS) {
     if (Math.ceil(H) * W <= MAX_PAGE_PIXELS) break;
     cap = c;
-    H = paint(probe.getContext('2d'), figure, meta, maxH, cap);
+    H = paint(probe.getContext('2d'), figure, meta, maxH, cap, wrapped);
   }
   const cv = document.createElement('canvas');
   cv.width = W;
   cv.height = Math.min(Math.ceil(H), Math.floor(MAX_PAGE_PIXELS / W));
-  paint(cv.getContext('2d'), figure, meta, maxH, cap);
+  paint(cv.getContext('2d'), figure, meta, maxH, cap, wrapped);
   return cv;
 }
 
 /** Rows per finding, and lines per row, tried in turn when the page is too big. */
 const DETAIL_CAPS = [12, 6, 3, 1];
 
+/** Detail lines that make a page too tall even with the photo at its
+ * tallest: an uncapped page that wraps this many is cut down anyway (see
+ * renderReport), so its rows need not be wrapped further. */
+const lineBudget = () => ({ lines: Math.ceil((MAX_PAGE_PIXELS / W + MAX_FIGURE_HEIGHT) / Math.round(DETAIL.size * 1.4)) + 1 });
+
 /** Draw the page and return its height. The order follows how a reader
  * checks a claim: the answer, the photo it is about, then the reasons. */
-function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0) {
+function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = null) {
   const ids = new Set(meta.ids || []);
   g.textBaseline = 'alphabetic';
   g.fillStyle = LIGHT.bg;
@@ -423,17 +430,19 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0) {
   const findings = reportFindings(meta.cards);
   if (findings.length) {
     y = header(g, 'Findings', y);
-    const heights = findings.map((f) => finding(g, f, ids, 0, false, cap));
+    const measure = lineBudget();
+    const heights = findings.map((f) => finding(g, f, ids, 0, false, cap, measure, wrapped));
     const total = heights.reduce((a, b) => a + b, 0);
     card(g, M, y, INNER, total);
     let ry = y;
+    const drawn = lineBudget();
     findings.forEach((f, i) => {
       if (i) {
         // Inset separator, from the text column to the edge, as in iOS lists.
         g.fillStyle = LIGHT.sep;
         g.fillRect(X + TILE + 32, ry - 1, M + INNER - (X + TILE + 32), 2);
       }
-      finding(g, f, ids, ry, true, cap);
+      finding(g, f, ids, ry, true, cap, drawn, wrapped);
       ry += heights[i];
     });
     y += total + GAP;
@@ -465,22 +474,40 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0) {
  * the technical wording in smaller type. Returns the row's height; draws only
  * when `draw` is set, so the same code measures and paints.
  */
-function finding(g, f, ids, ry, draw, cap = 0) {
+function finding(g, f, ids, ry, draw, cap = 0, budget = null, wrapped = null) {
   const tx = X + TILE + 32; // text column
   const tw = M + INNER - PAD - tx;
+  // Wrapped rows are reused between layouts of the page (they are not changed).
+  const wrap = (d, max = Infinity) => {
+    if (!wrapped) return wrapRich(g, d, tw, chipIds(f.id, ids), DETAIL, max);
+    const key = `${f.id}\u0000${max}\u0000${d}`;
+    if (!wrapped.has(key)) wrapped.set(key, wrapRich(g, d, tw, chipIds(f.id, ids), DETAIL, max));
+    return wrapped.get(key);
+  };
   const t = lines(g, f.title, tw, F.title);
   const sm = lines(g, f.summary, tw, F.summary);
-  let det = f.detail.map((d) => wrapRich(g, d, tw, chipIds(f.id, ids), DETAIL));
+  let det;
   if (cap) {
     // At most `cap` rows of at most `cap` lines; a cut row ends in an ellipsis.
-    const more = det.length - cap;
-    det = det.slice(0, cap).map((rows) => {
+    // Only those rows are wrapped, each to one line past the cap (which shows
+    // it was cut), so a crowded file does not wrap text it will not show.
+    const more = f.detail.length - cap;
+    det = f.detail.slice(0, cap).map((d) => wrap(d, cap + 1)).map((rows) => {
       if (rows.length <= cap) return rows;
       const kept = rows.slice(0, cap);
       kept[cap - 1] = ellipsize(g, kept[cap - 1], tw, DETAIL);
       return kept;
     });
     if (more > 0) det.push(wrapRich(g, `…and ${more} more not shown.`, tw, NO_IDS, DETAIL));
+  } else {
+    // Uncapped, wrapping stops once the page's line budget is spent: the page
+    // is then too tall in any case, and is drawn again with caps.
+    det = f.detail.map((d) => {
+      if (!budget) return wrap(d);
+      const rows = wrap(d, Math.max(1, budget.lines));
+      budget.lines -= rows.length;
+      return rows;
+    });
   }
   const lh = Math.round(DETAIL.size * 1.4);
   let fy = ry + 40; // top padding
@@ -577,16 +604,19 @@ function outline(g, x, y, w, h, label, fig) {
 /** Cut a word wider than `width` into pieces that fit, between characters
  * (never inside an emoji). Uses the current font. */
 export function breakWord(g, word, width) {
-  const out = [];
+  return [...wordPieces(g, word, width)];
+}
+
+/** breakWord's pieces one at a time, so a caller with enough lines can stop. */
+function* wordPieces(g, word, width) {
   let cur = '';
   for (const ch of graphemes(word)) {
     if (cur && g.measureText(cur + ch).width > width) {
-      out.push(cur);
+      yield cur;
       cur = ch;
     } else cur += ch;
   }
-  if (cur) out.push(cur);
-  return out;
+  if (cur) yield cur;
 }
 
 /** Plain word wrap, as strings. A word too long for a line (a file name or
@@ -703,41 +733,48 @@ export function idRuns(text, ids) {
 /**
  * Split text into runs of {text, id} and wrap them into lines.
  * @param {{size:number, chip:number}} [f] font sizes for words and ID chips
+ * @param {number} [maxLines] stop once this many lines are full: the report
+ *   shows no more of a capped row, and a very long one costs no more to wrap
  */
-export function wrapRich(g, text, width, ids, f = { size: 16, chip: 14 }) {
-  const runs = idRuns(text, ids);
-
+export function wrapRich(g, text, width, ids, f = { size: 16, chip: 14 }, maxLines = Infinity) {
   // Break plain runs into words, keep IDs whole. A word wider than the line
-  // is cut between characters so it cannot run off the page.
-  const tokens = [];
-  for (const r of runs) {
-    if (r.id) { tokens.push(r); continue; }
-    for (const part of r.text.split(/(\s+)/)) {
-      if (!part) continue;
-      const tk = { text: part, id: false };
-      if (/^\s+$/.test(part) || tokenWidth(g, tk, f) <= width) tokens.push(tk);
-      else for (const piece of breakWord(g, part, width)) tokens.push({ text: piece, id: false });
+  // is cut between characters so it cannot run off the page. Tokens are made
+  // as the lines fill, so wrapping can stop at maxLines.
+  function* tokens() {
+    for (const r of idRuns(text, ids)) {
+      if (r.id) { yield { ...r }; continue; }
+      for (const part of r.text.split(/(\s+)/)) {
+        if (!part) continue;
+        const tk = { text: part, id: false };
+        if (/^\s+$/.test(part) || tokenWidth(g, tk, f) <= width) yield tk;
+        else for (const piece of wordPieces(g, part, width)) yield { text: piece, id: false };
+      }
     }
   }
-  // Punctuation hugs a chip: "S3, S4" and "(S3)" keep no gap beside the pill.
-  tokens.forEach((tk, i) => {
-    if (!tk.id) return;
-    const prev = tokens[i - 1];
-    const next = tokens[i + 1];
-    if (prev && !prev.id && OPEN_PUNCT.test(prev.text)) tk.tightL = true;
-    if (next && !next.id && CLOSE_PUNCT.test(next.text)) tk.tightR = true;
-  });
+  const it = tokens();
   const lines = [[]];
   let x = 0;
-  for (const tk of tokens) {
+  let prev = null;
+  let tk = it.next().value;
+  while (tk) {
+    const next = it.next().value;
+    // Punctuation hugs a chip: "S3, S4" and "(S3)" keep no gap beside the pill.
+    if (tk.id) {
+      if (prev && !prev.id && OPEN_PUNCT.test(prev.text)) tk.tightL = true;
+      if (next && !next.id && CLOSE_PUNCT.test(next.text)) tk.tightR = true;
+    }
     const w = tokenWidth(g, tk, f);
     if (x + w > width && x > 0 && !/^\s+$/.test(tk.text)) {
+      if (lines.length >= maxLines) break;
       lines.push([]);
       x = 0;
     }
-    if (x === 0 && /^\s+$/.test(tk.text)) continue;
-    lines[lines.length - 1].push(tk);
-    x += w;
+    if (!(x === 0 && /^\s+$/.test(tk.text))) {
+      lines[lines.length - 1].push(tk);
+      x += w;
+    }
+    prev = tk;
+    tk = next;
   }
   return lines;
 }

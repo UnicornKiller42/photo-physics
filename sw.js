@@ -11,7 +11,7 @@
 // Bump VERSION when the SHELL list changes. test/pwa.test.js checks that
 // every SHELL entry exists.
 
-const VERSION = '2026-12-10.4';
+const VERSION = '2026-12-11.1';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 const RUNTIME_CACHE = `${PREFIX}runtime-${VERSION}`;
@@ -50,6 +50,7 @@ const SHELL = [
   'src/spring.js',
   'src/support.js',
   'src/vanish.js',
+  'src/version.js',
   'examples/thumbs/beaune-crate.jpg',
   'examples/thumbs/beaune.jpg',
   'examples/thumbs/bollards-doctored.jpg',

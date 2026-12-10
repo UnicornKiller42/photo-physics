@@ -11,6 +11,7 @@ import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 import { createHistory, snapshotMarks, sameMarks } from './history.js';
+import { APP_VERSION } from './version.js';
 
 // ---------- modules loaded on demand ----------
 // The first screen needs none of these, so they are fetched when first wanted:
@@ -4015,8 +4016,11 @@ const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 function renderFigure(show) {
   // A camera spring still running would keep writing to the view this replaces.
   stopViewAnim();
-  // Very tall photos are capped by area too, as Safari refuses canvases above about 16.7 MP.
-  const k = Math.min(2, reportMod.FIGURE_WIDTH / state.w, fitCanvas(state.w, state.h).scale);
+  // Drawn at the report's width, small photos too: the page would otherwise
+  // stretch a small figure, and its marks and labels with it. Very tall photos
+  // are capped by area too, as Safari refuses canvases above about 16.7 MP.
+  const kw = reportMod.FIGURE_WIDTH / state.w;
+  const k = kw * fitCanvas(state.w * kw, state.h * kw).scale;
   const fw = Math.max(1, Math.round(state.w * k));
   const fh = Math.max(1, Math.round(state.h * k));
   const cv = document.createElement('canvas');
@@ -4038,8 +4042,12 @@ function renderFigure(show) {
   try {
     // As on screen: labels wait for every mark, then are placed clear of each other.
     tagQueue = [];
+    // Smooth when scaling down; a photo enlarged more than 2x keeps its
+    // pixels sharp instead of a blur, as the loupe shows them.
+    ctx.imageSmoothingEnabled = k <= 2;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(photoFor(fw), 0, 0, fw / z, fh / z);
+    ctx.imageSmoothingEnabled = true;
     ctx.globalAlpha = 1;
     if (show.has('perspective')) drawAuto();
     if (show.has('perspective') || show.has('regions')) drawRegions();
@@ -4079,6 +4087,7 @@ async function buildReport() {
     ids: currentIds(),
     summary,
     date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
+    version: APP_VERSION,
   });
   releaseCanvas(figure);
   const blob = await new Promise((resolve) => page.toBlob(resolve, 'image/png'));
@@ -4846,7 +4855,7 @@ function showGallery(e) {
   if (e?.detail !== 0 && !reducedMotion.matches && e) {
     g.animate(
       [{ transform: 'translateY(32px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
-      { duration: 280, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
+      { duration: 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
     );
   }
   // Move focus into the gallery so Tab continues from the first card.
