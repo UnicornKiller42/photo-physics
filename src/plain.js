@@ -12,12 +12,12 @@ export const CHECKS = {
   shadows: {
     title: 'Shadows',
     glyph: 'shadows',
-    how: 'A point on a shadow, the point that casts it, and the light all lie on one line. With one light, every pair you marked has to point at the same place. If no single light fits them all, they contradict each other.',
+    how: 'A point on a shadow, the point that casts it, and the light all lie on one line. With one light, every marked pair has to point at the same place. If no single light fits them all, they contradict each other.',
   },
   lines: {
     title: 'Your lines',
     glyph: 'lines',
-    how: 'Edges you marked as parallel must meet at one point. Groups you marked as lying flat on the ground must meet on one horizon.',
+    how: 'Edges marked as parallel must meet at one point. Groups marked as lying flat on the ground must meet on one horizon.',
   },
   reflections: {
     title: 'Reflections',
@@ -143,7 +143,7 @@ export function plainCard(check, items, ctx = {}) {
     const region = f('region');
     const flag = f('flag');
     if (f('strict-bad')) {
-      p.summary = "The surfaces you marked as level can't share one horizon.";
+      p.summary = "The surfaces marked as level can't share one horizon.";
       p.body.push('You marked some groups of lines as lying flat on the ground. Flat lines must all meet on one horizon, and these can’t. One of them is tilted, or comes from another photo.');
     } else if (region) {
       p.summary = "One object's edges don't line up with the rest of the scene.";
@@ -154,8 +154,8 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push(`Lines that are level in the real world should all point at one horizon. One group points about ${Math.round(flag.data?.err ?? 0)}° away from it.`);
       p.body.push('Roofs, ramps, awnings and leaning things do this honestly. A box or building standing on level ground should not.');
     } else if (f('strict-ok')) {
-      p.summary = 'The surfaces you marked as level share one horizon.';
-      p.body.push('Every group you marked as lying flat points at the same horizon, as it should in one photo.');
+      p.summary = 'The surfaces marked as level share one horizon.';
+      p.body.push('Every group marked as lying flat points at the same horizon, as it should in one photo.');
     } else if (f('ok')) {
       p.summary = 'Straight edges agree on one horizon.';
       p.body.push('The straight edges in the photo meet where one camera would put them. Small groups of a few edges are not judged, because they can meet by chance.');
@@ -196,10 +196,10 @@ export function plainCard(check, items, ctx = {}) {
     const n = ctx.count || 0;
     if (f('bad')) {
       p.summary = "The shadows can't all come from one light.";
-      p.body.push('No single light can cast every shadow you marked. One of the objects may have been lit differently, which happens when something is pasted in. The shadows that disagree are drawn in red.');
+      p.body.push('No single light can cast every marked shadow. One of the objects may have been lit differently, which happens when something is pasted in. The shadows that disagree are drawn in red.');
     } else if (f('ok')) {
       p.summary = 'All shadows fit one light.';
-      p.body.push(`All ${n} shadows you marked can come from one light. The green area shows where it can be.`);
+      p.body.push(`All ${n} marked shadows can come from one light. The green area shows where the light can be; when it is off screen, an arrow points to it.`);
     } else {
       p.summary = n < 3 ? `Mark ${3 - n} more to test.` : 'Not enough to test yet.';
       p.body.push('Two shadows always agree, so this check needs at least three.');
@@ -209,14 +209,14 @@ export function plainCard(check, items, ctx = {}) {
 
   if (check === 'lines') {
     if (f('hz-bad')) {
-      p.summary = "The level surfaces you marked can't share one horizon.";
-      p.body.push('Groups you marked as lying flat point at different horizons. One of them is tilted, or belongs to another photo. Its lines are drawn in red.');
+      p.summary = "The surfaces marked as level can't share one horizon.";
+      p.body.push('Groups marked as lying flat point at different horizons. One of them is tilted, or belongs to another photo. Its lines are drawn in red.');
     } else if (f('bad')) {
-      p.summary = "Some lines you marked don't meet at one point.";
-      p.body.push('Edges you put in one group should meet at one point, and some don’t. They may not be parallel in the real world, or one part of the photo may come from somewhere else.');
+      p.summary = "Some marked lines don't meet at one point.";
+      p.body.push('Edges in one group should meet at one point, and some don’t. They may not be parallel in the real world, or one part of the photo may come from somewhere else.');
     } else if (f('ok') || f('hz-ok')) {
       p.summary = 'Your lines agree.';
-      p.body.push('Each group meets at one point, and the flat groups share one horizon where you marked enough of them.');
+      p.body.push('Each group meets at one point, and the flat groups share one horizon where enough of them are marked.');
     } else {
       p.summary = 'Mark at least three lines per group.';
       p.body.push('Two lines always meet somewhere, so each group needs at least three.');
@@ -233,7 +233,7 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('In a flat mirror or still water, every line from an object to its reflection meets at one point. These don’t. A reflection may have been moved, or the surface is curved or rippled.');
     } else if (f('ok')) {
       p.summary = 'Reflections fit one flat mirror.';
-      p.body.push('Every object-to-reflection line you marked meets at one point, as one flat surface requires.');
+      p.body.push('Every marked object-to-reflection line meets at one point, as one flat surface requires.');
     } else {
       p.summary = 'Mark at least three pairs.';
       p.body.push('Two lines always meet somewhere, so this check needs at least three pairs.');
@@ -296,6 +296,12 @@ export function plainCard(check, items, ctx = {}) {
   return p;
 }
 
+/** "A", "A and B", "A, B and C". */
+function joinNames(a) {
+  if (a.length <= 1) return a.join('');
+  return `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+}
+
 /** The one answer at the top. */
 export function overall(items, { manual = false } = {}) {
   // Count findings the way the cards show them: one per check, so thirty
@@ -305,10 +311,15 @@ export function overall(items, { manual = false } = {}) {
   const nLead = count('lead');
   const things = (n) => `${n === 1 ? 'One thing' : `${n} things`}`;
   if (nBad) {
+    // Say where the marks that disagree are: the overview shows none.
+    const bad = ORDER.filter((id) => items.some((x) => x.check === id && x.status === 'bad'));
+    const names = joinNames(bad.map((id) => CHECKS[id].title));
     return {
       status: 'bad',
       title: `${things(nBad)} ${nBad === 1 ? "doesn't" : "don't"} add up`,
-      sub: "Some marks can't all belong to one real scene. A wrong pairing can cause this too, so check them first.",
+      sub: `Some marks can't all belong to one real scene, or two were paired wrongly. ${names ? `Open ${names} below to see the marks that disagree.` : 'Open the finding below to see the marks that disagree.'}`,
+      // The saved report is a picture: nothing to open there.
+      print: "Some marks can't all belong to one real scene, or two were paired wrongly. The findings below show the marks that disagree.",
     };
   }
   if (nLead) {

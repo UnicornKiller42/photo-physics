@@ -110,6 +110,7 @@ const state = {
   constraints: [], // shadow matches: {s, o, deg}
   groups: [], // {name, color, flat, segments: [{a, b, deg}]}
   reflections: [], // {a: object point, b: its reflection, deg}
+  baseMarks: '', // marksKey() of the marks as opened, to tell when they were changed
   activeGroup: 0,
   pending: null, // first click of a new shadow match or line
   selected: null, // {kind:'shadow', i} | {kind:'line', g, i}
@@ -178,7 +179,22 @@ function visibleRect() {
   const under = Math.max(0, r.bottom - (root.clientHeight - safeBottom()));
   // The space the sheet will leave once it settles, at most half the screen.
   const bottom = Math.max(under, sheet?.enabled ? sheet.visibleOf(sheet.detent === 'full' ? 'half' : sheet.detent) : 0);
-  return { x: left, y: top, w: Math.max(80, r.width - left - right), h: Math.max(80, r.height - top - bottom) };
+  const w = Math.max(80, r.width - left - Math.max(right, sheet?.enabled ? buttonColumn(r) : 0));
+  return { x: left, y: top, w, h: Math.max(80, r.height - top - bottom) };
+}
+
+// On phones the zoom buttons (and undo and redo while marking) stand in a
+// column at the right edge of the photo. The automatic framing keeps marks and
+// findings out from under it: how far the column reaches in from the right.
+// In the row layout of very short screens it sits above the photo instead.
+function buttonColumn(r) {
+  let reach = 0;
+  for (const el of stage.querySelectorAll('.zoom')) {
+    const b = el.getBoundingClientRect();
+    if (!b.width || b.width > b.height) continue;
+    reach = Math.max(reach, r.right - b.left);
+  }
+  return reach;
 }
 
 function fitTarget() {
@@ -360,9 +376,9 @@ function autoItems() {
     const strict = state.autoStrict;
     const names = (ix) => joinList(ix.map((i) => groups[i].name));
     if (strict && strict.status !== 'need-more') {
-      if (strict.status === 'ok') items.push({ check: 'perspective', key: 'strict-ok', status: 'ok', text: `Perspective: the groups you marked as on the ground (${names(strict.groups)}) share one horizon.` });
+      if (strict.status === 'ok') items.push({ check: 'perspective', key: 'strict-ok', status: 'ok', text: `Perspective: the groups marked as on the ground (${names(strict.groups)}) share one horizon.` });
       else {
-        let t = `Perspective: the groups you marked as on the ground (${names(strict.groups)}) cannot share one horizon.`;
+        let t = `Perspective: the groups marked as on the ground (${names(strict.groups)}) cannot share one horizon.`;
         if (strict.outliers.length) t += ` Without ${groups[strict.groups[strict.outliers[0]]].name}, the others agree.`;
         items.push({ check: 'perspective', key: 'strict-bad', status: 'bad', text: t, box: groupBox(groups[strict.groups[strict.outliers[0] ?? 0]]) });
       }
@@ -492,6 +508,7 @@ function analyze() {
   renderVerdict();
   renderLists();
   draw();
+  renderTourStale();
 }
 
 // Quick update while dragging or sliding: no list rebuild (keeps focus).
@@ -500,6 +517,7 @@ function reanalyze() {
   renderVerdict();
   markLists();
   draw();
+  renderTourStale();
 }
 
 const label = (n) => `S${n + 1}`;
@@ -523,7 +541,7 @@ function verdictItems() {
     const where = sr.front.length ? 'in front of' : 'behind';
     let t = `Shadows: all ${n} can come from one light source ${where} the camera.`;
     if (n === 2) t += ' Two always agree, so add a third for a real test.';
-    items.push({ check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, box: shadowBox() });
+    items.push({ check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, box: shadowLightBox(sr) });
   } else if (n >= 2) {
     let t = `Shadows ${joinList(sr.conflict.map(label))} cannot all come from one light source.`;
     if (sr.outliers.length === 1) t += ` Without ${label(sr.outliers[0])}, all the others agree, so it is the likeliest odd one out.`;
@@ -612,6 +630,18 @@ const segBox = (segs) => bboxOf(segs.flatMap((s) => [s.a, s.b]));
 function shadowBox(ix) {
   const ks = ix ? ix.map((i) => state.constraints[i]) : state.constraints;
   return bboxOf(ks.flatMap((k) => (k.type === 'attached' ? [k.p, k.n] : [k.s, k.o])));
+}
+/** The shadows and the nearest part of the green light area, so zooming to
+ * the finding shows both. A light far off the photo is left out: the
+ * finding then frames the shadows, and an arrow points to the light. */
+function shadowLightBox(sr) {
+  const box = shadowBox();
+  const region = sr.front.length ? sr.front : sr.behind;
+  if (!box || !region?.length) return box;
+  const p = nearestTo(region, { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 });
+  const far = 0.5 * Math.max(state.w, state.h);
+  if (!p || !(p.x > -far && p.y > -far && p.x < state.w + far && p.y < state.h + far)) return box;
+  return [Math.min(box[0], p.x), Math.min(box[1], p.y), Math.max(box[2], p.x), Math.max(box[3], p.y)];
 }
 /** Grain-canvas → photo scale per axis (the grain pass may run on a reduced copy). */
 const grainScale = (gr) => [gr?.sx || gr?.scale || 1, gr?.sy || gr?.scale || 1];
@@ -1252,10 +1282,31 @@ function renderReflList() {
     Object.assign(range.dataset, { kind: 'refl', i });
     const del = deleteButton(`Remove R${i + 1}`, () => removeSelected({ kind: 'refl', i }));
     li.append(id, range, val, del);
-    li.addEventListener('mouseenter', () => select({ kind: 'refl', i }));
+    hoverSelects(li, { kind: 'refl', i });
     list.append(li);
   });
   markLists();
+}
+
+// A list row selects its mark when the mouse moves over it. Not on
+// mouseenter: when the sheet or the list moves, rows slide under a mouse that
+// stays still, and browsers then send enter (and even move) events with the
+// pointer where it was. Those must not change the selection.
+let mouseAt = null; // where the mouse last moved, in screen pixels
+window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') mouseAt = { x: e.screenX, y: e.screenY };
+});
+function mouseMoved(e) {
+  return e.pointerType === 'mouse' && (!mouseAt || mouseAt.x !== e.screenX || mouseAt.y !== e.screenY);
+}
+function hoverSelects(li, sel) {
+  // The row's listener runs before the window's, which then records the spot.
+  li.addEventListener('pointermove', (e) => {
+    if (!mouseMoved(e)) return;
+    const cur = state.selected;
+    if (cur?.kind === sel.kind && cur.i === sel.i) return;
+    select(sel);
+  });
 }
 
 function renderShadowList() {
@@ -1293,7 +1344,7 @@ function renderShadowList() {
     Object.assign(range.dataset, { kind: 'shadow', i });
     const del = deleteButton(`Remove S${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
     li.append(id, range, val, del);
-    li.addEventListener('mouseenter', () => select({ kind: 'shadow', i }));
+    hoverSelects(li, { kind: 'shadow', i });
     list.append(li);
   });
   markLists();
@@ -1690,9 +1741,14 @@ function dimOutside(box) {
   ctx.restore();
 }
 
-function padBox([x0, y0, x1, y1]) {
+// The padding stays on the photo, unless the box itself reaches past it (the
+// light area of the shadows can lie outside the photo): with `within` false,
+// zooming keeps that part and pads it too.
+function padBox([x0, y0, x1, y1], within = true) {
   const pad = Math.max(24, 0.18 * Math.max(x1 - x0, y1 - y0));
-  return [Math.max(0, x0 - pad), Math.max(0, y0 - pad), Math.min(state.w, x1 + pad), Math.min(state.h, y1 + pad)];
+  const lo = (v, edge) => (!within && v < edge ? v - pad : Math.max(edge, v - pad));
+  const hi = (v, edge) => (!within && v > edge ? v + pad : Math.min(edge, v + pad));
+  return [lo(x0, 0), lo(y0, 0), hi(x1, state.w), hi(y1, state.h)];
 }
 
 // While a finger aims or drags a point, a magnifier above it shows what is underneath.
@@ -2183,14 +2239,16 @@ function nearestTo(poly, c) {
 /** When a target point is off screen, point towards it from the edge. */
 function offscreenArrow(target, text, color) {
   if (!target) return;
+  // What is under the bars or the phone's sheet counts as off screen.
   const r = stageRect();
+  const vr = visibleRect();
   const t = toScreen(target);
-  if (t.x >= 0 && t.x <= r.width && t.y >= 0 && t.y <= r.height) return;
-  const cx = r.width / 2;
-  const cy = r.height / 2;
+  if (t.x >= vr.x && t.x <= vr.x + vr.w && t.y >= vr.y && t.y <= vr.y + vr.h) return;
+  const cx = vr.x + vr.w / 2;
+  const cy = vr.y + vr.h / 2;
   const dx = t.x - cx;
   const dy = t.y - cy;
-  const k = Math.min((r.width / 2 - 30) / Math.abs(dx || 1e-9), (r.height / 2 - 30) / Math.abs(dy || 1e-9));
+  const k = Math.min((vr.w / 2 - 30) / Math.abs(dx || 1e-9), (vr.h / 2 - 30) / Math.abs(dy || 1e-9));
   const ax = cx + dx * k;
   const ay = cy + dy * k;
   const ang = Math.atan2(dy, dx);
@@ -2209,7 +2267,7 @@ function offscreenArrow(target, text, color) {
   const tw = ctx.measureText(text).width;
   const lx = Math.min(r.width - tw - 8, Math.max(8, ax - tw / 2 - Math.cos(ang) * 40));
   // Keep clear of the hint pill at the top.
-  const ly = Math.min(r.height - 8, Math.max(64, ay - Math.sin(ang) * 26));
+  const ly = Math.min(vr.y + vr.h - 8, Math.max(64, ay - Math.sin(ang) * 26));
   ctx.lineWidth = 3;
   ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
   ctx.strokeText(text, lx, ly);
@@ -2749,7 +2807,7 @@ function zoomToBox(box, animate = true) {
   if (!box) { fitView(animate); return; }
   const vr = visibleRect();
   const pad = stageRect().width < 600 ? 20 : 40;
-  const [x0, y0, x1, y1] = padBox(box);
+  const [x0, y0, x1, y1] = padBox(box, false);
   const fitS = fitTarget().scale;
   // Never zoom out past the fit, and never so far in that the area loses its context.
   const s = Math.max(fitS, Math.min(4, fitS * 2.4, (vr.w - pad * 2) / (x1 - x0), (vr.h - pad * 2) / (y1 - y0)));
@@ -2836,11 +2894,30 @@ function renderTour() {
   const body = $('tourText');
   body.textContent = '';
   appendWithIds(body, st.text);
+  renderTourStale();
   $('tourBack').disabled = tourStep === 0;
   const next = $('tourNext');
   if (!multi) next.textContent = tourApplied ? 'Show whole photo' : 'Show on photo';
   else if (!tourApplied && tourStep === 0) next.textContent = 'Start';
   else next.textContent = tourStep === steps.length - 1 ? 'Done' : 'Next';
+}
+
+// The notes describe the marks the example came with. Once those are changed
+// the notes may no longer match the findings, so they say so.
+const STALE_NOTE = 'You’ve changed the marks since these notes were written.';
+function renderTourStale() {
+  const body = $('tourText');
+  let p = body.parentNode.querySelector('.notes-stale');
+  const stale = tourStep >= 0 && marksChanged();
+  if (!stale) { p?.remove(); return; }
+  if (p) return;
+  p = document.createElement('p');
+  p.className = 'notes-text notes-stale';
+  p.style.marginTop = '8px';
+  const em = document.createElement('em');
+  em.textContent = STALE_NOTE;
+  p.append(em);
+  body.after(p);
 }
 
 function tourNext(animate) {
@@ -3005,6 +3082,7 @@ async function loadAnalysisFile(file) {
   }
   const hash = await state.hashPromise;
   applyMarks(preset);
+  state.baseMarks = marksKey();
   state.activeGroup = 0;
   state.selected = null;
   state.pending = null;
@@ -3337,6 +3415,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     state.w = img.naturalWidth;
     state.h = img.naturalHeight;
     applyMarks(preset);
+    state.baseMarks = marksKey();
     state.activeGroup = 0;
     state.pending = null;
     state.selected = null;
@@ -3573,6 +3652,35 @@ async function openCase(c) {
   loadImage(URL.createObjectURL(blob), c.title, preset, blob.arrayBuffer(), null, { owned: true });
 }
 
+// The wordmark leads back to the start page. It loads the app afresh, which
+// resets every part of it cleanly (no extra history entry of our own is
+// needed: it is an ordinary link). Undo does not survive that, so marks
+// changed by hand are not dropped on the first tap: it says so and points to
+// Save analysis, and a second tap within a few seconds starts over.
+const homeLink = document.querySelector('a.wordmark') || Object.assign(document.createElement('a'), { className: 'wordmark', href: './' });
+if (!homeLink.isConnected) {
+  // The heading keeps its level and wraps the link.
+  const h1 = document.querySelector('h1.wordmark');
+  homeLink.textContent = h1.textContent;
+  h1.replaceChildren(homeLink);
+}
+let leaveUntil = 0;
+homeLink.addEventListener('click', (e) => {
+  // A new tab or window leaves this page as it is.
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  if (!state.img) {
+    // Already at the start: only the Examples page can be in the way.
+    e.preventDefault();
+    hideGallery(e);
+    return;
+  }
+  if (marksChanged() && Date.now() > leaveUntil) {
+    e.preventDefault();
+    leaveUntil = Date.now() + 5000;
+    setHint('Starting over drops the marks you changed. Save analysis keeps them. Press Photo Physics again to start over.');
+  }
+});
+
 $('demo').addEventListener('click', (e) => ($('gallery').hidden ? showGallery(e) : hideGallery(e)));
 $('demo2').addEventListener('click', showGallery);
 $('galClose').addEventListener('click', hideGallery);
@@ -3714,6 +3822,15 @@ const UNDO_MS = 6000;
 
 const hasMarks = () => state.constraints.length > 0 || state.reflections.length > 0 ||
   state.groups.some((g) => g.segments.length);
+
+// The marks as they bear on the findings: points, tolerances and On ground
+// ticks. Empty groups, names and the active group do not count.
+function marksKey() {
+  const pts = (o) => JSON.stringify(o);
+  return pts([state.constraints, state.reflections, state.groups.filter((g) => g.segments.length).map((g) => [!!g.flat, g.segments])]);
+}
+/** Whether the marks differ from the ones the photo, example or analysis file came with. */
+const marksChanged = () => !!state.img && marksKey() !== state.baseMarks;
 
 function clearMarks() {
   const before = hasMarks() ? takeMarks() : null;
