@@ -932,6 +932,11 @@ async function parsePng(u8) {
   const room = (key) => Math.min(key === PNG_XMP_KEY ? XMP_LIMIT : PROFILE_RE.test(key) ? PNG_BLOCK_LIMIT : TEXT_LIMIT, budget);
   const idat = []; // the IDAT chunks' data, in order (views, not copies)
   let ihdr = null;
+  // APNG: frames the acTL promises, frame headers (fcTL) seen, and the last
+  // frame's size and data (IDAT or fdAT pieces, views).
+  let animFrames = -1;
+  let fctls = 0;
+  let last = null;
   while (p + 12 <= u8.length) {
     const len = u32be(u8, p);
     const type = ascii(u8, p + 4, p + 8);
@@ -974,7 +979,16 @@ async function parsePng(u8) {
       const y = u16be(u8, s);
       out.time = `${y}-${String(u8[s + 2]).padStart(2, '0')}-${String(u8[s + 3]).padStart(2, '0')} ${String(u8[s + 4]).padStart(2, '0')}:${String(u8[s + 5]).padStart(2, '0')}`;
     } else if (type === 'IDAT') {
-      idat.push(u8.subarray(s, e));
+      const v = u8.subarray(s, e);
+      idat.push(v);
+      if (last) last.data.push(v);
+    } else if (type === 'acTL' && len >= 8) {
+      animFrames = u32be(u8, s);
+    } else if (type === 'fcTL' && len >= 26) {
+      fctls++;
+      last = { w: u32be(u8, s + 4), h: u32be(u8, s + 8), data: [] };
+    } else if (type === 'fdAT' && len >= 4) {
+      if (last) last.data.push(u8.subarray(s + 4, e));
     } else if (type === 'IEND') {
       out.truncated = false;
       break;
@@ -986,9 +1000,20 @@ async function parsePng(u8) {
   // the same, so the picture data must also be a whole zlib stream holding
   // every row: then only the empty end chunk is missing. The rows are
   // counted as they come out, not kept. Cannot check: still cut off.
+  // An APNG (acTL) cut right after an fdAT chunk looks the same with whole
+  // IDAT data, so it also needs a frame header for every frame the acTL
+  // counts, and the last frame's data whole for that frame's size.
   if (out.truncated && p === u8.length && idat.length && ihdr) {
     const need = pngDataSize(out.width, out.height, ihdr.depth, ihdr.colour, ihdr.interlace);
-    if (need != null && (await inflatedSize(idat, need)) === need) {
+    let whole = need != null && (await inflatedSize(idat, need)) === need;
+    if (whole && animFrames >= 0) {
+      whole = animFrames > 0 && fctls === animFrames && last !== null && last.data.length > 0;
+      if (whole && last.data[0] !== idat[0]) {
+        const n = pngDataSize(last.w, last.h, ihdr.depth, ihdr.colour, ihdr.interlace);
+        whole = n != null && (await inflatedSize(last.data, n)) === n;
+      }
+    }
+    if (whole) {
       out.truncated = false;
       out.noEnd = true;
     }
@@ -1434,6 +1459,7 @@ function parseGif(u8) {
   let p = 13;
   if (u8[10] & 0x80) p += 3 << ((u8[10] & 7) + 1); // global colour table
   let frames = 0;
+  let looping = false; // a NETSCAPE2.0 or ANIMEXTS1.0 extension: an animation
   while (p < u8.length) {
     const b = u8[p];
     if (b === 0x3b) {
@@ -1444,6 +1470,7 @@ function parseGif(u8) {
       if (p + 2 > u8.length) break;
       const label = u8[p + 1];
       p += 2;
+      if (label === 0xff && u8[p] === 11 && /^(NETSCAPE2\.0|ANIMEXTS1\.0)$/.test(ascii(u8, p + 1, p + 12))) looping = true;
       if (label === 0xff && u8[p] === 11 && ascii(u8, p + 1, p + 12) === GIF_XMP_ID && out.xmpRaw == null) {
         // The XMP is stored raw, not as sub-blocks, and ends with a "magic
         // trailer" (0x01, 0xFF down to 0x00) that lets a reader skip it as
@@ -1480,8 +1507,10 @@ function parseGif(u8) {
   // Every block ended exactly at the end of the file and the one frame is
   // whole: only the closing 0x3B is missing, which many encoders and upload
   // pipelines drop. A GIF holds no frame count, so an animation cut right
-  // after a whole frame looks the same: with more than one frame, cut off.
-  if (out.truncated && p === u8.length && frames === 1) {
+  // after a whole frame looks the same: with more than one frame, or with a
+  // looping extension (NETSCAPE2.0, ANIMEXTS1.0) that marks an animation,
+  // cut off.
+  if (out.truncated && p === u8.length && frames === 1 && !looping) {
     out.truncated = false;
     out.noTrailer = true;
   }
