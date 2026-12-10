@@ -841,6 +841,7 @@ async function parsePng(u8) {
   };
   /** Most output to inflate for a text chunk with this key. */
   const room = (key) => Math.min(key === PNG_XMP_KEY ? XMP_LIMIT : PROFILE_RE.test(key) ? PNG_BLOCK_LIMIT : TEXT_LIMIT, budget);
+  let idat = 0;
   while (p + 12 <= u8.length) {
     const len = u32be(u8, p);
     const type = ascii(u8, p + 4, p + 8);
@@ -881,11 +882,19 @@ async function parsePng(u8) {
     } else if (type === 'tIME' && len === 7) {
       const y = u16be(u8, s);
       out.time = `${y}-${String(u8[s + 2]).padStart(2, '0')}-${String(u8[s + 3]).padStart(2, '0')} ${String(u8[s + 4]).padStart(2, '0')}:${String(u8[s + 5]).padStart(2, '0')}`;
+    } else if (type === 'IDAT') {
+      idat++;
     } else if (type === 'IEND') {
       out.truncated = false;
       break;
     }
     p = e + 4;
+  }
+  // No IEND, but the last chunk (length and CRC) ends exactly at the end of
+  // the file after picture data: only the empty end chunk is missing.
+  if (out.truncated && p === u8.length && idat > 0) {
+    out.truncated = false;
+    out.noEnd = true;
   }
   out.exif = out.exif || textExif;
   out.xmpRaw = out.xmpRaw || textXmp;
@@ -1318,6 +1327,7 @@ function parseGif(u8) {
   out.height = u8[8] | (u8[9] << 8);
   let p = 13;
   if (u8[10] & 0x80) p += 3 << ((u8[10] & 7) + 1); // global colour table
+  let frames = 0;
   while (p < u8.length) {
     const b = u8[p];
     if (b === 0x3b) {
@@ -1354,11 +1364,19 @@ function parseGif(u8) {
       if (f & 0x80) p += 3 << ((f & 7) + 1);
       p = gifSkip(u8, p + 1);
       if (p < 0) break;
+      frames++;
     } else {
       // Not a block: damaged rather than cut off; stop reading.
       out.truncated = false;
       break;
     }
+  }
+  // Every block ended exactly at the end of the file and at least one frame
+  // is whole: only the closing 0x3B is missing, which many encoders and
+  // upload pipelines drop. Nothing of the picture is missing.
+  if (p === u8.length && frames > 0) {
+    out.truncated = false;
+    out.noTrailer = true;
   }
   return out;
 }
@@ -1913,6 +1931,8 @@ export function fileRows(info, ctx = {}) {
   if (info.format === 'jpeg') f = `${fmt}${info.progressive ? ' prog.' : ''}${info.subsampling ? ` · ${info.subsampling}` : ''} · ${kb}`;
   if (info.truncated) f += ' · cut off';
   rows.push(['Format', f]);
+  if (info.noEnd) rows.push(['File end', 'no PNG end chunk (IEND); the picture data is complete']);
+  if (info.noTrailer) rows.push(['File end', 'no GIF trailer byte; every frame is complete']);
   if (info.quality) rows.push(['Quality', qualityText(info.quality)]);
   if (ex?.make || ex?.model) rows.push(['Camera', cameraName(ex.make, ex.model)]);
   if (ex?.software) rows.push(['Software', ex.software]);

@@ -1,0 +1,67 @@
+// A GIF whose blocks are all complete but which lacks the closing trailer
+// byte (0x3B) is not cut off: many encoders and upload pipelines drop it.
+// Only a block or image data running past the end of the file is.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileInfo, fileFindings, fileRows } from '../src/metadata.js';
+import { plainCard, fileKey } from '../src/plain.js';
+
+const enc = (s) => [...Buffer.from(s, 'latin1')];
+const le16 = (n) => [n & 255, (n >> 8) & 255];
+const keyed = (items) => items.map((x) => ({ ...x, key: fileKey(x.text) }));
+
+const image = (data = new Array(40).fill(7)) => [0x2c, 0, 0, 0, 0, ...le16(8), ...le16(8), 0, 2, data.length, ...data, 0];
+const control = () => [0x21, 0xf9, 4, 0, 10, 0, 0, 0];
+const comment = (s) => [0x21, 0xfe, s.length, ...enc(s), 0];
+const gif = (blocks, end = true) =>
+  Uint8Array.from([...enc('GIF89a'), ...le16(8), ...le16(8), 0x80, 0, 0, 0, 0, 0, 255, 255, 255, ...blocks, ...(end ? [0x3b] : [])]);
+
+const twoFrames = [...comment('made here'), ...control(), ...image(), ...control(), ...image()];
+
+test('a complete GIF missing only its trailer is not cut off, and says so plainly in a row', async () => {
+  const info = await readFileInfo(gif(twoFrames, false));
+  assert.equal(info.format, 'gif');
+  assert.equal(info.truncated, false);
+  assert.equal(info.noTrailer, true);
+  const items = fileFindings(info);
+  assert.ok(!items.some((x) => /ends early|missing/.test(x.text)), items.map((x) => x.text).join('\n'));
+  assert.ok(!keyed(items).some((x) => x.key === 'truncated'));
+  assert.doesNotMatch(plainCard('file', keyed(items)).summary, /cut off|missing/i);
+  const rows = fileRows(info);
+  assert.doesNotMatch(rows[0][1], /cut off/);
+  assert.deepEqual(rows.find(([k]) => k === 'File end'), ['File end', 'no GIF trailer byte; every frame is complete']);
+  // With the trailer: no note at all.
+  const whole = await readFileInfo(gif(twoFrames));
+  assert.equal(whole.truncated, false);
+  assert.ok(!whole.noTrailer);
+  assert.ok(!fileRows(whole).some(([k]) => k === 'File end'));
+});
+
+test('a GIF cut inside image data is cut off', async () => {
+  const file = gif(twoFrames, false);
+  const lastImageStart = file.length - image().length;
+  for (const n of [lastImageStart + 3, lastImageStart + 10, lastImageStart + 12, lastImageStart + 30, file.length - 1]) {
+    const info = await readFileInfo(file.slice(0, n));
+    assert.equal(info.truncated, true, `cut at ${n}`);
+    assert.ok(!info.noTrailer, `cut at ${n}`);
+    assert.ok(fileFindings(info).some((x) => /GIF file ends early/.test(x.text)), `cut at ${n}`);
+    assert.match(fileRows(info)[0][1], /cut off/);
+  }
+});
+
+test('a GIF cut inside an extension is cut off', async () => {
+  const file = gif([...control(), ...image(), ...comment('a longer comment here'), ...image()], false);
+  const at = 13 + 6 + control().length + image().length;
+  for (const n of [at + 1, at + 2, at + 3, at + 10, at + 2 + 1 + 21]) {
+    const info = await readFileInfo(file.slice(0, n));
+    assert.equal(info.truncated, true, `cut at ${n}`);
+    assert.ok(!info.noTrailer, `cut at ${n}`);
+  }
+});
+
+test('a GIF with no complete frame is still cut off, even at a block boundary', async () => {
+  // Header, colour table and a whole comment, then nothing: no picture at all.
+  const info = await readFileInfo(gif([...comment('hi'), ...control()], false));
+  assert.equal(info.truncated, true);
+  assert.ok(!info.noTrailer);
+});

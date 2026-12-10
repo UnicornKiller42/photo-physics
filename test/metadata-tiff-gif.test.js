@@ -284,13 +284,17 @@ test('a GIF with XMP in an Application Extension: the XMP is read, the magic tra
   assert.ok(fileFindings(ai).some((x) => /image generator/.test(x.text)));
 });
 
-test('a GIF missing its trailer, or cut in a block, is cut off', async () => {
+test('a GIF cut in a block is cut off; one missing only its trailer is not', async () => {
+  // Every frame whole, only the closing 0x3B missing: not cut off (see
+  // metadata-gif-trailer.test.js).
   const noEnd = await readFileInfo(gif({ end: false }));
   assert.equal(noEnd.format, 'gif');
-  assert.equal(noEnd.truncated, true);
-  assert.ok(fileFindings(noEnd).some((x) => /GIF file ends early/.test(x.text)));
+  assert.equal(noEnd.truncated, false);
+  assert.equal(noEnd.noTrailer, true);
+  assert.ok(!fileFindings(noEnd).some((x) => /GIF file ends early/.test(x.text)));
   const whole = gif({ blocks: [...gifXmp(XMP()), ...gifControl(), ...gifImage(32, 24, new Array(200).fill(7))] });
-  for (let n = 13; n < whole.length; n += 5) {
+  // Up to the last frame's end: the trailer is the only byte after it.
+  for (let n = 13; n < whole.length - 1; n += 5) {
     const cut = await readFileInfo(whole.slice(0, n));
     assert.equal(cut.format, 'gif', `cut at ${n}`);
     assert.equal(cut.truncated, true, `cut at ${n}`);
