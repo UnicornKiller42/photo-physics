@@ -2448,7 +2448,9 @@ canvas.addEventListener('pointerdown', (e) => {
     // Keep the grab offset, so the point does not jump to the centre of the finger.
     const q = toScreen(pointRef(hit)[hit.which]);
     // The marks before the drag: the whole drag is one undo step.
-    drag = { kind: 'point', id, mouse, hit, moved: false, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
+    // Where it started, so a drop onto its partner can put it back.
+    const from = { ...pointRef(hit)[hit.which] };
+    drag = { kind: 'point', id, mouse, hit, moved: false, from, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
     if (isTouch(e)) loupe = q;
     renderGroupList();
   } else {
@@ -2519,6 +2521,9 @@ canvas.addEventListener('pointermove', (e) => {
   }
   if (drag?.kind === 'point') {
     drag.moved = true;
+    // The closest the two ends may be at the zoom of the drop: 2 screen
+    // pixels, as placePoint allows.
+    drag.min = 2 / state.view.scale;
     const q = { x: p.x + drag.off.x, y: p.y + drag.off.y };
     pointRef(drag.hit)[drag.hit.which] = toImage(q.x, q.y);
     if (loupe) loupe = q;
@@ -2532,11 +2537,21 @@ canvas.addEventListener('pointermove', (e) => {
   if (changed || state.pending) draw();
 });
 
-/** A moved point snaps to the edge under it and becomes one undo step. */
+/** A moved point snaps to the edge under it and becomes one undo step.
+ * Dropped onto the other end of its mark, as placing it there is refused, it
+ * goes back where it started and no step is saved. */
 function finishPointDrag(d) {
   if (!d.moved) return;
   const ref = pointRef(d.hit);
-  ref[d.hit.which] = refine(ref[d.hit.which]);
+  const p = refine(ref[d.hit.which]);
+  const q = ref[{ a: 'b', b: 'a', s: 'o', o: 's', p: 'n', n: 'p' }[d.hit.which]];
+  if (q && Math.hypot(p.x - q.x, p.y - q.y) < d.min) {
+    ref[d.hit.which] = d.from;
+    announce(`Too close to the other end of ${markId(d.hit)}. The point is back where it was.`);
+    analyze();
+    return;
+  }
+  ref[d.hit.which] = p;
   commit(d.before, `${markId(d.hit)} moved`);
   analyze();
 }

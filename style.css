@@ -572,7 +572,7 @@ body.no-img .panel { display: none; }
 .sum-glyph.ok { background: var(--green); }
 .sum-glyph.lead { background: var(--orange); }
 .sum-glyph.bad { background: var(--red); }
-@media (prefers-color-scheme: dark) { .sum-glyph.lead, .sum-glyph.ok { color: #000; } }
+@media (prefers-color-scheme: dark) { .sum-glyph.lead, .sum-glyph.ok, .sum-glyph.bad { color: #000; } }
 .sum-title { overflow-wrap: anywhere; margin: 0 0 6px; font: 700 24px/1.15 var(--display); letter-spacing: -0.025em; text-wrap: balance; }
 .sum-sub { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.4; text-wrap: pretty; }
 
@@ -659,7 +659,7 @@ body.no-img .panel { display: none; }
 .badge.bad { background: var(--red); }
 .badge.info { background: none; color: var(--text-3); box-shadow: inset 0 0 0 1.5px var(--fill-2); }
 .badge.info .gl { width: 13px; height: 13px; }
-@media (prefers-color-scheme: dark) { .badge.ok, .badge.lead { color: #000; } }
+@media (prefers-color-scheme: dark) { .badge.ok, .badge.lead, .badge.bad { color: #000; } }
 
 .tile {
   width: 38px;
