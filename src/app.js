@@ -800,11 +800,21 @@ function shadowBox(ix) {
   return bboxOf(ks.flatMap((k) => (k.type === 'attached' ? [k.p, k.n] : [k.s, k.o])));
 }
 /** The light area's point nearest the shadows, or null when there is none
- * or it lies far off the photo. */
+ * or it lies far off the photo. The area is the union of non-overlapping
+ * pieces (frontAll or behindAll); front and behind are only the largest, so
+ * every piece is searched. */
 function shadowLightPoint(sr, box = shadowBox()) {
-  const region = sr.front?.length ? sr.front : sr.behind;
-  if (!box || !region?.length) return null;
-  const p = nearestTo(region, { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 });
+  const front = sr.front?.length;
+  const pieces = (front ? sr.frontAll : sr.behindAll) || [front ? sr.front : sr.behind];
+  if (!box) return null;
+  const c = { x: (box[0] + box[2]) / 2, y: (box[1] + box[3]) / 2 };
+  let p = null, bd = Infinity;
+  for (const piece of pieces) {
+    if (!piece?.length) continue;
+    const q = nearestTo(piece, c);
+    const d = Math.hypot(q.x - c.x, q.y - c.y);
+    if (d < bd) { bd = d; p = q; }
+  }
   const far = 0.5 * Math.max(state.w, state.h);
   return p && p.x > -far && p.y > -far && p.x < state.w + far && p.y < state.h + far ? p : null;
 }
@@ -1598,8 +1608,14 @@ function renderAutoGroups() {
       li.append(document.createElement('span'));
     }
     li.append(deleteButton(`Remove group ${g.name}`, () => {
+      // One step in the history: Undo brings the group back, with its tick.
+      // The detection's own list is kept aside the first time, so restoreMarks
+      // can put a removed group back in its place.
+      const before = takeMarks();
+      a.found ||= a.groups.slice();
       a.groups.splice(gi, 1);
       state.selected = null;
+      commit(before, `detected group ${g.name} removed`);
       analyze();
       return `Detected group ${g.name} removed.`;
     }));
@@ -2149,8 +2165,8 @@ function drawShadows() {
   });
 
   if (res && res.consistent && state.constraints.length >= 2) {
-    const region = res.front.length ? res.front : res.behind;
-    for (const piece of res.front.length ? res.frontAll : res.behindAll) {
+    const pieces = (res.front.length ? res.frontAll : res.behindAll) || [res.front.length ? res.front : res.behind];
+    for (const piece of pieces) {
       const vis = clipToView(piece);
       if (vis.length < 3) continue;
       pathPoly(vis);
@@ -2160,7 +2176,7 @@ function drawShadows() {
       ctx.strokeStyle = COLORS.regionEdge;
       ctx.stroke();
     }
-    if (state.mode === 'shadow') offscreenArrow(nearestTo(region, { x: state.w / 2, y: state.h / 2 }), shadowArrowText(!res.front.length), COLORS.regionEdge, tagQueue);
+    if (state.mode === 'shadow') offscreenArrow(nearestToAll(pieces, { x: state.w / 2, y: state.h / 2 }), shadowArrowText(!res.front.length), COLORS.regionEdge, tagQueue);
   }
 
   state.constraints.forEach((k, i) => {
@@ -2708,6 +2724,20 @@ function nearestTo(poly, c) {
     pts.push({ x: a.x + dx * t, y: a.y + dy * t });
   }
   for (const p of pts) {
+    const d = Math.hypot(p.x - c.x, p.y - c.y);
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
+
+/** The point nearest c over every piece of an area given as several
+ * polygons, such as the light area's frontAll; null with no piece. */
+function nearestToAll(pieces, c) {
+  let best = null;
+  let bd = Infinity;
+  for (const poly of pieces) {
+    if (!poly?.length) continue;
+    const p = nearestTo(poly, c);
     const d = Math.hypot(p.x - c.x, p.y - c.y);
     if (d < bd) { bd = d; best = p; }
   }
@@ -3448,7 +3478,9 @@ const NOT_TEXT = new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'res
 // Keyboard actions are never animated: they are repeated often and should feel instant.
 window.addEventListener('keydown', (e) => {
   const t = e.target;
-  const typing = (t instanceof HTMLInputElement && t.type !== 'checkbox') || t instanceof HTMLTextAreaElement ||
+  // A slider keeps its arrows, Home/End and Page keys, but has no use for
+  // Esc, so Esc there cancels or goes back as it does from a checkbox.
+  const typing = (t instanceof HTMLInputElement && t.type !== 'checkbox' && !(t.type === 'range' && e.key === 'Escape')) || t instanceof HTMLTextAreaElement ||
     t instanceof HTMLSelectElement || t.isContentEditable;
   // Cmd/Ctrl+Z undoes the last change to the marks; Shift+Cmd/Ctrl+Z and
   // Ctrl+Y redo. A text field keeps them for its own text.
@@ -3754,8 +3786,12 @@ function framingContent(box) {
   // that point count too, so the area does not end under the buttons.
   if (light && inBox.includes(light)) {
     const near = 0.25 * Math.max(x1 - x0, y1 - y0);
-    const region = sr.front?.length ? sr.front : sr.behind || [];
-    for (const p of region) if (Math.hypot(p.x - light.x, p.y - light.y) <= near) inBox.push(p);
+    // Every piece of the area: the light point may lie on any of them.
+    const front = sr.front?.length;
+    const pieces = (front ? sr.frontAll : sr.behindAll) || [(front ? sr.front : sr.behind) || []];
+    for (const piece of pieces) {
+      for (const p of piece) if (Math.hypot(p.x - light.x, p.y - light.y) <= near) inBox.push(p);
+    }
   }
   return inBox.length ? inBox.map((p) => [p.x, p.y, p.x, p.y]) : [box];
 }
@@ -4948,15 +4984,28 @@ $('navDone').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }
 // ---------- undo and redo ----------
 // Every change to the marks first saves how they were (src/history.js), so
 // Cmd/Ctrl+Z steps back through placing, moving and removing marks, new and
-// removed groups, On ground ticks, tolerances and Clear all marks, and
+// removed groups, removed detected groups, On ground ticks, tolerances and
+// Clear all marks, and
 // Shift+Cmd/Ctrl+Z (or Ctrl+Y) steps forward again. A drag or a slide is one
 // step, saved when it ends, and so is loading an analysis file. Another image
 // starts afresh.
 const marksHistory = createHistory();
-// The detected groups are not marks, but their On ground ticks go through the
-// history too. A step keeps the ticks with the detection run they came from,
-// by group name, so after Detect again or another photo they are left alone.
-const autoTicks = () => ({ run: state.autoRun, flat: (state.auto?.groups || []).filter((g) => g.flat).map((g) => g.name), pending: state.autoPending || null });
+// The detected groups are not marks, but their On ground ticks and their
+// removal go through the history too. A step keeps the ticks and the removed
+// groups with the detection run they came from, by group name, so after
+// Detect again or another photo they are left alone: a new detection starts
+// with all its groups shown and unticked (or with an opened analysis's ticks),
+// and Undo of an older step changes only the marks.
+const autoTicks = () => {
+  const a = state.auto;
+  const shown = a?.groups || [];
+  return {
+    run: state.autoRun,
+    flat: shown.filter((g) => g.flat).map((g) => g.name),
+    removed: a?.found ? a.found.filter((g) => !shown.includes(g)).map((g) => g.name) : [],
+    pending: state.autoPending || null,
+  };
+};
 const takeMarks = () => ({ ...snapshotMarks(state), auto: autoTicks() });
 
 /** Save the marks as they were before a change; returns the saved step. */
@@ -4979,7 +5028,10 @@ function restoreMarks(m) {
   state.reflections = m.reflections;
   state.activeGroup = Math.min(m.activeGroup, Math.max(0, m.groups.length - 1));
   if (m.auto?.run === state.autoRun) {
-    for (const g of state.auto?.groups || []) g.flat = m.auto.flat.includes(g.name);
+    const a = state.auto;
+    // Removed groups come back, or go again, in the detection's order.
+    if (a?.found) a.groups = a.found.filter((g) => !(m.auto.removed || []).includes(g.name));
+    for (const g of a?.groups || []) g.flat = m.auto.flat.includes(g.name);
   }
   // Ticks an opened analysis still had waiting go on now if the detection
   // has finished meanwhile.
