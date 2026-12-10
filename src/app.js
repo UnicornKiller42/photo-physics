@@ -299,6 +299,8 @@ function fitView(animate = true) {
 }
 
 function zoomAt(sx, sy, f) {
+  // No factor to scale by (two fingers on one spot): the view stays as it is.
+  if (!Number.isFinite(f) || f <= 0) return;
   stopViewAnim();
   const v = state.view;
   const ns = Math.min(40, Math.max(0.02, v.scale * f));
@@ -2392,23 +2394,51 @@ const isTouch = (e) => e.pointerType === 'touch' || e.pointerType === 'pen';
 const HOLD_MS = 350;
 let holdTimer = 0;
 
+// Two fingers zoom: the first two still down, by id, so a third changes nothing.
+function startPinch() {
+  const [[ia, a], [ib, b]] = [...pointers];
+  drag = { kind: 'pinch', ids: [ia, ib], dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+}
+
+// A press the page loses track of (a context menu opened, the window lost
+// focus, the release went elsewhere) ends here: a moved point is kept as one
+// step, nothing else happens, and no point is placed.
+function abandonGesture() {
+  clearTimeout(holdTimer);
+  pointers.clear();
+  const d = drag;
+  drag = null;
+  canvas.classList.remove('grab');
+  loupe = null;
+  if (d?.kind === 'point') finishPointDrag(d);
+  if (d) draw();
+}
+
 canvas.addEventListener('pointerdown', (e) => {
   if (!state.img) return;
+  // Only the main button: a right or middle press (Ctrl+click on a Mac too)
+  // opens a menu or nothing, and its release may never reach the page.
+  if (e.button !== 0 || (e.ctrlKey && e.pointerType === 'mouse')) return;
+  // The same pointer pressed again: its release was lost, start afresh.
+  if (pointers.has(e.pointerId)) abandonGesture();
   hideKeyCursor(); // a pointer takes over from the keyboard
   stopViewAnim(); // a touch catches the zoom mid-flight
   try { canvas.setPointerCapture(e.pointerId); } catch {}
   const p = local(e);
+  // A third finger is kept track of, but the pinch carries on.
+  if (pointers.size >= 2) { pointers.set(e.pointerId, p); return; }
   pointers.set(e.pointerId, p);
   clearTimeout(holdTimer);
   if (pointers.size === 2) {
     // A second finger ends a point drag first, so the move is kept as one step.
     if (drag?.kind === 'point') finishPointDrag(drag);
-    const [a, b] = [...pointers.values()];
-    drag = { kind: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+    startPinch();
     loupe = null;
     draw();
     return;
   }
+  const id = e.pointerId;
+  const mouse = e.pointerType === 'mouse';
   // Points can be grabbed only while marking; otherwise the photo just pans.
   const hit = ui.mark ? hitTest(p.x, p.y, isTouch(e) ? 22 : 12) : null;
   if (hit && !state.pending) {
@@ -2417,16 +2447,16 @@ canvas.addEventListener('pointerdown', (e) => {
     // Keep the grab offset, so the point does not jump to the centre of the finger.
     const q = toScreen(pointRef(hit)[hit.which]);
     // The marks before the drag: the whole drag is one undo step.
-    drag = { kind: 'point', hit, moved: false, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
+    drag = { kind: 'point', id, mouse, hit, moved: false, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
     if (isTouch(e)) loupe = q;
     renderGroupList();
   } else {
-    drag = { kind: 'pan', start: p, tx: state.view.tx, ty: state.view.ty, moved: false };
+    drag = { kind: 'pan', id, mouse, start: p, last: p, moved: false };
     if (isTouch(e) && ui.mark) {
       const d = drag;
       holdTimer = setTimeout(() => {
         if (drag !== d || d.moved || pointers.size !== 1) return;
-        drag = { kind: 'aim', at: d.start };
+        drag = { kind: 'aim', id, at: d.start };
         loupe = d.start;
         state.mouse = toImage(d.start.x, d.start.y);
         draw();
@@ -2441,29 +2471,40 @@ canvas.addEventListener('pointermove', (e) => {
   if (!state.img) return;
   const p = local(e);
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
+  // A mouse moving with no button held: the release never arrived (a context
+  // menu or another window took it). The press is over.
+  if (drag && e.pointerType === 'mouse' && e.buttons === 0 && pointers.has(e.pointerId)) abandonGesture();
   state.mouse = toImage(p.x, p.y);
   const inside = state.mouse.x >= 0 && state.mouse.y >= 0 && state.mouse.x <= state.w && state.mouse.y <= state.h;
   $('coords').textContent = inside ? `x ${Math.round(state.mouse.x)}  y ${Math.round(state.mouse.y)}` : '';
-  if (drag?.kind === 'pinch' && pointers.size === 2) {
-    const [a, b] = [...pointers.values()];
+  if (drag?.kind === 'pinch') {
+    const a = pointers.get(drag.ids[0]);
+    const b = pointers.get(drag.ids[1]);
+    if (!a || !b || !drag.ids.includes(e.pointerId)) return;
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     state.view.tx += mid.x - drag.mid.x;
     viewMoved();
     state.view.ty += mid.y - drag.mid.y;
-    zoomAt(mid.x, mid.y, dist / (drag.dist || dist));
+    // Fingers on top of each other have no distance to scale by.
+    if (dist >= 1 && drag.dist >= 1) zoomAt(mid.x, mid.y, dist / drag.dist);
+    else draw();
     drag.dist = dist;
     drag.mid = mid;
     return;
   }
+  // A one-pointer gesture follows only its own pointer.
+  if (drag && drag.id !== e.pointerId) return;
   if (drag?.kind === 'pan') {
-    const dx = p.x - drag.start.x;
-    const dy = p.y - drag.start.y;
-    if (Math.hypot(dx, dy) > 4) drag.moved = true;
+    if (!drag.moved && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 4) drag.moved = true;
     if (drag.moved) {
-      state.view.tx = drag.tx + dx;
+      // By the step since the last move, so a zoom or reframe during the pan
+      // is kept; a running zoom gives way to the hand.
+      stopViewAnim();
+      state.view.tx += p.x - drag.last.x;
       viewMoved();
-      state.view.ty = drag.ty + dy;
+      state.view.ty += p.y - drag.last.y;
+      drag.last = p;
       canvas.classList.add('grab');
     }
     draw();
@@ -2500,16 +2541,27 @@ function finishPointDrag(d) {
 }
 
 function endPointer(e) {
-  pointers.delete(e.pointerId);
-  clearTimeout(holdTimer);
-  if (loupe) { loupe = null; draw(); }
-  if (!state.img || !drag) return;
-  const p = local(e);
+  if (!pointers.delete(e.pointerId)) return; // never pressed here, or already over
   const d = drag;
-  if (d.kind === 'pinch') {
-    if (pointers.size === 0) drag = null;
+  if (!state.img || !d) {
+    clearTimeout(holdTimer);
+    if (loupe) { loupe = null; draw(); }
     return;
   }
+  if (d.kind === 'pinch') {
+    if (!d.ids.includes(e.pointerId)) return; // a third finger
+    // One finger left: it pans on from where it is, and never places a point.
+    if (pointers.size >= 2) startPinch();
+    else if (pointers.size === 1) {
+      const [[id, p]] = [...pointers];
+      drag = { kind: 'pan', id, mouse: false, start: p, last: p, moved: true };
+    } else drag = null;
+    return;
+  }
+  // Only the release of the pointer that started it ends the gesture, or taps.
+  if (e.pointerId !== d.id) return;
+  clearTimeout(holdTimer);
+  if (loupe) { loupe = null; draw(); }
   drag = null;
   canvas.classList.remove('grab');
   if (d.kind === 'aim') {
@@ -2520,10 +2572,19 @@ function endPointer(e) {
     finishPointDrag(d);
     return;
   }
+  const p = local(e);
   if (d.kind === 'pan' && !d.moved && e.type === 'pointerup') addPoint(toImage(p.x, p.y));
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
+// Capture lost without a release (the browser took the pointer): as a cancel,
+// so no point is placed. After a normal release the pointer is already gone.
+canvas.addEventListener('lostpointercapture', endPointer);
+// A context menu swallows the mouse release on a Mac; a press held while the
+// window loses focus never sees its release either. A finger's long press
+// may also open the menu on Android: the hold to aim keeps going.
+canvas.addEventListener('contextmenu', () => { if (drag?.mouse) abandonGesture(); });
+window.addEventListener('blur', () => { if (drag || pointers.size) abandonGesture(); });
 
 canvas.addEventListener('pointerleave', () => {
   state.mouse = null;
@@ -4118,6 +4179,8 @@ function marksKey() {
 const marksChanged = () => !!state.img && marksKey() !== state.baseMarks;
 
 function clearMarks() {
+  // Not while a point is being dragged: the drag holds the mark's index.
+  if (drag?.kind === 'point') return;
   const before = hasMarks() ? takeMarks() : null;
   state.constraints = [];
   state.groups = [];

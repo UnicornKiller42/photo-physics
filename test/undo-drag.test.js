@@ -157,8 +157,8 @@ test('switching Cast/Attached refreshes the lists, so Undo and Clear all follow 
 });
 
 test('a second finger during a point drag keeps the move as one refined, analysed step', () => {
-  const down = slice("canvas.addEventListener('pointerdown'", "drag = { kind: 'pinch'");
-  assert.match(down, /if \(drag\?\.kind === 'point'\) finishPointDrag\(drag\);\s*const \[a, b\]/);
+  const down = slice("canvas.addEventListener('pointerdown'", 'startPinch();');
+  assert.match(down, /if \(drag\?\.kind === 'point'\) finishPointDrag\(drag\);\s*startPinch\(\);/);
   const end = slice('function endPointer(e) {', "canvas.addEventListener('pointerup', endPointer);");
   assert.match(end, /finishPointDrag\(d\);/);
 
