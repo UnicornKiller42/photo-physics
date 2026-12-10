@@ -3,7 +3,6 @@ import { analyzeGroup, analyzeHorizon, horizonSegment, LINE_DEG } from './perspe
 import { toGray, snapToEdge } from './snap.js';
 import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, fitMargin, buttonEdges, fitPhoto } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
-import { horizonPath } from './lens.js';
 import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
@@ -33,15 +32,21 @@ const loadReport = once(() => import('./report.js'));
 const loadMetadata = once(() => import('./metadata.js'));
 const loadDemo = once(() => import('./demo.js'));
 const loadDetector = once(() => import('./detector.js'));
+// src/lens.js (with src/segments.js) is only drawn from once a photo is open
+// and auto.js imports it anyway, so it comes with the photo modules rather
+// than at startup.
+const loadLens = once(() => import('./lens.js'));
 // Set once the photo modules are in; every photo waits for them before it shows,
 // so code that runs with a photo open can use them directly.
 let autoMod = null;
 let reportMod = null;
 let metaMod = null;
-const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadMetadata()]).then(([a, r, m]) => {
+let lensMod = null;
+const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadMetadata(), loadLens()]).then(([a, r, m, l]) => {
   autoMod = a;
   reportMod = r;
   metaMod = m;
+  lensMod = l;
 }));
 // Starts the photo modules early, for example while the file picker is open.
 const warmPhotoModules = () => { loadPhotoModules().catch(() => {}); };
@@ -2305,7 +2310,7 @@ function drawAuto() {
   if (line && !state.horizonResult?.drawLine) {
     // After a lens correction the horizon is straight in the corrected
     // scene, so in the photo it is drawn as the curve it maps to.
-    const path = a.lens?.corrected ? horizonPath(line, a.lens.k1, state.w, state.h) : horizonSegment(line, state.w, state.h);
+    const path = a.lens?.corrected ? lensMod.horizonPath(line, a.lens.k1, state.w, state.h) : horizonSegment(line, state.w, state.h);
     if (path) {
       ctx.setLineDash([10, 6]);
       ctx.lineWidth = 1.5;

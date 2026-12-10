@@ -68,8 +68,8 @@ test('index.html preloads exactly what src/app.js needs to start, and nothing lo
   const preload = new Set([...read('index.html').matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]));
   assert.deepEqual([...preload].sort(), [...need].sort());
   // Loaded on demand with import(), with vanish.js behind auto.js. None may
-  // come back as a static import. (src/segments.js stays eager: src/lens.js
-  // uses its blur.)
+  // come back as a static import. (src/lens.js, and src/segments.js behind
+  // it, come with the photo modules; test/load-lens-deferred.test.js.)
   assert.ok(!need.has('src/vanish.js'), 'src/vanish.js is loaded on demand, so no startup module may import it statically');
   for (const lazy of ['auto', 'report', 'metadata', 'demo', 'detector']) {
     assert.ok(!need.has(`src/${lazy}.js`), `src/${lazy}.js is loaded on demand, so no startup module may import it statically`);
