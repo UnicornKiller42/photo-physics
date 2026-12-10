@@ -118,7 +118,16 @@ function indexOf(u8, needle, from = 0, to = u8.length) {
   return -1;
 }
 
-const clean = (s) => (s == null ? null : String(s).replace(/\0+$/g, '').replace(/\s+$/g, '').trim() || null);
+/** s without trailing NUL characters. A loop, not /\0+$/: on a long run of
+ * NULs followed by text that regex retries at every NUL (quadratic). */
+function trimNulls(s) {
+  let e = s.length;
+  while (e > 0 && s.charCodeAt(e - 1) === 0) e--;
+  return e === s.length ? s : s.slice(0, e);
+}
+
+// trim() drops the same whitespace as \s, without /\s+$/'s quadratic retries.
+const clean = (s) => (s == null ? null : trimNulls(String(s)).trim() || null);
 
 function toU8(input) {
   if (input instanceof Uint8Array) return input;
@@ -202,7 +211,8 @@ export function parseExif(u8) {
   const tOff = v1(0x0201);
   const tLen = v1(0x0202);
   if (typeof tOff === 'number' && typeof tLen === 'number' && tLen > 0 && tOff + tLen <= u8.length) {
-    out.thumb = { bytes: u8.subarray(tOff, tOff + tLen) };
+    // A copy: a view would keep the whole file's buffer alive with the info.
+    out.thumb = { bytes: u8.slice(tOff, tOff + tLen) };
   }
   return out;
 }
@@ -226,7 +236,7 @@ function decodeUserComment(raw, le) {
     return null;
   }
   // Padding nulls go; a null inside the text separates words.
-  return clean(s.replace(/\0+$/, '').replace(/\0/g, ' '));
+  return clean(trimNulls(s).replace(/\0/g, ' '));
 }
 
 // ---------- XMP ----------
@@ -235,20 +245,92 @@ function xmlDecode(s) {
   return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&');
 }
 
+// XMP is file text: every search below is indexOf-based and linear. Lazy
+// regexes such as <tag>([\s\S]*?)</tag> rescan to the end of the text for
+// each unclosed open tag, which a hostile file turns into a frozen tab.
+
+/** Longest XMP text read, in characters. Real packets are a few KB to ~100 KB. */
+export const XMP_LIMIT = 512 * 1024;
+
+const isWord = (c) => c !== undefined && /\w/.test(c);
+const isSpace = (c) => c !== undefined && /\s/.test(c);
+
+/** Value of attribute `name="..."` (or '...'), name at a word start; null if none. */
+function xmpAttr(xml, name) {
+  const missing = {}; // quote characters known to be absent from some point on
+  for (let i = xml.indexOf(name); i >= 0; i = xml.indexOf(name, i + 1)) {
+    if (isWord(xml[i - 1])) continue;
+    let j = i + name.length;
+    while (isSpace(xml[j])) j++;
+    if (xml[j] !== '=') continue;
+    j++;
+    while (isSpace(xml[j])) j++;
+    const qc = xml[j];
+    if (qc !== '"' && qc !== "'") continue;
+    if (missing[qc] != null && missing[qc] <= j) continue;
+    const end = xml.indexOf(qc, j + 1);
+    if (end < 0) { missing[qc] = j; continue; }
+    return xml.slice(j + 1, end);
+  }
+  return null;
+}
+
+/** Inner text of the first <name ...>...</name> (open tag followed by
+ * whitespace or '>'); null if there is none. */
+function xmpElement(xml, name) {
+  const open = `<${name}`;
+  const close = `</${name}>`;
+  for (let i = xml.indexOf(open); i >= 0; i = xml.indexOf(open, i + 1)) {
+    const j = i + open.length;
+    if (xml[j] !== '>' && !isSpace(xml[j])) continue;
+    const gt = xml.indexOf('>', j);
+    if (gt < 0) return null;
+    const end = xml.indexOf(close, gt + 1);
+    // No close after this open: none after any later open either.
+    return end < 0 ? null : xml.slice(gt + 1, end);
+  }
+  return null;
+}
+
+/** Inner text of the first <rdf:li ...>...</rdf:li>; null if none. */
+function firstLi(xml) {
+  const i = xml.indexOf('<rdf:li');
+  if (i < 0) return null;
+  const gt = xml.indexOf('>', i + 7);
+  if (gt < 0) return null;
+  const end = xml.indexOf('</rdf:li>', gt + 1);
+  return end < 0 ? null : xml.slice(gt + 1, end);
+}
+
+/** Text with <...> tags removed (like replace(/<[^>]+>/g, ''), but linear). */
+function stripTags(s) {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const lt = s.indexOf('<', i);
+    if (lt < 0) return out + s.slice(i);
+    const gt = s.indexOf('>', lt + 1);
+    if (gt < 0) return out + s.slice(i);
+    out += gt === lt + 1 ? s.slice(i, gt + 1) : s.slice(i, lt);
+    i = gt + 1;
+  }
+}
+
 /** Read a property written either as an attribute or as a (possibly rdf:Alt) element. */
 function xmpProp(xml, name) {
-  const esc = name.replace(':', '\\:');
-  let m = xml.match(new RegExp(`\\b${esc}\\s*=\\s*"([^"]*)"`)) || xml.match(new RegExp(`\\b${esc}\\s*=\\s*'([^']*)'`));
-  if (m) return clean(xmlDecode(m[1]));
-  m = xml.match(new RegExp(`<${esc}(?:\\s[^>]*)?>([\\s\\S]*?)</${esc}>`));
-  if (!m) return null;
-  const li = m[1].match(/<rdf:li[^>]*>([\s\S]*?)<\/rdf:li>/);
-  return clean(xmlDecode((li ? li[1] : m[1]).replace(/<[^>]+>/g, '')));
+  const a = xmpAttr(xml, name);
+  if (a != null) return clean(xmlDecode(a));
+  const inner = xmpElement(xml, name);
+  if (inner == null) return null;
+  const li = firstLi(inner);
+  return clean(xmlDecode(stripTags(li != null ? li : inner)));
 }
 
 /** Minimal XMP reader: CreatorTool, dates, history, IPTC digital source type. */
 export function parseXmp(xml) {
-  if (!xml || !/x:xmpmeta|rdf:RDF/.test(xml)) return null;
+  if (!xml) return null;
+  if (xml.length > XMP_LIMIT) xml = xml.slice(0, XMP_LIMIT);
+  if (!/x:xmpmeta|rdf:RDF/.test(xml)) return null;
   const out = {
     creatorTool: xmpProp(xml, 'xmp:CreatorTool'),
     createDate: xmpProp(xml, 'xmp:CreateDate'),
@@ -258,22 +340,42 @@ export function parseXmp(xml) {
     history: [],
     documentAncestors: 0,
   };
-  const hist = xml.match(/<xmpMM:History>([\s\S]*?)<\/xmpMM:History>/);
-  if (hist) {
-    for (const li of hist[1].matchAll(/<rdf:li\b([^>]*?)(?:\/>|>([\s\S]*?)<\/rdf:li>)/g)) {
-      const chunk = `${li[1]} ${li[2] || ''}`;
-      const ev = {
-        action: xmpProp(chunk, 'stEvt:action'),
-        agent: xmpProp(chunk, 'stEvt:softwareAgent'),
-        when: xmpProp(chunk, 'stEvt:when'),
-        changed: xmpProp(chunk, 'stEvt:changed'),
-      };
-      if (ev.action || ev.agent) out.history.push(ev);
-      if (out.history.length >= 50) break;
+  const hist = xmpElement(xml, 'xmpMM:History');
+  if (hist != null) {
+    // Each <rdf:li ...> is self-closing or runs to its </rdf:li>.
+    let noClose = -1; // from here on there is no </rdf:li>
+    let i = hist.indexOf('<rdf:li');
+    while (i >= 0 && out.history.length < 50) {
+      const k = i + 7;
+      const gt = isWord(hist[k]) ? -2 : hist.indexOf('>', k);
+      if (gt === -1) break;
+      let next = k;
+      let chunk = null;
+      if (gt >= 0 && hist[gt - 1] === '/') {
+        chunk = `${hist.slice(k, gt - 1)} `;
+        next = gt + 1;
+      } else if (gt >= 0 && !(noClose >= 0 && noClose <= gt)) {
+        const end = hist.indexOf('</rdf:li>', gt + 1);
+        if (end < 0) noClose = gt;
+        else {
+          chunk = `${hist.slice(k, gt)} ${hist.slice(gt + 1, end)}`;
+          next = end + 9;
+        }
+      }
+      if (chunk != null) {
+        const ev = {
+          action: xmpProp(chunk, 'stEvt:action'),
+          agent: xmpProp(chunk, 'stEvt:softwareAgent'),
+          when: xmpProp(chunk, 'stEvt:when'),
+          changed: xmpProp(chunk, 'stEvt:changed'),
+        };
+        if (ev.action || ev.agent) out.history.push(ev);
+      }
+      i = hist.indexOf('<rdf:li', next);
     }
   }
-  const anc = xml.match(/<photoshop:DocumentAncestors>([\s\S]*?)<\/photoshop:DocumentAncestors>/);
-  if (anc) out.documentAncestors = (anc[1].match(/<rdf:li/g) || []).length;
+  const anc = xmpElement(xml, 'photoshop:DocumentAncestors');
+  if (anc != null) out.documentAncestors = anc.split('<rdf:li').length - 1;
   return out;
 }
 
@@ -323,12 +425,29 @@ const EDITOR_RE = /\b(photoshop|lightroom|camera raw|gimp|affinity|pixelmator|sn
 /** A generator name or AI-settings signature in a piece of metadata text. */
 export function generatorIn(text) {
   if (!text) return null;
+  // Only the start is read: names and settings come first, and every search
+  // below then costs a bounded time whatever the file holds.
+  if (text.length > GEN_SCAN) text = text.slice(0, GEN_SCAN);
   const m = GENERATOR_RE.exec(text);
   if (m) return m[1];
-  // Stable Diffusion WebUI / Forge settings line
-  if (/\bSteps:\s*\d+.*\bSampler:/s.test(text) || /\bCFG scale:\s*[\d.]+/i.test(text)) return 'Stable Diffusion settings';
+  // Stable Diffusion WebUI / Forge settings line: "Steps: N" and, later,
+  // "Sampler:". Two linear searches, not /Steps:\s*\d+.*Sampler:/s, which
+  // rescans the rest of the text for every "Steps:".
+  if (hasStepsThenSampler(text) || /\bCFG scale:\s*[\d.]+/i.test(text)) return 'Stable Diffusion settings';
   if (/"class_type"\s*:\s*"(KSampler|CheckpointLoaderSimple|CLIPTextEncode)/.test(text)) return 'ComfyUI workflow';
   return null;
+}
+
+/** Characters of a metadata text that generatorIn reads. */
+export const GEN_SCAN = 20_000;
+
+function hasStepsThenSampler(text) {
+  const steps = /\bSteps:\s*\d+/.exec(text);
+  if (!steps) return false;
+  for (let i = text.indexOf('Sampler:', steps.index + steps[0].length); i >= 0; i = text.indexOf('Sampler:', i + 1)) {
+    if (!isWord(text[i - 1])) return true;
+  }
+  return false;
 }
 
 /** An image editor named in a Software or CreatorTool field. Camera firmware and plain converters do not count. */
@@ -445,7 +564,9 @@ export function parseJpeg(u8, { nested = false } = {}) {
       out.jfif = true;
     } else if (m === 0xe1 && !nested) {
       if (ascii(u8, s, s + 6) === 'Exif\0\0') out.exif = parseExif(u8.subarray(s + 6, e));
-      else if (ascii(u8, s, s + 29) === 'http://ns.adobe.com/xap/1.0/\0') out.xmpRaw = (out.xmpRaw || '') + utf8(u8, s + 29, e);
+      else if (ascii(u8, s, s + 29) === 'http://ns.adobe.com/xap/1.0/\0' && (out.xmpRaw || '').length < XMP_LIMIT) {
+        out.xmpRaw = (out.xmpRaw || '') + utf8(u8, s + 29, e);
+      }
     } else if (m === 0xe2 && !nested) {
       if (ascii(u8, s, s + 4) === 'MPF\0') out.mpf = true;
       else if (ascii(u8, s, s + 12) === 'ICC_PROFILE\0' && !out.icc) {
@@ -471,23 +592,64 @@ export function parseJpeg(u8, { nested = false } = {}) {
 
 // ---------- PNG ----------
 
-async function inflate(bytes) {
+const TEXT_LIMIT = 200_000;
+
+/** Compressed bytes fed to the decompressor per step. Deflate expands at most
+ * about 1032:1, so one step yields at most about 1 MB. */
+const INFLATE_STEP = 1024;
+
+/**
+ * Decompress zlib data, but at most `limit` bytes of output: a small zTXt or
+ * iTXt chunk can hold hundreds of MB of zeros (a decompression bomb). The
+ * input goes in small pieces, as the decompressor asks for them, and reading
+ * stops once enough came out. Null if it cannot be read.
+ */
+export async function inflate(bytes, limit = TEXT_LIMIT) {
   if (typeof DecompressionStream === 'undefined') return null;
+  let reader = null;
   try {
-    const ds = new DecompressionStream('deflate');
-    const stream = new Blob([bytes]).stream().pipeThrough(ds);
-    const buf = await new Response(stream).arrayBuffer();
-    return new Uint8Array(buf);
+    let at = 0;
+    const source = new ReadableStream({
+      pull(ctrl) {
+        if (at >= bytes.length) { ctrl.close(); return; }
+        ctrl.enqueue(bytes.slice(at, at + INFLATE_STEP));
+        at += INFLATE_STEP;
+      },
+    }, { highWaterMark: 0 });
+    reader = source.pipeThrough(new DecompressionStream('deflate')).getReader();
+    const parts = [];
+    let total = 0;
+    while (total < limit) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      total += value.length;
+    }
+    if (total >= limit) reader.cancel().catch(() => {});
+    const out = new Uint8Array(Math.min(total, limit));
+    let o = 0;
+    for (const part of parts) {
+      if (o >= out.length) break;
+      const n = Math.min(part.length, out.length - o);
+      out.set(n === part.length ? part : part.subarray(0, n), o);
+      o += n;
+    }
+    return out;
   } catch {
+    if (reader) reader.cancel().catch(() => {});
     return null;
   }
 }
 
-const TEXT_LIMIT = 200_000;
+/** Text read from all of a PNG's text chunks together, in characters: many
+ * small compressed chunks must not add up to a bomb either. */
+const PNG_TEXT_TOTAL = 2_000_000;
 
 async function parsePng(u8) {
   const out = { format: 'png', width: 0, height: 0, text: [], exif: null, xmpRaw: null, c2pa: null, time: null, truncated: true };
   let p = 8;
+  let budget = PNG_TEXT_TOTAL;
+  const take = (n) => { const k = Math.max(0, Math.min(n, TEXT_LIMIT, budget)); budget -= k; return k; };
   while (p + 12 <= u8.length) {
     const len = u32be(u8, p);
     const type = ascii(u8, p + 4, p + 8);
@@ -499,12 +661,12 @@ async function parsePng(u8) {
       out.height = u32be(u8, s + 4);
     } else if (type === 'tEXt') {
       const z = u8.indexOf(0, s);
-      if (z > s && z < e) out.text.push({ key: latin1(u8, s, z), value: latin1(u8, z + 1, Math.min(e, z + 1 + TEXT_LIMIT)) });
+      if (z > s && z < e && budget > 0) out.text.push({ key: latin1(u8, s, z), value: latin1(u8, z + 1, z + 1 + take(e - z - 1)) });
     } else if (type === 'zTXt') {
       const z = u8.indexOf(0, s);
-      if (z > s && z < e) {
-        const raw = await inflate(u8.slice(z + 2, e));
-        if (raw) out.text.push({ key: latin1(u8, s, z), value: latin1(raw, 0, Math.min(raw.length, TEXT_LIMIT)) });
+      if (z > s && z < e && budget > 0) {
+        const raw = await inflate(u8.subarray(z + 2, e), Math.min(TEXT_LIMIT, budget));
+        if (raw) out.text.push({ key: latin1(u8, s, z), value: latin1(raw, 0, take(raw.length)) });
       }
     } else if (type === 'iTXt') {
       const z = u8.indexOf(0, s);
@@ -513,10 +675,10 @@ async function parsePng(u8) {
         const compressed = u8[z + 1] === 1;
         const lang = u8.indexOf(0, z + 3);
         const tkey = lang >= 0 ? u8.indexOf(0, lang + 1) : -1;
-        if (tkey >= 0 && tkey < e) {
+        if (tkey >= 0 && tkey < e && budget > 0) {
           let body = u8.subarray(tkey + 1, e);
-          if (compressed) body = (await inflate(body.slice())) || new Uint8Array();
-          const value = utf8(body, 0, Math.min(body.length, TEXT_LIMIT));
+          if (compressed) body = (await inflate(body, Math.min(TEXT_LIMIT, budget))) || new Uint8Array();
+          const value = utf8(body, 0, take(body.length));
           if (key === 'XML:com.adobe.xmp') out.xmpRaw = value;
           else out.text.push({ key, value });
         }
@@ -562,7 +724,7 @@ function parseWebp(u8) {
       const off = ascii(u8, s, s + 6) === 'Exif\0\0' ? 6 : 0;
       out.exif = parseExif(u8.subarray(s + off, e));
     } else if (type === 'XMP ') {
-      out.xmpRaw = utf8(u8, s, e);
+      out.xmpRaw = utf8(u8, s, Math.min(e, s + XMP_LIMIT));
     } else if (type === 'C2PA') {
       out.c2pa = c2paHints(u8.subarray(s, e));
     }
@@ -888,7 +1050,7 @@ export function fileFindings(info, ctx = {}) {
     const what = g.text && g.text !== g.name ? `: ${q(g.text)}` : '';
     items.push({
       status: 'lead',
-      text: `Lead: the file's metadata points to an image generator (${g.name}), in ${g.where}${what}${more}. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint but not proof, and its absence proves nothing.`,
+      text: `Lead: the file's metadata points to an image generator (${isolate(g.name)}), in ${isolate(g.where)}${what}${more}. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint but not proof, and its absence proves nothing.`,
     });
   }
 
@@ -897,8 +1059,8 @@ export function fileFindings(info, ctx = {}) {
     const e = info.editors[0];
     const others = [...new Set(info.editors.slice(1).map((x) => x.where))].filter((w) => w !== e.where);
     const hist = info.xmp?.history?.length || 0;
-    let t = `Lead: ${e.where} names an editor, ${q(e.text)}`;
-    if (others.length) t += `; so does ${others.join(' and ')}`;
+    let t = `Lead: ${isolate(e.where)} names an editor, ${q(e.text)}`;
+    if (others.length) t += `; so does ${others.map(isolate).join(' and ')}`;
     if (hist) t += `. The XMP history records ${hist} step${hist === 1 ? '' : 's'}`;
     t += '. The image was saved by it after capture. That is routine (raw development, cropping, resizing for the web) and says nothing about what changed, but the pixels are not straight from the camera.';
     items.push({ status: 'lead', text: t });
@@ -939,7 +1101,7 @@ export function fileFindings(info, ctx = {}) {
     if (a != null && b != null && b - a > 120_000) {
       const days = (b - a) / 86_400_000;
       const span = days >= 2 ? `${Math.round(days)} days` : days >= 1 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
-      items.push({ status: 'info', text: `File: saved again ${span} after it was taken (EXIF DateTimeOriginal ${clip(ex.dateTimeOriginal, 40)}, ModifyDate ${clip(ex.modifyDate, 40)}).` });
+      items.push({ status: 'info', text: `File: saved again ${span} after it was taken (EXIF DateTimeOriginal ${isolate(clip(ex.dateTimeOriginal, 40))}, ModifyDate ${isolate(clip(ex.modifyDate, 40))}).` });
     }
   }
 
