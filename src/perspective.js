@@ -128,9 +128,19 @@ export function angleToVP(sg, vp) {
 /**
  * Check one group of segments that should be parallel in the world.
  * @param {Array<{a,b,deg?}>} segments
- * @returns {{status:'need-more'|'ok'|'bad', vp, vph, errors:number[], bad:number[], outliers:number[]}}
+ * @param {{oriented?: boolean}} [opt] oriented: each segment runs from an
+ *   object point (a) to its reflection (b), and all must head to the same
+ *   side of the meeting point (see orient below)
+ * @returns {{status:'need-more'|'ok'|'bad', vp, vph, errors:number[], bad:number[], outliers:number[], reversed?:number[]}}
  */
-export function analyzeGroup(segments, w, h) {
+export function analyzeGroup(segments, w, h, opt = {}) {
+  const r = analyzeLines(segments, w, h);
+  return opt.oriented && r.status === 'ok' ? orient(r, segments, normalizer(w, h)) : r;
+}
+
+const live = (sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9;
+
+function analyzeLines(segments, w, h) {
   const N = normalizer(w, h);
   // A line whose two ends coincide has no direction: it fits any point, so
   // it must not count towards the lines a test needs.
@@ -218,7 +228,105 @@ export function analyzeGroup(segments, w, h) {
     if (!rbad.length) return { status: 'ok', vph: rvph, vp: rvp, errors: rerrors, bad: rbad, outliers: [], looErrors, refit: true };
     return { status: 'bad', vph: rvph, vp: rvp, errors: rerrors, bad: rbad, outliers, looErrors, refit: true };
   }
+  // No one line explains the miss. Two bad lines drag the least-squares
+  // point, and lines that do meet then look off while others like them do
+  // not. If leaving out exactly one pair lets the rest (three or more) meet,
+  // judge every line against that point instead. Nobody is named as the odd
+  // one out. Bounded: the pairs grow with the square of the lines.
+  if (bad.length && real >= 5 && real <= 10) {
+    const live2 = segments.map((sg, i) => (live(sg) ? i : -1)).filter((i) => i >= 0);
+    let found = null;
+    let count = 0;
+    for (let p = 0; p < live2.length && count < 2; p++) {
+      for (let q = p + 1; q < live2.length && count < 2; q++) {
+        const rest = realSegs.filter((sg) => sg !== segments[live2[p]] && sg !== segments[live2[q]]);
+        const v = fitAll(rest, N);
+        if (v) {
+          count++;
+          found = v;
+        }
+      }
+    }
+    if (count === 1) {
+      const pvp = N.from(found);
+      const perrors = segments.map((sg) => angleToVP(sg, pvp));
+      const pbad = perrors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
+      return { status: 'bad', vph: found, vp: pvp, errors: perrors, bad: pbad, outliers: [], looErrors, refit: true };
+    }
+  }
   return { status: bad.length ? 'bad' : 'ok', vph, vp, errors, bad, outliers, looErrors };
+}
+
+/** A point all the (non-zero) segments meet within tolerance, or null. */
+function fitAll(segs, N) {
+  const lv = vanishingPointH(segs, N);
+  const v = N.from(lv);
+  if (segs.every((sg) => angleToVP(sg, v) <= tol(sg))) return lv;
+  const mm = minimaxPoint(segs, N, lv);
+  if (!mm) return null;
+  const mv = N.from(mm.vph);
+  return segs.every((sg) => angleToVP(sg, mv) <= tol(sg)) ? mm.vph : null;
+}
+
+/**
+ * Oriented angle in degrees, 0 to 180, between a segment run from a to b
+ * and the direction from its midpoint to the homogeneous point v, with the
+ * sign of v kept: v and -v are the same image point, but -v lies on the
+ * other side (behind the camera, as a direction). 0 for a zero-length one.
+ */
+function orientedAngle(sg, v, N) {
+  if (!live(sg)) return 0;
+  const { n, e } = sides(sg, N);
+  return (Math.atan2(Math.abs(dot(n, v)), dot(e, v)) * 180) / Math.PI;
+}
+
+/** The two linear forms of a segment used by the minimax search: n . v is
+ *  the image distance of v across the line, e . v along it from the
+ *  midpoint, both scaled by v's third coordinate. */
+function sides(sg, N) {
+  const a = N.to(sg.a);
+  const b = N.to(sg.b);
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+  const mx = (a[0] + b[0]) / 2;
+  const my = (a[1] + b[1]) / 2;
+  return { n: [-d[1], d[0], d[1] * mx - d[0] * my], e: [d[0], d[1], -(d[0] * mx + d[1] * my)] };
+}
+
+/**
+ * Reflections in one flat surface. The reflection of a point lies on the
+ * surface's normal through it, behind the surface: from object P to its
+ * reflection P' is the direction -n into the surface, the same for every
+ * pair, and both points lie in front of the camera. So in the image every
+ * object-to-reflection line heads towards the same oriented vanishing point
+ * of -n: all towards it, or (when -n points back towards the camera) all
+ * away from it. A pair heading the other way round was marked with object
+ * and reflection swapped, or does not belong to this surface, though as a
+ * line it meets the point. r is an 'ok' result of analyzeLines.
+ */
+function orient(r, segments, N) {
+  const idx = segments.map((sg, i) => (live(sg) ? i : -1)).filter((i) => i >= 0);
+  const fwd = (v) => idx.filter((i) => dot(sides(segments[i], N).e, v) >= 0);
+  let v = r.vph;
+  if (2 * fwd(v).length < idx.length) v = v.map((c) => -c);
+  const ahead = new Set(fwd(v));
+  const reversed = idx.filter((i) => !ahead.has(i));
+  if (!reversed.length) return { ...r, vph: v };
+  // Another point may fit every pair with all heading the same way.
+  const mm = minimaxPoint(idx.map((i) => segments[i]), N, v, true);
+  if (mm) {
+    const errors = segments.map((sg) => orientedAngle(sg, mm.vph, N));
+    if (errors.every((e, i) => e <= tol(segments[i]))) {
+      return { status: 'ok', vph: mm.vph, vp: N.from(mm.vph), errors, bad: [], outliers: [], looErrors: segments.map(() => 0), minimax: true };
+    }
+  }
+  const errors = segments.map((sg) => orientedAngle(sg, v, N));
+  const bad = errors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
+  // The others all fit the point and head one way, so a single reversed
+  // pair among four or more is the odd one out (with three, two against one
+  // is not a test, as for lines).
+  const outliers = idx.length >= 4 && reversed.length === 1 ? reversed : [];
+  return { status: 'bad', vph: v, vp: N.from(v), errors, bad, outliers, reversed, looErrors: segments.map(() => 0) };
 }
 
 const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
@@ -238,21 +346,8 @@ const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
  * point. The sides are taken from a few starting points: the least-squares
  * point, each leave-one-out point and each pair's intersection.
  */
-function minimaxPoint(segments, N, vph) {
-  const lines = segments.map((sg) => {
-    const a = N.to(sg.a);
-    const b = N.to(sg.b);
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-    const mx = (a[0] + b[0]) / 2;
-    const my = (a[1] + b[1]) / 2;
-    return {
-      n: [-d[1], d[0], d[1] * mx - d[0] * my],
-      e: [d[0], d[1], -(d[0] * mx + d[1] * my)],
-      deg: tol(sg),
-      l: lineThrough(a, b),
-    };
-  });
+function minimaxPoint(segments, N, vph, oriented = false) {
+  const lines = segments.map((sg) => ({ ...sides(sg, N), deg: tol(sg), l: lineThrough(N.to(sg.a), N.to(sg.b)) }));
   const k = lines.length;
   const starts = [vph];
   for (let i = 0; i < k; i++) starts.push(smallestNull(lines.filter((_, j) => j !== i).map((ln) => ln.l)));
@@ -263,12 +358,15 @@ function minimaxPoint(segments, N, vph) {
     const sl = Math.hypot(st[0], st[1], st[2]);
     if (!(sl > 1e-12)) continue;
     let v0 = [st[0] / sl, st[1] / sl, st[2] / sl];
-    let sides = lines.map((ln) => (dot(ln.e, v0) < 0 ? -1 : 1));
-    if (sides[0] < 0) {
+    let side = lines.map((ln) => (dot(ln.e, v0) < 0 ? -1 : 1));
+    // Oriented: every segment heads towards the point (see orient), so the
+    // sides are all +1, and the start only picks the hemisphere searched.
+    if (oriented ? side.reduce((x, c) => x + c, 0) < 0 : side[0] < 0) {
       v0 = v0.map((c) => -c);
-      sides = sides.map((c) => -c);
+      side = side.map((c) => -c);
     }
-    const key = sides.join('');
+    if (oriented) side = side.map(() => 1);
+    const key = oriented ? v0.map((c) => c.toFixed(3)).join() : side.join('');
     if (seen.has(key)) continue;
     seen.add(key);
     const ax = Math.abs(v0[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0];
@@ -281,7 +379,7 @@ function minimaxPoint(segments, N, vph) {
       let poly = [[-R, -R], [R, -R], [R, R], [-R, R]];
       for (let i = 0; i < k && poly.length; i++) {
         const ln = lines[i];
-        const t = Math.tan((Math.min(89.9, scale * ln.deg) * Math.PI) / 180) * sides[i];
+        const t = Math.tan((Math.min(89.9, scale * ln.deg) * Math.PI) / 180) * side[i];
         for (const sgn of [-1, 1]) {
           const c = [0, 1, 2].map((q) => t * ln.e[q] + sgn * ln.n[q]);
           poly = clip(poly, dot(c, v0), dot(c, b1), dot(c, b2));
@@ -396,7 +494,25 @@ export function analyzeHorizon(vphs, w, h, tolDeg = 1.5, opt = {}) {
     const dot = Math.abs(line[0] * v[0] + line[1] * v[1] + line[2] * v[2]);
     return (Math.asin(Math.min(1, dot / nn)) * 180) / Math.PI;
   });
-  const status = unit.length >= 3 && errors.some((e) => e > tolDeg) ? 'bad' : unit.length >= 3 ? 'ok' : 'need-more';
+  // Two vanishing points closer than twice the tolerance fix no horizon:
+  // every line through the point midway between them passes within the
+  // tolerance of both, so the tilt of the line through them is noise (two
+  // kerbs of one street marked as two groups), and a third point is not
+  // tested against them. The test needs three directions pairwise farther
+  // apart; drawing a line needs two.
+  const apart = (p, q) => (Math.acos(Math.min(1, Math.abs(dot(unit[p], unit[q])))) * 180) / Math.PI > 2 * tolDeg;
+  let two = false;
+  let three = false;
+  for (let i = 0; i < unit.length && !three; i++) {
+    for (let j = i + 1; j < unit.length && !three; j++) {
+      if (!apart(i, j)) continue;
+      two = true;
+      for (let k = j + 1; k < unit.length && !three; k++) three = apart(i, k) && apart(j, k);
+    }
+  }
+  if (!two) return { status: 'need-more', line: null, errors: unit.map(() => 0), outliers: [], close: true };
+  const status = !three ? 'need-more' : errors.some((e) => e > tolDeg) ? 'bad' : 'ok';
+  const close = unit.length >= 3 && !three;
   // With four or more groups, a group whose removal leaves the rest on one
   // horizon is a candidate odd one out (three points can still disagree, so
   // the test means something). Ranked by how far each misses the others' line.
@@ -415,7 +531,7 @@ export function analyzeHorizon(vphs, w, h, tolDeg = 1.5, opt = {}) {
     }
     outliers = cand.sort((p, q) => q.miss - p.miss).map((x) => x.i);
   }
-  return { status, line, errors, outliers };
+  return close ? { status, line, errors, outliers, close } : { status, line, errors, outliers };
 }
 
 /** Horizon line in image coordinates as two far-apart points, or null. */
