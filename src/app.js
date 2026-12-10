@@ -2879,9 +2879,10 @@ let pendingTour = false;
  *     to edge, and content smaller than it stays whole.
  *  3. Content under a button is nudged out by the smallest move that keeps 2.
  *     Only if none exists does the view zoom out a step or two, then in one
- *     (as far as the unpadded box still fits), and at last give up on 2
- *     rather than leave a mark under a button: of those views, the one that
- *     leaves the least empty canvas on screen. */
+ *     (as far as the unpadded box still fits), or in until the photo covers
+ *     the screen (if every mark still fits on it), and at last give up on 2
+ *     rather than leave a mark under a button: of those views, the first that
+ *     leaves no empty canvas, else the one that leaves the least. */
 function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = null, buttons = null, margin = null) {
   const btns = buttons || (vr.x + vr.w < full.x + full.w - 0.5
     ? [{ x0: vr.x + vr.w, y0: full.y, x1: full.x + full.w, y1: full.y + full.h }]
@@ -2973,9 +2974,18 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
   while (scales.length < 3 && scales[scales.length - 1] * 0.9 >= floor - 1e-9) scales.push(scales[scales.length - 1] * 0.9);
   const tight = Math.min(4, fitS * 2.4, full.w / (x1 - x0), full.h / (y1 - y0));
   if (s0 / 0.9 <= tight + 1e-9) scales.push(s0 / 0.9);
-  // The box's own scale wins if it can keep 2, as does any view that leaves
-  // no empty canvas; failing that, the one that leaves the least (a smaller
-  // photo leaves some too).
+  // A photo that leaves empty canvas beside it at the box's scale (the zoom
+  // cap keeps it small) may zoom in until it covers the screen, as long as
+  // every mark still fits on screen with room for its dot.
+  const cover = Math.min(4, Math.max(full.w / (E[2] - E[0]), full.h / (E[3] - E[1])));
+  if (cover > s0 + 1e-9 && !scales.some((s) => Math.abs(s - cover) < 1e-9)) scales.push(cover);
+  const fits = (s, tx, ty) => {
+    const dots = room(s);
+    return rects(s, tx, ty).every((r, i) => within(r, dots[i]));
+  };
+  // Any view that leaves no empty canvas wins, the box's own scale first;
+  // failing that, the one that leaves the least (a smaller photo leaves some
+  // too), the box's own scale on a tie.
   const empty = (s, tx, ty) => {
     const cw = Math.max(0, Math.min(full.x + full.w, E[2] * s + tx) - Math.max(full.x, E[0] * s + tx));
     const ch = Math.max(0, Math.min(full.y + full.h, E[3] * s + ty) - Math.max(full.y, E[1] * s + ty));
@@ -2987,8 +2997,9 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
       const [X, Y] = at(s);
       const p = clear(s, X, Y, free);
       if (!p) continue;
+      if (s === cover && !fits(s, p.tx, p.ty)) continue;
       const e = empty(s, p.tx, p.ty);
-      if ((!free && s === s0) || e < 1) return { scale: s, tx: p.tx, ty: p.ty };
+      if (e < 1) return { scale: s, tx: p.tx, ty: p.ty };
       if (!best || e < best.e - 1) best = { scale: s, tx: p.tx, ty: p.ty, e };
     }
   }

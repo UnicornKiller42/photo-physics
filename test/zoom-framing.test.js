@@ -171,17 +171,31 @@ test('desktop: a light area beside the photo lands beside the zoom buttons, not 
 
 test('content shorter than the screen is centred, not pinned to one edge', () => {
   const vr = { x: 0, y: 48, w: 500, h: 720 };
-  const [w, h] = [1600, 1000];
+  const [w, h] = [1600, 500];
   const fitS = fitScale(vr, w, h, 28);
-  // A finding near the bottom: wide enough zoomed in to crop the sides, but
-  // the photo is still shorter than the screen.
-  const box = [200, 700, 500, 950];
+  // A wide finding on a panorama: zoomed in far enough to crop the sides,
+  // but the photo is still shorter than the screen, and covering the screen
+  // would push the box off it.
+  const box = [200, 250, 900, 450];
   const v = frameBox(box, vr, 40, fitS, w, h);
   assert.ok(h * v.scale < vr.h, 'the photo is shorter than the screen');
   assert.ok(inside(onScreen(box, v), vr));
   const e = emptyBands(box, w, h, v, vr);
   assert.ok(Math.abs(e.top - e.bottom) < EPS, 'the same band above and below');
   assert.equal(e.left + e.right, 0, 'the sides still covered');
+});
+
+test('a small finding the zoom cap leaves short of the screen zooms in until the photo covers it', () => {
+  const vr = { x: 0, y: 48, w: 500, h: 720 };
+  const [w, h] = [1600, 1000];
+  const fitS = fitScale(vr, w, h, 28);
+  // At the capped zoom (2.4× the fit) the photo is 666 px tall in 720.
+  const box = [200, 700, 500, 950];
+  assert.ok(h * Math.min(4, fitS * 2.4) < vr.h);
+  const v = frameBox(box, vr, 40, fitS, w, h);
+  assert.ok(Math.abs(v.scale - vr.h / h) < EPS, 'just enough to cover');
+  assert.ok(inside(onScreen(box, v), vr), 'the box still on screen');
+  assert.deepEqual(emptyBands(box, w, h, v, vr), { left: 0, top: 0, right: 0, bottom: 0 });
 });
 
 // ---------- content clear of the real button rects, no empty strip ----------
@@ -402,4 +416,42 @@ test('desktop, Moscow Shadows detail: the green light area stays clear of the zo
   // With only its nearest point as content, the area ran under them.
   const old = frameBox(box, vr, 40, fitS, w, h, full, [...pts(marks), light[0]], buttons, DESK_MARGIN);
   assert.ok(underButtons(light, old, buttons, { l: 0, t: 0, r: 0, b: 0 }));
+});
+
+// ---------- measured at bf77346 ----------
+// The same doctored bollards Shadows detail with the sheet at its peek
+// (visible y 52–602): capped at 2.4× the fit (0.369), the photo was 471 px
+// tall in 550 and left a 39 px band above and below it. Covering takes
+// 550 / 1278 = 0.430, and every mark still fits beside the buttons.
+const PEEK_FULL = { x: 0, y: 52, w: 375, h: 550 };
+const PEEK_VR = { ...PEEK_FULL, w: 319 };
+
+test('phone, doctored bollards Shadows detail at the peek: the photo covers the screen, no bands above and below', () => {
+  const [w, h] = [1920, 1278];
+  const fitS = fitScale(PEEK_VR, w, h, 12);
+  assert.ok(Math.abs(fitS - 0.1537) < 1e-3);
+  const box = [1167.14, 0, 1920, 929.86];
+  const content = pts(DOC_MARKS);
+  // The old view: the box's capped scale, centred, 39 px bands.
+  const s0 = fitS * 2.4;
+  assert.ok(Math.abs(s0 - 0.36875) < 1e-3 && (PEEK_FULL.h - h * s0) / 2 > 38);
+  const v = frameBox(box, PEEK_VR, 20, fitS, w, h, PEEK_FULL, content, PHONE_BUTTONS, PHONE_MARGIN);
+  assert.ok(v.scale >= PEEK_FULL.h / h - EPS && v.scale <= 4, `covering scale (${v.scale.toFixed(4)})`);
+  assert.deepEqual(emptyBands(box, w, h, v, PEEK_FULL), { left: 0, top: 0, right: 0, bottom: 0 }, 'no empty band');
+  assert.ok(!underButtons(content, v, PHONE_BUTTONS, PHONE_MARGIN), 'no mark or label under the buttons');
+  for (const [x, y] of DOC_MARKS) {
+    const [sx, sy] = onScreen([x, y, x, y], v);
+    assert.ok(sx >= PEEK_FULL.x && sx <= PEEK_FULL.x + PEEK_FULL.w && sy >= PEEK_FULL.y && sy <= PEEK_FULL.y + PEEK_FULL.h, `mark ${x},${y} on screen`);
+  }
+});
+
+test('the covering scale gives way when the marks would not fit on screen', () => {
+  // Marks spread across the whole width: covering the height would crop them.
+  const [w, h] = [1920, 1278];
+  const fitS = fitScale(PEEK_VR, w, h, 12);
+  const box = [0, 300, 1920, 900];
+  const content = pts([[40, 400], [1880, 800]]);
+  const v = frameBox(box, PEEK_VR, 20, fitS, w, h, PEEK_FULL, content, PHONE_BUTTONS, PHONE_MARGIN);
+  assert.ok(v.scale < PEEK_FULL.h / h, 'no zooming in past the marks');
+  for (const r of content) assert.ok(inside(onScreen(r, v), PEEK_FULL));
 });
