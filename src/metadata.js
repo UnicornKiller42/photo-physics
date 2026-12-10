@@ -1218,7 +1218,14 @@ export function fileFindings(info, ctx = {}) {
   if (plainStd(mq) && tq && !tq.standard && !tq.ambiguous) {
     items.push({ status: 'info', text: `File: the image uses standard library tables (quality ${mq.quality}), but its EXIF thumbnail has different, non-standard tables, as cameras and some editors write. The image was probably re-saved by other software after the thumbnail was made.` });
   } else if (plainStd(mq) && (ex?.make || ex?.model) && !info.editors.length) {
-    items.push({ status: 'info', text: `File: EXIF names a camera, but the image uses standard library tables (quality ${mq.quality}). Many cameras use their own tables, so it may have been re-saved by software or a platform.` });
+    if (ijgPhone(ex)) {
+      // Many Android phones write libjpeg's tables straight from the camera,
+      // so here they are no sign of re-saving. Worded so that fileKey does
+      // not count it as 'resaved'.
+      items.push({ status: 'info', text: `File: the image uses the common JPEG tables (quality ${mq.quality}). Many phones save their photos with these tables straight from the camera, so this says little on its own.` });
+    } else {
+      items.push({ status: 'info', text: `File: EXIF names a camera, but the image uses standard library tables (quality ${mq.quality}). Many cameras use their own tables, so it may have been re-saved by software or a platform.` });
+    }
   }
 
   // A drawing, not a photo: the photo checks have little to go on.
@@ -1241,6 +1248,21 @@ export function fileFindings(info, ctx = {}) {
 
 /** Formats that can carry EXIF or XMP but have no reader here. */
 const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'TIFF' };
+
+/** EXIF Make values (first word, any case) of phone makers whose camera
+ * apps often write the plain libjpeg (IJG) tables at capture. */
+export const IJG_PHONE_MAKES = [
+  'samsung', 'google', 'xiaomi', 'redmi', 'poco', 'oneplus', 'oppo', 'vivo', 'realme',
+  'motorola', 'huawei', 'honor', 'nothing', 'lge', 'hmd', 'nokia', 'asus', 'fairphone',
+];
+
+/** True when EXIF reads like a capture from such a phone: the maker is on
+ * the list and the camera also wrote a model or a capture date. */
+export function ijgPhone(ex) {
+  if (!ex || typeof ex.make !== 'string') return false;
+  const first = ex.make.trim().split(/\s+/)[0].toLowerCase();
+  return IJG_PHONE_MAKES.includes(first) && !!(ex.model || ex.dateTimeOriginal);
+}
 
 const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEIC', avif: 'AVIF' };
 
