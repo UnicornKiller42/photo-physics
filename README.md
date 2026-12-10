@@ -55,7 +55,7 @@ We tested it on a street photo (Rue Monge, Beaune) warped with known barrel and 
 
 **Grain (automatic)**
 
-Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated. Black shadows, blown highlights and colours so strong that one channel sits at 0 or 255 keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark or too bright, or an image too small.
+Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated. Black shadows, blown highlights and colours so strong that one channel sits at 0 or 255 keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark, too bright or too strongly coloured, or an image too small.
 
 Very clean smooth areas alone prove nothing. We tested this on public-domain images: three AI-generated images measured σ ≈ 0.4 in smooth areas, but so did a genuine F-35 photo, and a genuine F-16 photo that had been processed measured almost zero. Denoising, resizing and compression remove grain from real photos, and some generators add it.
 

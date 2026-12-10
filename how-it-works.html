@@ -95,7 +95,7 @@
         <h2>Grain</h2>
         <p>Camera sensors add fine noise, or grain, everywhere in a photo. It is easiest to measure where the scene itself is smooth: sky, walls, plain surfaces. When you open a photo, the tool finds such areas and measures their grain with Immerkær's fast noise estimator: a small filter cancels smooth shading and keeps the pixel-to-pixel noise, and the average size of what is left gives the noise level σ. The <em>Grain</em> card dims the photo and shows the clean areas in blue.</p>
         <p>Very little grain is common in generated images, but also in photos that were denoised, resized or strongly compressed, so on its own it is only a hint. A smooth area with far less grain than similar areas in the same image is a stronger lead and is outlined: it may have been pasted, generated or retouched.</p>
-        <p>Black shadows, blown highlights and colours so strong that one channel sits at 0 or 255 keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark or too bright, or an image too small. A photo over 16 megapixels is measured at a reduced size, which smooths some grain away; the card says so when it calls the grain clean.</p>
+        <p>Black shadows, blown highlights and colours so strong that one channel sits at 0 or 255 keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark, too bright or too strongly coloured, or an image too small. A photo over 16 megapixels is measured at a reduced size, which smooths some grain away; the card says so when it calls the grain clean.</p>
       </section>
 
       <section id="reflections">
