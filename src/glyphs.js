@@ -33,6 +33,8 @@ const P = {
   minus: '<path d="M5 12h14"/>',
   fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
   magnet: '<path d="M6 4v8a6 6 0 0 0 12 0V4"/><path d="M6 8h3M15 8h3"/><path d="M9 4v8a3 3 0 0 0 6 0V4"/>',
+  undo: '<path d="M8.5 13.5 4 9l4.5-4.5"/><path d="M4 9h10.25a5.25 5.25 0 0 1 0 10.5H10"/>',
+  redo: '<path d="m15.5 13.5 4.5-4.5-4.5-4.5"/><path d="M20 9H9.75a5.25 5.25 0 0 0 0 10.5H14"/>',
   trash: '<path d="M4.5 6.5h15"/><path d="M9.5 6.5V4.25h5V6.5"/><path d="M6.5 6.5l1 13.25h9l1-13.25"/>',
 };
 

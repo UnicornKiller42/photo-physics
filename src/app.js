@@ -11,6 +11,7 @@ import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS
   cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
+import { createHistory, snapshotMarks, sameMarks } from './history.js';
 
 // ---------- modules loaded on demand ----------
 // The first screen needs none of these, so they are fetched when first wanted:
@@ -1191,7 +1192,8 @@ function renderLists() {
   renderShadowList();
   renderGroupList();
   renderReflList();
-  if (cleared && (cleared.img !== state.img || hasMarks())) dropUndo();
+  if (cleared && marksHistory.top() !== cleared) dropUndo();
+  updateHistoryButtons();
   $('clear').disabled = !state.constraints.length && !state.groups.some((g) => g.segments.length) &&
     !state.reflections.length && !state.pending;
 }
@@ -1217,11 +1219,15 @@ function renderReflList() {
     val.className = 'val';
     const caption = () => `\u00b1${k.deg.toFixed(1)}\u00b0`;
     val.textContent = caption();
+    // One undo step per slide: the marks are saved at its first move.
+    let before = null;
     range.addEventListener('input', () => {
+      before ||= takeMarks();
       k.deg = Number(range.value);
       val.textContent = caption();
       reanalyze();
     });
+    range.addEventListener('change', () => { commit(before, `R${i + 1} tolerance`); before = null; });
     range.addEventListener('focus', () => select({ kind: 'refl', i }));
     const del = deleteButton(`Remove R${i + 1}`, () => removeSelected({ kind: 'refl', i }));
     li.append(id, range, val, del);
@@ -1253,11 +1259,15 @@ function renderShadowList() {
     val.className = 'val';
     const caption = () => `\u00b1${k.deg.toFixed(1)}\u00b0`;
     val.textContent = caption();
+    // One undo step per slide: the marks are saved at its first move.
+    let before = null;
     range.addEventListener('input', () => {
+      before ||= takeMarks();
       k.deg = clampDeg(range.value);
       val.textContent = caption();
       reanalyze();
     });
+    range.addEventListener('change', () => { commit(before, `S${i + 1} tolerance`); before = null; });
     range.addEventListener('focus', () => select({ kind: 'shadow', i }));
     const del = deleteButton(`Remove S${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
     li.append(id, range, val, del);
@@ -1375,14 +1385,21 @@ function renderGroupList() {
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = g.flat;
-    cb.addEventListener('change', () => { g.flat = cb.checked; analyze(); });
+    cb.addEventListener('change', () => {
+      const before = takeMarks();
+      g.flat = cb.checked;
+      commit(before, `group ${g.name} ${g.flat ? 'on' : 'not on'} the ground`);
+      analyze();
+    });
     flat.append(cb, document.createTextNode('On ground'));
 
     const del = deleteButton(`Remove group ${g.name}`, () => {
+      const before = takeMarks();
       state.groups.splice(gi, 1);
       state.activeGroup = Math.max(0, Math.min(state.activeGroup, state.groups.length - 1));
       state.selected = null;
       if (!state.groups.length) addGroup();
+      commit(before, `group ${g.name} removed`);
       analyze();
     });
     li.append(pick, flat, del);
@@ -1434,10 +1451,13 @@ function select(sel) {
 function removeSelected(sel = state.selected) {
   // Only the user's own marks can be removed; a highlighted detected group has no index.
   if (!sel || sel.kind === 'auto' || !Number.isInteger(sel.i)) return;
+  const before = takeMarks();
+  const id = markId(sel);
   if (sel.kind === 'shadow') state.constraints.splice(sel.i, 1);
   else if (sel.kind === 'refl') state.reflections.splice(sel.i, 1);
   else state.groups[sel.g]?.segments.splice(sel.i, 1);
   state.selected = null;
+  commit(before, `${id} removed`);
   analyze();
 }
 
@@ -2236,7 +2256,8 @@ canvas.addEventListener('pointerdown', (e) => {
     if (hit.kind === 'line') state.activeGroup = hit.g;
     // Keep the grab offset, so the point does not jump to the centre of the finger.
     const q = toScreen(pointRef(hit)[hit.which]);
-    drag = { kind: 'point', hit, moved: false, off: { x: q.x - p.x, y: q.y - p.y } };
+    // The marks before the drag: the whole drag is one undo step.
+    drag = { kind: 'point', hit, moved: false, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
     if (isTouch(e)) loupe = q;
     renderGroupList();
   } else {
@@ -2330,6 +2351,7 @@ function endPointer(e) {
     if (d.moved) {
       const ref = pointRef(d.hit);
       ref[d.hit.which] = refine(ref[d.hit.which]);
+      commit(d.before, `${markId(d.hit)} moved`);
       analyze();
     }
     return;
@@ -2468,10 +2490,12 @@ function placePoint(p) {
       reflect: 'Now click the same point in the reflection.',
     }[state.mode]);
     $('clear').disabled = false;
+    updateHistoryButtons();
     draw();
     return { first: true };
   }
   if (Math.hypot(p.x - state.pending.x, p.y - state.pending.y) < 2 / state.view.scale) return { tooClose: true };
+  const before = takeMarks();
   let more = false;
   if (state.mode === 'reflect') {
     state.reflections.push({ a: state.pending, b: p, deg: REFL_DEG });
@@ -2498,6 +2522,7 @@ function placePoint(p) {
   }
   const id = markId(state.selected);
   state.pending = null;
+  commit(before, `${id} added`);
   analyze();
   return { id, more };
 }
@@ -2556,15 +2581,22 @@ keysDialog.querySelector('[data-close]').addEventListener('click', () => keysDia
 // A click on the backdrop lands on the dialog element itself.
 keysDialog.addEventListener('click', (e) => { if (e.target === keysDialog) keysDialog.close(); });
 
+// Inputs that hold no text, so Cmd/Ctrl+Z on them means the marks.
+const NOT_TEXT = new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'color', 'file']);
+
 // Keyboard actions are never animated: they are repeated often and should feel instant.
 window.addEventListener('keydown', (e) => {
   const t = e.target;
   const typing = (t instanceof HTMLInputElement && t.type !== 'checkbox') || t instanceof HTMLTextAreaElement ||
     t instanceof HTMLSelectElement || t.isContentEditable;
-  // Cmd/Ctrl+Z brings back the last "Clear all marks".
-  if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'z' &&
-    !typing && !e.defaultPrevented && cleared && !keysDialog.open) {
-    if (undoClear()) e.preventDefault();
+  // Cmd/Ctrl+Z undoes the last change to the marks; Shift+Cmd/Ctrl+Z and
+  // Ctrl+Y redo. A text field keeps them for its own text.
+  const textEntry = (t instanceof HTMLInputElement && !NOT_TEXT.has(t.type)) || t instanceof HTMLTextAreaElement || t.isContentEditable;
+  const k = e.key.toLowerCase();
+  const undoKey = (e.metaKey || e.ctrlKey) && !e.altKey && k === 'z';
+  const redoY = e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && k === 'y';
+  if ((undoKey || redoY) && !textEntry && !e.defaultPrevented && !keysDialog.open) {
+    if (stepHistory(redoY || e.shiftKey ? 1 : -1)) e.preventDefault();
     return;
   }
   // Leave browser and system shortcuts (Cmd+R, Ctrl+S) and text fields alone.
@@ -2925,6 +2957,7 @@ async function loadAnalysisFile(file) {
   state.activeGroup = 0;
   state.selected = null;
   state.pending = null;
+  resetHistory();
   analyze();
   const warnings = [];
   if (preset.image.sha256 && hash && preset.image.sha256 !== hash) warnings.push('it was made on a different file');
@@ -3256,6 +3289,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     state.activeGroup = 0;
     state.pending = null;
     state.selected = null;
+    resetHistory();
     $('empty').hidden = true;
     stage.classList.add('has-img');
     document.body.classList.remove('no-img');
@@ -3504,41 +3538,30 @@ for (const d of document.querySelectorAll('details')) {
 }
 $('navDone').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
 
-// Clearing is immediate, with no confirm dialog. Everything cleared is kept
-// so it can come back: the pill offers Undo for a few seconds, and Cmd/Ctrl+Z
-// works until a new mark is made or another image opens.
-let cleared = null; // { img, marks } of the last clear, while it can be undone
-let undoTimer = 0;
-const UNDO_MS = 6000;
+// ---------- undo and redo ----------
+// Every change to the marks first saves how they were (src/history.js), so
+// Cmd/Ctrl+Z steps back through placing, moving and removing marks, new and
+// removed groups, On ground ticks, tolerances and Clear all marks, and
+// Shift+Cmd/Ctrl+Z (or Ctrl+Y) steps forward again. A drag or a slide is one
+// step, saved when it ends. Another image or a loaded analysis starts afresh.
+const marksHistory = createHistory();
+const takeMarks = () => snapshotMarks(state);
 
-function takeMarks() {
-  return structuredClone({
-    constraints: state.constraints,
-    groups: state.groups,
-    reflections: state.reflections,
-    activeGroup: state.activeGroup,
-  });
-}
-const hasMarks = () => state.constraints.length > 0 || state.reflections.length > 0 ||
-  state.groups.some((g) => g.segments.length);
-
-function clearMarks() {
-  cleared = hasMarks() ? { img: state.img, marks: takeMarks() } : null;
-  state.constraints = [];
-  state.groups = [];
-  state.reflections = [];
-  if (state.mode === 'lines') addGroup();
-  state.pending = null;
-  state.selected = null;
-  setHint(null);
-  analyze();
-  if (cleared) showUndo();
+/** Save the marks as they were before a change; returns the saved step. */
+function commit(before, label) {
+  if (!before || sameMarks(before, takeMarks())) return null;
+  const step = marksHistory.push(before, label);
+  updateHistoryButtons();
+  return step;
 }
 
-function undoClear() {
-  if (!cleared || cleared.img !== state.img) { dropUndo(); return false; }
-  const m = cleared.marks;
-  cleared = null;
+function resetHistory() {
+  marksHistory.reset();
+  dropUndo();
+  updateHistoryButtons();
+}
+
+function restoreMarks(m) {
   state.constraints = m.constraints;
   state.groups = m.groups;
   state.reflections = m.reflections;
@@ -3546,11 +3569,97 @@ function undoClear() {
   if (state.mode === 'lines' && !state.groups.length) addGroup();
   state.pending = null;
   state.selected = null;
-  hideUndo();
+  setHint(null);
+}
+
+/** Undo (dir -1) or redo (dir 1) one step. A half-made mark is undone first. */
+function stepHistory(dir) {
+  if (!ui.mark || !state.img || drag?.kind === 'point') return false;
+  if (dir < 0 && state.pending) {
+    state.pending = null;
+    setHint(null);
+    renderLists();
+    draw();
+    announce('Undone: first point.');
+    return true;
+  }
+  const step = dir < 0 ? marksHistory.undo(takeMarks()) : marksHistory.redo(takeMarks());
+  if (!step) return false;
+  const back = listFocus();
+  restoreMarks(step.marks);
+  analyze();
+  back();
+  announce(`${dir < 0 ? 'Undone' : 'Redone'}: ${step.label}.`);
+  return true;
+}
+
+// The side lists are rebuilt after an undo. Focus inside one goes back to the
+// same control in the same row, or the row above when that one is gone.
+function listFocus() {
+  const a = document.activeElement;
+  const ul = a?.closest?.('#panel ul.rows[id]');
+  const li = ul && a.closest('li');
+  if (!li) return () => {};
+  const controls = (row) => [...row.querySelectorAll('button, input')];
+  const row = [...ul.children].indexOf(li);
+  const k = controls(li).indexOf(a);
+  return () => {
+    if (a.isConnected) return;
+    const list = $(ul.id);
+    const r = list?.children[Math.min(row, list.children.length - 1)];
+    const el = r && (controls(r)[k] || controls(r)[0]);
+    if (el) el.focus({ preventScroll: true });
+    else if (canvas.tabIndex === 0) canvas.focus({ preventScroll: true });
+  };
+}
+
+function updateHistoryButtons() {
+  const u = $('undo');
+  const r = $('redo');
+  const canUndo = marksHistory.canUndo || !!state.pending;
+  const undoName = state.pending ? 'Undo first point' : marksHistory.canUndo ? `Undo ${marksHistory.undoLabel}` : 'Undo';
+  const redoName = marksHistory.canRedo ? `Redo ${marksHistory.redoLabel}` : 'Redo';
+  // A button that turns disabled under focus hands it to its partner.
+  const focused = document.activeElement;
+  u.disabled = !canUndo;
+  r.disabled = !marksHistory.canRedo;
+  u.setAttribute('aria-label', undoName);
+  r.setAttribute('aria-label', redoName);
+  u.title = undoName;
+  r.title = redoName;
+  if (focused === u && u.disabled && !r.disabled) r.focus({ preventScroll: true });
+  else if (focused === r && r.disabled && !u.disabled) u.focus({ preventScroll: true });
+}
+for (const [id, dir] of [['undo', -1], ['redo', 1]]) $(id).addEventListener('click', () => stepHistory(dir));
+
+// Clearing is immediate, with no confirm dialog. It is one step in the
+// history like any other, and a pill offers Undo for a few seconds too.
+let cleared = null; // the history step of the last clear, while its pill can undo it
+let undoTimer = 0;
+const UNDO_MS = 6000;
+
+const hasMarks = () => state.constraints.length > 0 || state.reflections.length > 0 ||
+  state.groups.some((g) => g.segments.length);
+
+function clearMarks() {
+  const before = hasMarks() ? takeMarks() : null;
+  state.constraints = [];
+  state.groups = [];
+  state.reflections = [];
+  if (state.mode === 'lines') addGroup();
+  state.pending = null;
+  state.selected = null;
+  cleared = commit(before, 'Clear all marks');
   setHint(null);
   analyze();
-  announce('Marks restored.');
-  return true;
+  if (cleared) showUndo();
+}
+
+/** The pill's Undo: only while the clear is still the last step. */
+function undoClear() {
+  if (!cleared || marksHistory.top() !== cleared) { dropUndo(); return false; }
+  state.pending = null;
+  return stepHistory(-1);
 }
 
 let undoPill = null;
@@ -3589,7 +3698,7 @@ function hideUndo() {
   clearTimeout(undoTimer);
   if (undoPill) undoPill.hidden = true;
 }
-/** Forget the last clear: a new mark or another image makes it stale. */
+/** Forget the pill's clear: a later step or another image makes it stale. */
 function dropUndo() {
   cleared = null;
   hideUndo();
@@ -3599,7 +3708,9 @@ $('clear').addEventListener('click', clearMarks);
 
 $('redetect').addEventListener('click', () => { if (state.img) startAuto(); });
 $('newGroup').addEventListener('click', () => {
+  const before = takeMarks();
   addGroup();
+  commit(before, `group ${state.groups[state.activeGroup].name} added`);
   state.pending = null;
   setLinesHint();
   analyze();

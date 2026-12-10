@@ -449,6 +449,10 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline: 3p
 .zbtn:focus-visible { outline-offset: -3px; }
 @media (hover: hover) and (pointer: fine) { .zbtn:hover { background: var(--fill); } }
 body.no-img .zoom { display: none; }
+/* Undo and redo sit above the zoom buttons, only while marking. */
+.hist { display: none; bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 130px); }
+body.marking:not(.no-img) .hist { display: flex; }
+.zbtn:disabled { color: var(--text-3); cursor: default; background: none; }
 
 /* ---------- findings panel: a sidebar, or a sheet on phones ---------- */
 
@@ -1152,6 +1156,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .panel.dragging, .panel.dragging * { cursor: grabbing; }
 
   .zoom { top: calc(var(--bar-h) + 12px); right: max(12px, env(safe-area-inset-right, 0px)); bottom: auto; }
+  .hist { top: calc(var(--bar-h) + 142px); bottom: auto; }
   .hint-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); font-size: 15px; }
   .undo-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); }
   .empty { inset: var(--bar-h) 0 0; }
@@ -1185,6 +1190,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .d-summary { font-size: 17px; }
   /* The zoom buttons lie in a row so the sheet's peek does not cover them. */
   .zoom { flex-direction: row; top: calc(var(--bar-h) + 8px); }
+  .hist { top: calc(var(--bar-h) + 56px); }
   .zbtn + .zbtn { box-shadow: -0.5px 0 0 var(--sep); }
 }
 

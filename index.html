@@ -39,6 +39,7 @@
   <link rel="modulepreload" href="src/plain.js">
   <link rel="modulepreload" href="src/support.js">
   <link rel="modulepreload" href="src/glyphs.js">
+  <link rel="modulepreload" href="src/history.js">
   <link rel="modulepreload" href="src/examples.js">
   <link rel="modulepreload" href="src/sheet.js">
   <link rel="modulepreload" href="src/spring.js">
@@ -81,6 +82,11 @@
         <button class="zbtn" id="zin" type="button" aria-label="Zoom in" title="Zoom in (+)"><i data-glyph="plus"></i></button>
         <button class="zbtn" id="zout" type="button" aria-label="Zoom out" title="Zoom out (&minus;)"><i data-glyph="minus"></i></button>
         <button class="zbtn" id="zfit" type="button" aria-label="Fit photo to view" title="Fit (0)"><i data-glyph="fit"></i></button>
+      </div>
+
+      <div class="zoom hist" role="group" aria-label="Undo and redo">
+        <button class="zbtn" id="undo" type="button" aria-label="Undo" title="Undo" aria-keyshortcuts="Meta+Z Control+Z" disabled><i data-glyph="undo"></i></button>
+        <button class="zbtn" id="redo" type="button" aria-label="Redo" title="Redo" aria-keyshortcuts="Shift+Meta+Z Shift+Control+Z Control+Y" disabled><i data-glyph="redo"></i></button>
       </div>
     </section>
 
@@ -320,7 +326,8 @@
       <dt><kbd>Enter</kbd> / <kbd>Space</kbd></dt><dd>On the photo while marking: place a point</dd>
       <dt><kbd>Del</kbd></dt><dd>Remove the selected mark</dd>
       <dt><kbd>Esc</kbd></dt><dd>Cancel a point, go back, close examples</dd>
-      <dt><kbd>⌘Z</kbd> / <kbd>Ctrl+Z</kbd></dt><dd>Undo Clear all marks</dd>
+      <dt><kbd>⌘Z</kbd> / <kbd>Ctrl+Z</kbd></dt><dd>Undo the last change to the marks</dd>
+      <dt><kbd>⇧⌘Z</kbd> / <kbd>Ctrl+Y</kbd></dt><dd>Redo</dd>
       <dt><kbd>?</kbd></dt><dd>This list</dd>
     </dl>
   </dialog>

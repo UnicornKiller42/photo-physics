@@ -85,11 +85,11 @@ The automatic groups do not stop you from checking edges by hand:
 2. Click a sharp point on an object, then the same point in its reflection.
 3. Repeat for at least three objects reflected in that surface.
 
-**Clear all marks** removes every mark at once. A pill then offers **Undo** for a few seconds, and `Cmd+Z` (`Ctrl+Z`) brings the marks back until you make a new one, with their groups, tolerances and **On ground** ticks.
+**Clear all marks** removes every mark at once. A pill then offers **Undo** for a few seconds, and `Cmd+Z` (`Ctrl+Z`) brings the marks back with their groups, tolerances and **On ground** ticks.
 
 Drag any point to adjust it; on a touch screen, touch and hold to aim with a magnifier. **Snap to edges** (key `E`) moves points to the nearest strong edge. Drag empty space to pan; scroll or pinch to zoom.
 
-Keyboard: `P`, `G` and `F` open the Perspective, Grain and File findings; `S`, `L` and `R` open marking for shadows, lines or reflections. `A` switches between a cast and an attached shadow, and `E` turns **Snap to edges** on or off. `Esc` cancels a half-made match or line, and otherwise goes back or closes the examples. `Delete` (or `Backspace`) removes the selected mark, `Cmd+Z` (`Ctrl+Z`) undoes **Clear all marks**, `+`, `-` and `0` zoom in, out and fit, and `?` lists every shortcut.
+Keyboard: `P`, `G` and `F` open the Perspective, Grain and File findings; `S`, `L` and `R` open marking for shadows, lines or reflections. `A` switches between a cast and an attached shadow, and `E` turns **Snap to edges** on or off. `Esc` cancels a half-made match or line, and otherwise goes back or closes the examples. `Delete` (or `Backspace`) removes the selected mark. `Cmd+Z` (`Ctrl+Z`) undoes the last change to the marks, such as a placed, moved or removed mark, a new group, an **On ground** tick, a tolerance or **Clear all marks**, and `Shift+Cmd+Z` (`Ctrl+Y`) redoes it; while marking, the Undo and Redo buttons by the zoom buttons do the same. `+`, `-` and `0` zoom in, out and fit, and `?` lists every shortcut.
 
 The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough in the findings (arrow keys step through it; **Play the walkthrough** under **How to mark** starts it again). It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
 

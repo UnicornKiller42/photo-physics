@@ -1,0 +1,60 @@
+// Undo and redo for the marks, as in any editor: every change to the marks
+// first saves a copy of how they were, with a short label ("S6 added") that
+// is read out when the change is undone or redone. Copies are whole, small
+// snapshots of the marks (a few hundred points at most), so restoring one is
+// simple and cannot drift. The oldest steps are dropped past the limit.
+
+export const HISTORY_LIMIT = 100;
+
+/** A deep copy of the user's marks, detached from the live state. */
+export function snapshotMarks({ constraints = [], groups = [], reflections = [], activeGroup = 0 } = {}) {
+  return structuredClone({ constraints, groups, reflections, activeGroup });
+}
+
+/** Whether two snapshots hold the same marks. */
+export function sameMarks(a, b) {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * The two stacks. push() saves the marks as they were before a change and
+ * forgets anything that could be redone. undo() and redo() take the marks as
+ * they are now, keep them for the opposite direction, and return the step to
+ * restore: { marks, label }.
+ */
+export function createHistory({ limit = HISTORY_LIMIT } = {}) {
+  const past = [];
+  const future = [];
+  return {
+    push(marks, label = '') {
+      const step = { marks, label };
+      past.push(step);
+      if (past.length > limit) past.splice(0, past.length - limit);
+      future.length = 0;
+      return step;
+    },
+    undo(current) {
+      const step = past.pop();
+      if (!step) return null;
+      future.push({ marks: current, label: step.label });
+      return step;
+    },
+    redo(current) {
+      const step = future.pop();
+      if (!step) return null;
+      past.push({ marks: current, label: step.label });
+      return step;
+    },
+    reset() {
+      past.length = 0;
+      future.length = 0;
+    },
+    /** The step the next undo would restore, or null. */
+    top: () => past[past.length - 1] || null,
+    get canUndo() { return past.length > 0; },
+    get canRedo() { return future.length > 0; },
+    get undoLabel() { return past[past.length - 1]?.label || ''; },
+    get redoLabel() { return future[future.length - 1]?.label || ''; },
+    get size() { return past.length; },
+  };
+}
