@@ -65,7 +65,7 @@ test('the start buttons are in sentence case like the rest of the app', () => {
 });
 
 test('phones do not offer drop or paste, but keep the How it works link', () => {
-  assert.match(index, /<p class="hero-foot"><span class="hero-drop">You can also drop or paste an image\.<\/span> <a href="how-it-works\.html">How it works<\/a><\/p>/);
+  assert.match(index, /<p class="hero-foot"><span class="hero-drop">You can also drop or paste a photo\.<\/span> <a href="how-it-works\.html">How it works<\/a><\/p>/);
   const coarse = mediaBlock(css, '(pointer: coarse)', '.hero-drop');
   assert.match(rule(coarse, '.hero-drop'), /display:\s*none/);
   assert.match(rule(coarse, '.hero-foot a'), /min-height:\s*44px/);
