@@ -179,15 +179,18 @@ export function plainCard(check, items, ctx = {}) {
     if (ctx.running) return { status: 'info', summary: 'Checking…', body: [] };
     if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: [] };
     const lvl = items.find((x) => x.key?.startsWith('level-'));
+    // What the overlay on the photo shows (drawGrain): smooth areas with
+    // little grain in blue, brighter where there is hardly any.
+    const SQUARES = 'Blue squares on the photo mark smooth areas with little grain; the brighter ones have hardly any.';
     if (f('patch')) {
       p.summary = 'One smooth area has much less grain than similar areas.';
-      p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may have been retouched, pasted or generated. The area is outlined on the photo.');
+      p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
     } else if (lvl?.key === 'level-clean') {
       p.summary = 'Very clean. Common in generated images, and in edited photos too.';
-      p.body.push('Smooth areas show almost no camera grain. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.');
+      p.body.push('Smooth areas show almost no camera grain. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.', SQUARES);
     } else if (lvl?.key === 'level-fairly') {
       p.summary = 'Fairly clean. Common in generated images, and in edited photos too.';
-      p.body.push('Smooth areas show less camera grain than usual. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.');
+      p.body.push('Smooth areas show less camera grain than usual. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.', SQUARES);
     } else if (lvl?.key === 'level-grainy') {
       p.summary = 'Ordinary camera grain.';
       p.body.push('Smooth areas show the fine grain a camera sensor leaves, and no area stands out.');

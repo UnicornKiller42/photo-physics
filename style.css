@@ -1198,6 +1198,13 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .row-title { font-size: 17px; }
   .d-body p { font-size: 17px; }
   .d-how, .notes-text { font-size: 16px; }
+  /* The walkthrough's steps differ in length; room for five lines keeps
+     Back and Next in one place as the steps change. A single case note has
+     no steps, so it keeps its own height. */
+  .notes:has(.notes-count:not(:empty)) .notes-text { min-height: calc(1.45em * 5); }
+  @media (max-width: 389px) {
+    .notes:has(.notes-count:not(:empty)) .notes-text { min-height: calc(1.45em * 6); }
+  }
   .gal-grid { grid-template-columns: 1fr; }
   .large-title { font-size: 32px; }
 }
@@ -1234,6 +1241,8 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .seg.small button { min-height: 44px; }
   /* Small links in running text: a 44px target that does not open up the
      line (the negative margins take the extra height back out of it). */
+  /* A phone can neither drop nor paste an image onto the page. */
+  .hero-drop { display: none; }
   .hero-foot a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; margin: -13px -6px; }
   .colophon a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; margin: -13px -6px; }
   .zbtn { width: 44px; height: 44px; }

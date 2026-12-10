@@ -65,6 +65,24 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
   .doc dd { margin-bottom: 10px; }
   .doc-page .fname { display: none; }
 }
+/* On a phone held upright the contents are one row that scrolls sideways,
+   so the first section starts on the first screen. The row runs to the
+   screen's edges; its padding leaves room for the focus ring. */
+@media (max-width: 760px) {
+  .toc {
+    flex-wrap: nowrap;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    margin: -6px calc(-1 * max(16px, env(safe-area-inset-right))) -6px calc(-1 * max(16px, env(safe-area-inset-left)));
+    padding: 6px max(16px, env(safe-area-inset-right)) 6px max(16px, env(safe-area-inset-left));
+    scroll-padding-inline: max(16px, env(safe-area-inset-left));
+  }
+  .toc::-webkit-scrollbar { display: none; }
+  .doc .toc a { flex: none; white-space: nowrap; }
+}
 /* 44 px targets for fingers. */
 @media (pointer: coarse) {
   .doc .toc a { min-height: 44px; display: inline-flex; align-items: center; }

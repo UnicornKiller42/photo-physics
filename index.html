@@ -69,10 +69,10 @@
           <h2 class="hero-title">Check a photo</h2>
           <p class="hero-text">See whether its perspective, shadows, grain and file hold together. Everything runs on this device. Nothing is uploaded.</p>
           <div class="hero-actions">
-            <label class="btn fill" for="file">Open a Photo</label>
-            <button class="btn tint" id="demo2" type="button">Try an Example</button>
+            <label class="btn fill" for="file">Open a photo</label>
+            <button class="btn tint" id="demo2" type="button">Try an example</button>
           </div>
-          <p class="hero-foot">You can also drop or paste an image. <a href="how-it-works.html">How it works</a></p>
+          <p class="hero-foot"><span class="hero-drop">You can also drop or paste an image.</span> <a href="how-it-works.html">How it works</a></p>
         </div>
       </div>
 
@@ -105,9 +105,7 @@
         <div class="view" id="vHome">
           <section class="summary" id="summary" aria-labelledby="sumTitle"></section>
 
-          <h3 class="group-label" id="h-cards">Findings</h3>
-          <ul class="cards" id="cards" aria-labelledby="h-cards"></ul>
-
+          <!-- The notes come right after the answer: for an example they are the point -->
           <section class="notes" id="tour" hidden aria-labelledby="tourTitle">
             <div class="notes-head">
               <span class="notes-label"><span id="tourLabel">Case notes</span> <span class="notes-count" id="tourCount"></span></span>
@@ -121,6 +119,9 @@
               <button class="btn fill small" id="tourNext" type="button">Next</button>
             </div>
           </section>
+
+          <h3 class="group-label" id="h-cards">Findings</h3>
+          <ul class="cards" id="cards" aria-labelledby="h-cards"></ul>
 
           <ul class="list">
             <li><button class="row" id="markBtn" type="button">
