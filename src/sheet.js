@@ -10,7 +10,8 @@ const ORDER = ['peek', 'half', 'full'];
 /**
  * @param {HTMLElement} el the sheet
  * @param {{grip:HTMLElement, header:HTMLElement, scroller:HTMLElement,
- *   peek:()=>number, peekEnd?:()=>Element|null, onMove?:(visible:number)=>void, onTarget?:(detent:string)=>void,
+ *   peek:()=>number, peekEnd?:()=>Element|null, onMove?:(visible:number)=>void,
+ *   onTarget?:(detent:string, how:{from:string, drag:boolean})=>void,
  *   onSettle?:(detent:string)=>void, announce?:(text:string)=>void}} o
  */
 export function createSheet(el, o) {
@@ -79,7 +80,11 @@ export function createSheet(el, o) {
     shut = next;
   }
 
-  function settle(d, { animate = true, velocity = 0 } = {}) {
+  // `drag`: a drag let go here. onTarget hears where the sheet is heading,
+  // where it was and whether a finger sent it, so the photo can reframe
+  // the same way after a drag as after a tap on the grip or a move by the app.
+  function settle(d, { animate = true, velocity = 0, drag: dragged = false } = {}) {
+    const from = detent;
     detent = d;
     el.dataset.detent = d;
     labelGrip();
@@ -93,7 +98,7 @@ export function createSheet(el, o) {
     if (d === 'peek') o.scroller.scrollTop = 0;
     stopAnim();
     const target = yOf(d);
-    o.onTarget?.(d);
+    o.onTarget?.(d, { from, drag: dragged });
     if (!animate || reducedMotion.matches) {
       write(target);
       o.onSettle?.(d);
@@ -154,7 +159,7 @@ export function createSheet(el, o) {
       const dist = Math.abs(yOf(d) - projected);
       if (dist < bd) { bd = dist; best = d; }
     }
-    settle(best, { velocity });
+    settle(best, { velocity, drag: true });
   }
 
   // Who gets a vertical gesture, the sheet or the list. The grip and the

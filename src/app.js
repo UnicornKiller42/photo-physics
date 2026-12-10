@@ -152,6 +152,15 @@ const stageRect = () => rectOverride || stage.getBoundingClientRect();
 
 // True while the view is the automatic fit; zooming or panning ends it.
 let autoFit = true;
+// The box of the finding the view is framed on (see zoomToBox), while the
+// user has not panned or zoomed since. A sheet moved to another detent, by
+// the grip, a drag or the app, frames it again in the space it leaves.
+let framedBox = null;
+// The user moved the view by hand: it is neither the fit nor a framing now.
+function viewMoved() {
+  autoFit = false;
+  framedBox = null;
+}
 
 // The safe-area insets (notch, rounded corners, home indicator), read from a
 // hidden probe that style.css sizes with the --sai-* properties.
@@ -229,6 +238,7 @@ function fit() {
   stopViewAnim();
   Object.assign(state.view, fitTarget());
   autoFit = true;
+  framedBox = null;
   draw();
 }
 
@@ -276,6 +286,7 @@ function animateViewTo(t, animate = true, { response = 0.55 } = {}) {
 function fitView(animate = true) {
   if (!state.img) return;
   autoFit = true;
+  framedBox = null;
   animateViewTo(fitTarget(), animate);
 }
 
@@ -287,7 +298,7 @@ function zoomAt(sx, sy, f) {
   v.tx = sx - (sx - v.tx) * k;
   v.ty = sy - (sy - v.ty) * k;
   v.scale = ns;
-  autoFit = false;
+  viewMoved();
   draw();
 }
 
@@ -302,7 +313,7 @@ function zoomStep(f) {
   const ns = Math.min(40, Math.max(0.02, v.scale * f));
   const k = ns / v.scale;
   const goal = { scale: ns, tx: cx - (cx - v.tx) * k, ty: cy - (cy - v.ty) * k };
-  autoFit = false;
+  viewMoved();
   animateViewTo(goal, true, { response: 0.3 });
   if (viewAnim) zoomGoal = goal;
 }
@@ -1702,6 +1713,7 @@ function draw() {
   ctx.clearRect(0, 0, r.width, r.height);
   if (!state.img) return;
   tagBounds = visibleRect();
+  tagArea = { w: r.width, h: r.height };
   $('zoomPct').textContent = `${Math.round(state.view.scale * 100)}%`;
   const v = state.view;
   ctx.imageSmoothingQuality = 'high';
@@ -2226,10 +2238,16 @@ function handle(p, shape, fill, sel, hover, size = 5) {
 // The part of the stage labels should stay inside, measured once per draw:
 // clear of the bars, the hint pill, the sheet and the phone's button column.
 let tagBounds = null;
+// The canvas on screen, set with tagBounds. A label whose point is off it
+// would stand alone at the edge, cut off, for a dot that cannot be seen, so
+// it is left out. Report figures (rectOverride) set it to null and keep
+// every label.
+let tagArea = null;
 
 function tag(p, text, color) {
   // Marks from the checks not in use are drawn faintly and without labels.
   if (ctx.globalAlpha < 1) return;
+  if (tagArea && (p.x < 0 || p.y < 0 || p.x > tagArea.w || p.y > tagArea.h)) return;
   ctx.font = MONO;
   const w = ctx.measureText(text).width + 8;
   let x = Math.round(p.x + 9);
@@ -2419,7 +2437,7 @@ canvas.addEventListener('pointermove', (e) => {
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     state.view.tx += mid.x - drag.mid.x;
-    autoFit = false;
+    viewMoved();
     state.view.ty += mid.y - drag.mid.y;
     zoomAt(mid.x, mid.y, dist / (drag.dist || dist));
     drag.dist = dist;
@@ -2432,7 +2450,7 @@ canvas.addEventListener('pointermove', (e) => {
     if (Math.hypot(dx, dy) > 4) drag.moved = true;
     if (drag.moved) {
       state.view.tx = drag.tx + dx;
-      autoFit = false;
+      viewMoved();
       state.view.ty = drag.ty + dy;
       canvas.classList.add('grab');
     }
@@ -2572,7 +2590,7 @@ canvas.addEventListener('keydown', (e) => {
     stopViewAnim();
     state.view.tx += d.dx;
     state.view.ty += d.dy;
-    autoFit = false;
+    viewMoved();
   }
   followKeyCursor();
 });
@@ -3022,6 +3040,7 @@ function zoomToBox(box, animate = true) {
   const r = stageRect();
   const pad = r.width < 600 ? 20 : 40;
   autoFit = false;
+  framedBox = box;
   // A dot and its label: labels sit up and to the right of their point, and
   // on phones flip to its left when the buttons are in the way (see tag()).
   const margin = { l: 10, t: 22, r: sheet?.enabled ? 10 : 48, b: 10 };
@@ -3156,7 +3175,7 @@ function renderFigure(show) {
   const cv = document.createElement('canvas');
   cv.width = fw;
   cv.height = fh;
-  const saved = { ctx, view: { ...state.view }, sel: state.selected, hover: state.hover, pending: state.pending };
+  const saved = { ctx, view: { ...state.view }, sel: state.selected, hover: state.hover, pending: state.pending, tagArea };
   ctx = cv.getContext('2d');
   const z = Math.max(1, fw / 400);
   ctx.scale(z, z);
@@ -3165,6 +3184,7 @@ function renderFigure(show) {
   state.selected = null;
   state.hover = null;
   state.pending = null;
+  tagArea = null;
   try {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(photoFor(fw), 0, 0, fw / z, fh / z);
@@ -3181,6 +3201,7 @@ function renderFigure(show) {
     state.selected = saved.sel;
     state.hover = saved.hover;
     state.pending = saved.pending;
+    tagArea = saved.tagArea;
   }
   return cv;
 }
@@ -4197,11 +4218,15 @@ sheet = createSheet($('panel'), {
     const pill = document.querySelector('.pwa-pill');
     if (pill) document.body.classList.toggle('sheet-over-pill', window.innerHeight - visible < pill.getBoundingClientRect().bottom + 8);
   },
-  // As the sheet heads for a detent, the photo moves into the space it leaves.
-  onTarget: (d) => {
+  // As the sheet heads for a detent, the photo moves into the space it
+  // leaves: the fit, or the finding it is framed on. A view the user panned
+  // or zoomed stays where they put it, and a drag let go where it started
+  // (the sheet springs back) moves nothing.
+  onTarget: (d, { from, drag } = {}) => {
     if (d === 'full' || !state.img) return;
+    if (drag && from === d) return;
     if (autoFit) fitView(true);
-    else if (ui.focus?.box) zoomToBox(ui.focus.box, true);
+    else if (framedBox) zoomToBox(framedBox, true);
   },
 });
 
