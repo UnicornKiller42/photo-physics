@@ -2,7 +2,7 @@
 
 **Do the shadows, perspective and reflections in this photo add up?**
 
-A free, open tool for fact-checkers, journalists and anyone handed a suspicious picture. Open a photo and the automatic checks run on their own: straight edges are found and tested against one set of vanishing points and one horizon, the grain in smooth areas such as sky is measured and mapped, and the file's own metadata is read. For the rest, you mark the photo by hand: match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections, and it tells you whether the picture obeys the physics of a single scene: one light source, one set of vanishing points, one horizon, one mirror. If not, it marks what cannot all be true and names the likeliest odd one out.
+A free, open tool for fact-checkers, journalists and anyone handed a suspicious picture. Open a photo and the automatic checks run on their own: straight edges are found and tested against one set of vanishing points and one horizon, the grain in smooth areas such as sky is measured and mapped, and the file's own metadata is read. For the rest, you mark the photo by hand: match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections, and it tells you whether the picture obeys the physics of a single scene: one light source, one set of vanishing points, one horizon, one reflecting surface. If not, it marks what cannot all be true and names the likeliest odd one out.
 
 **Try it:** https://unicornkiller42.github.io/photo-physics/ · [open the sample case](https://unicornkiller42.github.io/photo-physics/?demo)
 
@@ -189,7 +189,7 @@ The solver is plain JavaScript with no dependencies ([`src/solver.js`](src/solve
 
 Lines that are parallel in the world meet at a single **vanishing point** in the image. For each group, Photo Physics finds the point that best fits all the lines (a least-squares fit in homogeneous coordinates, computed on centred and scaled coordinates for numerical stability) and measures how many degrees each line misses it by. A line that misses by more than its tolerance (1 degree by default) is marked. A group is tested once it has three lines; a line whose two ends are the same point has no direction, fits any point, and does not count. With four or more lines, it refits without each line in turn; a line whose removal makes the rest agree is named as the likeliest odd one out, ranked by how badly it misses the others' vanishing point.
 
-Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked as flat, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on.
+Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked **On ground**, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on.
 
 When one line is named as the odd one out, every line is judged again against the point the others agree on, so a single bad line cannot make good ones look wrong. If the odd one out then fits that point too, the group passes.
 
@@ -197,7 +197,7 @@ See [`src/perspective.js`](src/perspective.js).
 
 ### Reflections
 
-In a flat mirror, each point and its reflection are joined by a line perpendicular to the mirror. All those lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges (O'Brien and Farid, 2012). Photo Physics fits that point and flags reflections that miss it, using the same robust fit as the perspective check. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives.
+On a flat reflecting surface, each point and its reflection are joined by a line perpendicular to the surface. All those lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges (O'Brien and Farid, 2012). Photo Physics fits that point and flags reflections that miss it, using the same robust fit as the perspective check. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives.
 
 ## What a result means
 

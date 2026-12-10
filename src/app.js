@@ -662,10 +662,10 @@ function verdictItems() {
       // Still water seen level puts the meeting point infinitely far away.
       const parallel = !!rr.vp?.infinite;
       const meet = parallel ? 'run parallel, so they meet at one point infinitely far away' : 'meet at one point';
-      items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), data: { parallel }, text: `Reflections: all ${k - dead.length} lines from objects to their reflections ${meet}, as one flat mirror or water surface requires.` });
+      items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), data: { parallel }, text: `Reflections: all ${k - dead.length} lines from objects to their reflections ${meet}, as one flat surface requires.` });
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
-      let t = `Reflections do not meet at one point: ${joinList(worst)}. A flat mirror or water surface cannot produce this.`;
+      let t = `Reflections do not meet at one point: ${joinList(worst)}. One flat surface cannot produce this.`;
       if (rr.outliers.length) t += ` The likeliest odd one out is R${rr.outliers[0] + 1}.`;
       items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: rr.outliers.length } });
     }
@@ -679,7 +679,7 @@ function verdictItems() {
     } else if (hr.status === 'bad') {
       let t = `Horizon: groups ${joinList(names)} cannot all be on the same ground. One of them is tilted, or belongs to another photo.`;
       if (hr.outliers.length) t += ` Without group ${names[hr.outliers[0]]}, the others share one horizon, so it is the likeliest odd one out.`;
-      else if (names.length === 3) t += ' Mark a fourth flat group to find out which one.';
+      else if (names.length === 3) t += ' Mark a fourth group On ground to find out which one.';
       const odd = hr.outliers.length ? state.groups[hr.groups[hr.outliers[0]]] : null;
       items.push({ check: 'lines', key: 'hz-bad', status: 'bad', text: t, box: odd ? groupBox(odd) : null });
     } else {

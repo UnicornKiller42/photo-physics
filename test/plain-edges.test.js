@@ -53,7 +53,7 @@ test('the lines card does not say "each group" while a group still needs lines',
 test('waiting only on a third flat group says so, not "three marks"', () => {
   const o = overall([{ check: 'lines', key: 'hz-need', status: 'info' }], { manual: true });
   assert.equal(o.title, 'Not enough marks yet');
-  assert.equal(o.sub, 'Mark a third flat group to test the horizon.');
+  assert.equal(o.sub, 'Mark a third group On ground to test the horizon.');
   const mixed = overall([
     { check: 'lines', key: 'need', status: 'info' },
     { check: 'lines', key: 'hz-need', status: 'info' },

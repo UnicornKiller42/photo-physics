@@ -275,7 +275,7 @@ export function plainCard(check, items, ctx = {}) {
         : "The reflections don't meet at one point.";
       p.body.push('In a flat mirror or still water, every line from an object to its reflection meets at one point. These don’t. A reflection may have been moved, or the surface is curved or rippled.');
     } else if (f('ok')) {
-      p.summary = 'Reflections fit one flat mirror.';
+      p.summary = 'Reflections fit one flat surface.';
       p.body.push(f('ok').data?.parallel
         ? 'Every marked object-to-reflection line runs parallel to the others. One flat surface gives exactly this when the camera looks along it, as across still water.'
         : 'Every marked object-to-reflection line meets at one point, as one flat surface requires.');
@@ -403,7 +403,7 @@ export function overall(items, { manual = false } = {}) {
   if (manual && !items.some((x) => x.status === 'ok') && items.some((x) => /^(need|one|two|hz-need)$/.test(x.key || ''))) {
     // When the only gap is the horizon, say so: the groups themselves are fine.
     const onlyHorizon = items.some((x) => x.key === 'hz-need') && !items.some((x) => /^(need|one|two)$/.test(x.key || ''));
-    return { status: 'info', title: 'Not enough marks yet', sub: onlyHorizon ? 'Mark a third flat group to test the horizon.' : 'Each check needs at least three marks to mean anything.' };
+    return { status: 'info', title: 'Not enough marks yet', sub: onlyHorizon ? 'Mark a third group On ground to test the horizon.' : 'Each check needs at least three marks to mean anything.' };
   }
   return { status: 'ok', title: 'Nothing stood out', sub: "That doesn't prove the photo is genuine." };
 }

@@ -49,7 +49,7 @@ test('pairs that all fit the refitted point pass instead of failing with nobody 
   assert.equal(items.length, 1);
   assert.equal(items[0].key, 'ok');
   assert.doesNotMatch(items[0].text, /: \./);
-  assert.equal(card.summary, 'Reflections fit one flat mirror.');
+  assert.equal(card.summary, 'Reflections fit one flat surface.');
 });
 
 test('a real odd one out is still named', () => {
@@ -93,6 +93,6 @@ test('pairs that meet at a point near the photo still say so', () => {
   const v = { x: 500, y: 2000 };
   const pairs = [100, 400, 800].map((x) => [x, 100, x + (v.x - x) * 0.2, 100 + (v.y - 100) * 0.2]);
   const { items, card } = run(pairs);
-  assert.match(items[0].text, /meet at one point, as one flat mirror/);
+  assert.match(items[0].text, /meet at one point, as one flat surface requires/);
   assert.match(card.body[0], /meets at one point/);
 });
