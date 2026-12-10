@@ -27,7 +27,7 @@ Open a photo: drop it anywhere on the page, paste it, or use **Open**. The same 
 
 On a phone the findings sit in a sheet under the photo. Drag it, or tap its handle, between three heights: just the answer, half the screen, or the whole screen. At the lowest height, a tap on what shows, such as the answer, raises it to half. At half height the list scrolls; pull down from its top, or drag the handle, to lower the sheet. A finding opens at half height, so a sheet raised to full comes down to show the photo.
 
-Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones take, are too big for one canvas in Safari, so some checks work on a reduced copy. The AI check scores a copy reduced to 16 MP, which it shrinks much further for the model anyway. Grain is measured on a reduced copy, and its **Details** say at what size. Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
+Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones take, are too big for one canvas in Safari, so some checks work on a reduced copy. The AI check scores a copy reduced to 16 MP, which it shrinks much further for the model anyway. Grain is measured on a reduced copy, which smooths some grain away; its **Details** say at what size, and a Grain card that calls the photo clean says so too. Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
 
 On screen, a photo of more than about 6 MP is drawn from smaller copies made once when it opens, because drawing the full photo again can take half a second each time: one of about 3 MP, roughly a phone screen, and for photos over 16 MP also one of at most 8 MP. Zoom in further than a copy has detail and the next larger one, or the full photo, is drawn instead; the checks, edge snapping and close zoom always use the full photo. Even very large photos, such as a 60 MP scan, leave the page usable while the checks run: line detection and the grain check read the photo in short slices and let the page respond in between, and opening another photo stops the work on the old one.
 
@@ -55,7 +55,7 @@ We tested it on a street photo (Rue Monge, Beaune) warped with known barrel and 
 
 **Grain (automatic)**
 
-Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated.
+Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated. Black shadows and blown highlights keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark or too bright, or an image too small.
 
 Very clean smooth areas alone prove nothing. We tested this on public-domain images: three AI-generated images measured σ ≈ 0.4 in smooth areas, but so did a genuine F-35 photo, and a genuine F-16 photo that had been processed measured almost zero. Denoising, resizing and compression remove grain from real photos, and some generators add it.
 
@@ -80,7 +80,7 @@ When the shadows agree, the **Shadows** finding shows in green where the light c
 The automatic groups do not stop you from checking edges by hand:
 
 1. Find edges that are parallel in the real world: the two sides of a road, rows of tiles, window ledges, the top and bottom edges of a box.
-2. Click both ends of each edge. Edges that run the same way go in one **group** (**New group** starts another); use at least three per group. Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on. The letters G, P, R, S and V are skipped, because grain areas (G1), perspective areas (P1), reflections (R1), shadows (S1) and automatic groups (V1) use them.
+2. Click both ends of each edge. Edges that run the same way go in one **group** (**New group** starts another); use at least three per group. Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on. The letters G, P, R, S and V are skipped, because grain areas (G1), perspective areas (P1), reflections (R1), shadows (S1) and automatic groups (V1) use them. Each group gets its own colour; past six groups the colours come round again with dotted lines.
 3. Tick **On ground** for groups that lie on the floor or ground. Their vanishing points must all sit on one horizon.
 
 **Reflections**
@@ -113,7 +113,7 @@ With reduced motion turned on, zooming to a finding fades instead of moving, the
 
 ## Worked examples
 
-**Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, real photographs, two doctored copies and two generated images, each with a saved analysis and short notes. Once you open one, `?examples` is dropped from the address, so a reload does not bring the gallery back. If you change an example's marks, its notes say so, since they describe the marks it came with. The generated ones show what the automatic checks find on them, and what they miss:
+**Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, real photographs, two doctored copies and two generated images, each with a saved analysis and short notes. An example opens on the photo alone; **Show on photo** in its notes draws the marks they name. Once you open one, `?examples` is dropped from the address, so a reload does not bring the gallery back. If you change an example's marks, its notes say so, since they describe the marks it came with. The generated ones show what the automatic checks find on them, and what they miss:
 
 | Example | Check | Result | What it shows |
 | --- | --- | --- | --- |
@@ -143,8 +143,8 @@ Opening an image also reads the file's own bytes, with a small parser in [`src/m
 
 - **JPEG quality:** the quantization tables give an estimated quality, and whether they are the standard tables most software libraries write or custom ones, as cameras and some editors use.
 - **EXIF:** camera make and model, Software, date taken and last saved, orientation, and the pixel size the camera recorded.
-- **EXIF thumbnail:** the small preview a camera stores. Black padding bars are removed, and the preview is compared with the image by shape and by content (a difference score on a 48-pixel grid). A different shape suggests a crop after capture; a different picture suggests an edit. Both previews are shown side by side.
-- **XMP** CreatorTool and edit history, **JPEG comments**, and **PNG text chunks**, where Stable Diffusion, ComfyUI and other generators write their settings.
+- **EXIF thumbnail:** the small preview a camera stores. Black padding bars are removed, and the preview is compared with the image by shape and by content (a difference score on a 48-pixel grid). A different shape suggests a crop after capture; a different picture suggests an edit. A preview turned on its side is only a note: software that turns photos upright often keeps the old preview. Both previews are shown side by side.
+- **XMP** CreatorTool and edit history, **JPEG comments**, and **PNG text chunks**, where Stable Diffusion, ComfyUI and other generators write their settings. A generator name that is also an everyday word, such as Gemini, Runway or Flux, counts in a Software field but not in a caption or comment.
 - **Content credentials (C2PA):** detected and shown as "present, not verified". The signature is not checked.
 
 Whoever made the file also wrote this text, and the file name. Before any of it is shown, control characters and the characters that change text direction are removed, so a right-to-left override cannot turn a sentence around or disguise a file's extension, and very long values are cut short.
@@ -155,7 +155,7 @@ We ran it over 440 test images (193 generated, 247 genuine). The metadata named 
 
 On iPhone, the photo picker in the browser usually hands the page a JPEG converted from the HEIC original, not the camera's own file. The **File** finding then describes that converted copy.
 
-The File check reads JPEG, PNG and WebP files in full. GIF, BMP, TIFF, HEIC, AVIF and SVG files are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser. HEIC photos open only where the browser can decode them, as Safari can; elsewhere the tool says so and suggests exporting a JPEG or opening the photo in Safari. An SVG opens as a drawing, not a photo: the checks look at it as the browser draws it, but grain and camera data do not apply. An SVG without a width and height has no size in pixels and is refused. When a file cannot be opened, the message says why in plain words: it is empty, it is not a picture, its format is one this browser cannot open, it is too large, or it is damaged.
+The File check reads JPEG, PNG and WebP files in full. GIF, BMP, TIFF, HEIC, AVIF and SVG files are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser. HEIC, AVIF and TIFF files can hold camera data that the tool does not read, so for them the File finding says the metadata was not read, not that it is missing. HEIC photos open only where the browser can decode them, as Safari can; elsewhere the tool says so and suggests exporting a JPEG or opening the photo in Safari. An SVG opens as a drawing, not a photo: the checks look at it as the browser draws it, but grain and camera data do not apply. An SVG without a width and height has no size in pixels and is refused. When a file cannot be opened, the message says why in plain words: it is empty, it is not a picture, its format is one this browser cannot open, it is too large, or it is damaged.
 
 A JPEG or PNG that ends early, as when a download or copy stops halfway, gets a File finding: **The file is cut off**. The browser fills the missing part with grey or leaves it blank, and the checks only see what is there. This is a note, not a lead: the original file may be complete.
 
@@ -191,13 +191,13 @@ Lines that are parallel in the world meet at a single **vanishing point** in the
 
 Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked as flat, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on.
 
-When one line is named as the odd one out, every line is judged again against the point the others agree on, so a single bad line cannot make good ones look wrong.
+When one line is named as the odd one out, every line is judged again against the point the others agree on, so a single bad line cannot make good ones look wrong. If the odd one out then fits that point too, the group passes.
 
 See [`src/perspective.js`](src/perspective.js).
 
 ### Reflections
 
-In a flat mirror, each point and its reflection are joined by a line perpendicular to the mirror. All those lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges (O'Brien and Farid, 2012). Photo Physics fits that point and flags reflections that miss it, using the same robust fit as the perspective check.
+In a flat mirror, each point and its reflection are joined by a line perpendicular to the mirror. All those lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges (O'Brien and Farid, 2012). Photo Physics fits that point and flags reflections that miss it, using the same robust fit as the perspective check. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives.
 
 ## What a result means
 
