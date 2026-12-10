@@ -1734,33 +1734,38 @@ function draw() {
   tagArea = { w: r.width, h: r.height };
   // Labels wait until every mark is drawn, then are placed clear of each other.
   tagQueue = [];
-  $('zoomPct').textContent = `${Math.round(state.view.scale * 100)}%`;
-  const v = state.view;
-  ctx.imageSmoothingQuality = 'high';
-  // A checkerboard under the photo, so transparent parts of a PNG don't
-  // vanish into the dark stage. Opaque photos cover it completely.
-  ctx.fillStyle = ctx.createPattern(checkerTile(), 'repeat');
-  ctx.fillRect(v.tx, v.ty, state.w * v.scale, state.h * v.scale);
-  ctx.drawImage(photoFor(state.w * v.scale * (window.devicePixelRatio || 1)), v.tx, v.ty, state.w * v.scale, state.h * v.scale);
+  try {
+    $('zoomPct').textContent = `${Math.round(state.view.scale * 100)}%`;
+    const v = state.view;
+    ctx.imageSmoothingQuality = 'high';
+    // A checkerboard under the photo, so transparent parts of a PNG don't
+    // vanish into the dark stage. Opaque photos cover it completely.
+    ctx.fillStyle = ctx.createPattern(checkerTile(), 'repeat');
+    ctx.fillRect(v.tx, v.ty, state.w * v.scale, state.h * v.scale);
+    ctx.drawImage(photoFor(state.w * v.scale * (window.devicePixelRatio || 1)), v.tx, v.ty, state.w * v.scale, state.h * v.scale);
 
-  if (ui.mark) {
-    // Marking by hand: the current check at full strength, the others faint.
-    ctx.globalAlpha = state.mode !== 'shadow' ? 0.3 : 1;
-    drawShadows();
-    ctx.globalAlpha = 1;
-    if (state.mode === 'lines') { drawAuto(); drawRegions(); }
-    ctx.globalAlpha = state.mode !== 'lines' ? 0.3 : 1;
-    drawLines();
-    ctx.globalAlpha = state.mode !== 'reflect' ? 0.3 : 1;
-    drawReflections();
-    ctx.globalAlpha = 1;
-  } else if (ui.focus) {
-    // A calm photo: overlays only for the finding that is open.
-    drawFocus(ui.focus);
+    if (ui.mark) {
+      // Marking by hand: the current check at full strength, the others faint.
+      ctx.globalAlpha = state.mode !== 'shadow' ? 0.3 : 1;
+      drawShadows();
+      ctx.globalAlpha = 1;
+      if (state.mode === 'lines') { drawAuto(); drawRegions(); }
+      ctx.globalAlpha = state.mode !== 'lines' ? 0.3 : 1;
+      drawLines();
+      ctx.globalAlpha = state.mode !== 'reflect' ? 0.3 : 1;
+      drawReflections();
+      ctx.globalAlpha = 1;
+    } else if (ui.focus) {
+      // A calm photo: overlays only for the finding that is open.
+      drawFocus(ui.focus);
+    }
+    drawPending();
+    drawKeyCursor();
+    placeLabels();
+  } finally {
+    // A frame cut short must not leave later labels queued and never drawn.
+    tagQueue = null;
   }
-  drawPending();
-  drawKeyCursor();
-  placeLabels();
   drawLoupe();
 }
 
@@ -2089,6 +2094,8 @@ function drawLines() {
       if (ly > 10 && ly < r.height - 10) {
         ctx.fillStyle = trusted ? COLORS.horizon : COLORS.bad;
         ctx.fillText(text, lx, ly - 6);
+        // Tags and arrow labels placed later keep clear of this text.
+        if (ctx.globalAlpha >= 1) blockAt(lx - 2, ly - 18, tw + 4, 16);
       }
     }
   }
@@ -2325,6 +2332,11 @@ function markAt(p, r) {
   if (tagQueue) tagQueue.push({ x: p.x, y: p.y, r });
 }
 
+/** Note text drawn this frame outside the queue, for the labels to keep clear of. */
+function blockAt(x, y, w, h) {
+  if (tagQueue) tagQueue.push({ block: { x, y, w, h } });
+}
+
 /**
  * Set down the labels queued while drawing, in a fixed order: the tags on
  * the marks first, in drawing order, then the off-screen arrow labels. Each
@@ -2336,7 +2348,7 @@ function placeLabels() {
   tagQueue = null;
   if (!q) return;
   tagMarks = q.filter((e) => e.r);
-  tagTaken = [];
+  tagTaken = q.filter((e) => e.block).map((e) => e.block);
   try {
     for (const e of q) if (e.text) tag(e.p, e.text, e.color);
     for (const e of q) {
@@ -3440,6 +3452,8 @@ function renderFigure(show) {
   tagBounds = { x: 0, y: 0, w: fw / z, h: fh / z };
   tagArea = null;
   try {
+    // As on screen: labels wait for every mark, then are placed clear of each other.
+    tagQueue = [];
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(photoFor(fw), 0, 0, fw / z, fh / z);
     ctx.globalAlpha = 1;
@@ -3448,7 +3462,9 @@ function renderFigure(show) {
     if (show.has('shadows')) drawShadows();
     if (show.has('lines')) drawLines();
     if (show.has('reflections')) drawReflections();
+    placeLabels();
   } finally {
+    tagQueue = null;
     ctx = saved.ctx;
     state.view = saved.view;
     rectOverride = null;

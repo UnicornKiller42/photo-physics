@@ -38,7 +38,7 @@ function frame(bounds, build) {
     tagBounds = bounds;
     return {
       start() { tagQueue = []; },
-      tag, markAt, placeLabels,
+      tag, markAt, blockAt, placeLabels,
       arrow: (t, s) => offscreenArrow(t, s, '#fff', tagQueue),
     };
   `)(ctx, '', () => ({ width: 375, height: 812 }), () => bounds, (p) => p, bounds);
@@ -143,4 +143,31 @@ test('every frame queues its labels and sets them down before the loupe', () => 
   assert.ok(draw.indexOf('placeLabels()') < draw.indexOf('drawLoupe()'));
   assert.match(slice('function handle(', '\n}\n'), /markAt\(p, r \+ 1\);/);
   assert.equal(src.match(/offscreenArrow\([^\n]*, tagQueue\);/g).length, 2);
+});
+
+test('tags and arrow labels keep clear of the horizon text', () => {
+  // The arrow to C at the right edge, with the horizon text where its label
+  // would usually go.
+  const usual = frame(screen, ({ arrow }) => arrow({ x: 900, y: 300 }, 'vanishing point C'))['vanishing point C'];
+  const block = { x: usual.x - 10, y: usual.y, w: usual.w + 20, h: 16 };
+  const out = frame(screen, ({ arrow, tag, blockAt }) => {
+    blockAt(block.x, block.y, block.w, block.h);
+    arrow({ x: 900, y: 300 }, 'vanishing point C');
+    tag({ x: block.x + 20, y: block.y + 30 }, 'D', '#fff');
+  });
+  assert.ok(!overlap(out['vanishing point C'], block), 'arrow label off the horizon text');
+  assert.ok(!overlap(out.D, block), 'tag off the horizon text');
+  const lines = slice('function drawLines() {', '\n}\n');
+  assert.match(lines, /ctx\.fillText\(text, lx, ly - 6\);\s*(\/\/[^\n]*\n\s*)*if \(ctx\.globalAlpha >= 1\) blockAt\(/);
+});
+
+test('a frame that throws does not leave the label queue open', () => {
+  const draw = slice('function draw() {', '\n}\n');
+  const body = draw.slice(draw.indexOf('tagQueue = [];'));
+  assert.match(body, /^tagQueue = \[\];\s*try \{/);
+  assert.match(body, /\} finally \{[^}]*tagQueue = null;/);
+  const fig = slice('function renderFigure(show) {', '\n}\n');
+  assert.ok(fig.indexOf('tagQueue = []') < fig.indexOf('drawAuto()'));
+  assert.ok(fig.indexOf('placeLabels()') > fig.indexOf('drawReflections()'));
+  assert.match(fig, /\} finally \{\s*tagQueue = null;/);
 });

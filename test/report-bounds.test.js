@@ -28,16 +28,19 @@ test('report figure labels flip against the figure, and the screen bounds come b
     let tagArea = { w: 375, h: 700 };
     let tagBounds = screen;
     const state = { w: 800, h: 1600, view: { scale: 1, tx: 0, ty: 0 }, selected: null, hover: null, pending: null };
+    let tagQueue = null;
+    const placed = [];
+    const placeLabels = () => placed.push(tagQueue);
     const reportMod = { FIGURE_WIDTH: ${FIGURE_WIDTH} };
     const fitCanvas = () => ({ scale: 1 });
     const stopViewAnim = () => {};
     const photoFor = () => ({});
     const document = { createElement: () => ({ getContext: () => ({ scale() {}, drawImage() {} }) }) };
-    const note = () => seen.push({ tagBounds, tagArea, rectOverride: { ...rectOverride } });
+    const note = () => seen.push({ tagBounds, tagArea, tagQueue, rectOverride: { ...rectOverride } });
     const drawAuto = note, drawRegions = note, drawShadows = note, drawLines = note, drawReflections = note;
     ${code}
     const cv = renderFigure(new Set(['shadows']));
-    return { cv, tagBounds, tagArea };
+    return { cv, tagBounds, tagArea, tagQueue, placed };
   `);
   const out = run(screen, seen);
   assert.equal(seen.length, 1);
@@ -47,6 +50,12 @@ test('report figure labels flip against the figure, and the screen bounds come b
   assert.equal(seen[0].tagArea, null);
   assert.equal(out.tagBounds, screen);
   assert.deepEqual(out.tagArea, { w: 375, h: 700 });
+  // Labels queue while the marks draw and are placed once at the end, and
+  // the queue is gone afterwards.
+  assert.ok(Array.isArray(seen[0].tagQueue));
+  assert.equal(out.placed.length, 1);
+  assert.equal(out.placed[0], seen[0].tagQueue);
+  assert.equal(out.tagQueue, null);
   assert.match(slice('function visibleRect(', '\n}\n'), /if \(rectOverride\) return \{ x: 0, y: 0, w: r\.width, h: r\.height \};/);
 });
 
