@@ -2,9 +2,9 @@
 
 **Do the shadows, perspective and reflections in this photo add up?**
 
-A free, open tool for fact-checkers, journalists and anyone handed a suspicious picture. Open a photo and the automatic checks run on their own: straight edges are found and tested against one set of vanishing points and one horizon, the grain in smooth areas such as sky is measured and mapped, and the file's own metadata is read. For the rest, you mark the photo by hand: match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections, and it tells you whether the picture obeys the physics of a single scene: one light source, one set of vanishing points, one horizon, one reflecting surface. If not, it marks what cannot all be true and names the likeliest odd one out.
+Photo Physics is a free, open tool for fact-checkers, journalists and anyone handed a suspicious picture. It tests whether a photo obeys the physics of a single scene, with one light source, one set of vanishing points, one horizon and one reflecting surface, and whether its grain and file metadata hold together. If they do not, it marks what cannot all be true and names the likeliest odd one out.
 
-**Try it:** https://unicornkiller42.github.io/photo-physics/ · [open the sample case](https://unicornkiller42.github.io/photo-physics/?demo)
+**Try it:** https://unicornkiller42.github.io/photo-physics/ · [open the sample case](https://unicornkiller42.github.io/photo-physics/?demo) · [browse the worked examples](https://unicornkiller42.github.io/photo-physics/?examples)
 
 Your photo never leaves your device. There is no upload, no account, no tracking, and nothing you have to install.
 
@@ -12,6 +12,19 @@ Your photo never leaves your device. There is no upload, no account, no tracking
   <img src="images/desktop.jpg" width="620" alt="The crate example with its Perspective finding open: the photo is zoomed to the crate, its outline is marked, and the panel explains in plain words that the crate's edges do not line up with the rest of the street.">
   <img src="images/phone.jpg" width="180" alt="The same example on a phone: the photo on top, and below it a sheet that leads with the answer, One thing doesn't add up, followed by the findings.">
 </p>
+
+## What it checks
+
+Open a photo and the automatic checks run on their own:
+
+- **[Perspective](#perspective):** straight edges are found and tested against one set of vanishing points and one horizon.
+- **[Grain](#grain):** the grain in smooth areas such as sky is measured and mapped.
+- **[File](#the-file-itself):** the file's own metadata is read.
+- **[AI check](#ai-generation-optional-model):** an optional trained model, downloaded once and run on your device.
+
+For the rest, you [mark the photo by hand](#mark-it-yourself): match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections.
+
+**Contents:** [Why](#why) · [How to use it](#how-to-use-it) · [What a result means](#what-a-result-means) · [Worked examples](#sample-case-and-worked-examples) · [Automatic checks](#automatic-checks) · [Mark it yourself](#mark-it-yourself) · [Keyboard shortcuts](#keyboard-shortcuts) · [Sharing a result](#sharing-a-result) · [Accessibility](#accessibility) · [Install and browsers](#install-offline-use-and-browsers) · [When the check can mislead](#when-the-check-can-mislead) · [How it works](#how-it-works) · [Run it locally](#run-it-locally) · [References](#references)
 
 ## Why
 
@@ -21,99 +34,53 @@ Professional forensic suites can run this test, but they are expensive desktop s
 
 ## How to use it
 
-Open a photo: drop it anywhere on the page, paste it, or use **Open**. The same file can be picked again, for example to start over. The automatic checks run at once. Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). Open a card and the photo zooms in to fill the screen around the area it is about, showing only that finding's marks and keeping them clear of the buttons; the plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back. When something doesn't add up, the summary names the findings to open to see the marks that disagree.
+Open a photo: drop it anywhere on the page, paste it, or use **Open**. The same file can be picked again, for example to start over. The automatic checks run at once.
+
+Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). When something doesn't add up, the summary names the findings to open to see the marks that disagree.
+
+Open a card and the photo zooms in to fill the screen around the area it is about, showing only that finding's marks and keeping them clear of the buttons. The plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back.
 
 **Photo Physics** in the top bar goes back to the start screen. If you have changed any marks since the photo opened or since you last used **Save analysis**, the first press only warns that starting over drops them (**Save analysis** keeps them); press it again within a few seconds to start over.
 
-On a phone the findings sit in a sheet under the photo. Drag it, or tap its handle, between three heights: just the answer, half the screen, or the whole screen. At the lowest height, a tap on what shows, such as the answer, raises it to half. At half height the list scrolls; pull down from its top, or drag the handle, to lower the sheet. A quick flick carries the sheet on to the height it is heading for, with its speed measured from the moment the finger touched down, so a short flick counts as well; a finger that holds still before letting go leaves it at the nearest height. While a pen or mouse drags the sheet, a finger or resting palm cannot take it over. A finding opens at half height, so a sheet raised to full comes down to show the photo.
+### On a phone
 
-Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones take, are too big for one canvas in Safari, so some checks work on a reduced copy. The AI check scores a copy reduced to 16 MP, which it shrinks much further for the model anyway. Grain is measured on a reduced copy, which smooths some grain away; its **Details** say at what size, and a Grain card that calls the photo clean says so too. Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
+On a phone the findings sit in a sheet under the photo. Drag it, or tap its handle, between three heights: just the answer, half the screen, or the whole screen.
 
-On screen, a photo of more than about 6 MP is drawn from smaller copies made once when it opens, because drawing the full photo again can take half a second each time: one of about 3 MP, roughly a phone screen, and for photos over 16 MP also one of at most 8 MP. Zoom in further than a copy has detail and the next larger one, or the full photo, is drawn instead; the checks, edge snapping and close zoom always use the full photo. Even very large photos, such as a 60 MP scan, leave the page usable while the checks run: line detection and the grain check read the photo in short slices and let the page respond in between, and opening another photo stops the work on the old one.
+- At the lowest height, a tap on what shows, such as the answer, raises it to half.
+- At half height the list scrolls; pull down from its top, or drag the handle, to lower the sheet.
+- A quick flick carries the sheet on to the height it is heading for, with its speed measured from the moment the finger touched down, so a short flick counts as well. A finger that holds still before letting go leaves it at the nearest height.
+- While a pen or mouse drags the sheet, a finger or resting palm cannot take it over.
+- A finding opens at half height, so a sheet raised to full comes down to show the photo.
 
-To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge. It then opens like an app and works offline: the AI check needs its one download first, and the full-size example photos are kept once you have opened them. Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs. When a new version of the app is out, a small **Updated, reload** pill appears in the top bar; without a tap, the new version takes over the next time you open the app. A tap reloads the page, so with unsaved changes to the marks the first tap only warns, as **Photo Physics** does, and a second tap within a few seconds reloads. Online, the app asks the server for fresh files each time, so a new version is found on the next visit. If the page does not start, as can happen while an update is still arriving, it fetches its scripts again and reloads once; if it still does not start, a short message with a **Reload** button appears instead of a blank page.
+### Large photos
 
-It runs in current Chrome, Edge, Firefox and Safari, and in Safari on iOS and iPadOS 16.0 or newer. The AI check needs WebAssembly SIMD and shared memory, and OffscreenCanvas, which Safari has from 16.4; in an older browser its card says so, nothing is downloaded, and the other checks work as usual.
+Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones take, are too big for one canvas in Safari, so some checks work on a reduced copy:
 
-**Perspective (automatic)**
+- The AI check scores a copy reduced to 16 MP, which it shrinks much further for the model anyway.
+- Grain is measured on a reduced copy, which smooths some grain away. Its **Details** say at what size, and a Grain card that calls the photo clean says so too.
+- Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
 
-Straight edges are detected (a simplified version of the LSD line segment detector) and grouped by vanishing point with RANSAC, up to five groups. A group needs at least four edges that point within 1.5° of its vanishing point and a total length of at least 30% of the image diagonal. A candidate point that fewer than four edges meet is passed over, so a few very long edges, such as three kerbs, cannot end the search before the later groups are found, and an edge without length or direction is left out of every group. Edges that are level in the real world, in any direction, have vanishing points on one horizon, so a group far off the horizon that the others share is reported as a **lead**. Automatic groups are named V1, V2, … (V for vanishing point).
+On screen, a photo of more than about 6 MP is drawn from smaller copies made once when it opens, because drawing the full photo again can take half a second each time. There is one of about 3 MP, roughly a phone screen, and for photos over 16 MP also one of at most 8 MP. Zoom in further than a copy has detail and the next larger one, or the full photo, is drawn instead; the checks, edge snapping and close zoom always use the full photo.
 
-The tool cannot know which edges are level: roofs, ramps, awnings and leaning objects honestly point off the horizon. So it only tests when the photo has upright structure (a vertical group) and the other groups pin the horizon down well, and it only speaks up for misses of more than 6°, well beyond its own measured uncertainty. Genuine photos are full of lines that are not level, so a miss also has to survive these checks. The others' horizon must run square to the upright edges, since level lines meet on a horizon at right angles to the direction in which upright edges converge; a horizon fixed by roof pitches, vaulted ceilings, rolling streets, clothing stripes or a mesh fails this. The odd group must not share its heading (seen from above) with a level group, because a heading seen both level and sloped is a ramp, a rising street or a roof, and the lines cannot say which one slopes. And every other substantial level group must sit on the horizon: if two miss, the level structure is not reliable and nothing is reported. Each group that helped fix that horizon is also tested against the horizon the remaining groups give without it, since a group always sits on a horizon it helped fit. Finally, the two groups that fix the horizon must each be as substantial as a group has to be to raise a lead (20 edges and 30% of the strongest group's line length), so a strong group is never outvoted by a few short edges that happen to meet. In **Mark it yourself**, under **Lines**, tick **On ground** for detected groups you know lie level to turn the lead into a strict test.
+Even very large photos, such as a 60 MP scan, leave the page usable while the checks run. Line detection and the grain check read the photo in short slices and let the page respond in between, and opening another photo stops the work on the old one.
 
-A pasted object is often too small for a group of its own, so compact areas are also checked on their own (an **area lead**, outlined on the photo when you open the Perspective finding). An area is outlined when its edges run in two directions whose vanishing points both miss the horizon on the same side, or when one upright face does not fit: an upright edge whose top and bottom edges run off together to a point more than 6° (and three bootstrap sigmas) off the horizon, from at least five distinct edges, while the same object's other level direction sits on the horizon. A real upright face has level top and bottom edges, so they meet on the horizon. Ramps and roofs do not match, because their sloped edges end on level ones. A face is not reported in three cases. The first is when one of the scene's strong line groups lies on the object's own horizon, since then the scene's horizon may be the wrong one (this keeps the genuine bollards photo, whose horizon is poorly fixed, free of leads). The second is when its edges point, within 2°, at one of the scene's own vanishing points on the horizon, since then that scene direction most likely fitted badly from a few short edges. The third is when the upright edge runs on past the corner: edges that stop at an object's outline, such as a background line passing behind a lectern, end there without making a corner. An upright panel that really slopes, such as a stair railing, would still be reported.
+## What a result means
 
-The face check is new and its margins are thin: on the crate example it fires or not depending on how the image was shrunk before line detection. The app therefore does the shrinking itself, reproducing bit for bit the Pillow Lanczos filter used for the copies the checks were tuned on, rather than relying on the browser's canvas filter, so it gives the same result in every browser and in the tests. With the canvas filter the crate is missed: scene lines near the crate then outweigh its own edges in the other direction, and one of the street's line groups lies close to the crate's horizon.
+- **Doesn't add up** means the matches and lines as drawn cannot all belong to one scene with one point light and one camera. Either a match or line is wrong, the scene has more than one light, the "parallel" or "flat" things are not, or something in the picture was added or altered.
+- **Worth a closer look** means a lead: an automatic check, the file or the AI check found something that edits and generators often cause, but genuine photos sometimes do too. The finding shows where to look. It is not proof.
+- **Nothing stood out** means exactly that. It is **not** proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.
 
-How often this speaks up on genuine photos: on 239 CC0 and public-domain photos from Wikimedia Commons, none got a perspective lead, down from 25 (10.5%) before the checks above. The rules were first tuned on half of the set; on the other 120 photos, which were not used for that, 2 got a lead (1.7%, down from 10, 8.3%). The last four false leads (all whole groups, none an area) were then removed by the last two rules above, which were worked out by looking at those four photos. Two of them came from the held-out half, so the set no longer has an untouched half and 0 is an optimistic figure. The rule that the horizon groups must be substantial removed two photos where a few short edges happened to meet, light flares in a night street and a handful of logs under leaning tree trunks. Testing each group against the horizon fitted without it removed a tilted-up city view with a painted mural and a hilly crossroads, where a leaning utility pole pulled one group's point. Only 72 of the 239 photos got a horizon verdict at all; the rest had too few level directions or no reliable horizon. On 99 AI-generated images the rate was 2% (2 images, down from 3 with the rule on substantial groups), so a lead is a reason to look closer, not a sign of generation, and no lead proves nothing.
+## Sample case and worked examples
 
-**Lens distortion (automatic)**
+The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted. It opens with a five-step walkthrough right under the answer. With focus in it, or nowhere in particular, the arrow keys step through it, and **Play the walkthrough** under **How to mark** starts it again. Its last step ends with **Open a photo**, which opens the file picker for a photo of your own.
 
-Wide-angle lenses bend straight lines, which moves vanishing points and can raise false perspective leads. Before grouping, detected edges that continue one another are linked into long chains, located to a fraction of a pixel, and a one-parameter lens model (the division model, k1, centred on the image) is fitted to make them straightest. When at least six long edges agree on a clear bend (|k1| ≥ 0.03 and more than three times its bootstrap uncertainty), the edges are straightened before grouping and a note says the perspective leads are less exact. A large bend that the edges do not agree on, as in a photo cropped off-centre, is not taken as straight but as edges that disagree, and a bend at the end of the model's range (|k1| of 0.6) as too strong to measure; neither is corrected. These two cases, and too few long edges to measure, are only mentioned when the perspective check raised a lead. Distortion is reported as a note, never a lead: it says nothing about editing. Lines you draw yourself are not corrected.
+**Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, real photographs, two doctored copies and two generated images, each with a saved analysis and short notes.
 
-We tested it on a street photo (Rue Monge, Beaune) warped with known barrel and pincushion distortion: k1 −0.25, −0.10, −0.05 and +0.10 were measured as −0.249, −0.105, −0.051 and +0.116. At −0.25 the uncorrected check raised a false area lead that the correction removes. The untouched photo measured k1 +0.001 ± 0.008 (straight). None of the other genuine photos we tried (bollards, a bench, Tsov Er lake, four aircraft photos) showed a bend; most have too few long straight edges to measure at all, and then nothing is corrected.
+- An example opens on the photo alone; **Show on photo** in its notes draws the marks they name.
+- Once you open one, `?examples` is dropped from the address, so a reload does not bring the gallery back.
+- If you change an example's marks, its notes say so, since they describe the marks it came with.
 
-**Grain (automatic)**
-
-Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated. Black shadows, blown highlights and colours so strong that one channel sits at 0 or 255 keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark, too bright or too strongly coloured, or an image too small.
-
-Very clean smooth areas alone prove nothing. We tested this on public-domain images: three AI-generated images measured σ ≈ 0.4 in smooth areas, but so did a genuine F-35 photo, and a genuine F-16 photo that had been processed measured almost zero. Denoising, resizing and compression remove grain from real photos, and some generators add it.
-
-**Mark it yourself**
-
-Shadows, reflections and your own lines are marked by hand. Choose **Mark it yourself** under the findings, then **Shadows**, **Lines** or **Reflections** at the top (keys `S`, `L` and `R`). **How to mark** at the bottom repeats the steps below. Once a check has enough marks to be tested, and again whenever its answer changes, the hint over the photo says how it came out, such as "All 3 shadows fit one light." When you go back, what you marked appears as a finding card of its own.
-
-Shadows and reflections stay manual on purpose. Deciding which shadow belongs to which object needs an understanding of the scene, and one wrong pairing is enough to flag a genuine photo (see the worked examples).
-
-**Shadows**
-
-1. Click a sharp point on a **shadow**, such as the tip of a post's shadow or the shadow of a roof corner.
-2. Click the point on the **object** that casts it.
-3. Repeat for three or more objects, ideally spread across the picture.
-4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider.
-5. No crisp cast shadow? Switch from **Cast shadow** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click towards the lit side.
-
-A match whose two points sit on one spot has no direction, so it does not count. When the shadows agree, the **Shadows** finding shows in green where the light can be. If that area lies far off the photo, the finding frames the shadows and an arrow points towards the light.
-
-**Your lines**
-
-The automatic groups do not stop you from checking edges by hand:
-
-1. Find edges that are parallel in the real world: the two sides of a road, rows of tiles, window ledges, the top and bottom edges of a box.
-2. Click both ends of each edge. Edges that run the same way go in one **group** (**New group** starts another); use at least three per group. Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on. The letters G, P, R, S and V are skipped, because grain areas (G1), perspective areas (P1), reflections (R1), shadows (S1) and automatic groups (V1) use them. Each group gets its own colour; past six groups the colours come round again with dotted lines.
-3. Tick **On ground** for groups that lie on the floor or ground. Each group's edges run towards one point, its vanishing point; for groups on the ground, these points must all sit on one horizon.
-
-**Reflections**
-
-1. Pick one flat reflecting surface: a mirror, a shop window, or still water.
-2. Click a sharp point on an object, then the same point in its reflection.
-3. Repeat for at least three objects reflected in that surface.
-
-To remove one mark, select it by clicking or tapping one of its points, then press `Delete`, or use × in its row under **Your shadows** or **Your reflections**. Lines have no rows of their own, so a selected line gets a button such as **Remove A3** in its group's row; × beside a group removes the whole group. Each removal is one step that Undo brings back. Under **Detected lines**, × leaves a detected group out of the test (Undo brings it back with its **On ground** tick), and **Detect again** finds the groups afresh.
-
-**Clear all marks** removes every mark at once. A pill then offers **Undo** for a few seconds. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
-
-Drag any point to adjust it; on a touch screen, touch and hold to aim with a magnifier. A point dropped onto the other end of its own mark goes back where it was, since a mark needs two separate ends. Near the buttons or the edge of the screen, a mark's label moves to the other side of its point. **Snap to edges** (key `E`, on by default and remembered on this device) moves a placed or dragged point onto the centre of the strongest edge pixel within about 8 screen pixels, with nearer pixels favoured (never less than 3 photo pixels); where there is no clear edge, the point stays where you put it. Drag empty space to pan; scroll or pinch to zoom.
-
-Keyboard: `P`, `G` and `F` open the Perspective, Grain and File findings; `S`, `L` and `R` open marking for shadows, lines or reflections. `A` switches between a cast and an attached shadow, and `E` turns **Snap to edges** on or off. `Esc` cancels a half-made pair or line, or puts back a point being dragged, and otherwise goes back, closes the examples or the walkthrough, or lowers a full-height sheet to half. `Delete` (or `Backspace`) removes the selected mark, or, on a tolerance slider, that slider's mark. While marking, `Cmd+Z` (`Ctrl+Z`) undoes the last change to the marks, such as a placed, moved or removed mark, a new group, a removed detected group, an **On ground** tick, a tolerance, **Clear all marks** or a loaded analysis (with a match or line half made, it first drops that first point), and `Shift+Cmd+Z` (`Ctrl+Y`) redoes it; the Undo and Redo buttons by the zoom buttons do the same. `+`, `-` and `0` zoom in, out and fit, and `?` lists every shortcut.
-
-The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) opens with a five-step walkthrough right under the answer (with focus in it, or nowhere in particular, the arrow keys step through it; **Play the walkthrough** under **How to mark** starts it again). Its last step ends with **Open a photo**, which opens the file picker for a photo of your own. It hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted.
-
-## Accessibility
-
-The photo and its marks are pixels on a canvas, so a screen reader gets them in words instead: the photo is named, along with the finding it is showing, and the marks are listed as text (S1, A2 and so on) under the finding's **Details** and under **Mark it yourself**. The answer, the AI check's progress and result, and short messages such as cleared marks are read out as they change, without moving focus. Reading the findings, opening cards and saving a report or analysis work from the keyboard, and so does marking. In **Mark it yourself** the photo is in the tab order; with keyboard focus it shows a small crosshair in the middle of the visible part of the photo. The arrow keys move it 4 screen pixels at a time, 40 with `Shift` and 1 with `Option` (`Alt`), and the photo pans when it nears the edge; `Enter` or `Space` places a point there exactly as a click would, edge snapping included. Each point is read out briefly, such as "Shadow point placed. Now the point that casts it." or "S4 added.", followed by the check's result when it changes, or by "S4 disagrees with the others." when the new mark is flagged. `Esc` cancels a half-made mark and `Delete` removes the mark just placed. `S`, `L` and `R` switch checks without leaving the photo and say which one is open, and `E` and `A` say the new setting. The crosshair appears only with keyboard focus, so clicking and touch work as before.
-
-The walkthrough's steps are read out as the arrow keys move through them ("2 of 5. Shadows"), and when it closes with focus inside it, focus moves to the first finding rather than being lost. Pressing **Clear all marks** from the keyboard moves focus to the pill's **Undo**, and when the pill goes, back to the photo.
-
-On touch screens, buttons, sliders and links are at least 44 pixels tall.
-
-In a phone-sized window (narrower than 760 pixels) the findings sheet can sit at its lowest height, where only the top of the panel, such as the answer or a finding's title, is on screen. What lies below it is then out of reach for `Tab` and screen readers, so focus never lands on something hidden. The sheet's handle is the way in: it is a button, `Enter` or `Space` moves it to the next height, and the up and down arrow keys raise or lower it one step, with the new height read out. At half height, tabbing to something below the screen opens the sheet fully.
-
-With reduced motion turned on, zooming to a finding fades instead of moving, the sheet settles without a spring, and buttons no longer move when pressed. With increased contrast, text, borders and focus rings are stronger and the bars and sheet are solid, as they are with reduced transparency.
-
-## Worked examples
-
-**Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, real photographs, two doctored copies and two generated images, each with a saved analysis and short notes. An example opens on the photo alone; **Show on photo** in its notes draws the marks they name. Once you open one, `?examples` is dropped from the address, so a reload does not bring the gallery back. If you change an example's marks, its notes say so, since they describe the marks it came with. The generated ones show what the automatic checks find on them, and what they miss:
+The generated ones show what the automatic checks find on them, and what they miss:
 
 | Example | Check | Result | What it shows |
 | --- | --- | --- | --- |
@@ -121,23 +88,83 @@ With reduced motion turned on, zooming to a finding fades instead of moving, the
 | Stone bollards, doctored | Shadows | Doesn't add up | A bollard was copied, mirrored and pasted for the demo. Its shadow falls the wrong way. |
 | Stone bollards, wrong pairing | Shadows | Doesn't add up | The untouched photo, with one shadow corner paired to the wrong corner of the cap. One bad pairing is enough to flag a genuine image. |
 | Rue Monge, Beaune | Lines | Nothing stood out | Gutter edges and shopfronts along the street, and paving joints across it. |
-| Rue Monge, with a crate | Lines | Doesn't add up | A computer-drawn wooden crate was pasted onto the paving for the demo. Its edges along the street meet far above the horizon that the street's lines and the crate's other edges share, so its group is named as the odd one out. The automatic face check (see Perspective above) also outlines the crate's left face as an area lead, but its margin is thin: on a copy shrunk with the browser's own canvas filter it does not fire. |
+| Rue Monge, with a crate | Lines | Doesn't add up | A computer-drawn wooden crate was pasted onto the paving for the demo. Its edges along the street meet far above the horizon that the street's lines and the crate's other edges share, so its group is named as the odd one out. The automatic face check (see [Area leads](#area-leads)) also outlines the crate's left face as an area lead, but its margin is thin: on a copy shrunk with the browser's own canvas filter it does not fire. |
 | Tsov Er lake, Armenia | Reflections | Nothing stood out | Stumps and trees reflected in still water. |
 | Generated tailor's shop (FLUX) | Automatic | Nothing stood out | Grain is very clean, a hint but no proof, and perspective gives no lead. The checks miss what the eye sees: scissors with blades at both ends, unreadable signs. |
 | Generated lakeside city (Gemini) | Automatic | Nothing stood out | Grain looks ordinary and no horizon can be fixed. The deep blue sky at the top right has its red channel at zero, so the grain check leaves it out. Kept at full size, because saving it smaller or at lower JPEG quality makes the sky read as very clean. |
 
 Every photo example is a normal analysis file in [`examples/`](examples/), so the files also document the format (the sample case is drawn in the browser instead). The tests re-run the marked ones and compare their verdicts with the gallery, and check that every analysis matches its image's fingerprint.
 
-## Sharing a result
+## Automatic checks
 
-Under **Save**, below the findings:
+### Perspective
 
-- **Save report** saves a PNG: a one-page report that gives the answer first, then the photo with your own marks and the marks of any automatic finding worth a look, then every finding, worst first, in plain words with the technical wording under it. With very many findings, every finding is still listed, but each one's technical lines are cut short, ending with how many more were not shown. At the foot are the file name, the image size, the first 16 characters of the image's SHA-256 fingerprint, the time it was saved and a link to the tool. It is made for attaching to a fact-check or filing with a story, so its wording stands on its own: an AI check that has not run reads "Not run." The file is named after the photo, and letters from any script, such as Greek or Japanese, are kept; leading dots are dropped, so the file is not hidden. Where the browser can share files, as on most phones, **Share** sends the same PNG through the system share sheet.
-- **Save analysis** saves every mark and tolerance in a small, versioned JSON file (`photo-physics/1`), with each group's name and colour, and which detected groups (V1, V2, …) you ticked **On ground**. The detected groups themselves are not saved, since detection runs again on the photo; once it has finished, those ticks go back on the detected groups that point the same way, and one that matches no group is named in the message. Lines have no tolerance slider and the app always saves 1°, so a line tolerance read from a file is kept between 0.5° and 5°; shadow and reflection tolerances are brought into their sliders' ranges. **Open a saved analysis** loads it back onto the same image so you or a colleague can check and continue the work. Loading is one step in the history, so Undo while marking brings back the marks that were there before. The message says what was compared: the fingerprint, or the image size for a file that has no fingerprint, and whether it matches. On a resized copy of the same photo, with the same shape to within 1%, the marks are scaled to fit and the message says so. On an image of another shape the marks stay as saved, and the message asks you to check that they line up. A file that names neither says so, and asks you to check that the marks line up. A fingerprint that is not 64 hexadecimal digits, or a width or height that is not a positive number, counts as missing, so the message never claims a match or a mismatch from it. A file that is not an analysis, or a damaged one, gets a plain message instead.
+Straight edges are detected (a simplified version of the LSD line segment detector) and grouped by vanishing point with RANSAC, up to five groups. A group needs at least four edges that point within 1.5° of its vanishing point and a total length of at least 30% of the image diagonal.
 
-Both are created in the browser. Nothing is sent anywhere.
+A candidate point that fewer than four edges meet is passed over, so a few very long edges, such as three kerbs, cannot end the search before the later groups are found. An edge without length or direction is left out of every group. Automatic groups are named V1, V2, … (V for vanishing point).
 
-## The file itself
+Edges that are level in the real world, in any direction, have vanishing points on one horizon. A group far off the horizon that the others share is therefore reported as a **lead**.
+
+#### When a group is reported
+
+The tool cannot know which edges are level: roofs, ramps, awnings and leaning objects honestly point off the horizon. So it only tests when the photo has upright structure (a vertical group) and the other groups pin the horizon down well, and it only speaks up for misses of more than 6°, well beyond its own measured uncertainty. Genuine photos are full of lines that are not level, so a miss also has to survive these checks:
+
+- **The horizon runs square to the upright edges.** Level lines meet on a horizon at right angles to the direction in which upright edges converge. A horizon fixed by roof pitches, vaulted ceilings, rolling streets, clothing stripes or a mesh fails this.
+- **The odd group does not share its heading (seen from above) with a level group.** A heading seen both level and sloped is a ramp, a rising street or a roof, and the lines cannot say which one slopes.
+- **Every other substantial level group sits on the horizon.** If two miss, the level structure is not reliable and nothing is reported.
+- **Each horizon group is tested without itself.** Each group that helped fix the horizon is also tested against the horizon the remaining groups give without it, since a group always sits on a horizon it helped fit.
+- **The horizon groups are substantial.** The two groups that fix the horizon must each be as substantial as a group has to be to raise a lead (20 edges and 30% of the strongest group's line length), so a strong group is never outvoted by a few short edges that happen to meet.
+
+In **Mark it yourself**, under **Lines**, tick **On ground** for detected groups you know lie level to turn the lead into a strict test.
+
+#### Area leads
+
+A pasted object is often too small for a group of its own, so compact areas are also checked on their own. Such an **area lead** is outlined on the photo when you open the Perspective finding. An area is outlined in two cases:
+
+- Its edges run in two directions whose vanishing points both miss the horizon on the same side.
+- One upright face does not fit: an upright edge whose top and bottom edges run off together to a point more than 6° (and three bootstrap sigmas) off the horizon, from at least five distinct edges, while the same object's other level direction sits on the horizon.
+
+A real upright face has level top and bottom edges, so they meet on the horizon. Ramps and roofs do not match, because their sloped edges end on level ones. A face is not reported in three cases:
+
+- One of the scene's strong line groups lies on the object's own horizon, since then the scene's horizon may be the wrong one. This keeps the genuine bollards photo, whose horizon is poorly fixed, free of leads.
+- Its edges point, within 2°, at one of the scene's own vanishing points on the horizon, since then that scene direction most likely fitted badly from a few short edges.
+- The upright edge runs on past the corner. Edges that stop at an object's outline, such as a background line passing behind a lectern, end there without making a corner.
+
+An upright panel that really slopes, such as a stair railing, would still be reported.
+
+The face check is new and its margins are thin: on the crate example it fires or not depending on how the image was shrunk before line detection. The app therefore does the shrinking itself, reproducing bit for bit the Pillow Lanczos filter used for the copies the checks were tuned on, rather than relying on the browser's canvas filter. That way it gives the same result in every browser and in the tests.
+
+With the canvas filter the crate is missed: scene lines near the crate then outweigh its own edges in the other direction, and one of the street's line groups lies close to the crate's horizon.
+
+#### How often it speaks up on genuine photos
+
+On 239 CC0 and public-domain photos from Wikimedia Commons, none got a perspective lead, down from 25 (10.5%) before the checks above. The rules were first tuned on half of the set; on the other 120 photos, which were not used for that, 2 got a lead (1.7%, down from 10, 8.3%).
+
+The last four false leads (all whole groups, none an area) were then removed by the last two rules above, which were worked out by looking at those four photos. Two of them came from the held-out half, so the set no longer has an untouched half and 0 is an optimistic figure. The rule that the horizon groups must be substantial removed two photos where a few short edges happened to meet, light flares in a night street and a handful of logs under leaning tree trunks. Testing each group against the horizon fitted without it removed a tilted-up city view with a painted mural and a hilly crossroads, where a leaning utility pole pulled one group's point.
+
+Only 72 of the 239 photos got a horizon verdict at all; the rest had too few level directions or no reliable horizon. On 99 AI-generated images the rate was 2% (2 images, down from 3 with the rule on substantial groups), so a lead is a reason to look closer, not a sign of generation, and no lead proves nothing.
+
+### Lens distortion
+
+Wide-angle lenses bend straight lines, which moves vanishing points and can raise false perspective leads. Before grouping, detected edges that continue one another are linked into long chains, located to a fraction of a pixel, and a one-parameter lens model (the division model, k1, centred on the image) is fitted to make them straightest.
+
+- **A clear bend is corrected.** When at least six long edges agree on a clear bend (|k1| ≥ 0.03 and more than three times its bootstrap uncertainty), the edges are straightened before grouping and a note says the perspective leads are less exact.
+- **Edges that disagree.** A large bend that the edges do not agree on, as in a photo cropped off-centre, is not taken as straight but as edges that disagree. It is not corrected.
+- **Too strong to measure.** A bend at the end of the model's range (|k1| of 0.6) is not corrected either.
+
+These two cases, and too few long edges to measure, are only mentioned when the perspective check raised a lead. Distortion is reported as a note, never a lead: it says nothing about editing. Lines you draw yourself are not corrected.
+
+We tested it on a street photo (Rue Monge, Beaune) warped with known barrel and pincushion distortion: k1 −0.25, −0.10, −0.05 and +0.10 were measured as −0.249, −0.105, −0.051 and +0.116. At −0.25 the uncorrected check raised a false area lead that the correction removes. The untouched photo measured k1 +0.001 ± 0.008 (straight). None of the other genuine photos we tried (bollards, a bench, Tsov Er lake, four aircraft photos) showed a bend; most have too few long straight edges to measure at all, and then nothing is corrected.
+
+### Grain
+
+Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same image are outlined as leads: they may have been retouched, pasted or generated.
+
+Black shadows, blown highlights and colours so strong that one channel sits at 0 or 255 keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark, too bright or too strongly coloured, or an image too small.
+
+Very clean smooth areas alone prove nothing. We tested this on public-domain images: three AI-generated images measured σ ≈ 0.4 in smooth areas, but so did a genuine F-35 photo, and a genuine F-16 photo that had been processed measured almost zero. Denoising, resizing and compression remove grain from real photos, and some generators add it.
+
+### The file itself
 
 Opening an image also reads the file's own bytes, with a small parser in [`src/metadata.js`](src/metadata.js) (no libraries, nothing uploaded). The **File** finding (key `F`) says in plain words what they mean, and its **Details** list every field:
 
@@ -147,32 +174,185 @@ Opening an image also reads the file's own bytes, with a small parser in [`src/m
 - **XMP** CreatorTool and edit history, **JPEG comments**, and **PNG text chunks**, where Stable Diffusion, ComfyUI and other generators write their settings. A generator name that is also an everyday word, such as Gemini, Runway or Flux, counts in a Software field but not in a caption or comment.
 - **Content credentials (C2PA):** detected and shown as "present, not verified". The signature is not checked.
 
-Whoever made the file also wrote this text, and the file name. Before any of it is shown, control characters and the characters that change text direction are removed, so a right-to-left override cannot turn a sentence around or disguise a file's extension, and very long values are cut short.
-
 A Software or CreatorTool field naming an editor, a thumbnail that disagrees with the image, or generator text in the metadata is a **lead**. Missing metadata is only a note: platforms and messaging apps strip it routinely.
+
+Whoever made the file also wrote this text, and the file name. Before any of it is shown, control characters and the characters that change text direction are removed, so a right-to-left override cannot turn a sentence around or disguise a file's extension, and very long values are cut short.
 
 We ran it over 440 test images (193 generated, 247 genuine). The metadata named a generator for 47 generated images and for no genuine photo. Five genuine photos were flagged for an editor (Lightroom, Photoshop, GIMP), which is true and harmless. Only 17 genuine photos still named a camera: most files in that set, like the photos in [`examples/`](examples/), are re-encoded copies whose metadata was stripped. Of 25 files with an EXIF thumbnail, every matching thumbnail scored 0.11 or less (lead above 0.35); two genuine phone photos were flagged by shape, which a crop after capture explains.
 
 On iPhone, the photo picker in the browser usually hands the page a JPEG converted from the HEIC original, not the camera's own file. The **File** finding then describes that converted copy.
 
-The File check reads JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF (and DNG) and GIF files in full; a GIF has no place for camera data, but XMP in it is read. BMP and SVG files, and BigTIFF, are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser: most browsers cannot open TIFF, Safari can. BigTIFF files can hold camera data that the tool does not read, so for them the File finding says the metadata was not read, not that it is missing. HEIC photos open only where the browser can decode them, as Safari can; elsewhere the tool says so and suggests exporting a JPEG or opening the photo in Safari. An SVG opens as a drawing, not a photo: the checks look at it as the browser draws it, but grain and camera data do not apply. An SVG without a width and height has no size in pixels and is refused. When a file cannot be opened, the message says why in plain words: it is empty, it is not a picture, its format is one this browser cannot open, it is too large, or it is damaged.
+**Limits:** metadata is trivial to edit, copy from another file, or remove. Its absence proves nothing, and its presence proves little: a matching thumbnail only shows that nothing changed after the thumbnail was last written, and many editors rewrite it.
+
+#### File formats
+
+- **Read in full:** JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF (and DNG) and GIF files. A GIF has no place for camera data, but XMP in it is read.
+- **Recognised and named:** BMP and SVG files, and BigTIFF, are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser. BigTIFF files can hold camera data that the tool does not read, so for them the File finding says the metadata was not read, not that it is missing.
+- **TIFF and HEIC:** most browsers cannot open TIFF, Safari can. HEIC photos open only where the browser can decode them, as Safari can; elsewhere the tool says so and suggests exporting a JPEG or opening the photo in Safari.
+- **SVG:** an SVG opens as a drawing, not a photo. The checks look at it as the browser draws it, but grain and camera data do not apply. An SVG without a width and height has no size in pixels and is refused.
+
+When a file cannot be opened, the message says why in plain words: it is empty, it is not a picture, its format is one this browser cannot open, it is too large, or it is damaged.
 
 A JPEG or PNG that ends early, as when a download or copy stops halfway, gets a File finding: **The file is cut off**. The end marker of an embedded thumbnail does not count as the photo's own. The browser fills the missing part with grey or leaves it blank, and the checks only see what is there. This is a note, not a lead: the original file may be complete.
 
-**Limits:** metadata is trivial to edit, copy from another file, or remove. Its absence proves nothing, and its presence proves little: a matching thumbnail only shows that nothing changed after the thumbnail was last written, and many editors rewrite it.
+### AI generation (optional model)
 
-## AI generation (optional model)
+The findings always include an **AI check** card. The first time, it says the check has not run and offers **Check now**: a trained model, [Community Forensics](https://arxiv.org/abs/2411.04125) (ViT-S/384, Park and Owens, CVPR 2025, MIT licence), downloads once and then runs on this device.
 
-The findings always include an **AI check** card. The first time, it says the check has not run and offers **Check now**: a trained model, [Community Forensics](https://arxiv.org/abs/2411.04125) (ViT-S/384, Park and Owens, CVPR 2025, MIT licence), downloads once and then runs on this device. The download is about 100 MB: 87 MB for the model and 15 MB for the WebAssembly runtime that runs it. After that both sit in the browser's Cache API, and the check runs by itself on every image you open, once the automatic checks are done. When the browser will not keep them, as in some private browsing modes or when storage is full, the check still runs and adds a note that the model will download again on your next visit. Every file is checked against its known size, and the model against its SHA-256 hash; a damaged saved copy is thrown away and downloaded again. If the check cannot finish, its card says why in plain words, such as a download that stopped, a device that ran out of memory, or a model that would not start in this browser.
+The download is about 100 MB: 87 MB for the model and 15 MB for the WebAssembly runtime that runs it. After that both sit in the browser's Cache API, and the check runs by itself on every image you open, once the automatic checks are done. When the browser will not keep them, as in some private browsing modes or when storage is full, the check still runs and adds a note that the model will download again on your next visit.
+
+Every file is checked against its known size, and the model against its SHA-256 hash; a damaged saved copy is thrown away and downloaded again. If the check cannot finish, its card says why in plain words, such as a download that stopped, a device that ran out of memory, or a model that would not start in this browser.
 
 - A score of 0.5 or more is a **lead**: the model takes the image for generated.
 - Below 0.5 it is only a note, and it says nothing about authenticity. The tool never says "looks real".
 
 How well it works, measured on 80 Wikimedia Commons images, all re-saved as JPEG at quality 90: it caught **24 of 40** AI-generated images and flagged **0 of 40** genuine photos (95% interval for false alarms: 0–9%). It is weakest on newer generators: it caught only **2 of 6** GPT Image files, 1 of 4 from Midjourney and none of 3 from DALL-E 2 or GPT Image 1.5. In an earlier check it scored a heavily processed USAF press photo 0.60. Re-saving an AI image as JPEG lowers its score, so screenshots and social-media copies are caught less often.
 
-**A pixel-level check we tried and did not ship.** Generators that decode through a VAE or upsampler often leave a faint periodic grid in the finest detail, visible as peaks in the Fourier spectrum of the noise residual. We measured this on 338 Commons images and 9 original files. On AI images kept at their original size it caught between a fifth and a third, but it also fired on genuine photos that had probably been resampled by the phone or an editor (a Samsung phone photo, a Panasonic photo edited in Shotwell, a Nikon press photo): 2–3 of the 21 genuine photos we had at their original resolution, far above the 2% we allow. Phone zoom and editors resample photos in the same way generators do. Resizing and recompression also wipe the grid out (one JPEG re-save at quality 90 cut detections from 29 to 10 of 74).
+#### A pixel-level check we tried and did not ship
+
+Generators that decode through a VAE or upsampler often leave a faint periodic grid in the finest detail, visible as peaks in the Fourier spectrum of the noise residual. We measured this on 338 Commons images and 9 original files.
+
+On AI images kept at their original size it caught between a fifth and a third, but it also fired on genuine photos that had probably been resampled by the phone or an editor (a Samsung phone photo, a Panasonic photo edited in Shotwell, a Nikon press photo): 2–3 of the 21 genuine photos we had at their original resolution, far above the 2% we allow. Phone zoom and editors resample photos in the same way generators do. Resizing and recompression also wipe the grid out (one JPEG re-save at quality 90 cut detections from 29 to 10 of 74).
+
+## Mark it yourself
+
+Shadows, reflections and your own lines are marked by hand. Choose **Mark it yourself** under the findings, then **Shadows**, **Lines** or **Reflections** at the top (keys `S`, `L` and `R`). **How to mark** at the bottom repeats the steps below.
+
+Once a check has enough marks to be tested, and again whenever its answer changes, the hint over the photo says how it came out, such as "All 3 shadows fit one light." When you go back, what you marked appears as a finding card of its own.
+
+Shadows and reflections stay manual on purpose. Deciding which shadow belongs to which object needs an understanding of the scene, and one wrong pairing is enough to flag a genuine photo (see the [worked examples](#sample-case-and-worked-examples)).
+
+### Shadows
+
+1. Click a sharp point on a **shadow**, such as the tip of a post's shadow or the shadow of a roof corner.
+2. Click the point on the **object** that casts it.
+3. Repeat for three or more objects, ideally spread across the picture.
+4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider.
+5. No crisp cast shadow? Switch from **Cast shadow** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click towards the lit side.
+
+A match whose two points sit on one spot has no direction, so it does not count. When the shadows agree, the **Shadows** finding shows in green where the light can be. If that area lies far off the photo, the finding frames the shadows and an arrow points towards the light.
+
+### Your lines
+
+The automatic groups do not stop you from checking edges by hand:
+
+1. Find edges that are parallel in the real world: the two sides of a road, rows of tiles, window ledges, the top and bottom edges of a box.
+2. Click both ends of each edge. Edges that run the same way go in one **group** (**New group** starts another); use at least three per group.
+3. Tick **On ground** for groups that lie on the floor or ground. Each group's edges run towards one point, its vanishing point; for groups on the ground, these points must all sit on one horizon.
+
+Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on. The letters G, P, R, S and V are skipped, because grain areas (G1), perspective areas (P1), reflections (R1), shadows (S1) and automatic groups (V1) use them. Each group gets its own colour; past six groups the colours come round again with dotted lines.
+
+### Reflections
+
+1. Pick one flat reflecting surface: a mirror, a shop window, or still water.
+2. Click a sharp point on an object, then the same point in its reflection.
+3. Repeat for at least three objects reflected in that surface.
+
+### Adjusting and removing marks
+
+- **Move a point:** drag it; on a touch screen, touch and hold to aim with a magnifier. A point dropped onto the other end of its own mark goes back where it was, since a mark needs two separate ends.
+- **Snap to edges** (key `E`, on by default and remembered on this device) moves a placed or dragged point onto the centre of the strongest edge pixel within about 8 screen pixels, with nearer pixels favoured (never less than 3 photo pixels). Where there is no clear edge, the point stays where you put it.
+- **Pan and zoom:** drag empty space to pan; scroll or pinch to zoom.
+- **Labels:** near the buttons or the edge of the screen, a mark's label moves to the other side of its point.
+
+To remove one mark, select it by clicking or tapping one of its points, then press `Delete`, or use × in its row under **Your shadows** or **Your reflections**. Lines have no rows of their own, so a selected line gets a button such as **Remove A3** in its group's row; × beside a group removes the whole group. Each removal is one step that Undo brings back.
+
+Under **Detected lines**, × leaves a detected group out of the test (Undo brings it back with its **On ground** tick), and **Detect again** finds the groups afresh.
+
+**Clear all marks** removes every mark at once. A pill then offers **Undo** for a few seconds. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
+
+## Keyboard shortcuts
+
+- `P`, `G` and `F` open the Perspective, Grain and File findings.
+- `S`, `L` and `R` open marking for shadows, lines or reflections.
+- `A` switches between a cast and an attached shadow.
+- `E` turns **Snap to edges** on or off.
+- `Esc` cancels a half-made pair or line, or puts back a point being dragged. Otherwise it goes back, closes the examples or the walkthrough, or lowers a full-height sheet to half.
+- `Delete` (or `Backspace`) removes the selected mark, or, on a tolerance slider, that slider's mark.
+- `Cmd+Z` (`Ctrl+Z`), while marking, undoes the last change to the marks: a placed, moved or removed mark, a new group, a removed detected group, an **On ground** tick, a tolerance, **Clear all marks** or a loaded analysis. With a match or line half made, it first drops that first point.
+- `Shift+Cmd+Z` (`Ctrl+Y`) redoes it. The Undo and Redo buttons by the zoom buttons do the same.
+- `+`, `-` and `0` zoom in, out and fit.
+- `?` lists every shortcut.
+
+Marking with the keyboard alone is described under [Accessibility](#accessibility).
+
+## Sharing a result
+
+Under **Save**, below the findings, are two ways to keep a result. Both are created in the browser. Nothing is sent anywhere.
+
+### Save report
+
+**Save report** saves a PNG: a one-page report that gives the answer first, then the photo with your own marks and the marks of any automatic finding worth a look, then every finding, worst first, in plain words with the technical wording under it. With very many findings, every finding is still listed, but each one's technical lines are cut short, ending with how many more were not shown.
+
+At the foot are the file name, the image size, the first 16 characters of the image's SHA-256 fingerprint, the time it was saved and a link to the tool. It is made for attaching to a fact-check or filing with a story, so its wording stands on its own: an AI check that has not run reads "Not run."
+
+The file is named after the photo, and letters from any script, such as Greek or Japanese, are kept; leading dots are dropped, so the file is not hidden. Where the browser can share files, as on most phones, **Share** sends the same PNG through the system share sheet.
+
+### Save analysis
+
+**Save analysis** saves every mark and tolerance in a small, versioned JSON file (`photo-physics/1`), with each group's name and colour, and which detected groups (V1, V2, …) you ticked **On ground**.
+
+- The detected groups themselves are not saved, since detection runs again on the photo. Once it has finished, those ticks go back on the detected groups that point the same way, and one that matches no group is named in the message.
+- Lines have no tolerance slider and the app always saves 1°, so a line tolerance read from a file is kept between 0.5° and 5°. Shadow and reflection tolerances are brought into their sliders' ranges.
+
+**Open a saved analysis** loads it back onto the same image so you or a colleague can check and continue the work. Loading is one step in the history, so Undo while marking brings back the marks that were there before.
+
+The message says what was compared: the fingerprint, or the image size for a file that has no fingerprint, and whether it matches.
+
+- On a resized copy of the same photo, with the same shape to within 1%, the marks are scaled to fit and the message says so.
+- On an image of another shape the marks stay as saved, and the message asks you to check that they line up.
+- A file that names neither says so, and asks you to check that the marks line up.
+- A fingerprint that is not 64 hexadecimal digits, or a width or height that is not a positive number, counts as missing, so the message never claims a match or a mismatch from it.
+- A file that is not an analysis, or a damaged one, gets a plain message instead.
+
+## Accessibility
+
+The photo and its marks are pixels on a canvas, so a screen reader gets them in words instead. The photo is named, along with the finding it is showing, and the marks are listed as text (S1, A2 and so on) under the finding's **Details** and under **Mark it yourself**. The answer, the AI check's progress and result, and short messages such as cleared marks are read out as they change, without moving focus.
+
+Reading the findings, opening cards and saving a report or analysis work from the keyboard, and so does marking:
+
+- In **Mark it yourself** the photo is in the tab order. With keyboard focus it shows a small crosshair in the middle of the visible part of the photo. The crosshair appears only with keyboard focus, so clicking and touch work as before.
+- The arrow keys move it 4 screen pixels at a time, 40 with `Shift` and 1 with `Option` (`Alt`), and the photo pans when it nears the edge.
+- `Enter` or `Space` places a point there exactly as a click would, edge snapping included.
+- Each point is read out briefly, such as "Shadow point placed. Now the point that casts it." or "S4 added.", followed by the check's result when it changes, or by "S4 disagrees with the others." when the new mark is flagged.
+- `Esc` cancels a half-made mark and `Delete` removes the mark just placed.
+- `S`, `L` and `R` switch checks without leaving the photo and say which one is open, and `E` and `A` say the new setting.
+
+The walkthrough's steps are read out as the arrow keys move through them ("2 of 5. Shadows"), and when it closes with focus inside it, focus moves to the first finding rather than being lost. Pressing **Clear all marks** from the keyboard moves focus to the pill's **Undo**, and when the pill goes, back to the photo.
+
+On touch screens, buttons, sliders and links are at least 44 pixels tall.
+
+In a phone-sized window (narrower than 760 pixels) the findings sheet can sit at its lowest height, where only the top of the panel, such as the answer or a finding's title, is on screen. What lies below it is then out of reach for `Tab` and screen readers, so focus never lands on something hidden. The sheet's handle is the way in: it is a button, `Enter` or `Space` moves it to the next height, and the up and down arrow keys raise or lower it one step, with the new height read out. At half height, tabbing to something below the screen opens the sheet fully.
+
+With reduced motion turned on, zooming to a finding fades instead of moving, the sheet settles without a spring, and buttons no longer move when pressed. With increased contrast, text, borders and focus rings are stronger and the bars and sheet are solid, as they are with reduced transparency.
+
+## Install, offline use and browsers
+
+To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge. It then opens like an app and works offline: the AI check needs its one download first, and the full-size example photos are kept once you have opened them.
+
+Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs.
+
+Online, the app asks the server for fresh files each time, so a new version is found on the next visit. When a new version of the app is out, a small **Updated, reload** pill appears in the top bar; without a tap, the new version takes over the next time you open the app. A tap reloads the page, so with unsaved changes to the marks the first tap only warns, as **Photo Physics** does, and a second tap within a few seconds reloads.
+
+If the page does not start, as can happen while an update is still arriving, it fetches its scripts again and reloads once. If it still does not start, a short message with a **Reload** button appears instead of a blank page.
+
+It runs in current Chrome, Edge, Firefox and Safari, and in Safari on iOS and iPadOS 16.0 or newer. The AI check needs WebAssembly SIMD and shared memory, and OffscreenCanvas, which Safari has from 16.4; in an older browser its card says so, nothing is downloaded, and the other checks work as usual.
+
+## When the check can mislead
+
+- **More than one light:** lamps plus daylight, or flash plus a window.
+- **Soft or overcast light:** shadows have no clear tip. Use wide tolerances or skip them.
+- **Wrong matches:** pairing a shadow point with the wrong object point will make a real photo look fake. Pick corners and tips you can identify with certainty.
+- **Uneven surfaces:** shadows falling across steps, walls or curbs bend.
+- **Strong lens distortion:** wide-angle and fisheye images bend straight lines, which upsets the perspective check. The automatic check corrects a clear, simple bend when there are enough long edges; fisheye images, wavy (moustache) distortion, crops off-centre and lines you draw yourself are not corrected. Prefer edges near the centre.
+- **Things that are not really parallel or flat:** old buildings, sagging roofs and sloping streets break the rules honestly.
+- **The angles are approximate.** The horizon test assumes the image centre is the optical centre, which is untrue for cropped photos; give it some slack.
 
 ## How it works
+
+This section covers the geometry behind the hand-marked checks. The app has a shorter illustrated version at [how-it-works.html](https://unicornkiller42.github.io/photo-physics/how-it-works.html).
+
+### Shadow geometry
 
 In the image, a point on a cast shadow, the point on the object that casts it, and the projected light source lie on one straight line. That holds for any camera position and any light, including the sun.
 
@@ -185,35 +365,29 @@ Because no one can click two points perfectly, each match becomes a **wedge**: t
 
 The solver is plain JavaScript with no dependencies ([`src/solver.js`](src/solver.js)) and has unit tests.
 
-### Perspective
+### Vanishing points and the horizon
 
-Lines that are parallel in the world meet at a single **vanishing point** in the image. For each group, Photo Physics finds the point that best fits all the lines (a least-squares fit in homogeneous coordinates, computed on centred and scaled coordinates for numerical stability) and measures how many degrees each line misses it by. A line that misses by more than its tolerance (1 degree for every line you draw; a saved analysis may carry another, kept between 0.5 and 5 degrees) is marked. If that point leaves some lines beyond their tolerance, it then looks for any point that every line meets within its tolerance, since the best-fit point can sit slightly off in an honest group; the group only fails when no such point exists. A group is tested once it has three lines; a line whose two ends are the same point has no direction, fits any point, and does not count. Lines that lie too close to one line, such as pieces of one edge or edges a few pixels apart, fit any point along it, so they cannot fix a vanishing point either: such a group is not tested, and is left out of the horizon test, until edges farther apart are added. With four or more lines, it refits without each line in turn; a line whose removal makes the rest agree is named as the likeliest odd one out, ranked by how badly it misses the others' vanishing point.
+Lines that are parallel in the world meet at a single **vanishing point** in the image. For each group, Photo Physics finds the point that best fits all the lines (a least-squares fit in homogeneous coordinates, computed on centred and scaled coordinates for numerical stability) and measures how many degrees each line misses it by.
 
-Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked **On ground**, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre. Groups that point nearly the same way, such as two kerbs of one street marked as two groups, have vanishing points too close together to fix a horizon: any line through them fits. So two vanishing points must lie more than twice the tolerance apart before a horizon is drawn, and the test needs three that are all that far apart; until then the finding says which groups point the same way and asks for one that runs in another direction. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on.
+A line that misses by more than its tolerance (1 degree for every line you draw; a saved analysis may carry another, kept between 0.5 and 5 degrees) is marked. If that point leaves some lines beyond their tolerance, it then looks for any point that every line meets within its tolerance, since the best-fit point can sit slightly off in an honest group; the group only fails when no such point exists.
 
-When one line is named as the odd one out, every line is judged again against the point the others agree on, so a single bad line cannot make good ones look wrong. If the odd one out then fits that point too, the group passes.
+A group is tested once it has three lines; a line whose two ends are the same point has no direction, fits any point, and does not count. Lines that lie too close to one line, such as pieces of one edge or edges a few pixels apart, fit any point along it, so they cannot fix a vanishing point either: such a group is not tested, and is left out of the horizon test, until edges farther apart are added.
+
+With four or more lines, it refits without each line in turn; a line whose removal makes the rest agree is named as the likeliest odd one out, ranked by how badly it misses the others' vanishing point. When one line is named as the odd one out, every line is judged again against the point the others agree on, so a single bad line cannot make good ones look wrong. If the odd one out then fits that point too, the group passes.
+
+Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked **On ground**, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre.
+
+Groups that point nearly the same way, such as two kerbs of one street marked as two groups, have vanishing points too close together to fix a horizon: any line through them fits. So two vanishing points must lie more than twice the tolerance apart before a horizon is drawn, and the test needs three that are all that far apart; until then the finding says which groups point the same way and asks for one that runs in another direction. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on.
 
 See [`src/perspective.js`](src/perspective.js).
 
-### Reflections
+### Reflection geometry
 
-On a flat reflecting surface, each point and its reflection are joined by a line perpendicular to the surface. All those lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges (O'Brien and Farid, 2012). Photo Physics fits that point and flags reflections that miss it, using the same robust fit as the perspective check, so a pair with both points on one spot does not count, and pairs whose lines lie too close to one line wait for pairs farther apart. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives. The lines also have a direction: every reflection lies beyond its object, on the same side of the surface, so every line from an object to its reflection heads the same way, all towards the meeting point or all away from it. A pair that heads the other way fails even when its line meets the point. It was marked reflection first, or the reflection belongs to another surface; one such pair among four or more is named as the likeliest odd one out.
+On a flat reflecting surface, each point and its reflection are joined by a line perpendicular to the surface. All those lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges (O'Brien and Farid, 2012).
 
-## What a result means
+Photo Physics fits that point and flags reflections that miss it, using the same robust fit as the perspective check, so a pair with both points on one spot does not count, and pairs whose lines lie too close to one line wait for pairs farther apart. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives.
 
-- **Doesn't add up** means the matches and lines as drawn cannot all belong to one scene with one point light and one camera. Either a match or line is wrong, the scene has more than one light, the "parallel" or "flat" things are not, or something in the picture was added or altered.
-- **Worth a closer look** means a lead: an automatic check, the file or the AI check found something that edits and generators often cause, but genuine photos sometimes do too. The finding shows where to look. It is not proof.
-- **Nothing stood out** means exactly that. It is **not** proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.
-
-## When the check can mislead
-
-- **More than one light:** lamps plus daylight, or flash plus a window.
-- **Soft or overcast light:** shadows have no clear tip. Use wide angles or skip them.
-- **Wrong matches:** pairing a shadow point with the wrong object point will make a real photo look fake. Pick corners and tips you can identify with certainty.
-- **Uneven surfaces:** shadows falling across steps, walls or curbs bend.
-- **Strong lens distortion:** wide-angle and fisheye images bend straight lines, which upsets the perspective check. The automatic check corrects a clear, simple bend when there are enough long edges; fisheye images, wavy (moustache) distortion, crops off-centre and lines you draw yourself are not corrected. Prefer edges near the centre.
-- **Things that are not really parallel or flat:** old buildings, sagging roofs and sloping streets break the rules honestly.
-- **The angles are approximate.** The horizon test assumes the image centre is the optical centre, which is untrue for cropped photos; give it some slack.
+The lines also have a direction: every reflection lies beyond its object, on the same side of the surface, so every line from an object to its reflection heads the same way, all towards the meeting point or all away from it. A pair that heads the other way fails even when its line meets the point. It was marked reflection first, or the reflection belongs to another surface; one such pair among four or more is named as the likeliest odd one out.
 
 ## Run it locally
 
