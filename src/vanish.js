@@ -40,7 +40,12 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
 
   // Per-segment values for the inner loop, computed once. The loop compares
   // squared cosines instead of angles (angleToVP), which decides the same.
-  let pool = segs.map((s) => {
+  // A segment without length or with non-finite ends has no direction:
+  // angleToVP calls it 0 degrees off every point, so it would join every
+  // group and count towards minCount. Such segments only end up unassigned.
+  const usable = (s) => s.length > 0 && Number.isFinite(s.length) && Number.isFinite(s.a.x + s.a.y + s.b.x + s.b.y);
+  const skipped = segs.filter((s) => !usable(s));
+  let pool = segs.filter(usable).map((s) => {
     const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
     return { ...s, line: lineThrough(N.to(s.a), N.to(s.b)), mx: (s.a.x + s.b.x) / 2, my: (s.a.y + s.b.y) / 2, dx, dy, dd: dx * dx + dy * dy };
   });
@@ -66,12 +71,17 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
       const v = cross(pool[i].line, pool[j].line);
       if (Math.hypot(...v) < 1e-12) continue;
       const vp = N.from(v);
-      let support = 0;
+      let support = 0, count = 0;
       for (const s of pool) {
         const ux = vp.infinite ? vp.dx : vp.x - s.mx, uy = vp.infinite ? vp.dy : vp.y - s.my;
         const dot = s.dx * ux + s.dy * uy;
-        if (dot * dot >= COS2 * s.dd * (ux * ux + uy * uy)) support += s.length;
+        if (dot * dot >= COS2 * s.dd * (ux * ux + uy * uy)) { support += s.length; count++; }
       }
+      // A point met by fewer than minCount edges cannot become a group, and
+      // the search below stops at the first best point that fails. Without
+      // this, a few very long edges (three kerbs, say) would win on length,
+      // fail the count and hide every group after them.
+      if (count < minCount) continue;
       if (!best || support > best.support) best = { v, support };
     }
     if (!best || best.support < minSupport) break;
@@ -101,7 +111,7 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
   const out = mergeClose(groups, N, opt.mergeDeg ?? 3);
   // Segments no group took, for the local (one object) check in autoHorizon.
   // Not enumerable, so the array still looks and serialises like before.
-  Object.defineProperty(out, 'unassigned', { value: pool.map(strip), enumerable: false });
+  Object.defineProperty(out, 'unassigned', { value: pool.map(strip).concat(skipped), enumerable: false });
   return out;
 }
 
