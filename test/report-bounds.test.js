@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseAnalysis, renderReport, figureBox, FORMAT, FIGURE_WIDTH, MAX_FIGURE_HEIGHT, MAX_PAGE_PIXELS } from '../src/report.js';
+import { MAX_CANVAS_SIDE } from '../src/canvas.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 
@@ -33,6 +34,7 @@ test('report figure labels flip against the figure, and the screen bounds come b
     const placeLabels = () => placed.push(tagQueue);
     const reportMod = { FIGURE_WIDTH: ${FIGURE_WIDTH} };
     const fitCanvas = () => ({ scale: 1 });
+    const MAX_CANVAS_SIDE = ${MAX_CANVAS_SIDE};
     const stopViewAnim = () => {};
     const photoFor = () => ({});
     const document = { createElement: () => ({ getContext: () => ({ scale() {}, drawImage() {} }) }) };

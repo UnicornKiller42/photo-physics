@@ -37,17 +37,22 @@ const loadDetector = once(() => import('./detector.js'));
 // and auto.js imports it anyway, so it comes with the photo modules rather
 // than at startup.
 const loadLens = once(() => import('./lens.js'));
+// src/vanish.js comes in with auto.js anyway; the app uses it directly to
+// work the automatic horizon out again when a detected group is removed.
+const loadVanish = once(() => import('./vanish.js'));
 // Set once the photo modules are in; every photo waits for them before it shows,
 // so code that runs with a photo open can use them directly.
 let autoMod = null;
 let reportMod = null;
 let metaMod = null;
 let lensMod = null;
-const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadMetadata(), loadLens()]).then(([a, r, m, l]) => {
+let vanishMod = null;
+const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadMetadata(), loadLens(), loadVanish()]).then(([a, r, m, l, v]) => {
   autoMod = a;
   reportMod = r;
   metaMod = m;
   lensMod = l;
+  vanishMod = v;
 }));
 // Starts the photo modules early, for example while the file picker is open.
 const warmPhotoModules = () => { loadPhotoModules().catch(() => {}); };
@@ -451,6 +456,33 @@ function startAuto() {
 const REGION_WHY = 'An object there may come from another photo or another camera angle, or it may simply be tilted, such as a box lying on a slope.';
 const PATCH_WHY = 'has far less grain than similar areas in the same image. It may have been retouched, pasted or generated.';
 
+/** A detected group removed with × is left out of the test: the automatic
+ * horizon (status, flagged group, line) is worked out again from the groups
+ * still shown, by autoHorizon as after detection, on the straightened edges
+ * when the lens was corrected. Its indices are mapped back to the
+ * detection's own list (a.found), so a.horizon always refers to that list.
+ * With every group shown, the detection's own result is put back. The local
+ * leads (regions) stay as detected: they are found from edges no group
+ * explains, which removing a group from the list does not change. */
+function syncAutoHorizon() {
+  const a = state.auto;
+  if (!a?.found || !a.groups || !a.horizon) return;
+  a.foundHorizon ||= a.horizon;
+  const key = a.groups.map((g) => g.name).join('\n');
+  if (a.horizonKey === key) return;
+  a.horizonKey = key;
+  if (a.groups.length === a.found.length) {
+    a.horizon = a.foundHorizon;
+  } else {
+    const L = a.lens;
+    const work = a.groups.map((g) => ({ ...g, segments: L?.corrected ? lensMod.undistortSegments(g.segments, L.k1, state.w, state.h) : g.segments }));
+    const hz = vanishMod.autoHorizon(work, state.w, state.h, { regions: false });
+    const ix = (i) => a.found.indexOf(a.groups[i]);
+    a.horizon = { ...hz, flat: hz.flat.map(ix), flagged: hz.flagged.map(ix), regions: a.foundHorizon.regions || [] };
+  }
+  a.found.forEach((g, i) => { g.flagged = a.horizon.flagged.includes(i); });
+}
+
 function autoItems() {
   const items = [];
   const a = state.auto;
@@ -472,15 +504,19 @@ function autoItems() {
         items.push({ check: 'perspective', key: 'strict-bad', status: 'bad', text: t, box: groupBox(groups[strict.groups[strict.outliers[0] ?? 0]]) });
       }
     } else {
+      // The horizon's indices refer to the detection's own list; a group
+      // removed since (×) is not named.
       const hz = a.horizon;
-      if (hz.flagged.length) {
-        const g = groups[hz.flagged[0]];
+      const found = a.found || groups;
+      const shown = (i) => found[i] && groups.includes(found[i]);
+      const g = hz.flagged.length && shown(hz.flagged[0]) ? found[hz.flagged[0]] : null;
+      if (g) {
         const e = hz.errors[hz.flat.indexOf(hz.flagged[0])];
-        const others = hz.flat.filter((i) => i !== hz.flagged[0]);
+        const others = hz.flat.filter((i) => i !== hz.flagged[0] && shown(i));
         items.push({
           check: 'perspective', key: 'flag', data: { err: e }, box: groupBox(g),
           status: 'lead',
-          text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${names(others)} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick On ground for the groups on the ground to test this strictly.`,
+          text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${joinList(others.map((i) => found[i].name))} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick On ground for the groups on the ground to test this strictly.`,
         });
       } else if (hz.status === 'ok') {
         items.push({ check: 'perspective', key: 'ok', status: 'ok', text: `Perspective (automatic): no large line group points far off the horizon the main directions share. Small groups of a few edges are not judged; they can meet by chance.` });
@@ -1641,6 +1677,7 @@ function renderAutoGroups() {
       const before = takeMarks();
       a.found ||= a.groups.slice();
       a.groups.splice(gi, 1);
+      syncAutoHorizon();
       state.selected = null;
       commit(before, `detected group ${g.name} removed`);
       analyze();
@@ -4039,9 +4076,11 @@ function renderFigure(show) {
   stopViewAnim();
   // Drawn at the report's width, small photos too: the page would otherwise
   // stretch a small figure, and its marks and labels with it. Very tall photos
-  // are capped by area too, as Safari refuses canvases above about 16.7 MP.
+  // are capped by area too, as Safari refuses canvases above about 16.7 MP,
+  // and thin strips by their long side, as Chrome and Firefox refuse a side
+  // over 32,767 px whatever the area.
   const kw = reportMod.FIGURE_WIDTH / state.w;
-  const k = kw * fitCanvas(state.w * kw, state.h * kw).scale;
+  const k = Math.min(kw * fitCanvas(state.w * kw, state.h * kw).scale, MAX_CANVAS_SIDE / Math.max(state.w, state.h));
   const fw = Math.max(1, Math.round(state.w * k));
   const fh = Math.max(1, Math.round(state.h * k));
   const cv = document.createElement('canvas');
@@ -5066,6 +5105,7 @@ function restoreMarks(m) {
     const a = state.auto;
     // Removed groups come back, or go again, in the detection's order.
     if (a?.found) a.groups = a.found.filter((g) => !(m.auto.removed || []).includes(g.name));
+    syncAutoHorizon();
     for (const g of a?.groups || []) g.flat = m.auto.flat.includes(g.name);
   }
   // Ticks an opened analysis still had waiting go on now if the detection

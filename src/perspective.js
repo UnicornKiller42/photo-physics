@@ -305,7 +305,15 @@ function sides(sg, N) {
  * line it meets the point. r is an 'ok' result of analyzeLines.
  */
 function orient(r, segments, N) {
-  const idx = segments.map((sg, i) => (live(sg) ? i : -1)).filter((i) => i >= 0);
+  // Only pairs long enough to show their direction take part (see directed);
+  // the others count as lines through the point, as they did in r.
+  const idx = segments.map((sg, i) => (directed(sg) ? i : -1)).filter((i) => i >= 0);
+  // The error of each pair at v: oriented for a directed pair, as a line
+  // for one too short to have a direction.
+  const angles = (v) => {
+    const p = N.from(v);
+    return segments.map((sg) => (directed(sg) ? orientedAngle(sg, v, N) : angleToVP(sg, p)));
+  };
   const fwd = (v) => idx.filter((i) => dot(sides(segments[i], N).e, v) >= 0);
   let v = r.vph;
   if (2 * fwd(v).length < idx.length) v = v.map((c) => -c);
@@ -315,12 +323,12 @@ function orient(r, segments, N) {
   // Another point may fit every pair with all heading the same way.
   const mm = minimaxPoint(idx.map((i) => segments[i]), N, v, true);
   if (mm) {
-    const errors = segments.map((sg) => orientedAngle(sg, mm.vph, N));
+    const errors = angles(mm.vph);
     if (errors.every((e, i) => e <= tol(segments[i]))) {
       return { status: 'ok', vph: mm.vph, vp: N.from(mm.vph), errors, bad: [], outliers: [], looErrors: segments.map(() => 0), minimax: true };
     }
   }
-  const errors = segments.map((sg) => orientedAngle(sg, v, N));
+  const errors = angles(v);
   const bad = errors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
   // The others all fit the point and head one way, so a single reversed
   // pair among four or more is the odd one out (with three, two against one
@@ -330,6 +338,22 @@ function orient(r, segments, N) {
 }
 
 const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
+
+/** How far a marked point can sit from the spot it was meant for, in image
+ *  pixels: a tap or click a pixel or two off, or a snap to a nearby edge. */
+const PLACE_PX = 3;
+
+/**
+ * Does a reflection pair show which way it runs? Its two points can each be
+ * up to PLACE_PX off, so along the pair the error can reach 2 * PLACE_PX: a
+ * pair no longer than that may come out the other way round from a slip of
+ * the finger (an object right at the waterline, its reflection a pixel or
+ * two below). Such a pair still says on which line the meeting point lies,
+ * so it is checked as a line, but it is not counted as reversed and has no
+ * say in which way the pairs head. Longer pairs keep the direction check:
+ * reversing one takes a misplacement longer than the pair itself.
+ */
+const directed = (sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 2 * PLACE_PX;
 
 /**
  * A point every segment meets within its tolerance, chosen to minimize the
