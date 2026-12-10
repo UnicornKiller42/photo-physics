@@ -17,12 +17,12 @@ export const CHECKS = {
   lines: {
     title: 'Your lines',
     glyph: 'lines',
-    how: 'Edges marked as parallel must meet at one point. Groups marked On ground must meet on one horizon.',
+    how: 'Edges marked as parallel must meet at one point. Groups marked On ground must meet on one horizon. Groups that point the same way can’t fix a horizon, so the test needs three that run in different directions.',
   },
   reflections: {
     title: 'Reflections',
     glyph: 'reflections',
-    how: 'In a flat mirror, shop window or still water, every line from an object to its reflection meets at one point. When the camera looks level across still water, that point is infinitely far away and the lines run parallel.',
+    how: 'In a flat mirror, shop window or still water, every line from an object to its reflection meets at one point. When the camera looks level across still water, that point is infinitely far away and the lines run parallel. Every reflection also lies beyond its object, on the same side, so all those lines head the same way.',
   },
   grain: {
     title: 'Grain',
@@ -170,6 +170,11 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'No straight edges to check.';
       p.body.push('This check needs buildings, roads, furniture or other straight edges.');
     }
+    if (f('strict-close')) {
+      p.body.push(f('strict-close').data?.line
+        ? 'Some of the groups marked On ground point nearly the same way, so they give only two directions. Tick On ground for a group that runs in a third direction to test the horizon.'
+        : 'The groups marked On ground point the same way, so they can’t fix a horizon. Tick On ground for a group that runs in another direction.');
+    }
     const lens = f('lens');
     if (lens?.data?.corrected) p.body.push('The lens bends straight lines, as wide-angle and zoom lenses often do. The edges were straightened before checking, so this result is a little less exact.');
     else if (lens && !lens.data?.measured) p.body.push('The lens could not be measured. If this was taken with a wide-angle lens, bent edges near the frame can cause leads.');
@@ -291,7 +296,13 @@ export function plainCard(check, items, ctx = {}) {
   }
 
   if (check === 'reflections') {
-    if (f('bad')) {
+    if (f('bad')?.data?.reversed) {
+      // The lines meet, but some pairs head the other way round.
+      p.summary = f('bad').data.reversed === 1
+        ? 'One reflection lies on the wrong side of its object.'
+        : 'Some reflections lie on the wrong side of their objects.';
+      p.body.push('In a flat mirror or still water, every reflection lies beyond its object, on the same side, so every line from an object to its reflection heads the same way. Not all of these do. A pair may have been marked reflection first, or a reflection may come from another surface or another photo.');
+    } else if (f('bad')) {
       // Only name a single odd one out when the analysis found exactly one.
       p.summary = f('bad').data?.outliers === 1
         ? "One reflection doesn't match the others."
@@ -332,10 +343,13 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('The metadata says the image passed through editing software. That is normal for many photos and says nothing about what was changed.');
     } else if (keys.includes('unread')) {
       p.summary = "This file type's metadata isn't read here.";
-      p.body.push('The File check reads camera data from JPEG, PNG and WebP files. This file may hold camera data too, but the tool cannot read it, so the check has nothing to say either way.');
+      p.body.push('The File check reads camera data from JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF and GIF files. This file may hold camera data too, but the tool cannot read it, so the check has nothing to say either way.');
     } else if (keys.includes('nometa')) {
       p.summary = 'No camera data. Common, and harmless on its own.';
-      p.body.push('Most platforms and messaging apps strip camera data on upload, and so do many editors.');
+      // A GIF has no place for camera data, so its absence says nothing.
+      p.body.push(items.some((x) => /^File: GIF with no camera metadata/.test(x.text || ''))
+        ? 'GIF files have no place for camera data, so none is expected.'
+        : 'Most platforms and messaging apps strip camera data on upload, and so do many editors.');
     } else if (keys.includes('resaved') || keys.includes('resized')) {
       p.summary = 'Saved again after it was taken. That is routine.';
       p.body.push('The file was resized or saved again by other software. Phones, editors and platforms do this all the time.');
@@ -428,8 +442,13 @@ export function overall(items, { manual = false } = {}) {
   }
   if (manual && !items.some((x) => x.status === 'ok') && items.some((x) => /^(need|one|two|hz-need)$/.test(x.key || ''))) {
     // When the only gap is the horizon, say so: the groups themselves are fine.
-    const onlyHorizon = items.some((x) => x.key === 'hz-need') && !items.some((x) => /^(need|one|two)$/.test(x.key || ''));
-    return { status: 'info', title: 'Not enough marks yet', sub: onlyHorizon ? 'Mark a third group On ground to test the horizon.' : 'Each check needs at least three marks to mean anything.' };
+    const hzNeed = items.find((x) => x.key === 'hz-need');
+    const onlyHorizon = !!hzNeed && !items.some((x) => /^(need|one|two)$/.test(x.key || ''));
+    // Groups On ground that point the same way need one in another direction, not just a third.
+    const hzNext = hzNeed?.data?.close
+      ? `Tick On ground for a group that runs in ${hzNeed.data.line ? 'a third' : 'another'} direction to test the horizon.`
+      : 'Mark a third group On ground to test the horizon.';
+    return { status: 'info', title: 'Not enough marks yet', sub: onlyHorizon ? hzNext : 'Each check needs at least three marks to mean anything.' };
   }
   return { status: 'ok', title: 'Nothing stood out', sub: "That doesn't prove the photo is genuine." };
 }

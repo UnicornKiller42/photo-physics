@@ -340,12 +340,26 @@ function zoomStep(f) {
 
 // ---------- analysis ----------
 
+const REFL_SIDE = 'in one flat surface every reflection lies beyond its object, on the same side.';
+
+/** Reflection pairs that head the other way (rev, by index) among `live`
+ * pairs that count: "R3's reflection lies on the wrong side of its object".
+ * When they are half of all, neither half is the wrong one. */
+function wrongSide(rev, live) {
+  const ids = rev.map((i) => `R${i + 1}`);
+  if (rev.length === 1) return `${ids[0]}\u2019s reflection lies on the wrong side of its object`;
+  if (2 * rev.length >= live) return `${joinList(ids)} run the opposite way to the other pairs`;
+  return `${joinList(ids)} have their reflections on the wrong side of their objects`;
+}
+
 // One group of lines or reflection pairs, analysed. A line or pair whose two
 // points coincide (only a loaded file can hold one) has no direction, so
 // analyzeGroup leaves it out of the three a test needs; `dead` lists those
-// so the findings and the counts can leave them out too.
+// so the findings and the counts can leave them out too. Reflection pairs
+// are also oriented: each runs from object to reflection, and in one flat
+// surface they must all head the same way (see analyzeGroup). Lines are not.
 function fitGroup(segs) {
-  const r = analyzeGroup(segs, state.w, state.h);
+  const r = analyzeGroup(segs, state.w, state.h, { oriented: segs === state.reflections });
   r.dead = segs.map((sg, i) => (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9 ? -1 : i)).filter((i) => i >= 0);
   return r;
 }
@@ -473,6 +487,16 @@ function autoItems() {
             ? 'the vanishing points are too close together to fix a horizon.'
             : 'it needs three level directions.';
         items.push({ check: 'perspective', key: 'nohz', status: 'info', text: `Perspective (automatic): found ${groups.length} line group${groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. No horizon test: ${why}` });
+      }
+      // The ticked groups point (nearly) the same way, so they fix no
+      // horizon of their own, or too few directions to test one.
+      if (strict?.close) {
+        items.push({
+          check: 'perspective', key: 'strict-close', status: 'info', data: { line: !!strict.line },
+          text: strict.line
+            ? `Perspective: some of the groups marked On ground (${names(strict.groups)}) point nearly the same way, so they give only two directions. Tick On ground for a group that runs in a third direction to test them.`
+            : `Perspective: the groups marked On ground (${names(strict.groups)}) point the same way, so they can\u2019t fix a horizon. Tick On ground for a group that runs in another direction.`,
+        });
       }
     }
   }
@@ -693,6 +717,17 @@ function verdictItems() {
       const parallel = !!rr.vp?.infinite;
       const meet = parallel ? 'run parallel, so they meet at one point infinitely far away' : 'meet at one point';
       items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), data: { parallel }, text: `Reflections: all ${k - dead.length} lines from objects to their reflections ${meet}, as one flat surface requires.` });
+    } else if (rr.reversed?.length) {
+      // Every pair meets the point as a line, but some head the other way:
+      // their error is near 180\u00b0, which says nothing useful as a number.
+      const rev = rr.reversed;
+      const off = rr.bad.filter((i) => !rev.includes(i));
+      let t = `${wrongSide(rev, k - dead.length)}: ${REFL_SIDE}`;
+      t += rev.length === 1
+        ? ' It may have been marked reflection first, or it belongs to another surface.'
+        : ' They may have been marked reflection first, or they belong to another surface.';
+      if (off.length) t += ` Separately, ${joinList(off.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.`;
+      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: rr.outliers.length, reversed: rev.length } });
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. One flat surface cannot produce this.`;
@@ -714,9 +749,18 @@ function verdictItems() {
       items.push({ check: 'lines', key: 'hz-bad', status: 'bad', text: t, box: odd ? groupBox(odd) : null });
     } else {
       const waiting = (hr.waiting || []).map((i) => state.groups[i].name);
-      const next = !waiting.length ? 'Mark a third group On ground to test it.'
-        : `${joinList(waiting)} ${waiting.length === 1 ? 'is' : 'are'} On ground but ${waiting.length === 1 ? 'doesn\u2019t' : 'don\u2019t'} fix a vanishing point yet.`;
-      items.push({ check: 'lines', key: 'hz-need', status: 'info', text: `Horizon drawn from groups ${joinList(names)}. ${next}` });
+      const wait = `${joinList(waiting)} ${waiting.length === 1 ? 'is' : 'are'} On ground but ${waiting.length === 1 ? 'doesn\u2019t' : 'don\u2019t'} fix a vanishing point yet.`;
+      if (hr.close && !hr.line) {
+        // No line is drawn: groups that point the same way fix no horizon.
+        const t = `Horizon: groups ${joinList(names)} point the same way, so they can\u2019t fix a horizon.`;
+        items.push({ check: 'lines', key: 'hz-need', status: 'info', data: { close: true, line: false }, text: `${t} ${waiting.length ? wait : 'Tick On ground for a group that runs in another direction.'}` });
+      } else if (hr.close) {
+        const t = `Horizon drawn from groups ${joinList(names)}. Some of them point nearly the same way, so they give only two directions.`;
+        items.push({ check: 'lines', key: 'hz-need', status: 'info', data: { close: true, line: true }, text: `${t} ${waiting.length ? wait : 'Tick On ground for a group that runs in a third direction to test it.'}` });
+      } else {
+        const next = !waiting.length ? 'Mark a third group On ground to test it.' : wait;
+        items.push({ check: 'lines', key: 'hz-need', status: 'info', text: `Horizon drawn from groups ${joinList(names)}. ${next}` });
+      }
     }
   }
   return items;
@@ -2191,6 +2235,51 @@ function drawAttached(k, i, bad, sel, behind, base) {
   tag(p, `S${i + 1}`, color);
 }
 
+// Long dashed lines (horizons, guides to a far vanishing point) reach some
+// 10^4 photo widths past the photo; zoomed in, stroking all of it would lay
+// millions of dashes each frame. They are cut to the stage, plus a margin so
+// line caps don't show at its edges, before they are stroked.
+const CLIP_MARGIN = 16;
+
+/** Liang–Barsky: the part of segment p–q inside the box, as [p, q, t0] (t0
+ * is where it starts along p–q, 0 to 1), or null when none is. */
+function clipSegment(p, q, x0, y0, x1, y1) {
+  if (![p.x, p.y, q.x, q.y].every(Number.isFinite)) return null;
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  let t0 = 0;
+  let t1 = 1;
+  const edges = [[-dx, p.x - x0], [dx, x1 - p.x], [-dy, p.y - y0], [dy, y1 - p.y]];
+  for (const [pe, qe] of edges) {
+    if (pe === 0) {
+      if (qe < 0) return null;
+      continue;
+    }
+    const t = qe / pe;
+    if (pe < 0) {
+      if (t > t1) return null;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return null;
+      if (t < t1) t1 = t;
+    }
+  }
+  return [{ x: p.x + t0 * dx, y: p.y + t0 * dy }, { x: p.x + t1 * dx, y: p.y + t1 * dy }, t0];
+}
+
+/** Add the visible part of screen segment p–q to the current path, its
+ * dashes kept in step with the whole line's so they don't crawl as the view
+ * pans. `dash` is the pattern's length. Returns the visible part, or null. */
+function clippedLine(p, q, dash = 0) {
+  const r = stageRect();
+  const c = clipSegment(p, q, -CLIP_MARGIN, -CLIP_MARGIN, r.width + CLIP_MARGIN, r.height + CLIP_MARGIN);
+  if (!c) return null;
+  if (dash) ctx.lineDashOffset = (c[2] * Math.hypot(q.x - p.x, q.y - p.y)) % dash;
+  ctx.moveTo(c[0].x, c[0].y);
+  ctx.lineTo(c[1].x, c[1].y);
+  return c;
+}
+
 function drawAuto() {
   const a = state.auto;
   if (!a?.groups) return;
@@ -2205,13 +2294,14 @@ function drawAuto() {
       ctx.setLineDash([10, 6]);
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = COLORS.horizon;
-      ctx.beginPath();
-      path.forEach((pt, i) => {
-        const p = toScreen(pt);
-        if (i) ctx.lineTo(p.x, p.y);
-        else ctx.moveTo(p.x, p.y);
-      });
-      ctx.stroke();
+      // Piece by piece, each cut to the view (a straight horizon is one
+      // piece, a lens-bent one many).
+      const pts = path.map(toScreen);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.beginPath();
+        if (clippedLine(pts[i - 1], pts[i], pts.length === 2 ? 16 : 0)) ctx.stroke();
+      }
+      ctx.lineDashOffset = 0;
       ctx.setLineDash([]);
     }
   }
@@ -2303,18 +2393,18 @@ function drawLines() {
   const hr = state.horizonResult;
   if (hr?.drawLine) {
     const seg = horizonSegment(hr.drawLine, state.w, state.h);
-    if (seg) {
-      const a = toScreen(seg[0]);
-      const b = toScreen(seg[1]);
-      ctx.setLineDash([10, 6]);
-      ctx.lineWidth = 2;
-      const trusted = hr.status !== 'bad' || hr.outliers.length > 0;
-      ctx.strokeStyle = trusted ? COLORS.horizon : COLORS.bad;
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.stroke();
-      ctx.setLineDash([]);
+    const trusted = hr.status !== 'bad' || hr.outliers.length > 0;
+    ctx.setLineDash([10, 6]);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = trusted ? COLORS.horizon : COLORS.bad;
+    ctx.beginPath();
+    // Only the part in view is stroked; none, when the line misses the view.
+    const vis = seg && clippedLine(toScreen(seg[0]), toScreen(seg[1]), 16);
+    if (vis) ctx.stroke();
+    ctx.lineDashOffset = 0;
+    ctx.setLineDash([]);
+    if (vis) {
+      const [a, b] = vis;
       // Label near the right edge of the part of the view that shows (not
       // under a phone's buttons or sheet), clear of the arrows there.
       const r = stageRect();
@@ -2349,13 +2439,10 @@ function drawLines() {
         const target = r.vp.infinite
           ? { x: m.x + r.vp.dx * state.w * 50, y: m.y + r.vp.dy * state.w * 50 }
           : r.vp;
-        const p = toScreen(m);
-        const q = toScreen(target);
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(q.x, q.y);
-        ctx.stroke();
+        if (clippedLine(toScreen(m), toScreen(target), 10)) ctx.stroke();
       });
+      ctx.lineDashOffset = 0;
       ctx.setLineDash([]);
       ctx.globalAlpha = base;
       if (!r.vp.infinite) {
@@ -2413,19 +2500,15 @@ function drawReflections() {
       const m = { x: (sg.a.x + sg.b.x) / 2, y: (sg.a.y + sg.b.y) / 2 };
       const target = r.vp.infinite ? { x: m.x + r.vp.dx * state.w * 50, y: m.y + r.vp.dy * state.w * 50 } : r.vp;
       const p = toScreen(m);
-      const q = toScreen(target);
       ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(q.x, q.y);
-      ctx.stroke();
+      if (clippedLine(p, toScreen(target), 10)) ctx.stroke();
       if (r.vp.infinite) {
         const q2 = toScreen({ x: m.x - r.vp.dx * state.w * 50, y: m.y - r.vp.dy * state.w * 50 });
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(q2.x, q2.y);
-        ctx.stroke();
+        if (clippedLine(p, q2, 10)) ctx.stroke();
       }
     });
+    ctx.lineDashOffset = 0;
     ctx.setLineDash([]);
     ctx.globalAlpha = base;
   }
@@ -3148,7 +3231,7 @@ function seeMarks() {
 function markNow() {
   const hr = state.horizonResult;
   let hz = 'none';
-  if (hr) hz = hr.status === 'ok' ? 'ok' : hr.status === 'bad' ? `bad${hr.outliers.length ? hr.groups[hr.outliers[0]] : ''}` : 'need';
+  if (hr) hz = hr.status === 'ok' ? 'ok' : hr.status === 'bad' ? `bad${hr.outliers.length ? hr.groups[hr.outliers[0]] : ''}` : hr.close ? (hr.line ? 'close-line' : 'close') : 'need';
   return { mode: state.mode, g: state.activeGroup, status: markStatus(), hz };
 }
 
@@ -3165,7 +3248,19 @@ function horizonNews(was, now) {
       ? `The groups On ground don\u2019t share one horizon. ${odd.name} is the likeliest odd one out.`
       : 'The groups On ground don\u2019t share one horizon.';
   }
+  if (hr.close) return horizonCloseText(hr);
   return 'Mark a third group On ground to test the horizon.';
+}
+
+/** What a horizon of groups On ground that point (nearly) the same way
+ * needs: analyzeHorizon's need-more with `close`. With no line, no two
+ * groups are far enough apart to fix one; with a line, only two directions
+ * are, and a test needs three. */
+function horizonCloseText(hr) {
+  const names = joinList(hr.groups.map((i) => state.groups[i].name));
+  return hr.line
+    ? `Some groups On ground point nearly the same way, so they give only two directions. Tick On ground for a group that runs in a third direction to test the horizon.`
+    : `${names} point the same way, so they can\u2019t fix a horizon. Tick On ground for a group that runs in another direction.`;
 }
 
 // After a mark is moved or removed, or a group put On ground: the result when
@@ -3188,6 +3283,8 @@ function horizonHint() {
 function markStatus() {
   if (state.mode === 'reflect' || state.mode === 'lines') {
     const r = state.mode === 'reflect' ? state.reflResult : state.groupResults[state.activeGroup];
+    // Pairs heading the wrong way are named, so a change in which ones is news.
+    if (r?.reversed?.length) return `bad-rev${r.reversed.join()}`;
     return !r || r.status === 'need-more' ? 'need' : r.status === 'ok' ? 'ok' : 'bad';
   }
   const sr = state.shadowResult;
@@ -3202,9 +3299,10 @@ function markStatus() {
 function markResultText(status) {
   const end = ' Add more, or click Done.';
   if (state.mode === 'reflect') {
-    return status === 'ok'
-      ? `All ${state.reflections.length - (state.reflResult?.dead?.length || 0)} reflections fit one flat surface.${end}`
-      : `The reflections don\u2019t meet at one point.${end}`;
+    const live = state.reflections.length - (state.reflResult?.dead?.length || 0);
+    const rev = state.reflResult?.reversed;
+    if (status === 'ok') return `All ${live} reflections fit one flat surface.${end}`;
+    return rev?.length ? `${wrongSide(rev, live)}.${end}` : `The reflections don\u2019t meet at one point.${end}`;
   }
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
