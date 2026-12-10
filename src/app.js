@@ -1432,7 +1432,8 @@ function select(sel) {
 }
 
 function removeSelected(sel = state.selected) {
-  if (!sel) return;
+  // Only the user's own marks can be removed; a highlighted detected group has no index.
+  if (!sel || sel.kind === 'auto' || !Number.isInteger(sel.i)) return;
   if (sel.kind === 'shadow') state.constraints.splice(sel.i, 1);
   else if (sel.kind === 'refl') state.reflections.splice(sel.i, 1);
   else state.groups[sel.g]?.segments.splice(sel.i, 1);
@@ -2596,7 +2597,7 @@ window.addEventListener('keydown', (e) => {
     } else if (sheet?.enabled && sheet.detent === 'full') {
       sheet.to('half', quiet);
     }
-  } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && state.selected && !(e.target instanceof HTMLButtonElement)) {
+  } else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.mark && state.selected && state.selected.kind !== 'auto' && Number.isInteger(state.selected.i) && !(e.target instanceof HTMLButtonElement)) {
     e.preventDefault();
     const id = markId(state.selected);
     removeSelected();
