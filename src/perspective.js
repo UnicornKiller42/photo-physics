@@ -173,6 +173,9 @@ export function analyzeGroup(segments, w, h) {
     const rvp = N.from(rvph);
     const rerrors = segments.map((sg) => angleToVP(sg, rvp));
     const rbad = rerrors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
+    // The odd one out can still fit the point the others meet at; then no
+    // line is off and the group passes.
+    if (!rbad.length) return { status: 'ok', vph: rvph, vp: rvp, errors: rerrors, bad: rbad, outliers: [], looErrors, refit: true };
     return { status: 'bad', vph: rvph, vp: rvp, errors: rerrors, bad: rbad, outliers, looErrors, refit: true };
   }
   return { status: bad.length ? 'bad' : 'ok', vph, vp, errors, bad, outliers, looErrors };

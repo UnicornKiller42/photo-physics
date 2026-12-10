@@ -625,9 +625,18 @@ function verdictItems() {
   if (rr) {
     const k = state.reflections.length;
     if (rr.status === 'need-more') {
-      items.push({ check: 'reflections', key: 'need', status: 'info', text: `Reflections: ${k} drawn. Add ${3 - k} more for a real test; two lines always meet.` });
+      // A pair with both points on one spot (only a loaded file can hold
+      // one) has no direction, so the analysis does not count it.
+      const dead = state.reflections.map((sg, i) => (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9 ? -1 : i)).filter((i) => i >= 0);
+      const why = !dead.length ? ''
+        : dead.length === 1 ? ` R${dead[0] + 1} has both points on the same spot, so it doesn\u2019t count.`
+          : ` ${joinList(dead.map((i) => `R${i + 1}`))} have both points on the same spot, so they don\u2019t count.`;
+      items.push({ check: 'reflections', key: 'need', status: 'info', text: `Reflections: ${k} drawn.${why} Add ${3 - (k - dead.length)} more for a real test; two lines always meet.` });
     } else if (rr.status === 'ok') {
-      items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), text: `Reflections: all ${k} lines from objects to their reflections meet at one point, as one flat mirror or water surface requires.` });
+      // Still water seen level puts the meeting point infinitely far away.
+      const parallel = !!rr.vp?.infinite;
+      const meet = parallel ? 'run parallel, so they meet at one point infinitely far away' : 'meet at one point';
+      items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), data: { parallel }, text: `Reflections: all ${k} lines from objects to their reflections ${meet}, as one flat mirror or water surface requires.` });
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. A flat mirror or water surface cannot produce this.`;

@@ -22,7 +22,7 @@ export const CHECKS = {
   reflections: {
     title: 'Reflections',
     glyph: 'reflections',
-    how: 'In a flat mirror, shop window or still water, every line from an object to its reflection meets at one point.',
+    how: 'In a flat mirror, shop window or still water, every line from an object to its reflection meets at one point. When the camera looks level across still water, that point is infinitely far away and the lines run parallel.',
   },
   grain: {
     title: 'Grain',
@@ -260,7 +260,9 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('In a flat mirror or still water, every line from an object to its reflection meets at one point. These don’t. A reflection may have been moved, or the surface is curved or rippled.');
     } else if (f('ok')) {
       p.summary = 'Reflections fit one flat mirror.';
-      p.body.push('Every marked object-to-reflection line meets at one point, as one flat surface requires.');
+      p.body.push(f('ok').data?.parallel
+        ? 'Every marked object-to-reflection line runs parallel to the others. One flat surface gives exactly this when the camera looks along it, as across still water.'
+        : 'Every marked object-to-reflection line meets at one point, as one flat surface requires.');
     } else {
       p.summary = 'Mark at least three pairs.';
       p.body.push('Two lines always meet somewhere, so this check needs at least three pairs.');
