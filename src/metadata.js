@@ -432,14 +432,22 @@ const GENERATOR_RE = /\b(stable[\s-]?diffusion|sdxl|midjourney|dall[\s·-]?e|ope
 
 const EDITOR_RE = /\b(photoshop|lightroom|camera raw|gimp|affinity|pixelmator|snapseed|capture one|darktable|rawtherapee|luminar|paint\.net|picsart|facetune|canva|acdsee|photoscape|krita|corel|paintshop|paint shop pro|dxo|on1 photo|photopea|vsco|polarr|fotor|picmonkey|meitu|photodirector|photo editor|lightroom mobile|apple photos|photos \d|preview|faceapp|remini|lensa|airbrush|youcam|inpaint|photoroom|luminar neo)\b/i;
 
-/** A generator name or AI-settings signature in a piece of metadata text. */
-export function generatorIn(text) {
+// Generator names that are also everyday words (an airport runway, Spanish
+// "imagen", a star sign, a first name). In a caption or comment they say
+// nothing; in a Software or CreatorTool field they name the tool.
+const EVERYDAY_RE = /^(runway|imagen|gemini|sora|firefly|flux)$/i;
+
+/**
+ * A generator name or AI-settings signature in a piece of metadata text.
+ * With prose set (captions, comments), names that are everyday words do not count.
+ */
+export function generatorIn(text, { prose = false } = {}) {
   if (!text) return null;
   // Only the start is read: names and settings come first, and every search
   // below then costs a bounded time whatever the file holds.
   if (text.length > GEN_SCAN) text = text.slice(0, GEN_SCAN);
-  const m = GENERATOR_RE.exec(text);
-  if (m) return m[1];
+  const re = new RegExp(GENERATOR_RE.source, 'gi');
+  for (let m = re.exec(text); m; m = re.exec(text)) if (!prose || !EVERYDAY_RE.test(m[1])) return m[1];
   // Stable Diffusion WebUI / Forge settings line: "Steps: N" and, later,
   // "Sampler:". Two linear searches, not /Steps:\s*\d+.*Sampler:/s, which
   // rescans the rest of the text for every "Steps:".
@@ -694,7 +702,9 @@ async function parsePng(u8) {
         }
       }
     } else if (type === 'eXIf') {
-      out.exif = parseExif(u8.subarray(s, e));
+      // The spec says a bare TIFF block; some converters keep the JPEG header.
+      const off = ascii(u8, s, s + 6) === 'Exif\0\0' ? 6 : 0;
+      out.exif = parseExif(u8.subarray(s + off, e));
     } else if (type === 'caBX') {
       out.c2pa = c2paHints(u8.subarray(s, e));
     } else if (type === 'tIME' && len === 7) {
@@ -833,7 +843,8 @@ export async function readFileInfo(input) {
     const k = t.key.toLowerCase();
     if (PNG_GEN_KEYS[k] && info.format === 'png') addGen(`PNG text “${t.key}”`, t.value, PNG_GEN_KEYS[k]);
     else {
-      addGen(`${info.format === 'png' ? 'PNG text' : ''} “${t.key}”`.trim(), t.value);
+      // Captions and comments are prose; a PNG Software chunk names a tool.
+      addGen(`${info.format === 'png' ? 'PNG text' : ''} “${t.key}”`.trim(), t.value, generatorIn(t.value, { prose: k !== 'software' }));
       if (k === 'software') addEd(`PNG text “${t.key}”`, t.value);
     }
   }
@@ -1078,7 +1089,15 @@ export function fileFindings(info, ctx = {}) {
 
   // Thumbnail.
   const tc = ctx.thumb;
-  if (tc?.differs === 'aspect') {
+  const turned = tc?.differs === 'aspect' && Math.abs(Math.log(tc.aspectThumb * tc.aspectMain)) <= THUMB_LIMITS.aspect;
+  if (turned) {
+    // The thumbnail is the image's shape turned a quarter: the pixels were
+    // turned upright after capture and the old thumbnail kept.
+    items.push({
+      status: 'info',
+      text: `File: the embedded EXIF thumbnail is turned on its side compared with the image (${ratioName(tc.aspectThumb)} versus ${ratioName(tc.aspectMain)}). Software that turns photos upright often keeps the old thumbnail, so the image was saved again after capture. That is routine; compare the two in the File section.`,
+    });
+  } else if (tc?.differs === 'aspect') {
     items.push({
       status: 'lead',
       text: `Lead: the embedded EXIF thumbnail has a different shape (${ratioName(tc.aspectThumb)}) from the image (${ratioName(tc.aspectMain)}). Cameras write the thumbnail at capture; when a photo is cropped later, some editors leave the old thumbnail in place. Compare the two in the File section.`,
@@ -1095,10 +1114,18 @@ export function fileFindings(info, ctx = {}) {
 
   // Missing metadata: a note only.
   const hasExif = ex && (ex.make || ex.model || ex.software || ex.dateTimeOriginal || ex.modifyDate);
-  if (!hasExif && !info.xmp && !info.c2pa && !info.text.length) {
+  const unread = info.format === 'other' && UNREAD_KINDS[info.kind];
+  if (unread) {
+    // These formats can hold EXIF and XMP; this tool just does not read them.
     items.push({
       status: 'info',
-      text: `File: ${fmt ? `${fmt} with ` : ''}no camera metadata (no EXIF, XMP or content credentials). That is common and says nothing on its own: most platforms and messaging apps strip metadata on upload, and so do many editors and converters.`,
+      text: `File: the metadata in ${unread} files is not read here, so camera data, dates and editing software are not checked. A copy converted to JPEG keeps most of it and can be checked.`,
+    });
+  } else if (!hasExif && !info.xmp && !info.c2pa && !info.text.length) {
+    const what = ex ? 'its EXIF has no camera, date or software fields, and there is no XMP or content credentials' : 'no EXIF, XMP or content credentials';
+    items.push({
+      status: 'info',
+      text: `File: ${fmt ? `${fmt} with ` : ''}no camera metadata (${what}). That is common and says nothing on its own: most platforms and messaging apps strip metadata on upload, and so do many editors and converters.`,
     });
   } else if (!hasExif && info.format !== 'png') {
     items.push({ status: 'info', text: 'File: no camera metadata (EXIF). Platforms and messaging apps usually strip it on upload, so this says nothing on its own.' });
@@ -1122,8 +1149,21 @@ export function fileFindings(info, ctx = {}) {
     const eh = rot ? ex.pixelX : ex.pixelY;
     const same = (ew === ctx.w && eh === ctx.h) || (ex.pixelX === ctx.w && ex.pixelY === ctx.h);
     if (!same) {
-      const shape = Math.abs(Math.log((ew / eh) / (ctx.w / ctx.h))) > 0.01 ? 'a different shape, so it was probably cropped' : 'the same shape, so it was probably resized';
-      items.push({ status: 'info', text: `File: EXIF says ${ew} × ${eh} pixels; the image is ${ctx.w} × ${ctx.h}, ${shape}. Platforms resize photos routinely.` });
+      // Quote the EXIF size as the File row shows it. Most cameras store it
+      // as the pixels lie (sideways under Orientation 5-8); some phones store
+      // it upright, so either reading of the same shape counts as a resize.
+      const fits = (a, b) => Math.abs(Math.log((a / b) / (ctx.w / ctx.h))) <= 0.01;
+      const asStored = rot && fits(ex.pixelX, ex.pixelY) && !fits(ew, eh);
+      const says = `${ex.pixelX} × ${ex.pixelY} pixels${rot && !asStored ? ` (${ew} × ${eh} upright)` : ''}`;
+      if (!rot && !fits(ew, eh) && fits(eh, ew)) {
+        // The image is the EXIF size turned a quarter: software that turns the
+        // pixels upright often leaves the EXIF size as it was.
+        const resized = eh !== ctx.w || ew !== ctx.h ? ' and resized' : '';
+        items.push({ status: 'info', text: `File: EXIF says ${says}; the image is ${ctx.w} × ${ctx.h}, the same picture turned on its side${resized}. Software that turns photos upright often leaves the EXIF size as it was.` });
+      } else {
+        const shape = fits(ew, eh) || asStored ? 'the same shape, so it was probably resized' : 'a different shape, so it was probably cropped';
+        items.push({ status: 'info', text: `File: EXIF says ${says}; the image is ${ctx.w} × ${ctx.h}, ${shape}. Platforms resize photos routinely.` });
+      }
     }
   }
 
@@ -1154,6 +1194,9 @@ export function fileFindings(info, ctx = {}) {
   }
   return items;
 }
+
+/** Formats that can carry EXIF or XMP but have no reader here. */
+const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'TIFF' };
 
 const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEIC', avif: 'AVIF' };
 

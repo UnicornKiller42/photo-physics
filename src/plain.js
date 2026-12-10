@@ -111,6 +111,7 @@ export function fileKey(text) {
   if (/^Lead: the embedded EXIF thumbnail/.test(text)) return 'thumb';
   if (/thumbnail matches/.test(text)) return 'thumb-ok';
   if (/no camera metadata/.test(text)) return 'nometa';
+  if (/metadata in \w+ files is not read/.test(text)) return 'unread';
   if (/content credentials/.test(text)) return 'c2pa';
   if (/saved again|re-saved|standard library tables/.test(text)) return 'resaved';
   if (/EXIF says/.test(text)) return 'resized';
@@ -288,6 +289,9 @@ export function plainCard(check, items, ctx = {}) {
     } else if (keys.includes('editor')) {
       p.summary = 'The file names an editing app.';
       p.body.push('The metadata says the image passed through editing software. That is normal for many photos and says nothing about what was changed.');
+    } else if (keys.includes('unread')) {
+      p.summary = "This file type's metadata isn't read here.";
+      p.body.push('The File check reads camera data from JPEG, PNG and WebP files. This file may hold camera data too, but the tool cannot read it, so the check has nothing to say either way.');
     } else if (keys.includes('nometa')) {
       p.summary = 'No camera data. Common, and harmless on its own.';
       p.body.push('Most platforms and messaging apps strip camera data on upload, and so do many editors.');
