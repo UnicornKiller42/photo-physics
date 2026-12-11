@@ -157,7 +157,7 @@ test('the footer says when, with which version, of which file, and that leads ar
   const { page } = await hostileReport();
   const all = page.texts.map((t) => t.text).join('\n');
   const flat = all.replace(/\n/g, ' ');
-  assert.match(flat, new RegExp(`Report made 2026-12-11 09:00:00 UTC with Photo Physics ${APP_VERSION.replace(/\./g, '\\.')}`));
+  assert.match(flat, new RegExp(`Report made 2026-12-11 09:00:00 UTC with Photo Physics version ${APP_VERSION.replace(/\./g, '\\.')}`));
   assert.match(all, /SHA-256 of the file checked:/);
   assert.match(all, new RegExp(`(ab){16}`));
   assert.match(flat, /Leads are not proof\./);

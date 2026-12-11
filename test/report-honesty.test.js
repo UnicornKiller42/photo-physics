@@ -149,7 +149,7 @@ test('the footer prints the full SHA-256 in mono, inside the text width', () => 
 test('the footer says when and with which version the report was made, and ends with the caveat', () => {
   let { p } = page(null, meta({ version: '2026-12-11.1' }));
   let texts = p.texts.map((t) => t.text);
-  assert.ok(texts.join(' ').includes('Report made 2026-12-11 08:00:00 UTC with Photo Physics 2026-12-11.1'));
+  assert.ok(texts.join(' ').includes('Report made 2026-12-11 08:00:00 UTC with Photo Physics version 2026-12-11.1'));
   assert.ok(!texts.some((t) => /^Saved /.test(t)));
   const last = p.texts.at(-1);
   assert.equal(last.text.trim().length > 0, true);

@@ -51,5 +51,5 @@ test('the page footer says the report was made with this version', () => {
     name: 'photo.jpg', w: 40, h: 30, hash: null, date: '2026-12-11 08:00:00 UTC', ids: [], cards: [],
     summary: { status: 'ok', title: 'Nothing found', sub: '' }, version: APP_VERSION,
   });
-  assert.ok(texts.join(' ').includes(`Report made 2026-12-11 08:00:00 UTC with Photo Physics ${APP_VERSION}`));
+  assert.ok(texts.join(' ').includes(`Report made 2026-12-11 08:00:00 UTC with Photo Physics version ${APP_VERSION}`));
 });

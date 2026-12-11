@@ -109,7 +109,7 @@ test('the footer names the app version when given, and names none without one', 
   let canvases = fakeDom();
   renderReport(null, meta({ version: '2026-12-10.4' }));
   const texts = canvases.at(-1).texts.map((t) => t.text);
-  assert.ok(texts.join(' ').includes('Report made 2026-12-10 12:00:00 UTC with Photo Physics 2026-12-10.4'));
+  assert.ok(texts.join(' ').includes('Report made 2026-12-10 12:00:00 UTC with Photo Physics version 2026-12-10.4'));
   canvases = fakeDom();
   renderReport(null, meta());
   assert.ok(canvases.at(-1).texts.some((t) => t.text === 'Report made 2026-12-10 12:00:00 UTC'));

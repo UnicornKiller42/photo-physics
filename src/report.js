@@ -546,7 +546,7 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
   // reader needs to check the report against the file: the full fingerprint.
   // Which build gave the verdict, as thresholds change between versions.
   const made = meta.date || meta.version
-    ? [`Report made ${meta.date || ''}`.trim(), meta.version ? `with Photo Physics ${meta.version}` : ''].filter(Boolean).join(' ')
+    ? [`Report made ${meta.date || ''}`.trim(), meta.version ? `with Photo Physics version ${meta.version}` : ''].filter(Boolean).join(' ')
     : '';
   const rows = [
     [F.name, LIGHT.text, fitLines(g, meta.name || 'Untitled image', tw0, F.name, 2)],
