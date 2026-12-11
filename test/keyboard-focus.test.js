@@ -367,6 +367,7 @@ function pointKit(state, done) {
     refine: (p) => p,
     placePoint: () => done,
     keyPointText: ({ id }) => `${id} added.`,
+    touchWords: (t) => t,
   };
   const code = [slice('function addPoint(', '\n}\n'), slice('function oddMarkText(done) {', '\n}\n'),
     slice('function markDisagrees(sel) {', '\n}\n')].join('\n');

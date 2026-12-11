@@ -61,6 +61,7 @@ function kit({ third = false } = {}) {
     joinList: (a) => a.join(', '),
     refine: (p) => p,
     keyPointText,
+    touchWords: (t) => t,
     $: () => ({ disabled: true }),
     perspMod: { LINE_DEG: 1 },
     REFL_DEG: 1,

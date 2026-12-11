@@ -52,6 +52,7 @@ function kit() {
     autoGroupName: (i) => `V${i + 1}`,
     joinList: (l) => l.join(', '),
     setHint: (t) => env.hints.push(t),
+    listFocus: () => () => {},
     reportMod: { matchAutoTicks },
     autoMod: {
       runAuto: () => new Promise((res, rej) => { env.finish = () => res(found()); env.fail = () => rej(new Error('x')); }),

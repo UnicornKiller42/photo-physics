@@ -152,10 +152,13 @@ test('switching Cast/Attached refreshes the lists, so Undo and Clear all follow 
   const calls = [];
   const state = { pending: { x: 1 } };
   const document = { querySelectorAll: () => [] };
-  new Function('state', 'document', 'setHint', 'renderLists', 'draw', `${code} setShadowKind('attached');`)(
-    state, document, () => {}, () => calls.push('renderLists'), () => calls.push('draw'));
+  new Function('state', 'document', 'setHint', 'renderLists', 'draw', 'listFocus', `${code} setShadowKind('attached');`)(
+    state, document, () => {}, () => calls.push('renderLists'), () => calls.push('draw'),
+    () => { calls.push('listFocus'); return () => calls.push('back'); });
   assert.equal(state.pending, null);
   assert.ok(calls.includes('renderLists'));
+  // The rebuilt lists keep focus in the row it was in.
+  assert.deepEqual(calls, ['listFocus', 'renderLists', 'draw', 'back']);
 });
 
 test('a second finger during a point drag keeps the move as one refined, analysed step', () => {

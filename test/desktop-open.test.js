@@ -243,14 +243,14 @@ test('opening an example or the sample drops an analysis held for the user\'s ph
 // ---------- changed marks and another photo ----------
 
 function guardKit() {
-  const env = { changed: false, hints: [], now: 1000, galleryHidden: true, note: el() };
+  const env = { changed: false, hints: [], now: 1000, galleryHidden: true, note: el(), timers: [] };
   const code = slice('let replaceUntil = 0;', '\n}\n');
   const api = new Function('env', `
     const marksChanged = () => env.changed;
     const setHint = (t) => env.hints.push(t);
     const announce = () => {};
     const Date = { now: () => env.now };
-    const setTimeout = () => 0, clearTimeout = () => {};
+    const setTimeout = (f, ms) => env.timers.push({ f, ms }), clearTimeout = () => {};
     const $ = (id) => (id === 'gallery' ? { hidden: env.galleryHidden } : env.note);
     ${code}
     return { mayReplace };`)(env);
@@ -273,8 +273,19 @@ test('opening another photo over changed marks needs a second try within 5 s', (
   env.galleryHidden = false;
   assert.equal(api.mayReplace('Choose it again'), false);
   assert.equal(env.hints.length, 3);
+  // The status note stays on the page: emptied first, its text a moment
+  // later, so a screen reader hears it; emptied again after 5 s.
+  assert.equal(env.note.textContent, '');
+  assert.notEqual(env.note.hidden, true);
+  const t = env.timers.shift();
+  assert.ok(t.ms > 0 && t.ms < 500);
+  t.f();
   assert.match(env.note.textContent, /Choose it again to go ahead\.$/);
-  assert.equal(env.note.hidden, false);
+  const end = env.timers.shift();
+  assert.equal(end.ms, 5000);
+  end.f();
+  assert.equal(env.note.textContent, '');
+  assert.notEqual(env.note.hidden, true);
 });
 
 test('every way to open another photo goes through the hold, and the picker is held before it opens', () => {

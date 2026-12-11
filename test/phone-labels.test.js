@@ -69,7 +69,7 @@ test('while marking on a phone the framing starts below the hint pill', () => {
   const vr = slice('function visibleRect(', '\n}\n');
   assert.match(vr, /const top = Math\.max\(\$\('topbar'\)\.offsetHeight, sheet\?\.enabled \? hintReach\(r\) : 0\);/);
   // The fitted view follows the pill as it comes and goes.
-  const sh = slice('function setHint(text) {', '\n}\n');
+  const sh = slice('function setHint(text, said = \'\') {', '\n}\n');
   assert.equal(sh.match(/refitForHint\(was\)/g).length, 2);
   assert.match(slice('function refitForHint(', '\n}\n'), /autoFit && state\.img\) fitView\(true\)/);
 });

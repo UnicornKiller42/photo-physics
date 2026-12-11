@@ -42,7 +42,7 @@ test('the Cast/Attached switch sets pressed states on its buttons only, not on t
     querySelectorAll: (sel) => (sel === 'button[data-kind]' ? all.filter((e) => e.tag === 'button')
       : sel === '[data-kind]' ? all : []),
   };
-  const env = { document, state: { shadowKind: 'cast', pending: { x: 1, y: 1 } } };
+  const env = { document, state: { shadowKind: 'cast', pending: { x: 1, y: 1 } }, listFocus: () => () => {} };
   const api = lift(slice('function setShadowKind(kind) {', '\n}\n'), 'setShadowKind', env);
   api.setShadowKind('attached');
   assert.equal(attached.attrs['aria-pressed'], 'true');

@@ -39,7 +39,7 @@ test('Delete and Backspace reach the mark handler from a slider, never from a te
 });
 
 test('the slider path removes marks through removeSelected, with its guard, so it is one undo step', () => {
-  const branch = slice("(e.key === 'Delete' || e.key === 'Backspace') && ui.mark", 'announce(`${id} removed.`);');
+  const branch = slice("(e.key === 'Delete' || e.key === 'Backspace') && ui.mark", 'announce(`${id} removed.`, true);');
   assert.match(branch, /removeSelected\(delSel\);/);
   const remove = slice('function removeSelected(', "commit(before, `${id} removed`);");
   assert.ok(remove.includes("if (!sel || sel.kind === 'auto' || !Number.isInteger(sel.i)) return;"));

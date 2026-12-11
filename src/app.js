@@ -77,12 +77,14 @@ hydrateGlyphs();
 const $ = (id) => document.getElementById(id);
 
 // One polite live region speaks results and short messages to screen
-// readers. Messages within a moment of each other are read as one.
+// readers. Messages within a moment of each other are read as one. `first`
+// puts an action ("S3 removed.") ahead of the result it caused.
 let sayQueue = [];
 let sayTimer = 0;
-function announce(text) {
+function announce(text, first = false) {
   if (!text) return;
-  sayQueue.push(text);
+  if (first) sayQueue.unshift(text);
+  else sayQueue.push(text);
   clearTimeout(sayTimer);
   $('announce').textContent = '';
   sayTimer = setTimeout(() => {
@@ -402,10 +404,16 @@ function fitGroup(segs) {
 // stay those of the last full run, or are all of them.
 const QUICK_SHADOWS = 100;
 let quickRun = false;
+// A tolerance slider held between its first move and its release.
+let sliding = false;
 let fullShadowKey = ''; // the shadow marks of the last full run (many marks only)
 
+// Any release ends a slide, and says a tick note held for the drop.
 for (const type of ['pointerup', 'pointercancel', 'blur']) {
-  window.addEventListener(type, () => setTimeout(settleQuick), true);
+  window.addEventListener(type, () => {
+    sliding = false;
+    setTimeout(() => { settleQuick(); sayHeldTick(); });
+  }, true);
 }
 
 // A quick result must not outlive the move: a slider let go where it began
@@ -468,8 +476,19 @@ function compute() {
 
 const AUTO_VERTICAL = '#8c8f95';
 
+// A detection's tick note that comes mid point drag waits for the drop.
+let heldTick = '';
+function sayHeldTick() {
+  if (!heldTick || drag?.kind === 'point') return;
+  setHint(heldTick);
+  heldTick = '';
+}
+
 function startAuto() {
   const run = ++state.autoRun;
+  // Detect again says its result even when it reads as before.
+  summarySaid = '';
+  heldTick = '';
   // On ground ticks on the groups found so far wait for the new run, as an
   // opened analysis's do, and go back on the groups found again.
   if (!state.autoPending && state.auto?.groups) {
@@ -520,7 +539,8 @@ function startAuto() {
           }
         } catch { /* no baseline yet */ }
       }
-      if (tickNote) setHint(tickNote);
+      if (tickNote && drag?.kind === 'point') heldTick = tickNote;
+      else if (tickNote) setHint(tickNote);
       ui.progress = 4;
     })
     .catch(() => {
@@ -531,6 +551,8 @@ function startAuto() {
     .finally(() => {
       if (run !== state.autoRun) return;
       document.body.classList.remove('analysing');
+      // The lists are rebuilt: focus in a row stays in that row.
+      const back = listFocus();
       // Mid point drag, nothing is said and the snapshot from before the
       // drag stays, so the drop says the whole change.
       if (drag?.kind === 'point' && drag.moved) {
@@ -538,6 +560,7 @@ function startAuto() {
         markQuiet = true;
         try { analyze(); } finally { markQuiet = false; markSeen = seen; }
       } else analyze();
+      back();
       maybeAutoAi();
     });
 }
@@ -1080,14 +1103,30 @@ function stepState(id) {
 let summarySaid = '';
 let summaryNext = '';
 let summaryTimer = 0;
+// An AI run that started on its own holds the summary until its result is
+// in, so the summary is said once, not before and after it.
+let summaryHold = false;
+let summaryHoldTimer = 0;
 function sayResult(text) {
   summaryNext = text;
   clearTimeout(summaryTimer);
-  summaryTimer = setTimeout(() => {
-    if (summaryNext === summarySaid) return;
-    summarySaid = summaryNext;
-    announce(summaryNext);
-  }, 500);
+  summaryTimer = setTimeout(speakSummary, 500);
+}
+// Mid point drag or slide the answer is still moving, and the drop or the
+// change says the one it settles on; it is asked again until then.
+function speakSummary() {
+  if (drag?.kind === 'point' || sliding || quickRun || summaryHold) {
+    summaryTimer = setTimeout(speakSummary, 500);
+    return;
+  }
+  if (summaryNext === summarySaid) return;
+  summarySaid = summaryNext;
+  announce(summaryNext);
+}
+// A mark's result was just said in the marking hint: the summary that came
+// with it counts as said, so the same news is not read twice.
+function summaryHeard() {
+  if (ui.mark) summarySaid = summaryNext;
 }
 
 /** The one answer at the top, for the screen and the saved report alike. */
@@ -1660,6 +1699,7 @@ function renderReflList() {
       // Not while a point is dragged: the drag's step holds the marks.
       if (drag?.kind === 'point') return void (range.value = String(k.deg));
       before ||= takeMarks();
+      sliding = true;
       endSlide = close;
       k.deg = Number(range.value);
       val.textContent = caption();
@@ -1667,7 +1707,7 @@ function renderReflList() {
     });
     // During a point drag the slide's step is already closed, and the drop
     // says the change.
-    range.addEventListener('change', () => { dropSlideFrame(); reanalyze(); commit(before, `R${i + 1} tolerance`); before = null; if (endSlide === close) endSlide = null; if (drag?.kind !== 'point') sayMarkChange(seeMarks(), markSeen); });
+    range.addEventListener('change', () => { sliding = false; dropSlideFrame(); reanalyze(); commit(before, `R${i + 1} tolerance`); before = null; if (endSlide === close) endSlide = null; if (drag?.kind !== 'point') sayMarkChange(seeMarks(), markSeen); });
     range.addEventListener('focus', () => select({ kind: 'refl', i }));
     Object.assign(range.dataset, { kind: 'refl', i });
     const del = deleteButton(`Remove R${i + 1}`, () => removeSelected({ kind: 'refl', i }));
@@ -1743,6 +1783,7 @@ function renderShadowList() {
       // Not while a point is dragged: the drag's step holds the marks.
       if (drag?.kind === 'point') return void (range.value = String(k.deg));
       before ||= takeMarks();
+      sliding = true;
       endSlide = close;
       k.deg = solverMod.clampDeg(range.value);
       val.textContent = caption();
@@ -1750,7 +1791,7 @@ function renderShadowList() {
     });
     // During a point drag the slide's step is already closed, and the drop
     // says the change.
-    range.addEventListener('change', () => { dropSlideFrame(); reanalyze(); commit(before, `S${i + 1} tolerance`); before = null; if (endSlide === close) endSlide = null; if (drag?.kind !== 'point') sayMarkChange(seeMarks(), markSeen); });
+    range.addEventListener('change', () => { sliding = false; dropSlideFrame(); reanalyze(); commit(before, `S${i + 1} tolerance`); before = null; if (endSlide === close) endSlide = null; if (drag?.kind !== 'point') sayMarkChange(seeMarks(), markSeen); });
     range.addEventListener('focus', () => select({ kind: 'shadow', i }));
     Object.assign(range.dataset, { kind: 'shadow', i });
     const del = deleteButton(`Remove S${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
@@ -1949,7 +1990,7 @@ function deleteButton(aria, onClick) {
     const back = listFocus(b, true);
     const said = onClick();
     back();
-    announce(said);
+    announce(said, true);
   });
   return b;
 }
@@ -2000,7 +2041,7 @@ function removeLine(gi) {
   if (!said) return;
   const pick = $('groups').children[gi]?.querySelector('.gpick');
   if (pick) pick.focus({ preventScroll: true });
-  announce(said);
+  announce(said, true);
 }
 
 function select(sel) {
@@ -3253,6 +3294,7 @@ function abandonGesture() {
 // save a step with the old marks; an aim or a tap must not place a point.
 // The pointer's release then finds nothing to end.
 function dropGesture() {
+  heldTick = '';
   clearTimeout(holdTimer);
   dropDragFrame();
   dropSlideFrame();
@@ -3507,7 +3549,8 @@ function cancelPointDrag(d = drag) {
     if (state.mode === 'lines') setLinesHint();
   }
   analyze();
-  announce(`Move cancelled. ${markId(d.hit)} is back where it was.`);
+  // A point pressed but not moved went nowhere: nothing to say.
+  if (d.moved) announce(`Move cancelled. ${markId(d.hit)} is back where it was.`);
   return true;
 }
 
@@ -3660,11 +3703,7 @@ canvas.addEventListener('blur', hideKeyCursor);
 
 canvas.addEventListener('keydown', (e) => {
   if (!ui.mark || !state.img || e.metaKey || e.ctrlKey || keysDialog.open) return;
-  if (e.key === 'Escape') {
-    // The window's handler cancels; this only says so.
-    if (state.pending) announce('Mark cancelled.');
-    return;
-  }
+  if (e.key === 'Escape') return; // the window's handler cancels and says so
   const dir = CURSOR_KEYS[e.key];
   const place = e.key === 'Enter' || e.key === ' ';
   if (!dir && !place) return;
@@ -3726,7 +3765,7 @@ function addPoint(p, { keys = false } = {}) {
   const horizonSaid = state.horizonResult !== hr && !done.result && hzNews ? ` ${horizonHint()}` : '';
   if (done.full) announce(done.full);
   else if (done.tooClose) announce('Too close to the first point. Move the cursor a little further.');
-  else announce(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : '') + horizonSaid + oddMarkText(done));
+  else announce(touchWords(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : '') + horizonSaid + oddMarkText(done)));
 }
 
 // A finished mark that the check flags, when the result has not said so already.
@@ -3802,8 +3841,10 @@ function sayMarkChange(was, now) {
   if (!ui.mark || !state.img || !was || was.mode !== now.mode) return;
   const moved = was.g === now.g && was.status !== now.status;
   if (!moved && was.hz === now.hz) return;
-  if (moved && now.status !== 'need') setHint(markResultText(now.status));
-  else if (hzNews) setHint(horizonHint());
+  if (moved && now.status !== 'need') {
+    setHint(markResultText(now.status));
+    summaryHeard();
+  } else if (hzNews) setHint(horizonHint());
   else setHint(null);
 }
 
@@ -3940,8 +3981,10 @@ function placePoint(p) {
   // the next instruction stays.
   const now = markStatus();
   const result = now !== 'need' && now !== was ? markResultText(now) : '';
-  if (result) setHint(result);
-  else if (fit?.together) setHint('These lie too close to one line to show where they meet. Mark the next one farther from the others.');
+  if (result) {
+    setHint(result);
+    summaryHeard();
+  } else if (fit?.together) setHint('These lie too close to one line to show where they meet. Mark the next one farther from the others.');
   else if (hzNews) setHint(horizonHint());
   return { id, more, result };
 }
@@ -3965,20 +4008,22 @@ $('snap').addEventListener('change', () => setSnap($('snap').checked));
 // The hint pill over the photo: instructions while marking, otherwise only
 // short messages ("Report saved") that fade on their own.
 const coarse = window.matchMedia('(pointer: coarse)');
+// On a touch screen the instructions say tap, not click.
+const touchWords = (t) => (coarse.matches ? t.replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap') : t);
 let hintTimer = 0;
-function setHint(text) {
+function setHint(text, said = '') {
   const el = $('hint');
   clearTimeout(hintTimer);
   const was = el.hidden;
   if (!text && !(ui.mark && state.img)) { el.hidden = true; refitForHint(was); return; }
-  let t = text || defaultHint();
-  if (coarse.matches) t = t.replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap');
+  const t = touchWords(text || defaultHint());
   el.textContent = t;
   el.hidden = false;
   refitForHint(was);
   // The pill appears and disappears, which live regions miss, so the
   // message goes to the shared one. The standing marking hint stays quiet.
-  if (text && !hintQuiet) announce(t);
+  // `said` is a shorter text to read out than the one shown.
+  if (text && !hintQuiet) announce(said ? touchWords(said) : t);
   if (!ui.mark || !state.img) hintTimer = setTimeout(() => { if (!ui.mark) el.hidden = true; }, 3600);
 }
 
@@ -4074,6 +4119,7 @@ window.addEventListener('keydown', (e) => {
       setHint(null);
       renderLists();
       draw();
+      announce('Mark cancelled.');
     } else if (ui.view !== 'home') {
       goHome(quiet);
     } else if (tourStep >= 0) {
@@ -4089,7 +4135,7 @@ window.addEventListener('keydown', (e) => {
     const back = listFocus(t, true);
     removeSelected(delSel);
     back();
-    announce(`${id} removed.`);
+    announce(`${id} removed.`, true);
   } else if (e.key === '+' || e.key === '=') {
     zoomAt(r.width / 2, r.height / 2, 1.25);
   } else if (e.key === '-') {
@@ -4709,7 +4755,7 @@ async function shareReport() {
       if (e?.name === 'AbortError') return; // the user closed the share sheet
       if (e?.name === 'NotAllowedError') {
         readyShare = r;
-        setHint('The report is ready. Tap Share again to send it.');
+        setHint('The report is ready. Choose Share again to send it.');
         return;
       }
       throw e;
@@ -4836,7 +4882,9 @@ async function loadAnalysisFile(file) {
   state.selected = null;
   state.pending = null;
   commit(before, 'analysis loaded');
-  analyze();
+  // The message below says what changed: no mark result goes ahead of it.
+  markQuiet = true;
+  try { analyze(); } finally { markQuiet = false; }
   // A match is only claimed when the fingerprint, or failing that the
   // image size, was actually compared.
   const img = preset.image || {};
@@ -4855,19 +4903,25 @@ async function loadAnalysisFile(file) {
   } else {
     msg = `Analysis loaded. It does not say which photo it was made on. ${check}`;
   }
-  setHint(tickNote ? `${msg} ${tickNote}` : msg);
+  // Read out, the tick note is cut to its gist; the hint keeps it whole.
+  const tickSaid = tickMissed === 1 ? 'One On ground tick matches no group found and is not ticked.'
+    : `${tickMissed} On ground ticks match no group found and are not ticked.`;
+  setHint(tickNote ? `${msg} ${tickNote}` : msg, tickNote ? `${msg} ${tickSaid}` : '');
 }
 
 /** Put the On ground ticks an opened analysis saved on the detected groups
  * of the finished detection, matched by vanishing direction. Returns a
  * sentence naming the ticks no group matched, or ''. */
+let tickMissed = 0; // how many ticks the last applyAutoTicks left off
 function applyAutoTicks() {
   const saved = state.autoPending;
   state.autoPending = null;
   const groups = state.auto?.groups;
+  tickMissed = 0;
   if (!saved || !groups) return '';
   const { ticks, missed } = reportMod.matchAutoTicks(saved, groups);
   groups.forEach((g, i) => { g.flat = ticks.includes(i); });
+  tickMissed = missed.length;
   if (!missed.length) return '';
   // Each name once, and only a few: a long list says no more than the count.
   const named = [...new Set(missed.filter((t) => t.name).map((t) => t.name))];
@@ -5041,6 +5095,12 @@ async function runAi() {
   if (!aiOk || !state.img || ai.running) return;
   const img = state.img;
   ai.running = true;
+  // A run on its own: the summary waits for it, 15 s at most.
+  if (auto) {
+    summaryHold = true;
+    clearTimeout(summaryHoldTimer);
+    summaryHoldTimer = setTimeout(() => { summaryHold = false; }, 15000);
+  }
   ai.img = img;
   ai.status = 'running';
   ai.error = '';
@@ -5082,6 +5142,8 @@ async function runAi() {
     setHint('The AI check could not run.');
   } finally {
     ai.running = false;
+    summaryHold = false;
+    clearTimeout(summaryHoldTimer);
     $('aiCard').removeAttribute('aria-busy');
     if (state.img === img) {
       if (ai.status === 'done') {
@@ -5213,7 +5275,10 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       if (!info || fileRun !== state.fileRun) return;
       state.file = info;
       checkThumb(fileRun);
-      if (state.img) analyze();
+      if (!state.img) return;
+      const back = listFocus();
+      analyze();
+      back();
     });
     if (mode) state.mode = mode;
     state.img = img;
@@ -5603,9 +5668,16 @@ function mayReplace(again) {
     setHint(text);
     return false;
   }
-  const note = Object.assign($('galNote'), { textContent: text, hidden: false });
+  // The status note stays on the page, empty when it has nothing to say: a
+  // live region that appears with its text in it may not be read. The text
+  // comes a moment after it is cleared, so a repeat is read again too.
+  const note = $('galNote');
+  note.textContent = '';
   clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => { note.hidden = true; }, 5000);
+  noteTimer = setTimeout(() => {
+    note.textContent = text;
+    noteTimer = setTimeout(() => { note.textContent = ''; }, 5000);
+  }, 50);
   return false;
 }
 
@@ -5728,7 +5800,7 @@ function stepHistory(dir) {
   analyze();
   back();
   if (onPill) focusAfterUndoPill(); // the pill hides once its clear is undone
-  announce(`${dir < 0 ? 'Undone' : 'Redone'}: ${step.label}.${dropped ? ' First point dropped.' : ''}`);
+  announce(`${dir < 0 ? 'Undone' : 'Redone'}: ${step.label}.${dropped ? ' First point dropped.' : ''}`, true);
   return true;
 }
 
@@ -5902,7 +5974,6 @@ $('newGroup').addEventListener('click', (e) => {
   if (state.groups.length >= MARK_LIMITS.lineGroups) {
     const full = `${MARK_LIMITS.lineGroups} groups is the most the check can handle.`;
     setHint(full);
-    announce(full);
     return;
   }
   const before = takeMarks();
@@ -5929,8 +6000,10 @@ function setShadowKind(kind) {
   for (const b of document.querySelectorAll('button[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
   setHint(null);
   // Dropping a first point changes the Undo label and can disable Clear all.
+  const back = listFocus();
   renderLists();
   draw();
+  back();
 }
 for (const b of document.querySelectorAll('button[data-kind]')) b.addEventListener('click', () => setShadowKind(b.dataset.kind));
 

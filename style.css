@@ -1112,6 +1112,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .gal-sub { margin: 0 0 22px; color: var(--text-2); font-size: 15px; max-width: 60ch; text-wrap: pretty; }
 /* Changed marks held before an example replaces them (see mayReplace). */
 .gal-note { margin: -10px 0 22px; font-size: 15px; font-weight: 500; max-width: 60ch; text-wrap: pretty; }
+/* Empty between messages takes no room, but stays in the page (not display: none) so screen readers hear the next one. */
+.gal-note:empty { margin: 0; }
 .gal-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
 .case {
   width: 100%;

@@ -242,7 +242,7 @@ test('marking says how the check came out once it can be tested', () => {
 test('placing a mark shows the result only when it becomes testable or changes', () => {
   const code = slice('function placePoint(p) {', '\n}\n');
   assert.match(code, /const was = markStatus\(\);[\s\S]*analyze\(\);/);
-  assert.match(code, /const result = now !== 'need' && now !== was \? markResultText\(now\) : '';\n\s*if \(result\) setHint\(result\);/);
+  assert.match(code, /const result = now !== 'need' && now !== was \? markResultText\(now\) : '';\n\s*if \(result\) \{\n\s*setHint\(result\);\n\s*summaryHeard\(\);/);
   assert.match(code, /return \{ id, more, result \};/);
   // From the keyboard the result follows the spoken placement.
   assert.match(slice('function addPoint(', '\n}\n'), /\(done\.result \? ` \$\{done\.result\}` : ''\)/);

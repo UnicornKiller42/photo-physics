@@ -433,15 +433,17 @@ export function overall(items, { manual = false, failed = false } = {}) {
   const nLead = count('lead');
   const things = (n) => `${n === 1 ? 'One thing' : `${n} things`}`;
   if (nBad) {
-    // Say where the marks that disagree are: the overview shows none.
+    // Say where the marks that disagree are: the overview shows none. With
+    // more than one check, the list of names is left to the findings, as read
+    // out it makes the answer long.
     const bad = ORDER.filter((id) => items.some((x) => x.check === id && x.status === 'bad'));
-    const names = joinNames(bad.map((id) => CHECKS[id].title));
+    const names = nBad === 1 ? joinNames(bad.map((id) => CHECKS[id].title)) : '';
     const linesBad = items.filter((x) => x.check === 'lines' && x.status === 'bad');
     const why = badScene(bad, { horizon: linesBad.length > 0 && linesBad.every((x) => x.key === 'hz-bad') });
     return {
       status: 'bad',
       title: `${things(nBad)} ${nBad === 1 ? "doesn't" : "don't"} add up`,
-      sub: `${why} ${names ? `Open ${names} below to see which marks disagree.` : 'Open the finding below to see which marks disagree.'}`,
+      sub: `${why} ${names ? `Open ${names} below to see which marks disagree.` : `Open the ${nBad === 1 ? 'finding' : 'findings'} below to see which marks disagree.`}`,
       // The saved report is a picture: nothing to open there.
       print: `${why} The findings below show which marks disagree.`,
     };
@@ -477,7 +479,7 @@ export function overall(items, { manual = false, failed = false } = {}) {
     status: 'ok',
     title: 'Nothing stood out',
     sub: short
-      ? `${short} Nothing else stood out, which doesn't prove the photo is genuine.${skipped ? ` ${skipped}` : ''}`
+      ? `${short} ${base}${skipped ? ` ${skipped}` : ''}`
       : `${base}${skipped ? ` ${skipped}` : ''}`,
     // The report lists what was not checked on a line of its own (notChecked).
     print: short ? `${short} Nothing else stood out, which doesn't prove the photo is genuine.` : base,

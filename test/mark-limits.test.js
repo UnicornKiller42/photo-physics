@@ -105,7 +105,8 @@ test('New group stops at 200 groups', () => {
   k.env.listeners.newGroup({ detail: 1 });
   assert.equal(k.state.groups.length, 200);
   assert.equal(k.env.hints.at(-1), '200 groups is the most the check can handle.');
-  assert.equal(k.env.announced.at(-1), '200 groups is the most the check can handle.');
+  // setHint says it out loud; it is not announced a second time.
+  assert.ok(!k.env.announced.includes('200 groups is the most the check can handle.'));
 });
 
 test('a file saved at the limits opens again', () => {

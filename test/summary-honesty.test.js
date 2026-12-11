@@ -147,11 +147,12 @@ test('with everything checked the short form stays', () => {
 
 // ---------- item 2: marks still short ----------
 
-test('a marked check short of marks is said first, before "nothing else"', () => {
+test('a marked check short of marks is said first, then that this proves nothing', () => {
   const two = { check: 'shadows', key: 'two', status: 'info', data: { behind: false, more: 1 } };
   const o = overall([PERSP_OK, two, AI_OFF], { manual: true });
   assert.equal(o.title, 'Nothing stood out');
-  assert.equal(o.sub, "Shadows still need 1 more mark before they can be tested. Nothing else stood out, which doesn't prove the photo is genuine. Reflections were not checked, and the AI check has not run.");
+  // The title already says "Nothing stood out": the sub does not say it again.
+  assert.equal(o.sub, "Shadows still need 1 more mark before they can be tested. That doesn't prove the photo is genuine. Reflections were not checked, and the AI check has not run.");
   assert.match(o.print, /^Shadows still need 1 more mark before they can be tested\. Nothing else stood out/);
   const one = { check: 'shadows', key: 'one', status: 'info', data: { more: 2 } };
   assert.match(overall([PERSP_OK, one], { manual: true }).sub, /^Shadows still need 2 more marks before they can be tested\./);
@@ -190,7 +191,7 @@ test('two or more short checks share one sentence', () => {
     { check: 'ai', key: 'clean', status: 'info' },
   ];
   const o = overall(items, { manual: true });
-  assert.equal(o.sub, "Groups A and B, the reflections and the shadows still need more marks before they can be tested. Nothing else stood out, which doesn't prove the photo is genuine.");
+  assert.equal(o.sub, "Groups A and B, the reflections and the shadows still need more marks before they can be tested. That doesn't prove the photo is genuine.");
   assert.ok(o.sub.length <= PHONE, o.sub);
   const apart = [
     { check: 'lines', key: 'need', status: 'info', data: { together: true, group: 'B' } },

@@ -199,7 +199,9 @@ test('a finding that does not add up says where its marks are', () => {
   assert.doesNotMatch(o.sub, /check them first/);
   assert.doesNotMatch(o.print, /Open/);
   const two = overall([{ check: 'reflections', status: 'bad' }, { check: 'lines', status: 'bad' }]);
-  assert.match(two.sub, /Open Your lines and Reflections below/);
+  // Two or more: the findings name them, so the answer read out stays short.
+  assert.match(two.sub, /Open the findings below to see which marks disagree\.$/);
+  assert.doesNotMatch(two.sub, /Your lines|Reflections/);
 });
 
 test('the findings never claim the user marked what an example brought', () => {
