@@ -16,7 +16,7 @@
 //
 // Pure functions, no DOM.
 
-import { blur } from './segments.js';
+import { blurSteps } from './segments.js';
 
 const DEG = Math.PI / 180;
 
@@ -324,14 +324,29 @@ export function fitK1(chains, w, h, opt = {}) {
  *   sigma is null.
  */
 export function measureDistortion(segs, w, h, opt = {}) {
+  const steps = distortionSteps(segs, w, h, opt);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+// Chains per step of distortionSteps: locating edge points along a chain is
+// the slow part, a fraction of a millisecond each.
+const CHAIN_STEP = 8;
+
+/** measureDistortion as a generator of steps of a few milliseconds, so a
+ *  caller can hand the page back between them; same result. */
+export function* distortionSteps(segs, w, h, opt = {}) {
   const diag = Math.hypot(w, h);
   const minSpan = opt.minSpan ?? 0.15 * diag;
   const minLines = opt.minLines ?? 6;
   const minK = opt.minK ?? 0.03;
-  const at = opt.gray ? sampler(blur(opt.gray, w, h, 1), w, h) : null;
+  const at = opt.gray ? sampler(yield* blurSteps(opt.gray, w, h, 1), w, h) : null;
   const fr = frame(w, h);
   const chains = [];
-  for (const ch of linkChains(segs, w, h, opt)) {
+  const linked = linkChains(segs, w, h, opt);
+  yield;
+  let seen = 0;
+  for (const ch of linked) {
+    if (++seen % CHAIN_STEP === 0) yield;
     const a = ch[0].a, b = ch[ch.length - 1].b;
     const span = Math.hypot(b.x - a.x, b.y - a.y);
     if (span < minSpan) continue;
@@ -359,6 +374,7 @@ export function measureDistortion(segs, w, h, opt = {}) {
   if (chains.length < minLines) {
     return { ...base, status: 'info', measured: false, significant: false, k1: null, sigma: null, lines: chains.length, reason: 'too-few-lines' };
   }
+  yield;
   const fit = fitK1(chains, w, h, opt);
   if (fit.flat) {
     return { ...base, status: 'info', measured: false, significant: false, k1: null, sigma: null, lines: 0, reason: 'inconsistent' };

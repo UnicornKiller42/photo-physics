@@ -6,7 +6,7 @@
 import { segmentSteps } from './segments.js';
 import { groupSteps, horizonSteps } from './vanish.js';
 import { BLOCK, grainGrid, grainRow, grainResult, rowSpan, readPixels } from './grain.js';
-import { measureDistortion, undistortSegments, distort } from './lens.js';
+import { distortionSteps, undistortSegments, distort } from './lens.js';
 import { fitCanvas, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from './canvas.js';
 
 const LINE_SIDE = 1024; // working size for line detection
@@ -367,7 +367,7 @@ function* lineSteps(found, small, lw, lh, w, h, opt = {}) {
     return { a, b, length: Math.hypot(b.x - a.x, b.y - a.y) };
   });
   // k1 is in units of the half-diagonal, so it carries over to full size.
-  const lens = measureDistortion(found, lw, lh, { gray: small });
+  const lens = yield* distortionSteps(found, lw, lh, { gray: small });
   lens.corrected = lens.significant;
   // With a bent lens, group the straightened edges, then put the results
   // back where the edges are in the photo for drawing.
