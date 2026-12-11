@@ -63,7 +63,7 @@ Only your own marks, or detected line groups you tick **On ground**, can lead to
 
 ## Sample case and worked examples
 
-The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted. It opens with a five-step walkthrough right under the answer. With focus in it, or nowhere in particular, the arrow keys step through it, and **Play the walkthrough** under **How to mark** starts it again. Its last step ends with **Open a photo**, which opens the file picker for a photo of your own.
+The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted. It opens with a five-step walkthrough right under the answer. With focus in it, or nowhere in particular, the arrow keys step through it, and **Play the walkthrough** at the end of **How to mark** starts it again. Its last step ends with **Open a photo**, which opens the file picker for a photo of your own.
 
 **Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, three real photographs, two doctored copies, one genuine photo with a deliberately wrong pairing, and two generated images, each with a saved analysis and short notes.
 
@@ -77,9 +77,9 @@ What each one shows (the generated ones also show what the automatic checks miss
 | --- | --- | --- | --- |
 | Stone bollards, Moscow | Shadows | Nothing stood out | Three cast shadows and one attached shadow agree on a sun behind the photographer. |
 | Stone bollards, doctored | Shadows | Doesn't add up | A bollard was copied, mirrored and pasted for the demo. Its shadow falls the wrong way. |
-| Stone bollards, wrong pairing | Shadows | Doesn't add up | The untouched photo, with one shadow corner paired to the wrong corner of the cap. One bad pairing is enough to flag a genuine image. |
+| Stone bollards, wrong pairing | Shadows | Doesn't add up | The untouched photo, with one shadow corner paired to the wrong corner of the cap. One bad pairing is enough to flag a genuine photo. |
 | Rue Monge, Beaune | Lines | Nothing stood out | Gutter edges and shopfronts along the street, and paving joints across it. |
-| Rue Monge, with a crate | Lines | Doesn't add up | A computer-drawn wooden crate was pasted onto the paving for the demo. Its edges along the street meet far above the horizon that the street's lines and the crate's other edges share, so its group is named as the odd one out. The automatic face check (see [Area leads](#area-leads)) also outlines the crate's left face as an area lead, but its margin is thin: on a copy shrunk with the browser's own canvas filter it does not fire. |
+| Rue Monge, with a crate | Lines | Doesn't add up | A computer-drawn wooden crate was pasted onto the paving for the demo. Its edges along the street meet far above the horizon that the street's lines and the crate's other edges share, so its group is named as the likeliest odd one out. The automatic face check (see [Area leads](#area-leads)) also outlines the crate's left face as an area lead, but its margin is thin: on a copy shrunk with the browser's own canvas filter it does not fire. |
 | Tsov Er lake, Armenia | Reflections | Nothing stood out | Stumps and trees reflected in still water. |
 | Generated tailor's shop (FLUX) | Automatic | Nothing stood out | Grain is very clean, a hint but no proof, and perspective gives no lead. The checks miss what the eye sees: scissors with blades at both ends, unreadable signs. |
 | Generated lakeside city (Gemini) | Automatic | Nothing stood out | Grain looks ordinary and no horizon can be fixed. The deep blue sky at the top right has its red channel at zero, so the grain check leaves it out. Kept at full size, because saving it smaller or at lower JPEG quality makes the sky read as very clean. |

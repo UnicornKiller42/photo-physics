@@ -39,7 +39,7 @@ export const EXAMPLES = [
     note: {
       mode: 'lines',
       title: 'Lines along and across a street',
-      text: 'Group A follows the street: both edges of the cobbled gutter and two shopfront bases on the right. Group B follows the joints across the paving. Both lie flat, and all their lines agree. Try adding the base of the red shopfront on the left to group A: it is flagged, because that shopfront stands at an angle to the street.',
+      text: 'Group A follows the street: both edges of the cobbled gutter and two shopfront bases on the right. Group B follows the joints across the paving. Both are marked On ground, and all their lines agree. Try adding the base of the red shopfront on the left to group A: it is flagged, because that shopfront stands at an angle to the street.',
     },
   },
   {
@@ -51,7 +51,7 @@ export const EXAMPLES = [
     note: {
       mode: 'reflect',
       title: 'Still water',
-      text: 'The tips of two stumps, a small tree, and a treetop on the hill, each paired with its reflection. In a flat mirror every object-to-reflection line meets at one point. Here that point lies far below the image, so the lines look almost parallel. All four agree.',
+      text: 'The tips of two stumps, a small tree, and a treetop on the hill, each paired with its reflection. In a flat mirror every object-to-reflection line meets at one point. Here that point lies far beyond the edge of the photo, so the lines look almost parallel. All four agree.',
     },
   },
   {
@@ -102,7 +102,7 @@ export const EXAMPLES = [
       box: [600, 500, 1440, 1139],
       sel: { kind: 'line', g: 2, i: 0 },
       title: 'A crate drawn for another camera',
-      text: "This copy was edited on purpose: the wooden crate on the right was drawn by computer and pasted onto the paving. Groups A and B are the street's own lines, C and D the crate's edges. Each group is straight on its own, and the crate's edges across the street (D) meet on the street's horizon. But its edges along the street (C) meet far above it, so the four groups cannot all lie flat on one ground, and C is named as the odd one out. The automatic face check finds it too, as an area lead: the top and bottom edges of the crate's left face meet 8° off the horizon, while its other edges meet on it. Its margin is thin.",
+      text: "This copy was edited on purpose: the wooden crate on the right was drawn by computer and pasted onto the paving. Groups A and B are the street's own lines, C and D the crate's edges. Each group is straight on its own, and the crate's edges across the street (D) meet on the street's horizon. But its edges along the street (C) meet far above it, so the four groups cannot all be on the same ground, and C is named as the likeliest odd one out. The automatic face check finds it too, as an area lead: the top and bottom edges of the crate's left face meet 8° off the horizon, while its other edges meet on it. Its margin is thin.",
     },
   },
   {
