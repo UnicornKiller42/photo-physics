@@ -444,6 +444,9 @@ function startAuto() {
   }, () => run !== state.autoRun)
     .then((res) => {
       if (run !== state.autoRun) return;
+      // Ticks an opened analysis left waiting are part of what was opened:
+      // unchanged marks stay unchanged once they go on.
+      const same = marksKey() === state.baseMarks;
       let c = 0;
       res.groups = res.groups.map((g, i) => ({
         ...g,
@@ -456,6 +459,7 @@ function startAuto() {
       }));
       state.auto = res;
       const tickNote = applyAutoTicks();
+      if (same) state.baseMarks = marksKey();
       if (tickNote) setHint(tickNote);
       ui.progress = 4;
     })
@@ -4504,10 +4508,10 @@ async function loadAnalysisFile(file) {
   // marks that were there before, and the steps before them stay.
   const before = takeMarks();
   applyMarks(preset);
-  state.baseMarks = marksKey();
   // Saved ticks on detected groups go on now if the detection has finished,
   // else when it does; either way they are part of this one step.
   const tickNote = state.auto?.groups ? applyAutoTicks() : '';
+  state.baseMarks = marksKey();
   // Lines go into the active group: marking lines needs one, as after Undo.
   if (state.mode === 'lines' && !state.groups.length) addGroup();
   state.activeGroup = 0;
@@ -4901,6 +4905,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     resetAi(img);
     state.w = img.naturalWidth;
     state.h = img.naturalHeight;
+    // The last photo's detection, ticks and all, is not this one's marks.
+    state.auto = null;
     applyMarks(preset);
     state.baseMarks = marksKey();
     state.notesMarks = state.baseMarks;
@@ -5463,10 +5469,13 @@ const hasMarks = () => state.constraints.length > 0 || state.reflections.length 
   state.groups.some((g) => g.segments.length);
 
 // The marks as they bear on the findings: points, tolerances and On ground
-// ticks. Empty groups, names and the active group do not count.
+// ticks, those on detected groups too, picked as Save analysis keeps them.
+// Empty groups, names and the active group do not count.
 function marksKey() {
   const pts = (o) => JSON.stringify(o);
-  return pts([state.constraints, state.reflections, state.groups.filter((g) => g.segments.length).map((g) => [!!g.flat, g.segments])]);
+  const auto = state.auto?.groups ? state.auto.groups.filter((g) => g.flat && !g.vertical && g.vph).map((g) => g.name)
+    : (state.autoPending || []).map((t) => t.name);
+  return pts([state.constraints, state.reflections, state.groups.filter((g) => g.segments.length).map((g) => [!!g.flat, g.segments]), auto]);
 }
 /** Whether the marks differ from the ones the photo, example or analysis file came with. */
 const marksChanged = () => !!state.img && marksKey() !== state.baseMarks;

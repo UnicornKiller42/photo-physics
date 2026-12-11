@@ -117,8 +117,10 @@ test('marks count as changed by points, tolerances and ticks, not by empty group
   assert.equal(api.marksChanged(), true);
   state.img = null;
   assert.equal(api.marksChanged(), false);
-  // Set wherever marks are opened: a photo or example, and an analysis file.
-  assert.equal(src.match(/applyMarks\(preset\);\n\s*state\.baseMarks = marksKey\(\);/g).length, 2);
+  // Set wherever marks are opened: a photo or example, and an analysis file
+  // (there after its saved ticks on detected groups have gone on).
+  assert.equal(src.match(/applyMarks\(preset\);\n\s*state\.baseMarks = marksKey\(\);/g).length, 1);
+  assert.match(src, /applyMarks\(preset\);\n(?:\s*\/\/[^\n]*\n)*\s*const tickNote = [^\n]*applyAutoTicks\(\)[^\n]*\n\s*state\.baseMarks = marksKey\(\);/);
 });
 
 test('the notes say so once the marks differ from the ones they describe', () => {
