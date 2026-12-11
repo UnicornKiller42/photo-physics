@@ -68,6 +68,8 @@ function makeCanvas({ rect = { x: 0, y: 0, w: 1000, h: 600 } } = {}) {
     const setTimeout = (f, ms) => { env.timers.push({ f, ms }); return env.timers.length; };
     const clearTimeout = (id) => { if (env.timers[id - 1]) env.timers[id - 1].f = null; };
     let loupe = null, autoFit = true, framedBox = null;
+    // Frames are queued and never run here: the stubs draw and analyse nothing.
+    const requestAnimationFrame = () => 1, cancelAnimationFrame = () => {};
     const $ = () => ({ textContent: '' });
     const draw = () => {}, markLists = () => {}, renderGroupList = () => {}, hideKeyCursor = () => {};
     const analyze = () => {}, reanalyze = () => {}, setLinesHint = () => {};

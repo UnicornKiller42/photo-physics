@@ -58,6 +58,8 @@ function makeCanvas({ mark = true } = {}) {
     const { canvas, ui, state } = env;
     const window = env.window;
     let loupe = null, autoFit = true, framedBox = null;
+    // Frames are queued and never run here: the stubs draw and analyse nothing.
+    const requestAnimationFrame = () => 1, cancelAnimationFrame = () => {};
     const $ = () => ({ textContent: '' });
     const draw = () => {}, markLists = () => {}, renderGroupList = () => {}, hideKeyCursor = () => {};
     const analyze = () => {}, reanalyze = () => {}, announce = () => {}, setLinesHint = () => {};

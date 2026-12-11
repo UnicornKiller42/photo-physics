@@ -3013,6 +3013,37 @@ function pointRef(hit) {
 let drag = null;
 const pointers = new Map(); // for pinch zoom
 
+// Pointer moves can come at 120 Hz or more, faster than a reanalysis with
+// many marks. A drag keeps its point where the finger is at once, and the
+// analysis and drawing wait for the next frame: many moves, one run.
+let dragFrame = 0;
+let frameFor = null; // the drag the frame is for
+let frameAnalyse = false; // a point moved: reanalyze, which also draws
+function frameSoon(analyse) {
+  if (frameFor !== drag) frameAnalyse = false;
+  frameFor = drag;
+  if (analyse) frameAnalyse = true;
+  if (!dragFrame) dragFrame = requestAnimationFrame(runDragFrame);
+}
+function runDragFrame() {
+  const d = frameFor;
+  const analyse = frameAnalyse;
+  dragFrame = 0;
+  frameFor = null;
+  frameAnalyse = false;
+  // A drag that ended or changed since did its own analysis and drawing.
+  if (!d || drag !== d) return;
+  if (analyse) reanalyze();
+  else draw();
+}
+// The gesture ends: its own full analysis or drawing follows, nothing later.
+function dropDragFrame() {
+  if (dragFrame) cancelAnimationFrame(dragFrame);
+  dragFrame = 0;
+  frameFor = null;
+  frameAnalyse = false;
+}
+
 function local(e) {
   const r = canvas.getBoundingClientRect();
   return { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -3046,6 +3077,7 @@ function startPinch() {
 // it was with no step saved, nothing else happens, and no point is placed.
 function abandonGesture() {
   clearTimeout(holdTimer);
+  dropDragFrame();
   pointers.clear();
   const d = drag;
   drag = null;
@@ -3061,6 +3093,7 @@ function abandonGesture() {
 // The pointer's release then finds nothing to end.
 function dropGesture() {
   clearTimeout(holdTimer);
+  dropDragFrame();
   pointers.clear();
   drag = null;
   loupe = null;
@@ -3085,6 +3118,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (pointers.size === 2) {
     // A second finger ends a point drag first, so the move is kept as one
     // step; a point not yet dragged past the slop stays put and saves nothing.
+    dropDragFrame();
     if (drag?.kind === 'point') finishPointDrag(drag);
     startPinch();
     loupe = null;
@@ -3180,7 +3214,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (drag?.kind === 'aim') {
     drag.at = p;
     loupe = p;
-    draw();
+    frameSoon(false);
     return;
   }
   if (drag?.kind === 'point') {
@@ -3198,7 +3232,7 @@ canvas.addEventListener('pointermove', (e) => {
     const q = { x: p.x + drag.off.x, y: p.y + drag.off.y };
     pointRef(drag.hit)[drag.hit.which] = toImage(q.x, q.y);
     if (loupe) loupe = q;
-    reanalyze();
+    frameSoon(true);
     return;
   }
   const h = ui.mark ? hitTest(p.x, p.y) : null;
@@ -3259,6 +3293,7 @@ function endPointer(e) {
   // Only the release of the pointer that started it ends the gesture, or taps.
   if (e.pointerId !== d.id) return;
   clearTimeout(holdTimer);
+  dropDragFrame();
   if (loupe) { loupe = null; draw(); }
   drag = null;
   canvas.classList.remove('grab');
@@ -3299,6 +3334,7 @@ window.addEventListener('blur', () => { if (drag || pointers.size) abandonGestur
 function cancelPointDrag(d = drag) {
   if (d?.kind !== 'point') return false;
   clearTimeout(holdTimer);
+  dropDragFrame();
   if (drag === d) drag = null;
   loupe = null;
   canvas.classList.remove('grab');
