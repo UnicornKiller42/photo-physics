@@ -146,7 +146,7 @@ test('Save report pressed twice while it builds makes one download', async () =>
   k.finish();
   await Promise.all([first, second]);
   assert.deepEqual(k.env.downloads, ['a-photo-physics-report.png']);
-  assert.deepEqual(k.env.hints, ['Report saved.']);
+  assert.deepEqual(k.env.hints, ['Report saved as a picture in your downloads. It lists what was and wasn’t checked.']);
   // Once done, the next press saves again.
   const third = k.api.exportReport();
   k.finish();

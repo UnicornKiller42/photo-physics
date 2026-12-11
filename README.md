@@ -36,7 +36,7 @@ Professional forensic suites can run this test, but they are expensive desktop s
 
 Open a photo: drop it anywhere on the page, paste it, or use **Open**. The same file can be picked again, for example to start over. The automatic checks run at once. A photo and its saved analysis can be dropped together; an analysis dropped on its own, with no photo open, waits for the next photo of your own that you open. The sample case and the examples never take it, and opening one of them drops it.
 
-Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up** (with a count when there is more than one). While you have marked too little for a check to mean anything, it says **Not enough marks yet**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). When something doesn't add up, the summary names the findings to open to see the marks that disagree.
+Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up** (with a count when there is more than one). While you have marked too little for a check to mean anything, it says **Not enough marks yet**, and when none of the checks found enough in the photo to test, **Too little to check**. A clean answer names what was not checked, such as shadows and reflections nobody marked or an AI check that has not run. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). When something doesn't add up, the summary names the findings to open to see the marks that disagree.
 
 Open a card and the photo zooms in to fill the screen around the area it is about, showing only that finding's marks and keeping them clear of the buttons. The plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back.
 
@@ -215,9 +215,9 @@ Shadows and reflections stay manual on purpose. Deciding which shadow belongs to
 
 ### Shadows
 
-1. Click a sharp point on a **shadow**, such as the tip of a post's shadow or the shadow of a roof corner.
-2. Click the point on the **object** that casts it.
-3. Repeat for three or more objects, ideally spread across the picture.
+1. Click the tip of a **shadow** first, such as the shadow of a post's top or of a roof corner.
+2. Click the exact point on the **object** that made that shadow tip, such as the top of the post.
+3. Repeat for three or more different objects, ideally spread across the picture.
 4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider.
 5. No crisp cast shadow? Switch from **Cast** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click a short way from it, into the lit part.
 

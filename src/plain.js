@@ -202,13 +202,13 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'One smooth area has much less grain than similar areas.';
       p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
     } else if (lvl?.key === 'level-clean') {
-      p.summary = 'Very clean. Common in generated images, and in edited photos too.';
-      p.body.push('Smooth areas show almost no camera grain. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.');
+      p.summary = 'Very clean. Phones, editors and generators all do this.';
+      p.body.push('Smooth areas show almost no camera grain. Phone processing, denoising, resizing and compression all remove it, and generated images often lack it too. On its own this says nothing either way.');
       if (shrunk) p.body.push(SHRUNK);
       p.body.push(SQUARES);
     } else if (lvl?.key === 'level-fairly') {
-      p.summary = 'Fairly clean. Common in generated images, and in edited photos too.';
-      p.body.push('Smooth areas show less camera grain than usual. Generated images often look like this, but so do photos that were denoised, resized or compressed. On its own this proves nothing.');
+      p.summary = 'Fairly clean. Phones, editors and generators all do this.';
+      p.body.push('Smooth areas show less camera grain than usual. Phone processing, denoising, resizing and compression all remove some of it, and generated images often lack it too. On its own this says nothing either way.');
       if (shrunk) p.body.push(SHRUNK);
       p.body.push(SQUARES);
     } else if (lvl?.key === 'level-grainy') {
@@ -431,12 +431,13 @@ export function overall(items, { manual = false } = {}) {
     // Say where the marks that disagree are: the overview shows none.
     const bad = ORDER.filter((id) => items.some((x) => x.check === id && x.status === 'bad'));
     const names = joinNames(bad.map((id) => CHECKS[id].title));
+    const why = badScene(bad);
     return {
       status: 'bad',
       title: `${things(nBad)} ${nBad === 1 ? "doesn't" : "don't"} add up`,
-      sub: `The marks can't all belong to one real scene: a mark may be misplaced, the scene may break the check's assumptions, or something was altered. ${names ? `Open ${names} below to see which marks disagree.` : 'Open the finding below to see which marks disagree.'}`,
+      sub: `${why} ${names ? `Open ${names} below to see which marks disagree.` : 'Open the finding below to see which marks disagree.'}`,
       // The saved report is a picture: nothing to open there.
-      print: "The marks can't all belong to one real scene: a mark may be misplaced, the scene may break the check's assumptions, or something was altered. The findings below show which marks disagree.",
+      print: `${why} The findings below show which marks disagree.`,
     };
   }
   if (nLead) {
@@ -460,7 +461,104 @@ export function overall(items, { manual = false } = {}) {
       : 'Mark a third group On ground to test the horizon.';
     return { status: 'info', title: 'Not enough marks yet', sub: onlyHorizon ? hzNext : 'Each check needs at least three marks to mean anything.' };
   }
-  return { status: 'ok', title: 'Nothing stood out', sub: "That doesn't prove the photo is genuine." };
+  // Nothing failed, but that means little when nothing was really tested:
+  // no straight edges, too few smooth areas, no marks, no AI check.
+  if (!tested(items)) {
+    return {
+      status: 'info',
+      title: 'Too little to check',
+      sub: 'None of the automatic checks found enough in this photo to test. Shadows and reflections can still be checked by hand under Mark it yourself.',
+      // The report is read by someone who cannot mark the photo.
+      print: 'None of the automatic checks found enough in this photo to test, and nothing was marked by hand.',
+    };
+  }
+  const short = shortText(items);
+  const skipped = uncheckedText(items);
+  const base = "That doesn't prove the photo is genuine.";
+  return {
+    status: 'ok',
+    title: 'Nothing stood out',
+    sub: short
+      ? `${short} Nothing else stood out, which doesn't prove the photo is genuine.${skipped ? ` ${skipped}` : ''}`
+      : `${base}${skipped ? ` ${skipped}` : ''}`,
+    // The report lists what was not checked on a line of its own (notChecked).
+    print: short ? `${short} Nothing else stood out, which doesn't prove the photo is genuine.` : base,
+  };
+}
+
+// What a summary that does not add up names as its likeliest causes, by
+// check: the one scene the marks must all fit, and the ordinary reason they
+// may not, before the rare one (something altered).
+const SCENE = {
+  shadows: { one: 'one light', cause: 'the scene has more than one light' },
+  lines: { one: 'one camera', cause: 'an edge isn’t really parallel to the others' },
+  perspective: { one: 'one camera', cause: 'a group marked On ground isn’t really level' },
+  reflections: { one: 'one flat mirror surface', cause: 'the surface is curved or rippled' },
+};
+
+/** The first sentences under "doesn't add up", for the checks that failed. */
+export function badScene(ids) {
+  const known = (ids || []).filter((id) => SCENE[id]);
+  const ones = [...new Set(known.map((id) => SCENE[id].one))];
+  const one = ones.length ? joinNames(ones) : 'one light and one camera';
+  const cause = known.length === 1 ? SCENE[known[0]].cause
+    : !known.length || known.includes('shadows') ? 'the scene has more than one light'
+      : 'the scene breaks one of the checks’ assumptions';
+  return `Your marks can't all be true in one photo with ${one}. Most often a point is misplaced or ${cause}. Less often, something was altered.`;
+}
+
+/**
+ * Whether any check actually tested something. A passed check (status ok)
+ * did; so did a grain measurement (ordinary, fairly clean or very clean
+ * grain, which is only ever a note) and an AI check that ran and found
+ * nothing. A check that found nothing to work on did not.
+ */
+export function tested(items) {
+  return (items || []).some((x) => x.status === 'ok'
+    || (x.check === 'grain' && /^level-(grainy|clean|fairly)$/.test(x.key || ''))
+    || (x.check === 'ai' && x.key === 'clean'));
+}
+
+// The marks a hand check still lacks, in the unit its list counts.
+const SHORT_UNIT = { shadows: 'mark', lines: 'line', reflections: 'pair' };
+
+/**
+ * Marked checks still short of the marks they need, one sentence each, or ''.
+ * Items carry data.more (how many more) or data.together (marks along one
+ * line), and lines carry data.group, the group's letter.
+ */
+export function shortText(items) {
+  const out = [];
+  for (const x of items || []) {
+    if (!SHORT_UNIT[x.check] || !/^(need|one|two)$/.test(x.key || '')) continue;
+    const name = x.check === 'lines' ? `Lines${x.data?.group ? ` ${x.data.group}` : ''}` : CHECKS[x.check].title;
+    const more = x.data?.more;
+    if (x.data?.together) out.push(`${name} needs marks farther apart before it can be tested.`);
+    else if (more > 0) out.push(`${name} still needs ${more} more ${SHORT_UNIT[x.check]}${more === 1 ? '' : 's'} before it can be tested.`);
+    else out.push(`${name} needs more marks before it can be tested.`);
+  }
+  return [...new Set(out)].join(' ');
+}
+
+/**
+ * What a clean summary did not check, as one sentence, or '': the hand
+ * checks nobody marked (shadows and reflections; lines have the automatic
+ * perspective check) and the AI check when it has not run. Like notChecked
+ * in src/report.js, but worded for the summary.
+ */
+export function uncheckedText(items) {
+  const list = items || [];
+  const manual = ['shadows', 'reflections'].filter((id) => !list.some((x) => x.check === id));
+  const ai = list.find((x) => x.check === 'ai');
+  const aiText = !ai || ai.key === 'clean' || ai.key === 'hit' ? ''
+    : ai.key === 'unsupported' ? "the AI check can't run in this browser"
+      : 'the AI check has not run';
+  const names = manual.map((id, i) => (i ? id : id[0].toUpperCase() + id.slice(1)));
+  // Both names are plural: "Shadows were", "Reflections were".
+  const said = names.length ? `${joinNames(names)} were not checked` : '';
+  if (said && aiText) return `${said}, and ${aiText}.`;
+  if (said) return `${said}.`;
+  return aiText ? `${aiText[0].toUpperCase()}${aiText.slice(1)}.` : '';
 }
 
 /**

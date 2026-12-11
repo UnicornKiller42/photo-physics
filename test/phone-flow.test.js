@@ -225,7 +225,7 @@ test('marking says how the check came out once it can be tested', () => {
   state.constraints.push({});
   state.shadowResult = { consistent: false, conflict: [1, 3] };
   assert.equal(m.markStatus(), 'bad');
-  assert.equal(m.markResultText('bad'), 'S2 and S4 can’t share one light. Add more, or click Done.');
+  assert.equal(m.markResultText('bad'), 'S2 and S4 can’t share one light. One misplaced point does this too, so check each pair before reading anything into it.');
 
   Object.assign(state, { mode: 'lines', activeGroup: 0, groups: [{ name: 'A', segments: [{}, {}, {}] }], groupResults: [{ status: 'ok' }] });
   assert.equal(m.markStatus(), 'ok');
@@ -235,7 +235,7 @@ test('marking says how the check came out once it can be tested', () => {
 
   Object.assign(state, { mode: 'reflect', reflections: [{}, {}, {}, {}], reflResult: { status: 'bad' } });
   assert.equal(m.markStatus(), 'bad');
-  assert.equal(m.markResultText('bad'), 'The reflections don’t meet at one point. Add more, or click Done.');
+  assert.equal(m.markResultText('bad'), 'The reflections don’t meet at one point. One misplaced point or a curved surface does this too, so check each pair before reading anything into it.');
   for (const t of [m.markResultText('ok'), m.markResultText('bad')]) assert.doesNotMatch(t, /!/);
 });
 

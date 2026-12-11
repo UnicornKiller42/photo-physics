@@ -248,7 +248,7 @@ function buttonColumn(r) {
   return reach;
 }
 
-// While marking, the hint pill ("Tap a sharp point on a shadow…") stays over
+// While marking, the hint pill ("Tap the tip of a shadow first…") stays over
 // the top of the photo. On phones the automatic framing starts below it, so
 // it covers no marks: how far the pill reaches down into the stage. Short
 // messages outside marking fade on their own and are not reserved.
@@ -798,9 +798,9 @@ function verdictItems() {
     : dead.length === 1 ? ` ${label(dead[0])} has both points on the same spot, so it doesn\u2019t count.`
       : ` ${joinList(dead.map(label))} have both points on the same spot, so they don\u2019t count.`;
   if (n === 0 && dead.length) {
-    items.push({ check: 'shadows', key: 'one', status: 'info', text: `Shadows:${why} Mark at least three.` });
+    items.push({ check: 'shadows', key: 'one', status: 'info', data: { more: 3 }, text: `Shadows:${why} Mark at least three.` });
   } else if (n === 1) {
-    items.push({ check: 'shadows', key: 'one', status: 'info', text: `Shadows: one pair cannot contradict itself.${why} Add at least two more.` });
+    items.push({ check: 'shadows', key: 'one', status: 'info', data: { more: 2 }, text: `Shadows: one pair cannot contradict itself.${why} Add at least two more.` });
   } else if (n >= 2 && sr.consistent) {
     // Behind the camera the green area is where the shadows point, which
     // lies opposite the light, so the words say so.
@@ -809,7 +809,7 @@ function verdictItems() {
       ? `Shadows: all ${n} can come from one light source behind the camera. The green area marks where the shadows point, opposite the light.`
       : `Shadows: all ${n} can come from one light source in front of the camera.`;
     if (n === 2) t += `${why} Two seldom disagree, so add a third for a real test.`;
-    items.push({ check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: { behind }, box: shadowLightBox(sr) });
+    items.push({ check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: n >= 3 ? { behind } : { behind, more: 1 }, box: shadowLightBox(sr) });
   } else if (n >= 2) {
     let t = `Shadows ${joinList(sr.conflict.map(label))} cannot all come from one light source.`;
     if (sr.outliers.length === 1) t += ` Without ${label(sr.outliers[0])}, all the others agree, so it is the likeliest odd one out.`;
@@ -823,12 +823,12 @@ function verdictItems() {
     const k = g.segments.length;
     const dead = r.dead || [];
     if (r.status === 'need-more' && r.together) {
-      items.push({ check: 'lines', key: 'need', status: 'info', data: { together: true }, text: `Lines ${g.name}: the ${k - dead.length} lines lie too close to one line to show where they meet. Add edges farther apart.` });
+      items.push({ check: 'lines', key: 'need', status: 'info', data: { together: true, group: g.name }, text: `Lines ${g.name}: the ${k - dead.length} lines lie too close to one line to show where they meet. Add edges farther apart.` });
     } else if (r.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` ${g.name}${dead[0] + 1} has both ends on the same spot, so it doesn\u2019t count.`
           : ` ${joinList(dead.map((i) => `${g.name}${i + 1}`))} have both ends on the same spot, so they don\u2019t count.`;
-      items.push({ check: 'lines', key: 'need', status: 'info', text: `Lines ${g.name}: ${k} drawn.${why} Add ${3 - (k - dead.length)} more for a real test; two lines always meet.` });
+      items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, more: 3 - (k - dead.length) }, text: `Lines ${g.name}: ${k} drawn.${why} Add ${3 - (k - dead.length)} more for a real test; two lines always meet.` });
     } else if (r.status === 'ok') {
       items.push({ check: 'lines', key: 'ok', status: 'ok', box: groupBox(g), text: `Lines ${g.name}: all ${k - dead.length} meet at one vanishing point.` });
     } else {
@@ -850,7 +850,7 @@ function verdictItems() {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` R${dead[0] + 1} has both points on the same spot, so it doesn\u2019t count.`
           : ` ${joinList(dead.map((i) => `R${i + 1}`))} have both points on the same spot, so they don\u2019t count.`;
-      items.push({ check: 'reflections', key: 'need', status: 'info', text: `Reflections: ${k} drawn.${why} Add ${3 - (k - dead.length)} more for a real test; two lines always meet.` });
+      items.push({ check: 'reflections', key: 'need', status: 'info', data: { more: 3 - (k - dead.length) }, text: `Reflections: ${k} drawn.${why} Add ${3 - (k - dead.length)} more for a real test; two lines always meet.` });
     } else if (rr.status === 'ok') {
       // Still water seen level puts the meeting point infinitely far away.
       const parallel = !!rr.vp?.infinite;
@@ -3820,26 +3820,28 @@ function markStatus() {
 }
 
 // The result in a few words, for the hint once a mark makes the check
-// testable or changes its answer.
+// testable or changes its answer. A disagreement names its ordinary causes
+// first, so a beginner checks the marks before reading anything into it.
 function markResultText(status) {
   const end = ' Add more, or click Done.';
   if (state.mode === 'reflect') {
     const live = state.reflections.length - (state.reflResult?.dead?.length || 0);
     const rev = state.reflResult?.reversed;
     if (status === 'ok') return `All ${live} reflections fit one flat surface.${end}`;
-    return rev?.length ? `${wrongSide(rev, state.reflResult.directed ?? live)}.${end}` : `The reflections don\u2019t meet at one point.${end}`;
+    return rev?.length ? `${wrongSide(rev, state.reflResult.directed ?? live)}.${end}`
+      : 'The reflections don\u2019t meet at one point. One misplaced point or a curved surface does this too, so check each pair before reading anything into it.';
   }
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
     const hz = hzNews ? ` ${hzNews}` : '';
     return status === 'ok'
       ? `Lines ${g.name}: all ${g.segments.length - (state.groupResults[state.activeGroup]?.dead?.length || 0)} meet at one point.${hz}${end}`
-      : `Lines ${g.name} don\u2019t meet at one point.${hz}${end}`;
+      : `Lines ${g.name} don\u2019t meet at one point. One misplaced point or an edge that isn\u2019t really parallel does this too, so check each line before reading anything into it.${hz}`;
   }
   const sr = state.shadowResult;
   return status === 'ok'
     ? `All ${state.constraints.length - (sr?.dead?.length || 0)} shadows fit one light.${end}`
-    : `${joinList(sr.conflict.map(label))} can\u2019t share one light.${end}`;
+    : `${joinList(sr.conflict.map(label))} can\u2019t share one light. One misplaced point does this too, so check each pair before reading anything into it.`;
 }
 
 // The most marks of each kind, as an opened analysis may hold. They must
@@ -3877,7 +3879,7 @@ function placePoint(p) {
     setHint({
       shadow: state.shadowKind === 'attached'
         ? 'Now click a short way from it, into the lit part.'
-        : 'Now click the matching point on the object that casts this shadow.',
+        : 'Now click the exact point on the object that made that shadow tip.',
       lines: 'Now click the other end of the edge.',
       reflect: 'Now click the same point in the reflection.',
     }[state.mode]);
@@ -3905,7 +3907,9 @@ function placePoint(p) {
     state.constraints.push({ s: state.pending, o: p, deg: 3 });
     state.selected = { kind: 'shadow', i: state.constraints.length - 1 };
     more = state.constraints.length - (state.shadowResult?.dead?.length || 0) < 3;
-    setHint(more ? 'Good. Click a point on another shadow.' : null);
+    // The second pair is the one beginners put on the same object.
+    const live = state.constraints.length - (state.shadowResult?.dead?.length || 0);
+    setHint(!more ? null : live <= 1 ? 'Good. Now the shadow of a different object, away from the first.' : 'Good. Click a point on another shadow.');
   } else {
     const g = state.groups[state.activeGroup];
     g.segments.push({ a: state.pending, b: p, deg: perspMod.LINE_DEG });
@@ -3984,7 +3988,7 @@ function defaultHint() {
   }
   if (state.mode === 'reflect') return 'Click a point on an object, then the same point in its reflection.';
   if (state.shadowKind === 'attached') return 'Click a point where light turns to shade on an object.';
-  return 'Click a sharp point on a shadow, then the point that casts it.';
+  return 'Click the tip of a shadow first, such as the shadow of a post\u2019s top. Then click the top of the post itself.';
 }
 
 const keysDialog = $('keys');
@@ -4643,7 +4647,7 @@ async function exportReport() {
     const r = await buildReport();
     if (!r) { setHint('The report could not be created.'); return; }
     reportMod.download(r.blob, r.filename);
-    setHint('Report saved.');
+    setHint('Report saved as a picture in your downloads. It lists what was and wasn\u2019t checked.');
   } catch {
     setHint('The report could not be created.');
   } finally {

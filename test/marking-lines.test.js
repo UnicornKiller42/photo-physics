@@ -101,7 +101,7 @@ test('dragging the odd point into place says so, and an unchanged result leaves 
   // Dragged back to the odd place: the result changes again.
   env.state.reflections[3].a = { x: 30, y: 0 };
   api.finishPointDrag({ moved: true, hit, before: 'B', min: 0.1 });
-  assert.equal(env.hints.at(-1), 'The reflections don’t meet at one point. Add more, or click Done.');
+  assert.equal(env.hints.at(-1), 'The reflections don’t meet at one point. One misplaced point or a curved surface does this too, so check each pair before reading anything into it.');
 });
 
 test('with too few marks left to test, the hint goes back to the usual instruction', () => {

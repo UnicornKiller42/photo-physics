@@ -116,7 +116,7 @@ test('the hint while marking reflections says which pair is on the wrong side', 
   assert.equal(markStatus(), 'ok');
   assert.equal(markResultText('ok'), 'All 4 reflections fit one flat surface. Add more, or click Done.');
   // Plain misses keep the old words.
-  assert.equal(markResultText('bad'), 'The reflections don’t meet at one point. Add more, or click Done.');
+  assert.equal(markResultText('bad'), 'The reflections don’t meet at one point. One misplaced point or a curved surface does this too, so check each pair before reading anything into it.');
 });
 
 // Two kerbs of one street marked as groups A and B (from horizon-close.test.js).
