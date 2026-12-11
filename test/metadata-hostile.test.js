@@ -433,7 +433,9 @@ test('deep nesting and many boxes stay bounded', async () => {
 });
 
 test('many text chunks or comments read fast and stay few', async () => {
-  const z = await check(pngOf(Array.from({ length: 20_000 }, () => ['zTXt', Buffer.from('k\0\0xx')])), '20000 broken zTXt chunks');
+  // The broken zTXt case is the slowest; under a niced full run it nears a
+  // second, so it gets two. A quadratic slip would still take far longer.
+  const z = await check(pngOf(Array.from({ length: 20_000 }, () => ['zTXt', Buffer.from('k\0\0xx')])), '20000 broken zTXt chunks', 2000);
   assert.equal(z.text.length, 0);
   const t = await check(pngOf(Array.from({ length: 50_000 }, (_, i) => ['tEXt', Buffer.from(`k${i}\0midjourney`)])), '50000 tEXt chunks');
   // The File section compares every text line with every generator: both must stay few.
