@@ -432,10 +432,20 @@ const AUTO_VERTICAL = '#8c8f95';
 
 function startAuto() {
   const run = ++state.autoRun;
+  // On ground ticks on the groups found so far wait for the new run, as an
+  // opened analysis's do, and go back on the groups found again.
+  if (!state.autoPending && state.auto?.groups) {
+    state.autoPending = state.auto.groups.filter((g) => g.flat && !g.vertical && g.vph)
+      .map((g) => ({ name: g.name, vph: Array.from(g.vph), kept: true }));
+  }
   state.auto = { running: true };
+  // The old groups' rows and highlight go until the new ones come.
+  if (state.selected?.kind === 'auto') state.selected = null;
   ui.progress = 0;
   document.body.classList.add('analysing');
   renderVerdict();
+  renderLists();
+  draw();
   autoMod.runAuto(state.img, state.w, state.h, (step) => {
     if (run !== state.autoRun) return;
     // runAuto reports: straight edges, then lens and grouping, then grain.
@@ -447,6 +457,7 @@ function startAuto() {
       // Ticks an opened analysis left waiting are part of what was opened:
       // unchanged marks stay unchanged once they go on.
       const same = marksKey() === state.baseMarks;
+      const waiting = state.autoPending && JSON.stringify(state.autoPending.map((t) => t.name));
       let c = 0;
       res.groups = res.groups.map((g, i) => ({
         ...g,
@@ -460,6 +471,17 @@ function startAuto() {
       state.auto = res;
       const tickNote = applyAutoTicks();
       if (same) state.baseMarks = marksKey();
+      else if (waiting) {
+        // Marks were changed meanwhile: a baseline that held these waiting
+        // ticks takes them as they went on, so taking the change back is unchanged.
+        try {
+          const base = JSON.parse(state.baseMarks);
+          if (JSON.stringify(base[3]) === waiting) {
+            base[3] = JSON.parse(marksKey())[3];
+            state.baseMarks = JSON.stringify(base);
+          }
+        } catch { /* no baseline yet */ }
+      }
       if (tickNote) setHint(tickNote);
       ui.progress = 4;
     })
@@ -4554,9 +4576,11 @@ function applyAutoTicks() {
   const named = missed.filter((t) => t.name).map((t) => t.name);
   const one = missed.length === 1;
   const which = named.length === missed.length ? ` on ${joinList(named)}` : '';
+  // Ticks kept over Detect again were never saved.
+  const word = missed.every((t) => t.kept) ? '' : 'saved ';
   return one
-    ? `The saved On ground tick${which} matches none of the line groups found this time, so it is not ticked. Tick the group again if it is still there.`
-    : `${missed.length} saved On ground ticks${which} match none of the line groups found this time, so they are not ticked. Tick the groups again if they are still there.`;
+    ? `The ${word}On ground tick${which} matches none of the line groups found this time, so it is not ticked. Tick the group again if it is still there.`
+    : `${missed.length} ${word}On ground ticks${which} match none of the line groups found this time, so they are not ticked. Tick the groups again if they are still there.`;
 }
 
 // ---------- AI signal (experimental) ----------
@@ -5327,8 +5351,9 @@ const marksHistory = createHistory();
 // removal go through the history too. A step keeps the ticks and the removed
 // groups with the detection run they came from, by group name, so after
 // Detect again or another photo they are left alone: a new detection starts
-// with all its groups shown and unticked (or with an opened analysis's ticks),
-// and Undo of an older step changes only the marks.
+// with all its groups shown, ticked as the last one was (or as an opened
+// analysis says), and Undo of an older step changes only the marks. A step
+// that would change nothing else is skipped.
 const autoTicks = () => {
   const a = state.auto;
   const shown = a?.groups || [];
@@ -5360,17 +5385,17 @@ function restoreMarks(m) {
   state.groups = m.groups;
   state.reflections = m.reflections;
   state.activeGroup = Math.min(m.activeGroup, Math.max(0, m.groups.length - 1));
+  let tickNote = '';
   if (m.auto?.run === state.autoRun) {
     const a = state.auto;
     // Removed groups come back, or go again, in the detection's order.
     if (a?.found) a.groups = a.found.filter((g) => !(m.auto.removed || []).includes(g.name));
     syncAutoHorizon();
     for (const g of a?.groups || []) g.flat = m.auto.flat.includes(g.name);
+    // Ticks still waiting go on now if the detection has finished meanwhile.
+    state.autoPending = m.auto.pending ? structuredClone(m.auto.pending) : null;
+    tickNote = state.autoPending && state.auto?.groups ? applyAutoTicks() : '';
   }
-  // Ticks an opened analysis still had waiting go on now if the detection
-  // has finished meanwhile.
-  state.autoPending = m.auto?.pending ? structuredClone(m.auto.pending) : null;
-  const tickNote = state.autoPending && state.auto?.groups ? applyAutoTicks() : '';
   if (state.mode === 'lines' && !state.groups.length) addGroup();
   state.pending = null;
   state.selected = null;
@@ -5391,8 +5416,13 @@ function stepHistory(dir) {
     announce('Undone: first point.');
     return true;
   }
-  const step = dir < 0 ? marksHistory.undo(takeMarks()) : marksHistory.redo(takeMarks());
-  if (!step) return false;
+  // Steps that would change nothing (only ticks from an earlier detection
+  // differ) are dropped, so every Undo or Redo does something.
+  const now = takeMarks();
+  const idle = (m) => (m.auto?.run === state.autoRun ? sameMarks(m, now)
+    : sameMarks({ ...m, auto: null }, { ...now, auto: null }));
+  const step = dir < 0 ? marksHistory.undo(now, idle) : marksHistory.redo(now, idle);
+  if (!step) { updateHistoryButtons(); return false; }
   // The side lists are only on screen while marking.
   const dropped = dir > 0 && !!state.pending; // restoring marks drops a half-made one
   const onPill = !!undoPill?.contains(document.activeElement);
@@ -5483,7 +5513,8 @@ const marksChanged = () => !!state.img && marksKey() !== state.baseMarks;
 function clearMarks() {
   // Not while a point is being dragged: the drag holds the mark's index.
   if (drag?.kind === 'point') return;
-  const before = hasMarks() ? takeMarks() : null;
+  // Empty groups count too; commit leaves out a clear that changed nothing.
+  const before = takeMarks();
   state.constraints = [];
   state.groups = [];
   state.reflections = [];

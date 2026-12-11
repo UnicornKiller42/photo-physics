@@ -36,14 +36,17 @@ export function createHistory({ limit = HISTORY_LIMIT } = {}) {
       future.length = 0;
       return step;
     },
-    undo(current) {
-      const step = past.pop();
+    // skip(marks) true: that step would change nothing, so it is dropped.
+    undo(current, skip) {
+      let step = past.pop();
+      while (step && skip?.(step.marks)) step = past.pop();
       if (!step) return null;
       future.push({ marks: keep(current), label: step.label });
       return step;
     },
-    redo(current) {
-      const step = future.pop();
+    redo(current, skip) {
+      let step = future.pop();
+      while (step && skip?.(step.marks)) step = future.pop();
       if (!step) return null;
       past.push({ marks: keep(current), label: step.label });
       return step;

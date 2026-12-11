@@ -138,7 +138,7 @@ test('marks changed while detecting stay changed once it finishes', async () => 
   assert.equal(marksChanged(), false);
 });
 
-test('Detect again drops ticks the user made: they count as changed', async () => {
+test('Detect again keeps ticks the user made: nothing reads as changed', async () => {
   const { env, marksKey, marksChanged, startAuto } = kit();
   const s = env.state;
   startAuto();
@@ -147,10 +147,11 @@ test('Detect again drops ticks the user made: they count as changed', async () =
   s.auto.groups[1].flat = true;
   s.baseMarks = marksKey(); // saved
   startAuto();
-  assert.equal(marksChanged(), true);
+  assert.equal(marksChanged(), false, 'the tick waits for the new run');
   env.finish();
   await tick();
-  assert.equal(marksChanged(), true);
+  assert.deepEqual(s.auto.groups.map((g) => g.flat), [false, true, false]);
+  assert.equal(marksChanged(), false);
 });
 
 test('a failed detection keeps waiting ticks and moves no baseline', async () => {
