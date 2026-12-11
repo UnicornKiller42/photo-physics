@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LIMITS, parseAnalysis, serialize } from '../src/report.js';
 import { EXAMPLES, analysisUrl } from '../src/examples.js';
+import { groupName } from '../src/plain.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 
@@ -117,6 +118,44 @@ test('a file saved at the limits opens again', () => {
   });
   const p = parseAnalysis(JSON.parse(JSON.stringify(file)));
   assert.equal(p.shadows.length + p.reflections.length + p.groups.length, 550);
+});
+
+test('200 groups at the 300-line limit, half On ground, save and open again', () => {
+  // 100 groups with 2 lines and 100 with 1: 300 lines in all.
+  const groups = many(200, (i) => ({ name: groupName(i), color: '#123456', flat: i % 2 === 0, segments: many(i < 100 ? 2 : 1, (j) => seg(i * 3 + j)) }));
+  const file = serialize({ name: 'a.jpg', w: 1000, h: 1000, hash: null, constraints: [], groups, reflections: [] });
+  const p = parseAnalysis(JSON.parse(JSON.stringify(file)));
+  assert.equal(p.groups.length, 200);
+  assert.equal(p.groups.reduce((n, g) => n + g.segments.length, 0), 300);
+  assert.deepEqual(p.groups.map((g) => g.name), groups.map((g) => g.name), 'the names come back');
+  assert.equal(p.groups.filter((g) => g.flat).length, 100);
+  assert.deepEqual(p.groups[199].segments, groups[199].segments.map((s) => ({ a: s.a, b: s.b, deg: s.deg })));
+  // One more group is refused, as is one more line.
+  const more = JSON.parse(JSON.stringify(file));
+  more.lineGroups.push({ name: 'ZZ', lines: [] });
+  assert.throws(() => parseAnalysis(more), /more than 200 line groups/);
+  const longer = JSON.parse(JSON.stringify(file));
+  longer.lineGroups[150].lines.push(longer.lineGroups[150].lines[0]);
+  assert.throws(() => parseAnalysis(longer), /more than 300 lines/);
+});
+
+test('64 On ground ticks on detected groups save and open again; 65 are refused', () => {
+  const ticks = many(64, (i) => {
+    const a = (i / 64) * Math.PI;
+    return { name: `V${i + 1}`, vph: Float64Array.from([Math.cos(a), Math.sin(a), 0.5]) };
+  });
+  const file = serialize({ name: 'a.jpg', w: 1000, h: 1000, hash: null, constraints: [], groups: [], reflections: [], autoGround: ticks });
+  const p = parseAnalysis(JSON.parse(JSON.stringify(file)));
+  assert.equal(LIMITS.detectedOnGround, 64);
+  assert.deepEqual(p.autoGround.map((t) => t.name), ticks.map((t) => t.name));
+  p.autoGround.forEach((t, i) => {
+    const v = ticks[i].vph;
+    const n = Math.hypot(...v);
+    t.vph.forEach((x, j) => assert.ok(Math.abs(x - v[j] / n) < 1e-6));
+  });
+  const more = JSON.parse(JSON.stringify(file));
+  more.detectedOnGround.push({ name: 'V65', direction: [1, 0, 0] });
+  assert.throws(() => parseAnalysis(more), /more than 64 On ground ticks/);
 });
 
 test('the examples are well inside the limits', () => {

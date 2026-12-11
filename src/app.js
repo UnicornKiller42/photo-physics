@@ -396,9 +396,28 @@ function fitGroup(segs) {
   return r;
 }
 
+// While a drag or a slide reanalyzes (reanalyzeQuick) with more than this
+// many shadow marks, the conflict search waits for the release: it tests the
+// marks one at a time, half a second at 500. Meanwhile the marks named in red
+// stay those of the last full run, or are all of them.
+const QUICK_SHADOWS = 100;
+let quickRun = false;
+
+function quickShadows(sr, prev) {
+  if (sr.consistent) return sr;
+  const n = state.constraints.length;
+  const live = (i) => i < n && !sr.dead.includes(i);
+  const kept = prev && !prev.consistent && prev.conflict?.length && prev.conflict.every(live);
+  return { ...sr, quick: true, conflict: kept ? prev.conflict : state.constraints.map((_, i) => i).filter(live) };
+}
+
 function compute() {
   const center = { x: state.w / 2, y: state.h / 2 };
-  state.shadowResult = state.constraints.length ? solverMod.analyzeShadows(state.constraints, center) : null;
+  const prev = state.shadowResult;
+  const quick = quickRun === true && state.constraints.length > QUICK_SHADOWS;
+  state.shadowResult = !state.constraints.length ? null
+    : quick ? quickShadows(solverMod.analyzeShadows(state.constraints, center, { quick }), prev)
+      : solverMod.analyzeShadows(state.constraints, center);
   state.reflResult = state.reflections.length ? fitGroup(state.reflections) : null;
   state.groupResults = state.groups.map((g) => (g.segments.length ? fitGroup(g.segments) : null));
   const flat = state.groups
@@ -738,7 +757,9 @@ function reanalyze() {
 }
 
 const label = (n) => `S${n + 1}`;
-function joinList(a) {
+// At most `max` names: a finding about 150 groups names 8 and counts the rest.
+function joinList(a, max = 8) {
+  if (a.length > max) return `${a.slice(0, max).join(', ')} and ${a.length - max} more`;
   if (a.length <= 1) return a.join('');
   return `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
 }
@@ -1605,9 +1626,9 @@ function renderReflList() {
       before ||= takeMarks();
       k.deg = Number(range.value);
       val.textContent = caption();
-      reanalyze();
+      slideSoon(range);
     });
-    range.addEventListener('change', () => { commit(before, `R${i + 1} tolerance`); before = null; sayMarkChange(seeMarks(), markSeen); });
+    range.addEventListener('change', () => { dropSlideFrame(); reanalyze(); commit(before, `R${i + 1} tolerance`); before = null; sayMarkChange(seeMarks(), markSeen); });
     range.addEventListener('focus', () => select({ kind: 'refl', i }));
     Object.assign(range.dataset, { kind: 'refl', i });
     const del = deleteButton(`Remove R${i + 1}`, () => removeSelected({ kind: 'refl', i }));
@@ -1676,9 +1697,9 @@ function renderShadowList() {
       before ||= takeMarks();
       k.deg = solverMod.clampDeg(range.value);
       val.textContent = caption();
-      reanalyze();
+      slideSoon(range);
     });
-    range.addEventListener('change', () => { commit(before, `S${i + 1} tolerance`); before = null; sayMarkChange(seeMarks(), markSeen); });
+    range.addEventListener('change', () => { dropSlideFrame(); reanalyze(); commit(before, `S${i + 1} tolerance`); before = null; sayMarkChange(seeMarks(), markSeen); });
     range.addEventListener('focus', () => select({ kind: 'shadow', i }));
     Object.assign(range.dataset, { kind: 'shadow', i });
     const del = deleteButton(`Remove S${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
@@ -1896,7 +1917,9 @@ function markLists() {
     li.classList.toggle('conflict', r?.status === 'bad' || hrBad);
     const txt = li.querySelector('.gtxt');
     const g = state.groups[gi];
-    if (txt && g) txt.textContent = `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}`;
+    const words = g && `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}`;
+    // Written only when it changes: this runs every frame of a drag.
+    if (txt && g && txt.textContent !== words) txt.textContent = words;
     li.classList.toggle('sel', gi === state.activeGroup);
     const rm = li.querySelector('.del-line');
     if (rm) {
@@ -2791,8 +2814,50 @@ let tagQueue = null;
 // set down ({ x, y, w, h }) that a label tries not to cover.
 let tagMarks = null;
 let tagTaken = null;
-const tagHits = (x, y, w, h, own, textOnly = false) => (tagTaken || []).some((t) => x < t.x + t.w + 2 && t.x < x + w + 2 && y < t.y + t.h + 2 && t.y < y + h + 2)
-  || !textOnly && (tagMarks || []).some((m) => m !== own && Math.max(x - m.x, 0, m.x - x - w) ** 2 + Math.max(y - m.y, 0, m.y - y - h) ** 2 < m.r * m.r);
+// The same marks and plates in a grid of 32 px cells, so a label checks only
+// what lies near it: with 500 marks, checking every one took 25 ms a frame.
+// Anything spanning many cells (or not finite) is checked by every label.
+let tagCells = null;
+// While tag() places a label: its point. Marks within 8 px are its own and
+// never block it.
+let tagSkip = null;
+const TAG_CELL = 32;
+const tagSpan = (x0, y0, x1, y1) => {
+  const c0 = Math.floor(Math.min(x0, x1) / TAG_CELL), c1 = Math.floor(Math.max(x0, x1) / TAG_CELL);
+  const r0 = Math.floor(Math.min(y0, y1) / TAG_CELL), r1 = Math.floor(Math.max(y0, y1) / TAG_CELL);
+  return (c1 - c0 + 1) * (r1 - r0 + 1) <= 64 ? [c0, c1, r0, r1] : null;
+};
+const tagFile = (grid, item, x0, y0, x1, y1) => {
+  const s = tagSpan(x0, y0, x1, y1);
+  if (!s) { grid.wide.push(item); return; }
+  for (let c = s[0]; c <= s[1]; c++) {
+    for (let r = s[2]; r <= s[3]; r++) {
+      const list = grid.cells.get(`${c} ${r}`);
+      if (list) list.push(item);
+      else grid.cells.set(`${c} ${r}`, [item]);
+    }
+  }
+};
+// Whether any item near the box passes `f`; every item without a grid.
+const tagNear = (grid, all, x0, y0, x1, y1, f) => {
+  if (!grid) return (all || []).some(f);
+  const s = tagSpan(x0, y0, x1, y1);
+  if (!s) return all.some(f);
+  if (grid.wide.some(f)) return true;
+  for (let c = s[0]; c <= s[1]; c++) {
+    for (let r = s[2]; r <= s[3]; r++) {
+      const list = grid.cells.get(`${c} ${r}`);
+      if (list && list.some(f)) return true;
+    }
+  }
+  return false;
+};
+const tagTake = (t) => {
+  tagTaken.push(t);
+  if (tagCells) tagFile(tagCells.taken, t, t.x - 2, t.y - 2, t.x + t.w + 2, t.y + t.h + 2);
+};
+const tagHits = (x, y, w, h, own, textOnly = false) => tagNear(tagCells?.taken, tagTaken, x, y, x + w, y + h, (t) => x < t.x + t.w + 2 && t.x < x + w + 2 && y < t.y + t.h + 2 && t.y < y + h + 2)
+  || !textOnly && tagNear(tagCells?.marks, tagMarks, x, y, x + w, y + h, (m) => m !== own && (!tagSkip || Math.hypot(m.x - tagSkip.x, m.y - tagSkip.y) >= 8) && Math.max(x - m.x, 0, m.x - x - w) ** 2 + Math.max(y - m.y, 0, m.y - y - h) ** 2 < m.r * m.r);
 
 function tag(p, text, color) {
   // Marks from the checks not in use are drawn faintly and without labels.
@@ -2818,8 +2883,7 @@ function tag(p, text, color) {
   // mark tries the other sides of its point, and keeps its place if none is
   // free. Its own mark (within 8 px of p) never blocks it.
   if (tagTaken) {
-    const marks = tagMarks;
-    tagMarks = (marks || []).filter((m) => Math.hypot(m.x - p.x, m.y - p.y) >= 8);
+    tagSkip = p;
     if (tagHits(x, y, w, 15)) {
       const fits = (cx, cy) => !b || (cx >= b.x && cx + w <= b.x + b.w && cy >= b.y && cy + 15 <= b.y + b.h);
       const sides = [[right, above], [left, above], [right, below], [left, below]];
@@ -2829,8 +2893,8 @@ function tag(p, text, color) {
         || (tagHits(x, y, w, 15, undefined, true) ? sides.find(([cx, cy]) => fits(cx, cy) && !tagHits(cx, cy, w, 15, undefined, true)) : null);
       if (spot) [x, y] = spot;
     }
-    tagMarks = marks;
-    tagTaken.push({ x, y, w, h: 15 });
+    tagSkip = null;
+    tagTake({ x, y, w, h: 15 });
   }
   ctx.fillStyle = 'rgba(13, 14, 16, 0.86)';
   ctx.beginPath();
@@ -2863,6 +2927,9 @@ function placeLabels() {
   if (!q) return;
   tagMarks = q.filter((e) => e.r);
   tagTaken = q.filter((e) => e.block).map((e) => e.block);
+  tagCells = { marks: { cells: new Map(), wide: [] }, taken: { cells: new Map(), wide: [] } };
+  for (const m of tagMarks) tagFile(tagCells.marks, m, m.x - Math.abs(m.r), m.y - Math.abs(m.r), m.x + Math.abs(m.r), m.y + Math.abs(m.r));
+  for (const t of tagTaken) tagFile(tagCells.taken, t, t.x - 2, t.y - 2, t.x + t.w + 2, t.y + t.h + 2);
   try {
     for (const e of q) if (e.text) tag(e.p, e.text, e.color);
     for (const e of q) {
@@ -2874,12 +2941,14 @@ function placeLabels() {
         const cy = Math.min(hi.y, Math.max(lo.y, y + dy));
         if (!tagHits(cx - 4, cy - 11, w + 8, 15, e.mark)) { at = [cx, cy]; break; }
       }
-      tagTaken.push({ x: at[0] - 4, y: at[1] - 11, w: w + 8, h: 15 });
+      tagTake({ x: at[0] - 4, y: at[1] - 11, w: w + 8, h: 15 });
       e.label.draw(at[0], at[1]);
     }
   } finally {
     tagMarks = null;
     tagTaken = null;
+    tagCells = null;
+    tagSkip = null;
   }
 }
 
@@ -3033,7 +3102,7 @@ function runDragFrame() {
   frameAnalyse = false;
   // A drag that ended or changed since did its own analysis and drawing.
   if (!d || drag !== d) return;
-  if (analyse) reanalyze();
+  if (analyse) reanalyzeQuick();
   else draw();
 }
 // The gesture ends: its own full analysis or drawing follows, nothing later.
@@ -3042,6 +3111,39 @@ function dropDragFrame() {
   dragFrame = 0;
   frameFor = null;
   frameAnalyse = false;
+}
+
+// A reanalysis while a point or a slider moves: with many shadows, the
+// conflict search is left for the full analysis at the end (see compute).
+function reanalyzeQuick() {
+  quickRun = true;
+  try {
+    reanalyze();
+  } finally {
+    quickRun = false;
+  }
+}
+
+// A tolerance slider sends many input events a frame too: one quick
+// reanalysis per frame, and the full one at its change event. A slider no
+// longer on the page (its mark removed, the list rebuilt) runs nothing.
+let slideFrame = 0;
+let slideFor = null; // the slider the frame is for
+function slideSoon(range) {
+  slideFor = range;
+  if (!slideFrame) slideFrame = requestAnimationFrame(runSlideFrame);
+}
+function runSlideFrame() {
+  const r = slideFor;
+  slideFrame = 0;
+  slideFor = null;
+  if (r && r.isConnected && state.img) reanalyzeQuick();
+}
+// The slide ends, or another photo opens: nothing waiting runs later.
+function dropSlideFrame() {
+  if (slideFrame) cancelAnimationFrame(slideFrame);
+  slideFrame = 0;
+  slideFor = null;
 }
 
 function local(e) {
@@ -3094,6 +3196,7 @@ function abandonGesture() {
 function dropGesture() {
   clearTimeout(holdTimer);
   dropDragFrame();
+  dropSlideFrame();
   pointers.clear();
   drag = null;
   loupe = null;

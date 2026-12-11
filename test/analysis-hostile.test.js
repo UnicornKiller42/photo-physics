@@ -190,7 +190,7 @@ function app({ w = 800, h = 600, hash = null } = {}) {
   const api = lift([
     slice('const GROUP_COLORS = ', ';\n'),
     'const takeMarks = () => snapshotMarks(state);',
-    slice('function joinList(a) {', '\n}\n'),
+    slice('function joinList(', '\n}\n'),
     slice('function addGroup() {', '\n}\n'),
     slice('function groupLook(groups) {', '\n}\n'),
     slice('function applyMarks(preset) {', '\n}\n'),

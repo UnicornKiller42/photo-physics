@@ -208,8 +208,10 @@ function isDead(k) {
  *   behind the camera (frontAll / behindAll: every piece). conflict: indices
  *   of a smallest set of constraints that cannot all hold together. dead:
  *   indices of marks with both points on one spot, which are left out.
+ *   With `quick`, a conflict is not searched for (conflict null, outliers
+ *   empty): the search tests the marks one at a time, too slow for a drag.
  */
-export function analyzeShadows(constraints, center = { x: 0, y: 0 }) {
+export function analyzeShadows(constraints, center = { x: 0, y: 0 }, { quick = false } = {}) {
   const dead = [];
   const ix = [];
   constraints.forEach((k, i) => (isDead(k) ? dead : ix).push(i));
@@ -218,14 +220,15 @@ export function analyzeShadows(constraints, center = { x: 0, y: 0 }) {
   const behindAll = feasibleRegions(live, true, center);
   const pick = (all) => (all.length ? all.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a)) : []);
   const consistent = live.length === 0 || frontAll.length > 0 || behindAll.length > 0;
+  const search = !consistent && !quick;
   return {
     consistent,
     front: pick(frontAll),
     behind: pick(behindAll),
     frontAll,
     behindAll,
-    conflict: consistent ? null : minimalConflict(live, center).map((j) => ix[j]),
-    outliers: consistent ? [] : outliers(live, center).map((j) => ix[j]),
+    conflict: search ? minimalConflict(live, center).map((j) => ix[j]) : null,
+    outliers: search ? outliers(live, center).map((j) => ix[j]) : [],
     dead,
   };
 }

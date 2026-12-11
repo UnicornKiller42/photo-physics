@@ -210,7 +210,7 @@ function makeMarking(state) {
   const code = slice('// Where the check being marked stands', 'function placePoint(');
   return new Function('state', `
     const label = (n) => \`S\${n + 1}\`;
-    ${slice('function joinList(a) {', '\n}\n')}
+    ${slice('function joinList(', '\n}\n')}
     ${code.replace('function placePoint(', '')}
     return { markStatus, markResultText };`)(state);
 }

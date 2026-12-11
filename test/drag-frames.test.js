@@ -54,6 +54,8 @@ function makeCanvas() {
     timers: [],
     // Where the point was at each call, and the loupe at each draw.
     reanalyses: [], analyses: [], draws: [],
+    // Whether each reanalysis and analysis ran quick (no shadow conflict search).
+    quick: [], analysesQuick: [],
     commits: [], said: [], added: [],
   };
   const api = new Function('env', `
@@ -63,12 +65,12 @@ function makeCanvas() {
     const cancelAnimationFrame = (id) => { env.frames.delete(id); };
     const setTimeout = (f, ms) => { env.timers.push({ f, ms }); return env.timers.length; };
     const clearTimeout = (id) => { if (env.timers[id - 1]) env.timers[id - 1].f = null; };
-    let loupe = null, autoFit = true, framedBox = null;
+    let loupe = null, autoFit = true, framedBox = null, quickRun = false;
     const $ = () => ({ textContent: '' });
     const at = () => ({ ...state.constraints[0].a });
     const draw = () => env.draws.push(loupe && { ...loupe });
-    const reanalyze = () => { env.reanalyses.push(at()); draw(); };
-    const analyze = () => { env.analyses.push(at()); draw(); };
+    const reanalyze = () => { env.reanalyses.push(at()); env.quick.push(quickRun); draw(); };
+    const analyze = () => { env.analyses.push(at()); env.analysesQuick.push(quickRun); draw(); };
     const markLists = () => {}, renderGroupList = () => {}, hideKeyCursor = () => {}, setLinesHint = () => {};
     const announce = (s) => env.said.push(s);
     const zoomFloor = () => 0.02;
@@ -134,6 +136,7 @@ test('many moves in one frame move the point at once and reanalyse once, at the 
   assert.equal(k.env.frames.size, 1, 'one frame asked for');
   k.frame();
   assert.deepEqual(k.env.reanalyses, [{ x: 170, y: 100 }]);
+  assert.deepEqual(k.env.quick, [true], 'the frame reanalyses quick');
   assert.deepEqual(k.env.draws.slice(n), [{ x: 170, y: 100 }], 'reanalyze draws, loupe included, once');
   k.frame();
   assert.equal(k.env.reanalyses.length, 1, 'an empty frame does nothing');
@@ -159,6 +162,7 @@ test('a release with a frame waiting analyses once, at the drop, and nothing aft
   k.up(1, 180, 120);
   assert.equal(k.env.frames.size, 0, 'the waiting frame is dropped');
   assert.deepEqual(k.env.analyses, [{ x: 180, y: 120 }], 'one full analysis with the final position');
+  assert.deepEqual(k.env.analysesQuick, [false], 'the release runs the conflict search');
   assert.deepEqual(k.env.commits, ['S1 moved']);
   k.frame();
   assert.equal(k.env.reanalyses.length, before.reanalyses, 'no late reanalysis');
