@@ -1130,7 +1130,7 @@ function labelCanvas() {
   else t += '.';
   // While marking, the photo takes arrow keys (see the keyboard cursor), so
   // screen readers pass them through instead of reading on.
-  if (ui.mark) t += ' Arrow keys move a cursor on the photo, with Shift to go further and Option or Alt for fine steps. Enter or Space places a point there.';
+  if (ui.mark) t += ' Arrow keys move a cursor on the photo, with Shift to go further and Option or Alt for fine steps. Enter or Space places a point there, or picks up the point of a mark under the cursor so the arrow keys can move it.';
   const role = ui.mark ? 'application' : 'img';
   if (canvas.getAttribute('role') !== role) canvas.setAttribute('role', role);
   canvas.removeAttribute('aria-hidden');
@@ -4196,28 +4196,82 @@ function followKeyCursor() {
   draw();
 }
 
+// Moving a mark's point from the keyboard: Enter or Space on the point picks
+// it up, the arrows carry it with the cursor, and Enter or Space puts it down
+// as one undo step. Esc (the window's handler), leaving the photo or a press
+// anywhere puts it back, as a cancelled pointer drag does.
+const POINT_WORD = { s: 'shadow point', o: 'object point', p: 'shade point', n: 'lit point' };
+function keyPointName(hit) {
+  const pt = POINT_WORD[hit.which] || (hit.kind === 'line' ? (hit.which === 'a' ? 'first end' : 'second end') : (hit.which === 'a' ? 'object point' : 'reflection point'));
+  return `${{ shadow: 'Shadow', refl: 'Reflection', line: 'Line' }[hit.kind]} ${markId(hit)}, ${pt}`;
+}
+
+function grabKeyPoint(hit) {
+  const at = pointRef(hit)[hit.which];
+  endSlide?.();
+  state.selected = hit.kind === 'line' ? { kind: 'line', g: hit.g, i: hit.i } : { kind: hit.kind, i: hit.i };
+  drag = { kind: 'point', keys: true, hit, moved: false, took: false, from: { ...at }, before: takeMarks(), min: 2 / state.view.scale };
+  keyCursor = { ...at };
+  renderGroupList();
+  markLists();
+  followKeyCursor();
+  announce(`${keyPointName(hit)} picked up. Arrow keys move it, and Enter or Space puts it down. Escape puts it back.`);
+}
+
+function moveKeyPoint() {
+  const d = drag;
+  if (!d.took) { d.took = true; takeGroupOf(d.hit); }
+  d.moved = true;
+  d.min = 2 / state.view.scale;
+  pointRef(d.hit)[d.hit.which] = { ...keyCursor };
+  frameSoon(true);
+}
+
+function dropKeyPoint() {
+  const d = drag;
+  dropDragFrame();
+  drag = null;
+  if (!d.moved) { draw(); announce(`${markId(d.hit)} put down where it was.`); return; }
+  finishPointDrag(d);
+  // A drop on the other end went back, and finishPointDrag said so.
+  const now = pointRef(d.hit)[d.hit.which];
+  if (now && (now.x !== d.from.x || now.y !== d.from.y)) announce(`${markId(d.hit)} moved.`);
+}
+
 canvas.addEventListener('focus', () => {
   let keyboard = true;
   try { keyboard = canvas.matches(':focus-visible'); } catch {}
   if (keyboard) showKeyCursor();
 });
 canvas.addEventListener('blur', hideKeyCursor);
+canvas.addEventListener('blur', () => { if (drag?.keys) cancelPointDrag(); });
+// A press anywhere ends a keyboard move first, before the press's own gesture.
+window.addEventListener('pointerdown', () => { if (drag?.keys) cancelPointDrag(); }, true);
 
 canvas.addEventListener('keydown', (e) => {
   if (!ui.mark || !state.img || e.metaKey || e.ctrlKey || keysDialog.open) return;
   if (e.key === 'Escape') return; // the window's handler cancels and says so
   const dir = CURSOR_KEYS[e.key];
   const place = e.key === 'Enter' || e.key === ' ';
+  // A point held from the keyboard takes no other shortcut until it is put down.
+  if (drag?.keys && !dir && !place && e.key !== 'Tab') { e.preventDefault(); return; }
   if (!dir && !place) return;
   e.preventDefault(); // no page scroll, and the window's shortcuts skip it
   // After a click gave the photo focus, the first key only shows the cursor.
   if (!keyCursorShown) { showKeyCursor(); return; }
   if (place) {
-    if (!e.repeat) addPoint(keyCursor, { keys: true });
+    if (e.repeat) return;
+    if (drag?.keys) { dropKeyPoint(); return; }
+    // On a mark's point it picks the point up, as a press there does.
+    const at = toScreen(keyCursor);
+    const hit = !drag && !state.pending ? hitTest(at.x, at.y) : null;
+    if (hit) grabKeyPoint(hit);
+    else addPoint(keyCursor, { keys: true });
     return;
   }
   const k = cursorStep(e);
   keyCursor = moveCursor(keyCursor, dir[0] * k, dir[1] * k, state.view, state.w, state.h);
+  if (drag?.keys) moveKeyPoint();
   // Keep the cursor in view: the photo pans under it near the edges.
   const d = panToShow(toScreen(keyCursor), visibleRect());
   if (d.dx || d.dy) {
