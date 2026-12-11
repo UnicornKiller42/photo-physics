@@ -415,6 +415,15 @@ function xmpProp(xml, name) {
   return clean(xmlDecode(stripTags(li != null ? li : inner)));
 }
 
+/** XMP history steps kept; a longer history is marked historyMore. */
+export const HISTORY_MAX = 50;
+
+/** How many steps an XMP history records, as words. */
+function stepsText(xmp) {
+  const n = xmp.history.length;
+  return xmp.historyMore ? `more than ${n} steps` : `${n} step${n === 1 ? '' : 's'}`;
+}
+
 /** Minimal XMP reader: CreatorTool, dates, history, IPTC digital source type. */
 export function parseXmp(xml) {
   if (!xml) return null;
@@ -427,6 +436,7 @@ export function parseXmp(xml) {
     dateCreated: xmpProp(xml, 'photoshop:DateCreated'),
     digitalSourceType: xmpProp(xml, 'Iptc4xmpExt:DigitalSourceType'),
     history: [],
+    historyMore: false, // the history has more than the steps kept
     documentAncestors: 0,
   };
   const hist = xmpElement(xml, 'xmpMM:History');
@@ -434,7 +444,8 @@ export function parseXmp(xml) {
     // Each <rdf:li ...> is self-closing or runs to its </rdf:li>.
     let noClose = -1; // from here on there is no </rdf:li>
     let i = hist.indexOf('<rdf:li');
-    while (i >= 0 && out.history.length < 50) {
+    // Read one step past the limit to know whether there are more.
+    while (i >= 0 && out.history.length <= HISTORY_MAX) {
       const k = i + 7;
       const gt = isWord(hist[k]) ? -2 : hist.indexOf('>', k);
       if (gt === -1) break;
@@ -461,6 +472,10 @@ export function parseXmp(xml) {
         if (ev.action || ev.agent) out.history.push(ev);
       }
       i = hist.indexOf('<rdf:li', next);
+    }
+    if (out.history.length > HISTORY_MAX) {
+      out.history.length = HISTORY_MAX;
+      out.historyMore = true;
     }
   }
   const anc = xmpElement(xml, 'photoshop:DocumentAncestors');
@@ -1854,7 +1869,10 @@ export function fileFindings(info, ctx = {}) {
   // Generators: strongest metadata lead.
   if (info.generators.length) {
     const g = info.generators[0];
-    const more = info.generators.length > 1 ? ` (and ${info.generators.length - 1} more place${info.generators.length > 2 ? 's' : ''})` : '';
+    // Count places, not mentions: one history can name many generators.
+    const others = new Set(info.generators.map((x) => x.where));
+    others.delete(g.where);
+    const more = others.size ? ` (and ${others.size} more place${others.size > 1 ? 's' : ''})` : '';
     const what = g.text && g.text !== g.name ? `: ${q(g.text)}` : '';
     items.push({
       status: 'lead',
@@ -1866,10 +1884,10 @@ export function fileFindings(info, ctx = {}) {
   if (info.editors.length) {
     const e = info.editors[0];
     const others = [...new Set(info.editors.slice(1).map((x) => x.where))].filter((w) => w !== e.where);
-    const hist = info.xmp?.history?.length || 0;
+    const hist = info.xmp?.history?.length ? stepsText(info.xmp) : '';
     let t = `Lead: ${isolate(e.where)} names an editor, ${q(e.text)}`;
     if (others.length) t += `; so does ${others.map(isolate).join(' and ')}`;
-    if (hist) t += `. The XMP history records ${hist} step${hist === 1 ? '' : 's'}`;
+    if (hist) t += `. The XMP history records ${hist}`;
     t += '. The image was saved by it after capture. That is routine (raw development, cropping, resizing for the web) and says nothing about what changed, but the pixels are not straight from the camera.';
     items.push({ status: 'lead', text: t });
   }
@@ -2095,7 +2113,7 @@ export function fileRows(info, ctx = {}) {
     else if (ctx.thumb?.differs === 'aspect') rows.push(['Thumb shape', `${ratioName(ctx.thumb.aspectThumb)} vs ${ratioName(ctx.thumb.aspectMain)}`]);
   }
   if (info.xmp?.creatorTool) rows.push(['Creator tool', info.xmp.creatorTool]);
-  if (info.xmp?.history?.length) rows.push(['XMP history', `${info.xmp.history.length} step${info.xmp.history.length === 1 ? '' : 's'}`]);
+  if (info.xmp?.history?.length) rows.push(['XMP history', stepsText(info.xmp)]);
   if (info.xmp?.digitalSourceType) rows.push(['Source type', info.xmp.digitalSourceType.split('/').pop()]);
   if (info.format === 'png' && info.text.length) rows.push(['Text chunks', info.text.map((t) => t.key).slice(0, 4).join(', ') + (info.text.length > 4 ? ' …' : '')]);
   rows.push(['Credentials', info.c2pa ? `${info.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, not verified` : 'none']);

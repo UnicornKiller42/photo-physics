@@ -113,6 +113,9 @@ test('a 50-step editing history lists 24 lines and says how many more there are'
   assert.equal(items.length, 25);
   assert.equal(items[24].textContent, '…and 26 more not shown.');
   assert.equal(n.fileText.hidden, false);
+  // Past the parser's 50 steps the count is only a floor.
+  const cut = fileCard({ generators: [], text: [], xmp: { history, historyMore: true }, c2pa: null });
+  assert.equal(cut.fileTextList.children[24].textContent, '…and over 26 more not shown.');
   // Short lists end with their last line.
   const few = fileCard({ generators: [], text: [], xmp: { history: history.slice(0, 3) }, c2pa: null });
   assert.equal(few.fileTextList.children.length, 3);

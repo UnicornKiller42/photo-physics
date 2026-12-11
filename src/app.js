@@ -1507,11 +1507,12 @@ function renderFileCard() {
     ul.append(li);
   }
   // A long editing history is cut, and says so (as the report's lists do).
+  // The parser keeps 50 history steps; past that the count is a floor.
   const more = unique.length - FILE_TEXT_MAX;
-  if (more > 0) {
+  if (more > 0 || info.xmp?.historyMore) {
     const li = document.createElement('li');
     li.className = 'ftk';
-    li.textContent = `…and ${more} more not shown.`;
+    li.textContent = info.xmp?.historyMore ? `…and over ${Math.max(0, more)} more not shown.` : `…and ${more} more not shown.`;
     ul.append(li);
   }
   text.hidden = !ul.children.length;
