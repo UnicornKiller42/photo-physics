@@ -490,7 +490,7 @@ export function overall(items, { manual = false } = {}) {
 // check: the one scene the marks must all fit, and the ordinary reason they
 // may not, before the rare one (something altered).
 const SCENE = {
-  shadows: { one: 'one light', cause: 'the scene has more than one light' },
+  shadows: { one: 'one light', cause: 'there is a second light' },
   lines: { one: 'one camera', cause: 'an edge isn’t really parallel to the others' },
   perspective: { one: 'one camera', cause: 'a group marked On ground isn’t really level' },
   reflections: { one: 'one flat mirror surface', cause: 'the surface is curved or rippled' },
@@ -502,9 +502,9 @@ export function badScene(ids) {
   const ones = [...new Set(known.map((id) => SCENE[id].one))];
   const one = ones.length ? joinNames(ones) : 'one light and one camera';
   const cause = known.length === 1 ? SCENE[known[0]].cause
-    : !known.length || known.includes('shadows') ? 'the scene has more than one light'
+    : !known.length || known.includes('shadows') ? 'there is a second light'
       : 'the scene breaks one of the checks’ assumptions';
-  return `Your marks can't all be true in one photo with ${one}. Most often a point is misplaced or ${cause}. Less often, something was altered.`;
+  return `Your marks can't all be true with ${one}. Most often a point is misplaced or ${cause}. Less often, something was altered.`;
 }
 
 /**

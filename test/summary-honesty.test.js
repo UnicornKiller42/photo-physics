@@ -117,7 +117,7 @@ test('the items carry how many marks are missing', () => {
 
 test('"doesn\'t add up" puts the ordinary causes first, per check', () => {
   const o = overall([{ check: 'shadows', status: 'bad' }]);
-  assert.equal(o.sub, "Your marks can't all be true in one photo with one light. Most often a point is misplaced or the scene has more than one light. Less often, something was altered. Open Shadows below to see which marks disagree.");
+  assert.equal(o.sub, "Your marks can't all be true with one light. Most often a point is misplaced or there is a second light. Less often, something was altered. Open Shadows below to see which marks disagree.");
   assert.match(o.print, /Less often, something was altered\. The findings below show which marks disagree\.$/);
   assert.match(badScene(['lines']), /one camera\. Most often a point is misplaced or an edge isn’t really parallel/);
   assert.match(badScene(['reflections']), /one flat mirror surface\. Most often a point is misplaced or the surface is curved/);
