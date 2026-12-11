@@ -4233,9 +4233,10 @@ function dropKeyPoint() {
   drag = null;
   if (!d.moved) { draw(); announce(`${markId(d.hit)} put down where it was.`); return; }
   finishPointDrag(d);
-  // A drop on the other end went back, and finishPointDrag said so.
   const now = pointRef(d.hit)[d.hit.which];
-  if (now && (now.x !== d.from.x || now.y !== d.from.y)) announce(`${markId(d.hit)} moved.`);
+  if (now && (now.x !== d.from.x || now.y !== d.from.y)) announce(`${markId(d.hit)} moved.`, true);
+  else if (now === d.from) return; // finishPointDrag said so
+  else announce(`${markId(d.hit)} put down where it was.`, true);
 }
 
 canvas.addEventListener('focus', () => {
@@ -4678,6 +4679,8 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape') {
     if (drag?.kind === 'point') {
+      // Picked up from the keyboard and not moved: said too.
+      if (drag.keys && !drag.moved) announce(`${markId(drag.hit)} put back.`);
       cancelPointDrag();
     } else if (state.pending) {
       state.pending = null;
