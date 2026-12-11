@@ -124,8 +124,26 @@ test('while a point is held, other keys do nothing, and Enter off a point places
 });
 
 test('leaving the photo or a press ends a keyboard move, and the help says how', () => {
-  assert.match(src, /canvas\.addEventListener\('blur', \(\) => \{ if \(drag\?\.keys\) cancelPointDrag\(\); \}\);/);
+  assert.match(src, /canvas\.addEventListener\('blur', \(\) => \{ if \(drag\?\.keys\) \{ cancelPointDrag\(\); sayHeldTick\(\); \} \}\);/);
   assert.match(src, /window\.addEventListener\('pointerdown', \(\) => \{ if \(drag\?\.keys\) cancelPointDrag\(\); \}, true\);/);
   assert.match(slice('function labelCanvas(', '\n}\n'), /picks up the point of a mark under the cursor/);
   assert.match(html, /pick up the point under the cursor/);
+});
+
+test('a keyboard drop shows a held detection note, and leaving marking lets go of a held point', () => {
+  const { env, key } = kit();
+  let shown = 0;
+  env.sayHeldTick = () => { shown++; };
+  key('Enter');
+  key('ArrowRight');
+  key('Enter');
+  assert.equal(shown, 1, 'put down after moving');
+  key('Enter');
+  key('Enter');
+  assert.equal(shown, 2, 'put down where it was');
+  const set = slice('function setMarking(on) {', '\n}\n');
+  assert.match(set, /if \(!on && drag\?\.keys\) \{ cancelPointDrag\(\); sayHeldTick\(\); \}/);
+  assert.ok(set.indexOf('cancelPointDrag') < set.indexOf("removeAttribute('tabindex')"), 'let go before the photo leaves the tab order');
+  const esc = slice("  if (e.key === 'Escape') {\n    if (drag?.kind === 'point') {", '\n    }');
+  assert.match(esc, /cancelPointDrag\(\);\n\s+sayHeldTick\(\);/);
 });

@@ -1591,6 +1591,9 @@ function goHome({ animate = true } = {}) {
 }
 
 function setMarking(on) {
+  // Leaving marking (Back, a new photo) lets go of a point held from the
+  // keyboard: removing the photo's tabindex need not fire blur.
+  if (!on && drag?.keys) { cancelPointDrag(); sayHeldTick(); }
   ui.mark = on;
   document.body.classList.toggle('marking', on);
   // The photo joins the tab order only while it can be marked.
@@ -4242,12 +4245,17 @@ function dropKeyPoint() {
   const d = drag;
   dropDragFrame();
   drag = null;
-  if (!d.moved) { draw(); announce(`${markId(d.hit)} put down where it was.`); return; }
-  finishPointDrag(d);
-  const now = pointRef(d.hit)[d.hit.which];
-  if (now && (now.x !== d.from.x || now.y !== d.from.y)) announce(`${markId(d.hit)} moved.`, true);
-  else if (now === d.from) return; // finishPointDrag said so
-  else announce(`${markId(d.hit)} put down where it was.`, true);
+  if (!d.moved) { draw(); announce(`${markId(d.hit)} put down where it was.`); }
+  else {
+    finishPointDrag(d);
+    const now = pointRef(d.hit)[d.hit.which];
+    if (now && (now.x !== d.from.x || now.y !== d.from.y)) announce(`${markId(d.hit)} moved.`, true);
+    else if (now !== d.from) announce(`${markId(d.hit)} put down where it was.`, true);
+    // else finishPointDrag said so
+  }
+  // A detection note held back while the point was carried: no pointerup
+  // comes after a keyboard move to show it.
+  sayHeldTick();
 }
 
 canvas.addEventListener('focus', () => {
@@ -4256,7 +4264,7 @@ canvas.addEventListener('focus', () => {
   if (keyboard) showKeyCursor();
 });
 canvas.addEventListener('blur', hideKeyCursor);
-canvas.addEventListener('blur', () => { if (drag?.keys) cancelPointDrag(); });
+canvas.addEventListener('blur', () => { if (drag?.keys) { cancelPointDrag(); sayHeldTick(); } });
 // A press anywhere ends a keyboard move first, before the press's own gesture.
 window.addEventListener('pointerdown', () => { if (drag?.keys) cancelPointDrag(); }, true);
 
@@ -4693,6 +4701,7 @@ window.addEventListener('keydown', (e) => {
       // Picked up from the keyboard and not moved: said too.
       if (drag.keys && !drag.moved) announce(`${markId(drag.hit)} put back.`);
       cancelPointDrag();
+      sayHeldTick();
     } else if (state.pending) {
       state.pending = null;
       setHint(null);
