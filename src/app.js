@@ -5401,15 +5401,21 @@ async function loadAnalysisFile(file) {
   // With no photo open (an analysis dropped on the start page) the file is
   // read now, to name its photo, and kept until a photo opens.
   const held = !state.img;
-  if (!held) state.pendingAnalysis = null;
+  // The newest pick replaces one still kept for the next photo.
+  state.pendingAnalysis = null;
   // A real analysis is a few kB; a huge file is not read at all.
   if (file.size > 5 * 1024 * 1024) {
     setHint('That file is too large to be a Photo Physics analysis (over 5 MB), so it was not read.');
     return;
   }
+  // The user's own photo is still opening: the file is kept for it at once,
+  // so loadImage hands it back once it has opened, to be read against that
+  // photo with the summary held, as when the two are dropped together.
+  // It is still read now, so a broken file is said at once and not kept.
+  if (held && settledSeq !== loadSeq && state.loadingOwn) state.pendingAnalysis = file;
   // While the checks run, or another pick for this photo holds it, the
   // summary waits for the marks: an unmarked result is never drawn or said.
-  const hold = !held && state.auto && (state.auto.running || summaryHold?.analysis === run) ? { analysis: run } : null;
+  let hold = !held && state.auto && (state.auto.running || summaryHold?.analysis === run) ? { analysis: run } : null;
   if (hold) holdSummary(hold);
   // Not applied: the summary goes back to what it would say without it
   // (or to Checking, if a newer pick for this photo holds it now).
@@ -5423,6 +5429,7 @@ async function loadAnalysisFile(file) {
     const report = held ? await loadReport() : reportMod;
     preset = report.parseAnalysis(JSON.parse(await file.text()));
   } catch (err) {
+    if (state.pendingAnalysis === file) state.pendingAnalysis = null;
     letGo();
     if (pick !== state.anaRun) return;
     // parseAnalysis throws plain Errors with readable messages; anything else
@@ -5435,7 +5442,8 @@ async function loadAnalysisFile(file) {
   if (pick !== state.anaRun) { letGo(); return; }
   if (held) {
     // loadImage hands it back to this function once the next photo has opened.
-    if (!state.img || settledSeq !== loadSeq) {
+    // An example or the sample that opened meanwhile keeps it waiting too.
+    if (!state.img || settledSeq !== loadSeq || !state.loadingOwn) {
       state.pendingAnalysis = file;
       // While the user's first photo is on its way, it is applied without a word.
       if (settledSeq !== loadSeq && state.loadingOwn) return;
@@ -5443,8 +5451,10 @@ async function loadAnalysisFile(file) {
       setHint(`Analysis kept. Now open the photo it was made on${name ? `: ${isolate(name)}` : ''}.`);
       return;
     }
-    // A photo opened while the file was read: it goes on that one.
+    // A photo opened while the file was read: it goes on that one, and
+    // holds the summary from now on if its checks still run.
     run = state.fileRun;
+    if (state.auto?.running) holdSummary(hold = { analysis: run });
   }
   const hash = await state.hashPromise;
   if (pick !== state.anaRun) { letGo(); return; }
