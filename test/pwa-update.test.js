@@ -595,3 +595,85 @@ test('a page that pins its version while a tidy-up runs keeps its pin', async ()
   await sw2.run('activate');
   assert.equal(await text(await sw2.get('src/report.js', { client: 'restored' })), v1files.get('src/report.js').toString());
 });
+
+// ---------- 7. offline after the shell cache went ----------
+
+test("a shell cache the browser dropped is refilled whole, once, from this version's files", async () => {
+  const net = network();
+  const caches = cacheStorage();
+  const clients = new Map();
+  const v = net.release.version;
+  const name = `photo-physics-shell-${v}`;
+  const sw = swInstance(net, caches, clients);
+  await sw.run('install');
+  await sw.run('activate');
+  await openPage(sw, clients, 'tab');
+
+  // Evicted under storage pressure: the next navigation online fills it again.
+  caches.stores.delete(name);
+  await sw.get('', { mode: 'navigate', destination: 'document' });
+  assert.equal(caches.stores.get(name).m.size, shellList().length, 'the whole shell is back');
+
+  // One file of it lost: the next request for that file refills it.
+  caches.stores.get(name).m.delete(new URL('src/report.js', SCOPE).href);
+  await sw.get('src/report.js', { client: 'tab' });
+  assert.equal(caches.stores.get(name).m.size, shellList().length);
+
+  net.online = false;
+  assert.equal(await text(await sw.get('src/report.js', { client: 'tab' })), net.release.files.get('src/report.js').toString());
+  assert.equal(await text(await sw.get('how-it-works.html', { mode: 'navigate', destination: 'document' })), net.release.files.get('how-it-works.html').toString());
+});
+
+test('a refill never stores files of another version, and does not retry on every request', async () => {
+  const net = network();
+  const caches = cacheStorage();
+  const clients = new Map();
+  const v1files = net.release.files;
+  const name = `photo-physics-shell-${net.release.version}`;
+  const sw = swInstance(net, caches, clients);
+  await sw.run('install');
+  await sw.run('activate');
+  await openPage(sw, clients, 'tab');
+  caches.stores.delete(name);
+
+  // Mid-deploy: new files, the server's sw.js still this version.
+  const r2 = release({ 'src/report.js': '\n// v2\n' });
+  const lagging = new Map(r2.files);
+  lagging.set('sw.js', v1files.get('sw.js'));
+  net.release = r2;
+  net.override = () => lagging;
+  await sw.get('src/report.js', { client: 'tab' });
+  const kept = caches.stores.get(name);
+  assert.ok(!kept || kept.m.size === 0, 'nothing of the other version is written');
+
+  // The failed attempt is not repeated by the next requests...
+  let before = net.fetched.length;
+  await sw.get('src/plain.js', { client: 'tab' });
+  await sw.get('src/app.js', { client: 'tab' });
+  assert.equal(net.fetched.length - before, 2, 'only the two files asked for');
+
+  // ...but a navigation tries again, and with this version's files it succeeds.
+  net.override = null;
+  net.release = release();
+  before = net.fetched.length;
+  await sw.get('', { mode: 'navigate', destination: 'document' });
+  assert.ok(net.fetched.length - before > shellList().length, 'the navigation retried');
+  assert.equal(caches.stores.get(name).m.size, shellList().length);
+});
+
+test('an offline navigation to a file kept in the runtime cache gets that file, not the app', async () => {
+  const net = network();
+  const caches = cacheStorage();
+  const sw = swInstance(net, caches, new Map());
+  await sw.run('install');
+  await sw.run('activate');
+  net.release.files.set('examples/beaune.jpg', Buffer.from('JPEG-BYTES'));
+  net.release.files.set('examples/beaune.json', Buffer.from('{"saved":true}'));
+  await sw.get('examples/beaune.jpg', { client: 'tab', destination: 'image' });
+  await sw.get('examples/beaune.json', { client: 'tab', destination: '' });
+  net.online = false;
+  assert.equal(await text(await sw.get('examples/beaune.jpg', { mode: 'navigate', destination: 'document' })), 'JPEG-BYTES');
+  assert.equal(await text(await sw.get('examples/beaune.json', { mode: 'navigate', destination: 'document' })), '{"saved":true}');
+  // Anything else still falls back to the app.
+  assert.equal(await text(await sw.get('somewhere', { mode: 'navigate', destination: 'document' })), net.release.files.get('index.html').toString());
+});

@@ -269,6 +269,7 @@ async function page(event, url, path) {
   const shell = await caches.open(SHELL_CACHE);
   const target = new URL(path === '' ? 'index.html' : path, scope());
   event.waitUntil(tidy().catch(() => {}));
+  refillFailed = 0; // a navigation may try a failed refill again
   try {
     // no-cache: ask the server (a cheap 304 when unchanged) rather than reuse
     // the browser's own copy, which GitHub Pages keeps for ten minutes.
@@ -277,11 +278,13 @@ async function page(event, url, path) {
     // browser follow it itself.
     if (res.redirected) return Response.redirect(res.url, 302);
     if (res.ok && res.type === 'basic' && !url.search && IN_SHELL.has(target.href.slice(scope().length))) {
-      if (pushed(await shell.match(target), res)) event.waitUntil(refreshShell());
+      checkShell(event, await shell.match(target), res);
     }
     return res;
   } catch {
-    return (await shell.match(target, { ignoreSearch: true }))
+    // A full example photo or a saved analysis opened in a tab of its own.
+    return (await caches.match(url.href, { cacheName: RUNTIME_CACHE }))
+      || (await shell.match(target, { ignoreSearch: true }))
       || (await shell.match(new URL('index.html', scope())))
       || Response.error();
   }
@@ -309,7 +312,7 @@ async function asset(event, url, path) {
       if (shellFile) {
         // Never written into a version's cache one file at a time: that is
         // how a cache ends up half one version, half another.
-        if (pushed(await caches.match(req, { cacheName: SHELL_CACHE }), res)) event.waitUntil(refreshShell());
+        checkShell(event, await caches.match(req, { cacheName: SHELL_CACHE }), res);
         learn(event, path, res, version);
       } else {
         const copy = res.clone();
@@ -348,6 +351,25 @@ function pushed(cached, res) {
   return !!(was && now && was !== now);
 }
 
+/** A shell file just fetched, against this version's cached copy of it. */
+function checkShell(event, cached, res) {
+  if (!cached) event.waitUntil(refill());
+  else if (pushed(cached, res)) event.waitUntil(refreshShell());
+}
+
+// This version's cache can go while it is still active: evicted under storage
+// pressure, cleared with part of the site data. Then nothing would fill it
+// again before the next version installs, and offline stays broken. So a
+// shell file missing from it refetches the whole shell, stored only if every
+// file is this version, as at install. One attempt at a time; after a failed
+// one, the next waits a while, or for the next navigation.
+const REFILL_PAUSE = 5 * 60 * 1000;
+let refillFailed = 0;
+function refill() {
+  if (refillFailed && Date.now() - refillFailed < REFILL_PAUSE) return Promise.resolve();
+  return refreshShell(true);
+}
+
 let newWorker = false;
 async function newWorkerComing() {
   if (newWorker) return true;
@@ -360,20 +382,34 @@ async function newWorkerComing() {
 }
 
 let refreshing = null;
-function refreshShell() {
+function refreshShell(whole = false) {
   if (!refreshing) {
+    let stored = false;
     refreshing = (async () => {
       if (await newWorkerComing()) return;
       const reqs = SHELL.map((p) => new Request(new URL(p, scope()), { cache: 'no-cache' }));
       const fresh = await Promise.all(reqs.map((r) => fetch(r)));
       if (!fresh.every((r) => r.ok && r.type === 'basic')) return;
+      if (whole) {
+        // A refill: this version's files exactly, checked as the install does.
+        const bodies = await Promise.all(fresh.map((r) => r.arrayBuffer()));
+        const stamp = await stampOf(bodies);
+        if (stamp && stamp !== VERSION) return;
+        const cache = await caches.open(SHELL_CACHE);
+        await Promise.all(reqs.map((r, i) => cache.put(r, new Response(bodies[i], { status: fresh[i].status, statusText: fresh[i].statusText, headers: fresh[i].headers }))));
+        stored = true;
+        return;
+      }
       // The new files name another version (the server's sw.js is just
       // behind): a new worker is coming, and these are not this version's.
       const named = (await fresh[SHELL.indexOf('src/version.js')].clone().text()).match(/SHELL_VERSION = '([^']+)'/);
       if (named && named[1] !== VERSION) return;
       const cache = await caches.open(SHELL_CACHE);
       await Promise.all(reqs.map((r, i) => cache.put(r, fresh[i])));
-    })().catch(() => {}).then(() => { refreshing = null; });
+    })().catch(() => {}).then(() => {
+      if (whole && !stored) refillFailed = Date.now();
+      refreshing = null;
+    });
   }
   return refreshing;
 }
