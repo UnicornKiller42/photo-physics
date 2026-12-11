@@ -522,13 +522,17 @@ function tooLittle(items, { failed = false } = {}) {
     };
   }
   const runnable = key === 'off' || key === 'error';
-  let first;
+  let first, printFirst;
   let aiSaid = false;
   if (failed) first = "Some automatic checks couldn't run, and the rest found too little to test.";
   else if (fileOnly) first = 'None of the checks of the picture itself found enough to test, and the File card only gives leads.';
   else {
     aiSaid = !!AI_STATE[key];
-    first = `The automatic checks found too little in this photo to test${aiSaid ? `, and ${AI_STATE[key]}` : ''}.`;
+    const said = (t) => `The automatic checks found too little in this photo to test${aiSaid ? `, and ${t}` : ''}.`;
+    first = said(AI_STATE[key]);
+    // The report's reader may use another browser: name the one used, as
+    // the AI card's print does.
+    printFirst = said(key === 'unsupported' ? "the AI check can't run in the browser used" : AI_STATE[key]);
   }
   const hand = 'mark shadows and reflections under Mark it yourself.';
   const next = !runnable ? 'Shadows and reflections can still be checked by hand under Mark it yourself.'
@@ -539,7 +543,7 @@ function tooLittle(items, { failed = false } = {}) {
     title: 'Too little to check',
     sub: `${first} ${next}`,
     // The report is read by someone who cannot mark the photo or run a check.
-    print: `${first} Nothing was marked by hand.`,
+    print: `${printFirst || first} Nothing was marked by hand.`,
   };
 }
 

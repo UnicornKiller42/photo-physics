@@ -140,8 +140,9 @@ export const sigmaText = (s) => (Math.floor(s * 100 + 1e-9) / 100).toFixed(2);
  * blocks grainRow skipped as a fine pixel pattern (skips.pattern).
  *
  * `why` says why level is 'none' (null otherwise): 'flat' when enough
- * blocks were measured but most are perfectly flat, 'pattern' when there
- * would have been enough but for blocks skipped as a pixel pattern, and
+ * blocks were measured but most are perfectly flat (and pattern blocks are
+ * no more than the measured ones), 'pattern' when there would have been
+ * enough but for blocks skipped as a pixel pattern, and
  * 'few' for everything else (the app tells small, dark and coloured photos
  * apart from cols, rows, total and colour).
  */
@@ -156,8 +157,9 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) 
   // judge, rather than very clean grain.
   const enough = Math.max(8, total * 0.03);
   if (median !== 0 && measured >= enough) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
+  // Flat and pattern blocks both: the larger kind gives the reason.
   const why = level !== 'none' ? null
-    : median === 0 && measured >= enough ? 'flat'
+    : median === 0 && measured >= enough && measured >= pattern ? 'flat'
       : pattern > 0 && measured + pattern >= enough ? 'pattern' : 'few';
   return { blocks, cols, rows, measured, total, colour, median, level, patches: findPatches(blocks), why };
 }
