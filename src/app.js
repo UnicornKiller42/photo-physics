@@ -1305,6 +1305,8 @@ function renderSummary(items) {
   const sub = document.createElement('p');
   sub.className = 'sum-sub';
   sub.textContent = o.sub;
+  // Leaving "Checking the photo" for the answer settles it in, once; later re-renders do not move.
+  const arrived = String(el.className).split(' ').includes('running');
   el.className = `summary ${o.status}`;
   // A re-render keeps focus on the next step's button.
   const onStep = !!document.activeElement?.dataset?.next && el.contains(document.activeElement);
@@ -1319,6 +1321,10 @@ function renderSummary(items) {
     acts.append(b);
     el.append(p, acts);
     if (onStep) b.focus({ preventScroll: true });
+  }
+  if (arrived && typeof el.animate === 'function') {
+    const k = reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }];
+    el.animate(k, { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
   }
   sayResult(`${o.title}. ${o.sub}`);
 }
@@ -5663,7 +5669,7 @@ function aiProgress(p) {
   const jump = determinate && track.classList.contains('indet');
   if (jump) bar.style.transition = 'none';
   track.classList.toggle('indet', !determinate);
-  bar.style.width = determinate ? `${(100 * p.loaded) / p.total}%` : '';
+  bar.style.transform = determinate ? `scaleX(${p.loaded / p.total})` : '';
   if (jump) { void bar.offsetWidth; bar.style.transition = ''; }
   ai.stage = STAGE_TEXT(p) || '';
   const t = ai.stage.charAt(0).toUpperCase() + ai.stage.slice(1);

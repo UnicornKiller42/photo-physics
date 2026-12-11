@@ -378,7 +378,9 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   text-transform: none;
   letter-spacing: 0;
   font-weight: 500;
+  transition: opacity 200ms ease;
 }
+.text-btn:active { transition-duration: 0ms; }
 .text-btn:active, .gpick:active, .gflat:active, .ftext summary:active { opacity: 0.5; }
 
 .icon-btn {
@@ -423,7 +425,7 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), display 150ms allow-discrete;
 }
 /* Hiding fades out: display waits for the fade where allow-discrete is supported. */
-.hint-pill[hidden] { display: none; opacity: 0; transition-duration: 150ms; }
+.hint-pill[hidden] { display: none; opacity: 0; transform: translateY(-6px); transition-duration: 150ms; }
 @starting-style {
   .hint-pill { opacity: 0; transform: translateY(-6px); }
 }
@@ -455,7 +457,7 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), display 150ms allow-discrete;
 }
-.undo-pill[hidden] { display: none; opacity: 0; transition-duration: 150ms; }
+.undo-pill[hidden] { display: none; opacity: 0; transform: translateY(-6px); transition-duration: 150ms; }
 @starting-style {
   .undo-pill { opacity: 0; transform: translateY(-6px); }
 }
@@ -472,7 +474,9 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 150ms ease;
 }
+@media (hover: hover) and (pointer: fine) { .undo-btn:hover { background: var(--fill); } }
 .undo-btn:active { background: linear-gradient(var(--fill-2), var(--fill-2)), var(--material-solid); }
 @media (pointer: coarse) {
   .undo-pill { font-size: 15px; }
@@ -556,9 +560,10 @@ body.no-img .panel { display: none; }
   gap: 2px;
   cursor: pointer;
   border-radius: 10px;
+  transition: opacity 200ms ease;
 }
 .nav-back .gl { width: 24px; height: 24px; stroke-width: 2.2; }
-.nav-back:active { opacity: 0.5; }
+.nav-back:active { opacity: 0.5; transition-duration: 0ms; }
 .nav-title { margin: 0; min-width: 0; font: 600 17px/1.2 var(--display); letter-spacing: -0.02em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; }
 .nav-done {
   justify-self: end;
@@ -570,8 +575,9 @@ body.no-img .panel { display: none; }
   padding: 0 10px;
   cursor: pointer;
   border-radius: 10px;
+  transition: opacity 200ms ease;
 }
-.nav-done:active { opacity: 0.5; }
+.nav-done:active { opacity: 0.5; transition-duration: 0ms; }
 
 .panel-scroll {
   flex: 1;
@@ -675,6 +681,7 @@ body.no-img .panel { display: none; }
   border-radius: var(--r-card);
   box-shadow: var(--shadow);
   overflow: hidden;
+  transition: transform 200ms var(--ease-out);
 }
 .card {
   width: 100%;
@@ -690,11 +697,10 @@ body.no-img .panel { display: none; }
   background: none;
   border: 0;
   cursor: pointer;
-  transition: background-color 160ms ease, transform 160ms var(--ease-out);
+  transition: background-color 160ms ease;
 }
-.card:active { background: var(--card-press); }
-.cards li:has(.card:active) { transform: scale(0.985); transition: transform 160ms var(--ease-out); }
-.cards li { transition: transform 200ms var(--ease-out); }
+.card:active { background: var(--card-press); transition-duration: 0ms; }
+.cards li:has(.card:active) { transform: scale(0.985); }
 .card:focus-visible { outline-offset: -3px; border-radius: var(--r-card); }
 @media (hover: hover) and (pointer: fine) { .card:hover { background: color-mix(in srgb, var(--card-press) 55%, var(--card)); } }
 .card-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
@@ -764,7 +770,7 @@ body.no-img .panel { display: none; }
   transition: background-color 160ms ease;
 }
 .row::-webkit-details-marker { display: none; }
-.row:active:not(:disabled) { background: var(--card-press); }
+.row:active:not(:disabled) { background: var(--card-press); transition-duration: 0ms; }
 .row:disabled { opacity: 0.45; cursor: default; }
 .row:focus-visible { outline-offset: -3px; }
 @media (hover: hover) and (pointer: fine) { .row:hover:not(:disabled) { background: color-mix(in srgb, var(--card-press) 55%, var(--card)); } }
@@ -952,7 +958,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .ai-err { margin: 0; color: var(--text-2); font-size: 14px; }
 .ai-prog { align-self: stretch; }
 .ai-bar { position: relative; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
-.ai-bar span { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--tint); border-radius: 2px; transition: width 200ms linear; }
+.ai-bar span { position: absolute; inset: 0 auto 0 0; width: 100%; background: var(--tint); border-radius: 2px; transform-origin: left; transform: scaleX(0); transition: transform 200ms linear; }
 .ai-bar.indet span { width: 30%; animation: sweep 1.2s linear infinite; }
 /* Entering the sweep jumps to it; leaving it is handled in aiProgress(). */
 .ai-bar.indet span { transition: none; }
@@ -1014,6 +1020,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .seg button:active { background: var(--fill-2); }
 .seg button[aria-pressed="true"] { background: var(--card); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04); }
 @media (prefers-color-scheme: dark) { .seg button[aria-pressed="true"] { background: #666669; } }
+@media (hover: hover) and (pointer: fine) { .seg button:not([aria-pressed="true"]):not(:active):hover { background: var(--fill); } }
 .seg.small { margin-top: 0; }
 .seg.small button { font-size: 13px; min-height: 30px; }
 
@@ -1191,7 +1198,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 }
 .case:active { transform: scale(0.98); }
 .case:focus-visible { outline-offset: 2px; }
-.case img { grid-column: 1 / -1; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; background: var(--fill); margin-bottom: 12px; }
+.case img { grid-column: 1 / -1; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; display: block; background: var(--fill); margin-bottom: 12px; transition: opacity 150ms ease; }
+@media (hover: hover) and (pointer: fine) { .case:hover img { opacity: 0.92; } }
 .case-title { padding: 0 14px; font-weight: 600; font-size: 16px; letter-spacing: -0.015em; min-width: 0; }
 .case-verdict { padding: 8px 14px 0; font-size: 13px; font-weight: 500; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .case-verdict::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--gray); }
@@ -1418,10 +1426,11 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .cards li:has(.card:active) { transform: none; }
   .checklist li.active .step-mark::after { animation: none; border-color: var(--tint); opacity: 0.5; }
   .step-mark .tick { transform: none; }
-  .ai-bar.indet span { animation: none; width: 100%; opacity: 0.5; }
+  .ai-bar.indet span { animation: none; width: 100%; transform: none; opacity: 0.5; }
   .switch::after, .row .chev, .d-details > summary .chev, .method > summary .chev { transition: none; }
   .hint-pill { transition: opacity 200ms ease; }
   @starting-style { .hint-pill, .undo-pill { transform: none; } }
+  .hint-pill[hidden], .undo-pill[hidden] { transform: none; }
   .undo-pill { transition: opacity 200ms ease; }
   /* No movement on press or hover; colour changes stay. */
   .card, .row, .cards li, .btn, .bar-btn, .case, .switch, .zbtn { transition-property: background-color, color, opacity; }
