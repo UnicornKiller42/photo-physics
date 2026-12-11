@@ -15,6 +15,11 @@
 
 export const BLOCK = 32;
 const STRUCTURE_MAX = 2.0; // mean 4-pixel slope (levels per pixel) for "smooth"
+// Random noise strong enough to give a sigma near this fails the slope test
+// first (slope is about 0.28 sigma), so a "smooth" block above it is a fine
+// pixel pattern the 4-pixel slope steps over (a checkerboard, dithering),
+// not grain.
+const SIGMA_MAX = 25;
 const C = Math.sqrt(Math.PI / 2) / 6;
 
 /** The block grid analyzeGrain measures on a w x h image. */
@@ -110,7 +115,9 @@ export function grainRow(gray, w, top, by, cols, out, clip, skips) {
     if (clipped > n / 4) { if (skips) skips.colour++; continue; }
     total++;
     if (slope >= STRUCTURE_MAX) continue;
-    out.push({ x: bx, y: by, sigma: (C * sum) / n, mean });
+    const sigma = (C * sum) / n;
+    if (sigma > SIGMA_MAX) continue;
+    out.push({ x: bx, y: by, sigma, mean });
   }
   return total;
 }
@@ -133,7 +140,11 @@ export function grainResult(blocks, cols, rows, total, colour = 0) {
   const sig = blocks.map((b) => b.sigma).sort((a, b) => a - b);
   const median = measured ? sig[Math.floor(measured / 2)] : null;
   let level = 'none';
-  if (measured >= Math.max(8, total * 0.03)) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
+  // Most measured blocks are exactly planar, with no pixel-to-pixel
+  // variation at all (a flat colour, a ramp along one axis, the sides of a
+  // single drawn edge): no camera leaves that, and there is no grain to
+  // judge, rather than very clean grain.
+  if (median !== 0 && measured >= Math.max(8, total * 0.03)) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
   return { blocks, cols, rows, measured, total, colour, median, level, patches: findPatches(blocks) };
 }
 
