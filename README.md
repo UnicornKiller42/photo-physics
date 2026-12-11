@@ -24,11 +24,11 @@ Open a photo and the automatic checks run on their own:
 
 For the rest, you [mark the photo by hand](#mark-it-yourself): match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections.
 
-**Contents:** [Why](#why) · [How to use it](#how-to-use-it) · [What a result means](#what-a-result-means) · [Worked examples](#sample-case-and-worked-examples) · [Automatic checks](#automatic-checks) · [Mark it yourself](#mark-it-yourself) · [Keyboard shortcuts](#keyboard-shortcuts) · [Sharing a result](#sharing-a-result) · [Accessibility](#accessibility) · [Install and browsers](#install-offline-use-and-browsers) · [When the check can mislead](#when-the-check-can-mislead) · [How it works](#how-it-works) · [Run it locally](#run-it-locally) · [References](#references)
+**Contents:** [Why](#why) · [How to use it](#how-to-use-it) · [What a result means](#what-a-result-means) · [Worked examples](#sample-case-and-worked-examples) · [Automatic checks](#automatic-checks) · [Mark it yourself](#mark-it-yourself) · [Keyboard shortcuts](#keyboard-shortcuts) · [Sharing a result](#sharing-a-result) · [Accessibility](#accessibility) · [Install and browsers](#install-offline-use-and-browsers) · [Large photos](#large-photos) · [When the check can mislead](#when-the-check-can-mislead) · [How it works](#how-it-works) · [Run it locally](#run-it-locally) · [References](#references)
 
 ## Why
 
-Composited images and many generated images get light wrong. An object pasted in from another photo keeps the shadow it had there, and image generators often draw shadows that look plausible one at a time but disagree with each other. Checking this by eye is unreliable. Checking it with geometry is not.
+Composited images and many generated images get light wrong. An object pasted in from another photo keeps the shadow it had there, and image generators often draw shadows that look plausible one at a time but disagree with each other. Checking this by eye is unreliable. Geometry gives a stricter test, as long as the marks are placed on points you can identify.
 
 Professional forensic suites can run this test, but they are expensive desktop software sold to labs and police. Photo Physics puts the same published method in a browser tab.
 
@@ -36,7 +36,7 @@ Professional forensic suites can run this test, but they are expensive desktop s
 
 Open a photo: drop it anywhere on the page, paste it, or use **Open**. The same file can be picked again, for example to start over. The automatic checks run at once.
 
-Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). When something doesn't add up, the summary names the findings to open to see the marks that disagree.
+Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up** (with a count when there is more than one). While you have marked too little for a check to mean anything, it says **Not enough marks yet**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). When something doesn't add up, the summary names the findings to open to see the marks that disagree.
 
 Open a card and the photo zooms in to fill the screen around the area it is about, showing only that finding's marks and keeping them clear of the buttons. The plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back.
 
@@ -48,40 +48,30 @@ On a phone the findings sit in a sheet under the photo. Drag it, or tap its hand
 
 - At the lowest height, a tap on what shows, such as the answer, raises it to half.
 - At half height the list scrolls; pull down from its top, or drag the handle, to lower the sheet.
-- A quick flick carries the sheet on to the height it is heading for, with its speed measured from the moment the finger touched down, so a short flick counts as well. A finger that holds still before letting go leaves it at the nearest height.
-- While a pen or mouse drags the sheet, a finger or resting palm cannot take it over.
+- A quick flick carries the sheet on to the height it is heading for; a finger that holds still before letting go leaves it at the nearest height.
 - A finding opens at half height, so a sheet raised to full comes down to show the photo.
-
-### Large photos
-
-Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones take, are too big for one canvas in Safari, so some checks work on a reduced copy:
-
-- The AI check scores a copy reduced to 16 MP, which it shrinks much further for the model anyway.
-- Grain is measured on a reduced copy, which smooths some grain away. Its **Details** say at what size, and a Grain card that calls the photo clean says so too.
-- Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
-
-On screen, a photo of more than about 6 MP is drawn from smaller copies made once when it opens, because drawing the full photo again can take half a second each time. There is one of about 3 MP, roughly a phone screen, and for photos over 16 MP also one of at most 8 MP. Zoom in further than a copy has detail and the next larger one, or the full photo, is drawn instead; the checks, edge snapping and close zoom always use the full photo.
-
-Even very large photos, such as a 60 MP scan, leave the page usable while the checks run. Line detection and the grain check read the photo in short slices and let the page respond in between, and opening another photo stops the work on the old one.
 
 ## What a result means
 
-- **Doesn't add up** means the matches and lines as drawn cannot all belong to one scene with one point light and one camera. Either a match or line is wrong, the scene has more than one light, the "parallel" or "flat" things are not, or something in the picture was added or altered.
+- **Doesn't add up** means the marks as drawn cannot all belong to one scene with one point light, one camera and one flat reflecting surface. Either a mark is wrong, the scene has more than one light, the "parallel" or "flat" things are not, or something in the picture was added or altered.
 - **Worth a closer look** means a lead: an automatic check, the file or the AI check found something that edits and generators often cause, but genuine photos sometimes do too. The finding shows where to look. It is not proof.
 - **Nothing stood out** means exactly that. It is **not** proof the photo is real. A careful forger, or a generator that happens to get it right, will pass.
 - **Looks consistent**, on a finding card, means this one check passed. Like **Nothing stood out**, it is not proof.
+- **Note**, on a finding card, means it only reports something, such as missing metadata or a lens that bends lines. Notes never change the answer.
+
+Only your own marks, or detected line groups you tick **On ground**, can lead to **Doesn't add up**. On their own, the automatic checks, the file and the AI check raise leads at most.
 
 ## Sample case and worked examples
 
 The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) hides three fakes: a post lit from the wrong side, a crate drawn from another camera's point of view, and a reed whose reflection in the pond was shifted. It opens with a five-step walkthrough right under the answer. With focus in it, or nowhere in particular, the arrow keys step through it, and **Play the walkthrough** under **How to mark** starts it again. Its last step ends with **Open a photo**, which opens the file picker for a photo of your own.
 
-**Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, real photographs, two doctored copies and two generated images, each with a saved analysis and short notes.
+**Examples** at the top ([direct link](https://unicornkiller42.github.io/photo-physics/?examples)) opens a gallery with the sample case, three real photographs, two doctored copies, one genuine photo with a deliberately wrong pairing, and two generated images, each with a saved analysis and short notes.
 
 - An example opens on the photo alone; **Show on photo** in its notes draws the marks they name.
 - Once you open one, `?examples` is dropped from the address, so a reload does not bring the gallery back.
 - If you change an example's marks, its notes say so, since they describe the marks it came with.
 
-The generated ones show what the automatic checks find on them, and what they miss:
+What each one shows (the generated ones also show what the automatic checks miss):
 
 | Example | Check | Result | What it shows |
 | --- | --- | --- | --- |
@@ -189,12 +179,12 @@ On iPhone, the photo picker in the browser usually hands the page a JPEG convert
 
 - **Read in full:** JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF (and DNG), BigTIFF and GIF files. A GIF has no place for camera data, but XMP in it is read.
 - **Recognised and named:** BMP and SVG files are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser.
-- **TIFF and HEIC:** most browsers cannot open TIFF, Safari can. HEIC photos open only where the browser can decode them, as Safari can; elsewhere the tool says so and suggests exporting a JPEG or opening the photo in Safari.
+- **TIFF, HEIC and AVIF:** most browsers cannot open TIFF, Safari can. HEIC photos open only where the browser can decode them, as Safari can; elsewhere the tool says so and suggests exporting a JPEG or opening the photo in Safari. A browser too old for AVIF gets the same kind of message.
 - **SVG:** an SVG opens as a drawing, not a photo. The checks look at it as the browser draws it, but grain and camera data do not apply. An SVG without a width and height has no size in pixels and is refused.
 
 When a file cannot be opened, the message says why in plain words: it is empty, it is not a picture, its format is one this browser cannot open, it is too large, or it is damaged.
 
-A JPEG or PNG that ends early, as when a download or copy stops halfway, gets a File finding: **The file is cut off**. The end marker of an embedded thumbnail does not count as the photo's own. The browser fills the missing part with grey or leaves it blank, and the checks only see what is there. This is a note, not a lead: the original file may be complete.
+A file that ends early, as when a download or copy stops halfway, gets a File finding: **The file is cut off**. This works for every format read in full: a JPEG without its end marker, a PNG without its end chunk, a GIF without its trailer, or a WebP, HEIF or TIFF file whose own structure points past its end. The end marker of an embedded thumbnail does not count as the photo's own. A PNG whose picture data is complete but lacks only the empty end chunk, or a single-frame GIF that lacks only its last byte, is not counted as cut off; **Details** says so. The browser fills the missing part with grey or leaves it blank, and the checks only see what is there. This is a note, not a lead: the original file may be complete.
 
 ### AI generation (optional model)
 
@@ -217,7 +207,7 @@ On AI images kept at their original size it caught between a fifth and a third, 
 
 ## Mark it yourself
 
-Shadows, reflections and your own lines are marked by hand. Choose **Mark it yourself** under the findings, then **Shadows**, **Lines** or **Reflections** at the top (keys `S`, `L` and `R`). **How to mark**, below the list of marks, repeats the steps below. It opens by itself while the open check has no marks, until you close it once.
+Shadows, reflections and your own lines are marked by hand. Choose **Mark it yourself** under the findings, then **Shadows**, **Lines** or **Reflections** at the top (keys `S`, `L` and `R`). **How to mark**, below the list of marks, repeats the steps below. It opens by itself while the open check has no marks. Once you close it by hand, it stays closed on this device.
 
 Once a check has enough marks to be tested, and again whenever its answer changes, the hint over the photo says how it came out, such as "All 3 shadows fit one light." When you go back, what you marked appears as a finding card of its own.
 
@@ -268,18 +258,19 @@ Under **Detected lines**, × leaves a detected group out of the test (Undo bring
 - `S`, `L` and `R` open marking for shadows, lines or reflections.
 - `A` switches between a cast and an attached shadow.
 - `E` turns **Snap to edges** on or off.
-- `Esc` cancels a half-made pair or line, or puts back a point being dragged. Otherwise it goes back, closes the examples or the walkthrough, or lowers a full-height sheet to half.
-- `Delete` (or `Backspace`) removes the selected mark, or, on a tolerance slider, that slider's mark.
+- `Esc` cancels a half-made mark, or puts back a point being dragged. Otherwise it goes back, closes the examples or the walkthrough, or lowers a full-height sheet to half.
+- `Delete` (or `Backspace`), while marking, removes the selected mark, or, on a tolerance slider, that slider's mark.
 - `Cmd+Z` (`Ctrl+Z`), while marking, undoes the last change to the marks: a placed, moved or removed mark, a new group, a removed detected group, an **On ground** tick, a tolerance, **Clear all marks** or a loaded analysis. With a match or line half made, it first drops that first point.
-- `Shift+Cmd+Z` (`Ctrl+Y`) redoes it. The Undo and Redo buttons by the zoom buttons do the same.
+- `Shift+Cmd+Z` (`Shift+Ctrl+Z` or `Ctrl+Y`) redoes it. The Undo and Redo buttons by the zoom buttons do the same.
 - `+`, `-` and `0` zoom in, out and fit.
+- `←` and `→` step through the sample case's walkthrough.
 - `?` lists every shortcut.
 
 Marking with the keyboard alone is described under [Accessibility](#accessibility).
 
 ## Sharing a result
 
-Under **Save**, below the findings, are two ways to keep a result. Both are created in the browser. Nothing is sent anywhere.
+Under **Save** (**Share and save** where the browser can share files), below the findings, are two ways to keep a result. Both are created in the browser. Nothing is sent anywhere.
 
 ### Save report
 
@@ -329,7 +320,7 @@ With reduced motion turned on, zooming to a finding fades instead of moving, the
 
 ## Install, offline use and browsers
 
-To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge. It then opens like an app and works offline: the AI check needs its one download first, and the full-size example photos are kept once you have opened them.
+After the first visit the app works offline, installed or not. To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge; it then opens like an app. Offline, the AI check needs its one download first, and the full-size example photos are there once you have opened them.
 
 Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs.
 
@@ -339,12 +330,25 @@ If the page does not start, as can happen while an update is still arriving, it 
 
 It runs in current Chrome, Edge, Firefox and Safari, and in Safari on iOS and iPadOS 16.0 or newer. The AI check needs WebAssembly SIMD and shared memory, and OffscreenCanvas, which Safari has from 16.4; in an older browser its card says so, nothing is downloaded, and the other checks work as usual.
 
+## Large photos
+
+Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones take, are too big for one canvas in Safari, so some checks work on a reduced copy:
+
+- The AI check scores a copy reduced to 16 MP, which it shrinks much further for the model anyway.
+- Grain is measured on a reduced copy, which smooths some grain away. Its **Details** say at what size, and a Grain card that calls the photo clean says so too.
+- Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
+
+On screen, a photo of more than about 6 MP is drawn from smaller copies made once when it opens, because drawing the full photo again can take half a second each time. There is one of about 3 MP, roughly a phone screen, and for photos over 16 MP also one of at most 8 MP. Zoom in further than a copy has detail and the next larger one, or the full photo, is drawn instead; the checks, edge snapping and close zoom always use the full photo.
+
+Even very large photos, such as a 60 MP scan, leave the page usable while the checks run. Line detection and the grain check read the photo in short slices and let the page respond in between, and opening another photo stops the work on the old one.
+
 ## When the check can mislead
 
 - **More than one light:** lamps plus daylight, or flash plus a window.
 - **Soft or overcast light:** shadows have no clear tip. Use wide tolerances or skip them.
 - **Wrong matches:** pairing a shadow point with the wrong object point will make a real photo look fake. Pick corners and tips you can identify with certainty.
 - **Uneven surfaces:** shadows falling across steps, walls or curbs bend.
+- **Curved or rippled reflecting surfaces:** the reflection check assumes one flat mirror, window or still water.
 - **Strong lens distortion:** wide-angle and fisheye images bend straight lines, which upsets the perspective check. The automatic check corrects a clear, simple bend when there are enough long edges; fisheye images, wavy (moustache) distortion, crops off-centre and lines you draw yourself are not corrected. Prefer edges near the centre.
 - **Things that are not really parallel or flat:** old buildings, sagging roofs and sloping streets break the rules honestly.
 - **The angles are approximate.** The horizon test assumes the image centre is the optical centre, which is untrue for cropped photos; give it some slack.

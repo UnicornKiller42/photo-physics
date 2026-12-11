@@ -48,7 +48,7 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 .doc svg .t { fill: var(--text-2); font: 11px var(--sans); }
 .doc svg .pt circle { fill: var(--text); }
 .doc svg .pt.hi circle { fill: var(--green); }
-/* Three result boxes: side by side when there is room, stacked otherwise. */
+/* Four result boxes: side by side when there is room, stacked otherwise. */
 .verdicts { display: grid; grid-template-columns: 1fr; gap: 12px; margin: 18px 0; }
 @media (min-width: 900px) { .verdicts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
 .verdicts > * { background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); padding: 16px 18px; }

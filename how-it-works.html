@@ -116,7 +116,7 @@
         <h2>File</h2>
         <p>Besides the pixels, an image file carries notes about itself. When you open a photo, Photo Physics reads the file's own bytes with a small parser written for this page (no libraries, nothing uploaded) and reports what they say.</p>
         <p>It reads JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF (and DNG), BigTIFF and GIF in full; a GIF has no place for camera data, but XMP in it is read. BMP and SVG files are recognised from their first bytes, whatever the file name says, and named in the card.</p>
-        <p>Whether they open at all is up to the browser (most browsers cannot open TIFF; Safari can): HEIC photos open only where it can decode them, as Safari can, and elsewhere the tool says so and suggests exporting a JPEG.</p>
+        <p>Whether a file opens at all is up to the browser. Most browsers cannot open TIFF, though Safari can; HEIC photos open only where the browser can decode them, as Safari can; and a browser too old for AVIF cannot open it. In each case the tool says so and suggests exporting a JPEG.</p>
         <p>An SVG is a drawing, not a photo, so grain and camera data say nothing about it. A file that will not open gets one plain line saying why: empty, not a picture, a format this browser lacks, too large, or damaged. An SVG without a width and height has no size in pixels to check, so it is refused.</p>
         <dl>
           <dt>JPEG tables</dt>
@@ -128,7 +128,7 @@
           <dt>XMP, comments, PNG text</dt>
           <dd>XMP's CreatorTool and edit history, JPEG comments, and PNG text chunks. Image generators often write their settings here: Stable Diffusion WebUI as a "parameters" text, ComfyUI as a workflow, others as an IPTC digital source type of "trainedAlgorithmicMedia". Such text is a lead. A generator name that is also an everyday word, such as Gemini, Runway or Flux, counts in a Software field but not in a caption or comment.</dd>
           <dt>Cut-off files</dt>
-          <dd>A complete JPEG ends with an end-of-image marker after its compressed data, and a complete PNG with an IEND chunk. When that ending is missing, as when a download or copy stops halfway, the card says <em>The file is cut off</em>. The end marker of an embedded thumbnail does not count as the photo's own. The browser fills the missing part with grey or leaves it blank, and the checks only see what is there. It is a note: the original file may be complete.</dd>
+          <dd>A complete JPEG ends with an end-of-image marker, a PNG with an IEND chunk and a GIF with a trailer byte; in WebP, HEIF and TIFF files the file's own structure says how far the data runs. When the file stops short of that, as when a download or copy stops halfway, the card says <em>The file is cut off</em>. The end marker of an embedded thumbnail does not count as the photo's own. A PNG whose picture data is complete but lacks only its empty end chunk, or a single-frame GIF that lacks only its last byte, is not counted as cut off. The browser fills a missing part with grey or leaves it blank, and the checks only see what is there. It is a note: the original file may be complete.</dd>
           <dt>Content credentials</dt>
           <dd>C2PA manifests live in JUMBF boxes (APP11 in JPEG, caBX in PNG). The tool only detects them and shows the claim generator: it does not check the signature, so it reports them as "present, not verified".</dd>
         </dl>
@@ -140,7 +140,7 @@
         <h2>AI generation</h2>
         <p>The <em>AI check</em> card always says whether the check ran. It uses a trained model, Community Forensics (ViT-S/384, CVPR 2025, MIT licence), that has learned the traces thousands of image generators leave. The first run is your choice: tap <em>Check now</em> on the card, because it downloads about 100&nbsp;MB once: about 87&nbsp;MB for the model and 15&nbsp;MB for the runtime that runs it. After that both stay in the browser's cache, and the check runs by itself on every image you open, on this device, once the automatic checks are done.</p>
         <p>Some browsers will not keep the model, for example in some private browsing modes or when storage is full. The check then still runs, and says that the model will download again on your next visit. Every file is checked against its known size, and the model against its SHA-256 hash, so a damaged saved copy is thrown away and downloaded again. If the check cannot finish, the card says why in plain words: a download that stopped, a device that ran out of memory, or a model that would not start in this browser. The AI check needs WebAssembly SIMD and shared memory, and OffscreenCanvas, so on iPhone and iPad it needs iOS 16.4 or newer; in an older browser the card says so and nothing is downloaded.</p>
-        <p>At a score of 0.5 or more the finding is a lead. Below that it is only a note and says nothing about authenticity: the tool never says an image looks real. In our test on 80 Wikimedia Commons images, all re-saved as JPEG, it caught 24 of 40 AI images and flagged none of 40 genuine photos, but it caught only 2 of 6 GPT Image files and 1 of 4 from Midjourney. It has scored a heavily processed press photo above the threshold, and every JPEG re-save weakens what it sees.</p>
+        <p>At a score of 0.5 or more the finding is a lead. Below that it is only a note and says nothing about authenticity: the tool never says an image looks real. In our test on 80 Wikimedia Commons images, all re-saved as JPEG, it caught 24 of 40 AI images and flagged none of 40 genuine photos, but it caught only 2 of 6 GPT Image files and 1 of 4 from Midjourney. It has scored a heavily processed press photo above the threshold, and re-saving a generated image as JPEG lowers its score, so screenshots and social-media copies are caught less often.</p>
         <p>We also tried a check without a trained model: generators that decode through a VAE or upsampler often leave a faint periodic grid in the noise, visible as peaks in its Fourier spectrum. It is not in the tool. It fired on 2 to 3 of the 21 genuine photos we had at their original size (among them a phone photo and an edited one), because phones and editors resample images the same way generators do, and resizing or recompression wipes the grid out.</p>
       </section>
 
@@ -150,7 +150,7 @@
         <div class="verdicts">
           <div>
             <h3 class="bad">Doesn’t add up</h3>
-            <p>The marks as drawn cannot all belong to one scene with one point light and one camera. Either a mark is wrong, the scene has several lights, the "parallel" or "flat" things are not, or something in the picture was added or altered.</p>
+            <p>The marks as drawn cannot all belong to one scene with one point light, one camera and one flat reflecting surface. Either a mark is wrong, the scene has several lights, the "parallel" or "flat" things are not, or something in the picture was added or altered.</p>
           </div>
           <div>
             <h3 class="lead">Worth a closer look</h3>
@@ -175,6 +175,7 @@
           <li><b>Soft or overcast light.</b> Shadows have no clear tip. Use wide tolerances or skip them.</li>
           <li><b>Wrong matches.</b> Pairing a shadow point with the wrong object point can make a real photo look fake. Pick corners and tips you can identify with certainty.</li>
           <li><b>Uneven surfaces.</b> Shadows across steps, walls or curbs bend.</li>
+          <li><b>Curved or rippled reflecting surfaces.</b> The reflection check assumes one flat mirror, window or still water.</li>
           <li><b>Lens distortion.</b> Wide-angle images bend straight lines. The automatic check corrects a clear, simple bend; fisheye images, wavy (moustache) distortion, photos cropped off-centre and lines you draw yourself are not corrected. Prefer edges near the centre.</li>
           <li><b>Not really parallel or flat.</b> Old buildings, sagging roofs and sloping streets break the rules honestly.</li>
           <li><b>Metadata.</b> It is trivial to edit, copy from another file, or strip. A clean or missing record proves nothing, and a matching EXIF thumbnail only shows that nothing changed after the thumbnail was last written.</li>
@@ -184,7 +185,7 @@
 
       <section id="offline">
         <h2>Install and offline use</h2>
-        <p>Photo Physics is a web page that can be installed: use <em>Share → Add to Home Screen</em> on an iPhone or <em>Install</em> in Chrome or Edge. It then opens like an app and works without a network, this page included. The AI check is the exception until its model has been downloaded once, and the full-size example photos are kept once you have opened them.</p>
+        <p>Photo Physics is a web page that can be installed: use <em>Share → Add to Home Screen</em> on an iPhone or <em>Install</em> in Chrome or Edge. It then opens like an app. After the first visit it works without a network, installed or not, this page included. The AI check is the exception until its model has been downloaded once, and the full-size example photos are kept once you have opened them.</p>
         <p>Safari on iOS may clear a site's stored data, the saved model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt.</p>
         <p>Online, it asks the server for fresh files each time, so a new version is found on the next visit. When one is ready, a small <em>Updated, reload</em> pill appears in the top bar; without a tap, the new version takes over the next time you open the app. If you have changed marks and not saved them, the first tap only warns that reloading drops them, and a second tap within a few seconds reloads.</p>
         <p>If the app does not start, as can happen while an update is still arriving, it fetches its scripts again and reloads once; if it still does not start, a short message with a <em>Reload</em> button appears instead of a blank page.</p>
