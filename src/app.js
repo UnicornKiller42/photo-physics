@@ -1866,7 +1866,6 @@ function renderAutoGroups() {
     pick.style.setProperty('--g', g.color);
     const selected = state.selected?.kind === 'auto' && state.selected.g === gi;
     pick.setAttribute('aria-pressed', String(selected));
-    pick.setAttribute('aria-label', `Highlight group ${g.name}`);
     const sw = document.createElement('span');
     sw.className = 'gswatch';
     const nm = document.createElement('span');
@@ -1875,10 +1874,15 @@ function renderAutoGroups() {
     const txt = document.createElement('span');
     txt.className = 'gtxt';
     txt.textContent = `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}${g.vertical ? ' · vertical' : ''}`;
-    pick.append(sw, nm, txt);
+    // The name is the visible words, so speech and voice control match what
+    // is shown; hidden words say whose they are and what pressing does.
+    const vh = (t) => Object.assign(document.createElement('span'), { className: 'vh', textContent: t });
+    pick.append(sw, vh('Group '), nm, vh(', '), txt, vh(': highlight'));
     pick.addEventListener('click', () => {
       const back = listFocus(pick);
-      state.selected = selected ? null : { kind: 'auto', g: gi };
+      // Read now, not when the row was built: a tap on the photo can change it since.
+      const on = state.selected?.kind === 'auto' && state.selected.g === gi;
+      state.selected = on ? null : { kind: 'auto', g: gi };
       renderAutoGroups();
       back();
       draw();
@@ -1973,7 +1977,6 @@ function renderGroupList() {
     pick.className = 'gpick';
     pick.style.setProperty('--g', g.color);
     pick.setAttribute('aria-pressed', String(gi === state.activeGroup));
-    pick.setAttribute('aria-label', `Draw into group ${g.name}`);
     const sw = document.createElement('span');
     sw.className = g.dots ? 'gswatch dots' : 'gswatch';
     const nm = document.createElement('span');
@@ -1981,7 +1984,9 @@ function renderGroupList() {
     nm.textContent = g.name;
     const txt = document.createElement('span');
     txt.className = 'gtxt';
-    pick.append(sw, nm, txt);
+    // As the detected groups' buttons: the visible words, then hidden ones.
+    const vh = (t) => Object.assign(document.createElement('span'), { className: 'vh', textContent: t });
+    pick.append(sw, vh('Group '), nm, vh(', '), txt, vh(': draw into it'));
     // The rows are rebuilt, so focus goes back to this group's new button.
     pick.addEventListener('click', (e) => { state.activeGroup = gi; const back = listFocus(pick); state.pending = null; renderGroupList(); back(); setLinesHint(); lowerSheet(e.detail !== 0); draw(); });
 
@@ -2053,6 +2058,7 @@ function markLists() {
     li.classList.toggle('conflict', conflict.has(i));
     li.classList.toggle('sel', state.selected?.kind === 'shadow' && state.selected.i === i);
   });
+  syncGroupPressed();
   [...$('groups').children].forEach((li, gi) => {
     const r = state.groupResults[gi];
     const hr = state.horizonResult;
@@ -2077,6 +2083,20 @@ function markLists() {
       }
     }
   });
+}
+
+// The group buttons' pressed state follows the active group and the
+// highlighted detected group however they changed (a drag, a cancel, a tap
+// on the photo), not only when the rows were rebuilt. Written only when it
+// changes: markLists runs every frame of a drag.
+function syncGroupPressed() {
+  const set = (list, on) => [...(list?.children || [])].forEach((li, gi) => {
+    const pick = li.querySelector('.gpick');
+    const v = String(on(gi));
+    if (pick && pick.getAttribute('aria-pressed') !== v) pick.setAttribute('aria-pressed', v);
+  });
+  set($('groups'), (gi) => gi === state.activeGroup);
+  set($('autoGroups'), (gi) => state.selected?.kind === 'auto' && state.selected.g === gi);
 }
 
 // The selected line's Remove button in its group's row: the Delete key's path,
@@ -4585,6 +4605,8 @@ function renderTour() {
       a.textContent = c.text;
       a.target = '_blank';
       a.rel = 'noopener';
+      // Said, not shown: the link leaves the notes for a new tab.
+      a.append(Object.assign(document.createElement('span'), { className: 'vh', textContent: ' (opens in a new tab)' }));
       credit.append(a, ', via Wikimedia Commons');
     } else credit.textContent = c.text;
   }
