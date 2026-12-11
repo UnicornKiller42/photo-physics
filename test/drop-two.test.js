@@ -118,3 +118,10 @@ test('one picture pasted in two formats is not compared with itself', () => {
   k.settle(1);
   assert.deepEqual(k.env.compared, []);
 });
+
+test('one picture pasted as image.png and image.jpeg is not compared with itself', () => {
+  const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const paste = src.slice(src.indexOf("window.addEventListener('paste'"), src.indexOf('\n});', src.indexOf("window.addEventListener('paste'")));
+  assert.match(paste, /const stem = \(f\) => f\.name\.replace\(\/\\\.\[\^\.\]\*\$\/, ''\);/);
+  assert.match(paste, /stem\(pics\[0\]\) !== stem\(pics\[1\]\)/);
+});

@@ -6858,7 +6858,8 @@ window.addEventListener('paste', (e) => {
   loadFile(item.getAsFile());
   // Two copied files (not one picture in two formats): the second is compared.
   const pics = [...(e.clipboardData.files || [])].filter(isPhoto);
-  if (pics.length === 2 && pics[0].name !== pics[1].name) state.pendingCompare = { file: pics[1], seq: loadSeq };
+  const stem = (f) => f.name.replace(/\.[^.]*$/, '');
+  if (pics.length === 2 && stem(pics[0]) !== stem(pics[1])) state.pendingCompare = { file: pics[1], seq: loadSeq };
 });
 
 // iOS Safari applies :active on touch only below a touchstart listener, and
