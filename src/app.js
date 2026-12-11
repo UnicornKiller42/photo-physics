@@ -1641,13 +1641,25 @@ function renderReflList() {
     val.textContent = caption();
     // One undo step per slide: the marks are saved at its first move.
     let before = null;
+    // Closed early when a point drag starts (endSlide); a slider the list
+    // rebuilt meanwhile saves nothing, as its change never comes.
+    const close = () => {
+      if (endSlide === close) endSlide = null;
+      if (range.isConnected) commit(before, `R${i + 1} tolerance`);
+      before = null;
+    };
     range.addEventListener('input', () => {
+      // Not while a point is dragged: the drag's step holds the marks.
+      if (drag?.kind === 'point') return void (range.value = String(k.deg));
       before ||= takeMarks();
+      endSlide = close;
       k.deg = Number(range.value);
       val.textContent = caption();
       slideSoon(range);
     });
-    range.addEventListener('change', () => { dropSlideFrame(); reanalyze(); commit(before, `R${i + 1} tolerance`); before = null; sayMarkChange(seeMarks(), markSeen); });
+    // During a point drag the slide's step is already closed, and the drop
+    // says the change.
+    range.addEventListener('change', () => { dropSlideFrame(); reanalyze(); commit(before, `R${i + 1} tolerance`); before = null; if (endSlide === close) endSlide = null; if (drag?.kind !== 'point') sayMarkChange(seeMarks(), markSeen); });
     range.addEventListener('focus', () => select({ kind: 'refl', i }));
     Object.assign(range.dataset, { kind: 'refl', i });
     const del = deleteButton(`Remove R${i + 1}`, () => removeSelected({ kind: 'refl', i }));
@@ -1712,13 +1724,25 @@ function renderShadowList() {
     val.textContent = caption();
     // One undo step per slide: the marks are saved at its first move.
     let before = null;
+    // Closed early when a point drag starts (endSlide); a slider the list
+    // rebuilt meanwhile saves nothing, as its change never comes.
+    const close = () => {
+      if (endSlide === close) endSlide = null;
+      if (range.isConnected) commit(before, `S${i + 1} tolerance`);
+      before = null;
+    };
     range.addEventListener('input', () => {
+      // Not while a point is dragged: the drag's step holds the marks.
+      if (drag?.kind === 'point') return void (range.value = String(k.deg));
       before ||= takeMarks();
+      endSlide = close;
       k.deg = solverMod.clampDeg(range.value);
       val.textContent = caption();
       slideSoon(range);
     });
-    range.addEventListener('change', () => { dropSlideFrame(); reanalyze(); commit(before, `S${i + 1} tolerance`); before = null; sayMarkChange(seeMarks(), markSeen); });
+    // During a point drag the slide's step is already closed, and the drop
+    // says the change.
+    range.addEventListener('change', () => { dropSlideFrame(); reanalyze(); commit(before, `S${i + 1} tolerance`); before = null; if (endSlide === close) endSlide = null; if (drag?.kind !== 'point') sayMarkChange(seeMarks(), markSeen); });
     range.addEventListener('focus', () => select({ kind: 'shadow', i }));
     Object.assign(range.dataset, { kind: 'shadow', i });
     const del = deleteButton(`Remove S${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
@@ -1773,6 +1797,8 @@ function renderAutoGroups() {
       // Every row has one: the name says whose it is.
       cb.setAttribute('aria-label', `On ground, group ${g.name}`);
       cb.addEventListener('change', () => {
+        // Not while a point is dragged: the drag's step holds the marks.
+        if (drag?.kind === 'point') { cb.checked = g.flat; return; }
         const back = listFocus(cb);
         const before = takeMarks();
         g.flat = cb.checked;
@@ -1789,6 +1815,7 @@ function renderAutoGroups() {
       // One step in the history: Undo brings the group back, with its tick.
       // The detection's own list is kept aside the first time, so restoreMarks
       // can put a removed group back in its place.
+      if (drag?.kind === 'point') return;
       const before = takeMarks();
       a.found ||= a.groups.slice();
       a.groups.splice(gi, 1);
@@ -1870,6 +1897,8 @@ function renderGroupList() {
     // Every row has one: the name says whose it is.
     cb.setAttribute('aria-label', `On ground, group ${g.name}`);
     cb.addEventListener('change', () => {
+      // Not while a point is dragged: the drag's step holds the marks.
+      if (drag?.kind === 'point') { cb.checked = g.flat; return; }
       const back = listFocus(cb);
       const before = takeMarks();
       g.flat = cb.checked;
@@ -3099,6 +3128,9 @@ function pointRef(hit) {
 }
 
 let drag = null;
+// The step of a slide still held, closed when a point drag starts, so the
+// slide and the drag stay two steps.
+let endSlide = null;
 const pointers = new Map(); // for pinch zoom
 
 // Pointer moves can come at 120 Hz or more, faster than a reanalysis with
@@ -3262,6 +3294,7 @@ canvas.addEventListener('pointerdown', (e) => {
     // The marks before the drag: the whole drag is one undo step.
     // Where it started, so a drop onto its partner can put it back.
     const from = { ...pointRef(hit)[hit.which] };
+    endSlide?.();
     drag = { kind: 'point', id, mouse, slop, hit, moved: false, start: p, from, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
     if (isTouch(e)) loupe = q;
     renderGroupList();
@@ -4775,6 +4808,8 @@ async function loadAnalysisFile(file) {
   }
   // One step in the history, like any other change: Undo brings back the
   // marks that were there before, and the steps before them stay.
+  // A point drag holds an index into the old marks: it is cancelled first.
+  cancelPointDrag();
   const before = takeMarks();
   applyMarks(preset);
   // Saved ticks on detected groups go on now if the detection has finished,
@@ -5848,6 +5883,8 @@ $('clear').addEventListener('click', () => {
 
 $('redetect').addEventListener('click', () => { if (state.img) startAuto(); });
 $('newGroup').addEventListener('click', (e) => {
+  // Not while a point is being dragged: the drag's step holds the marks.
+  if (drag?.kind === 'point') return;
   if (state.groups.length >= MARK_LIMITS.lineGroups) {
     const full = `${MARK_LIMITS.lineGroups} groups is the most the check can handle.`;
     setHint(full);
