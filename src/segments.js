@@ -168,7 +168,7 @@ function grow(seed, w, h, mag, ang, minMag, used, stack, region) {
         const nx = px + dx;
         if (nx < 0 || nx >= w - 1) continue;
         const q = ny * w + nx;
-        if (used[q] || mag[q] <= minMag) continue;
+        if (used[q] || !(mag[q] > minMag)) continue; // NaN too
         let d = Math.abs(ang[q] - theta);
         if (d > Math.PI) d = 2 * Math.PI - d;
         if (d > TAU) continue;
