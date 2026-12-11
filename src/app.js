@@ -1174,9 +1174,14 @@ let summaryTimer = 0;
 // in, so the summary is said once, not before and after it. The hold is that
 // run's own: only the run, its 15 s cap or a new photo lets it go, so a late
 // end of an old photo's run never frees a hold a newer run has taken.
+// An analysis file still being applied to the photo ({ analysis: fileRun },
+// see loadAnalysisFile) holds it too, and keeps the summary at Checking: no
+// result without its marks is drawn or said. The AI run does not take that
+// hold over; the analysis lets go in moments, and the AI says its own result.
 let summaryHold = null;
 let summaryHoldTimer = 0;
 function holdSummary(owner) {
+  if (summaryHold?.analysis && !owner.analysis) return;
   summaryHold = owner;
   clearTimeout(summaryHoldTimer);
   summaryHoldTimer = setTimeout(() => releaseSummary(owner), 15000);
@@ -1232,7 +1237,7 @@ function summaryStep(o) {
 
 function renderSummary(items) {
   const el = $('summary');
-  const running = !!state.auto?.running;
+  const running = !!state.auto?.running || !!summaryHold?.analysis;
   el.dataset.peek = '';
   el.setAttribute('aria-busy', String(running));
   if (!state.img) { el.replaceChildren(); clearTimeout(summaryTimer); summarySaid = ''; return; }
@@ -5387,11 +5392,23 @@ async function loadAnalysisFile(file) {
     setHint('That file is too large to be a Photo Physics analysis (over 5 MB), so it was not read.');
     return;
   }
+  // While the checks run, or another pick for this photo holds it, the
+  // summary waits for the marks: an unmarked result is never drawn or said.
+  const hold = !held && state.auto && (state.auto.running || summaryHold?.analysis === run) ? { analysis: run } : null;
+  if (hold) holdSummary(hold);
+  // Not applied: the summary goes back to what it would say without it
+  // (or to Checking, if a newer pick for this photo holds it now).
+  const letGo = () => {
+    if (!hold) return;
+    releaseSummary(hold);
+    if (run === state.fileRun) analyze();
+  };
   let preset;
   try {
     const report = held ? await loadReport() : reportMod;
     preset = report.parseAnalysis(JSON.parse(await file.text()));
   } catch (err) {
+    letGo();
     if (pick !== state.anaRun) return;
     // parseAnalysis throws plain Errors with readable messages; anything else
     // (a TypeError, a read failure) is the engine talking, not for the user.
@@ -5400,7 +5417,7 @@ async function loadAnalysisFile(file) {
         : 'That file could not be read as a Photo Physics analysis.');
     return;
   }
-  if (pick !== state.anaRun) return;
+  if (pick !== state.anaRun) { letGo(); return; }
   if (held) {
     // loadImage hands it back to this function once the next photo has opened.
     if (!state.img || settledSeq !== loadSeq) {
@@ -5415,9 +5432,10 @@ async function loadAnalysisFile(file) {
     run = state.fileRun;
   }
   const hash = await state.hashPromise;
-  if (pick !== state.anaRun) return;
+  if (pick !== state.anaRun) { letGo(); return; }
   // A photo that opened, or is still opening, would take the marks or wipe them.
   if (run !== state.fileRun || settledSeq !== loadSeq) {
+    letGo();
     setHint('The photo changed while the analysis was read, so it was not applied. Load it again on its own photo.');
     return;
   }
@@ -5449,6 +5467,8 @@ async function loadAnalysisFile(file) {
   state.selected = null;
   state.pending = null;
   commit(before, 'analysis loaded');
+  // The marks are in: the summary below is this photo's own.
+  if (hold) releaseSummary(hold);
   // The message below says what changed: no mark result goes ahead of it.
   markQuiet = true;
   try { analyze(); } finally { markQuiet = false; }
