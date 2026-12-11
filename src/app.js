@@ -2105,11 +2105,19 @@ function drawCompare() {
   const fh = fr.h * H;
   if (c.show === 'other' && c.view) {
     ctx.save();
+    ctx.translate(p.x, p.y);
     if (r.mirror) {
-      ctx.translate(p.x + fw, p.y);
+      ctx.translate(fw, 0);
       ctx.scale(-1, 1);
-      ctx.drawImage(c.view, 0, 0, fw, fh);
-    } else ctx.drawImage(c.view, p.x, p.y, fw, fh);
+    }
+    // Turned clockwise by r.turn quarter turns to line up, before any mirror.
+    const q = r.turn || 0;
+    if (q) {
+      ctx.translate(q === 3 ? 0 : fw, q === 1 ? 0 : fh);
+      ctx.rotate((q === 3 ? -1 : q) * Math.PI / 2);
+    }
+    if (q % 2) ctx.drawImage(c.view, 0, 0, fh, fw);
+    else ctx.drawImage(c.view, 0, 0, fw, fh);
     ctx.restore();
     return;
   }

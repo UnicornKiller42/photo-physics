@@ -188,6 +188,32 @@ function flipX(a, w, h) {
 }
 
 const flipCopy = (c) => ({ w: c.w, h: c.h, y: flipX(c.y, c.w, c.h), cb: flipX(c.cb, c.w, c.h), cr: flipX(c.cr, c.w, c.h) });
+
+/** A plane turned clockwise by q quarter turns (1, 2 or 3); w and h are the plane's own. */
+function turnPlane(a, w, h, q) {
+  const out = new Float32Array(a.length);
+  if (q === 2) {
+    for (let i = 0, n = a.length; i < n; i++) out[n - 1 - i] = a[i];
+    return out;
+  }
+  // A quarter turn: the new picture is h wide and w tall.
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) out[q === 1 ? x * h + (h - 1 - y) : (w - 1 - x) * h + y] = a[row + x];
+  }
+  return out;
+}
+
+/** A copy (from channels()) turned clockwise by q quarter turns, a plane per step. */
+function* turnSteps(c, q) {
+  const odd = q % 2 === 1;
+  const out = { w: odd ? c.h : c.w, h: odd ? c.w : c.h };
+  for (const k of ['y', 'cb', 'cr']) {
+    out[k] = turnPlane(c[k], c.w, c.h, q);
+    yield;
+  }
+  return out;
+}
 const whole = (c) => ({ x: 0, y: 0, w: c.w, h: c.h });
 const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
 
@@ -709,12 +735,14 @@ export const ALIGNED = new Set(['same', 'scaled', 'mirror', 'crop']);
  * most SIDE on its long side and upright. Options: infoA and infoB from
  * readFileInfo (or null), sizeA and sizeB the full pixel sizes. Steps of a
  * generator (see runSliced); the result:
- * {kind, mirror, ncc, scale, frame, areas, global, T, sizeA, sizeB, meta, earlier, small, flat}.
+ * {kind, turn, mirror, ncc, scale, frame, areas, global, T, sizeA, sizeB, meta, earlier, small, flat}.
  * kind is 'same', 'scaled' (same picture, other pixel size), 'mirror',
  * 'crop', 'unsure', 'none' or 'small' (a copy under MIN_SIDE pixels on a
  * side; small says which). A copy almost one flat colour is 'unsure', with
- * flat saying which. Areas and frame are shares of this photo's width and
- * height.
+ * flat saying which. turn is how many quarter turns clockwise the other copy
+ * was turned to line up (0 to 3; tried only when it doesn't line up as it
+ * is), applied before any mirror. Areas and frame are shares of this photo's
+ * width and height.
  */
 export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA = null, sizeB = null } = {}) {
   const a = channels(imgA);
@@ -724,18 +752,36 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
   sizeA = sizeA || { w: a.w, h: a.h };
   sizeB = sizeB || { w: b.w, h: b.h };
   const out = {
-    kind: null, mirror: false, ncc: null, scale: null, frame: null,
+    kind: null, turn: 0, mirror: false, ncc: null, scale: null, frame: null,
     areas: [], global: false, T: null, sizeA, sizeB, meta: null, earlier: null, small: null, flat: null,
   };
   out.small = which(Math.min(a.w, a.h) < MIN_SIDE, Math.min(b.w, b.h) < MIN_SIDE);
   if (!out.small) out.flat = which(spread(a) < FLAT, spread(b) < FLAT);
   yield;
   // Too small or too plain: not lined up, and no areas.
-  const al = out.small || out.flat ? { kind: out.small ? 'small' : 'unsure', mirror: false, ncc: null, scale: null, frame: null }
+  let al = out.small || out.flat ? { kind: out.small ? 'small' : 'unsure', mirror: false, ncc: null, scale: null, frame: null }
     : yield* alignSteps(a, b);
+  // No good match: the other copy may be turned (its EXIF orientation lost,
+  // or turned and saved again). Try it turned each way; the first that lines
+  // up wins, and the rest of the comparison works on the turned copy.
+  let turn = 0;
+  if (!out.small && !out.flat && (al.kind === 'none' || al.kind === 'unsure')) {
+    for (const q of [1, 3, 2]) {
+      const t = yield* turnSteps(b, q);
+      const tal = yield* alignSteps(a, t);
+      if (ALIGNED.has(tal.kind)) {
+        al = tal;
+        b = t;
+        turn = q;
+        break;
+      }
+    }
+  }
+  // Pixel sizes as lined up: a quarter turn swaps the other copy's sides.
+  const upB = turn % 2 ? { w: sizeB.h, h: sizeB.w } : sizeB;
   let kind = al.kind;
-  if (kind === 'same' && (sizeA.w !== sizeB.w || sizeA.h !== sizeB.h)) kind = 'scaled';
-  Object.assign(out, { kind, mirror: al.mirror, ncc: al.ncc, scale: al.scale, frame: al.frame });
+  if (kind === 'same' && (sizeA.w !== upB.w || sizeA.h !== upB.h)) kind = 'scaled';
+  Object.assign(out, { kind, turn, mirror: al.mirror, ncc: al.ncc, scale: al.scale, frame: al.frame });
   if (ALIGNED.has(kind)) {
     if (al.mirror) b = flipCopy(b);
     const d = yield* differences(a, b, al.ra, al.rb);
@@ -782,6 +828,15 @@ function cropText(frame) {
   return `The other copy shows the same scene, cut differently: it shows about ${pctText(frame.w * frame.h)} of this photo, ${cutSides(frame)}.`;
 }
 const CROP_WHY = 'A crop can remove context that changes what a photo seems to show.';
+
+/**
+ * How the other copy is turned, from the quarter turns clockwise that lined
+ * it up (compareCopies' turn), or '' when it isn't.
+ */
+function turnText(q) {
+  const how = { 1: 'a quarter turn to the left', 2: 'upside down', 3: 'a quarter turn to the right' }[q];
+  return how ? `The other copy is turned ${how}. Turning alone changes nothing in the picture.` : '';
+}
 
 /** C1, C1 and C2, C1, C2 and C3, C1 to C5. */
 function areaIds(n) {
@@ -839,7 +894,7 @@ export function compareCard(r) {
   }
   if (r.kind === 'none') {
     out.title = 'Probably not the same photo.';
-    out.sub = 'These two pictures don’t line up. They may show the same place from another angle, the same photo turned on its side, or a different photo altogether. This check only compares copies of one photo.';
+    out.sub = 'These two pictures don’t line up, even turned. They may show the same place from another angle, or a different photo altogether. This check only compares copies of one photo.';
     return out;
   }
   if (!aligned) {
@@ -851,21 +906,31 @@ export function compareCard(r) {
   const shape = r.kind === 'crop' ? `${cropText(r.frame)} ${CROP_WHY}`
     : r.kind === 'mirror' ? 'The other copy is the same picture, mirrored.'
       : r.kind === 'scaled' ? `The same picture at a different size (${sizeText(r.sizeA)} versus ${sizeText(r.sizeB)}).` : '';
+  const turned = turnText(r.turn);
   const n = r.areas.length;
   if (n) {
     out.status = 'lead';
     out.title = n === 1 ? '1 area differs.' : `${n} areas differ.`;
     out.sub = `The copies show the same picture, but ${n === 1 ? 'one area differs' : `${n} areas differ`} by more than re-saving explains, outlined as ${areaIds(n)}. Something may have been added, removed or retouched in one of them.`;
+    if (turned) out.notes.push(turned);
     if (shape) out.notes.push(shape);
     return out;
   }
   if (r.global) {
     out.title = 'Too much differs to point at areas.';
     out.sub = 'The copies show the same picture, but most of it differs, as after a filter, a colour change or heavy compression.';
+    if (turned) out.notes.push(turned);
     if (shape) out.notes.push(shape);
     return out;
   }
   const rest = 'Apart from size and compression, nothing differs that this check can see.';
+  if (turned && (r.kind === 'same' || r.kind === 'scaled')) {
+    out.status = r.kind === 'same' ? 'ok' : 'info';
+    out.title = 'The same photo, turned.';
+    out.sub = `${turned} ${rest}`;
+    if (shape) out.notes.push(shape);
+    return out;
+  }
   if (r.kind === 'same') {
     out.status = 'ok';
     out.title = 'No edits found between the copies.';
@@ -873,10 +938,11 @@ export function compareCard(r) {
   } else if (r.kind === 'crop') {
     out.title = 'A different crop.';
     out.sub = `${cropText(r.frame)} ${CROP_WHY}`;
+    if (turned) out.notes.push(turned);
     out.notes.push('Where the copies overlap, nothing differs that this check can see.');
   } else {
     out.title = shape;
-    out.sub = rest;
+    out.sub = turned ? `${turned} ${rest}` : rest;
   }
   return out;
 }
@@ -897,7 +963,7 @@ export function compareCanvasText(cmp) {
   const r = cmp?.result;
   if (cmp?.busy) return ', while it is compared with the other copy.';
   if (!r || !['same', 'scaled', 'mirror', 'crop'].includes(r.kind)) return '. Nothing from the comparison is drawn on it.';
-  if (cmp.show === 'other') return ', showing the other copy in its place, lined up on it.';
+  if (cmp.show === 'other') return `, showing the other copy in its place, lined up on it${r.turn ? ' and turned to match' : ''}.`;
   const n = r.areas.length;
   const crop = r.kind === 'crop' ? ' The dashed frame is where the other copy’s picture reaches.' : '';
   if (!n) return `. No area that differs from the other copy is outlined.${crop}`;
