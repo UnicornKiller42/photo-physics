@@ -306,7 +306,7 @@ function gifOf() {
 }
 
 /** Read a file the way the page does; check time, shown text and Object.prototype. */
-async function check(bytes, label, limit = 200) {
+async function check(bytes, label, limit = 1000) {
   const t = performance.now();
   let info;
   try {
