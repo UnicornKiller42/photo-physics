@@ -873,10 +873,10 @@ function joinList(a, max = 8) {
 
 function verdictItems() {
   const items = autoItems(); // {status:'ok'|'bad'|'lead'|'info', text}
-  if (state.file && !state.auto?.running) {
+  if (state.file && !checking()) {
     items.push(...metaMod.fileFindings(state.file, { w: state.w, h: state.h, thumb: state.fileThumb }).map((x) => ({ check: 'file', ...x })));
   }
-  const aiIt = state.auto?.running ? null : aiItem();
+  const aiIt = checking() ? null : aiItem();
   if (aiIt) items.push(aiIt);
   const sr = state.shadowResult;
   // Pairs with both points on one spot, which the analysis does not count.
@@ -1176,21 +1176,34 @@ let summaryTimer = 0;
 // end of an old photo's run never frees a hold a newer run has taken.
 // An analysis file still being applied to the photo ({ analysis: fileRun },
 // see loadAnalysisFile) holds it too, and keeps the summary at Checking: no
-// result without its marks is drawn or said. The AI run does not take that
-// hold over; the analysis lets go in moments, and the AI says its own result.
+// result without its marks is drawn or said. An AI run's hold waits behind
+// it as its `next`, whichever came first, and holds on its own once the
+// analysis lets go, if that run is still going: the summary is said once.
 let summaryHold = null;
 let summaryHoldTimer = 0;
+// The summary and the cards wait: the checks run, or an analysis is applied.
+const checking = () => !!state.auto?.running || !!summaryHold?.analysis;
 function holdSummary(owner) {
-  if (summaryHold?.analysis && !owner.analysis) return;
+  if (summaryHold?.analysis && !owner.analysis) { summaryHold.next = owner; return; }
+  if (owner.analysis && summaryHold) owner.next = summaryHold.analysis ? summaryHold.next : summaryHold;
   summaryHold = owner;
   clearTimeout(summaryHoldTimer);
-  summaryHoldTimer = setTimeout(() => releaseSummary(owner), 15000);
+  summaryHoldTimer = setTimeout(() => {
+    releaseSummary(owner);
+    // An analysis that ran out of time: the summary and cards are drawn again.
+    if (owner.analysis && state.fileRun === owner.analysis) renderVerdict();
+  }, 15000);
 }
 // With no owner given (a new photo opens), any hold goes.
 function releaseSummary(owner = summaryHold) {
+  // A queued AI run that ends lets go of its place behind the analysis.
+  if (owner && summaryHold?.next === owner) { summaryHold.next = null; return; }
   if (summaryHold !== owner) return;
   summaryHold = null;
   clearTimeout(summaryHoldTimer);
+  // The AI run queued behind an analysis holds on its own, if it still runs.
+  const n = owner?.next;
+  if (n && (!n.img || (ai.running && ai.img === n.img && state.img === n.img))) holdSummary(n);
 }
 function sayResult(text) {
   summaryNext = text;
@@ -1237,7 +1250,7 @@ function summaryStep(o) {
 
 function renderSummary(items) {
   const el = $('summary');
-  const running = !!state.auto?.running || !!summaryHold?.analysis;
+  const running = checking();
   el.dataset.peek = '';
   el.setAttribute('aria-busy', String(running));
   if (!state.img) { el.replaceChildren(); clearTimeout(summaryTimer); summarySaid = ''; return; }
@@ -1312,7 +1325,7 @@ function renderSummary(items) {
 
 function renderCards(cards) {
   const ul = $('cards');
-  const running = !!state.auto?.running;
+  const running = checking();
   ul.hidden = running || !cards.length;
   $('h-cards').hidden = ul.hidden;
   // Focus on a row, or on the AI row's Check now (which goes once the check

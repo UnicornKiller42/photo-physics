@@ -63,9 +63,11 @@ class El {
     this.classList = { add() {}, remove() {}, toggle() {} };
   }
   setAttribute(k, v) { this.attrs[k] = v; }
+  removeAttribute(k) { delete this.attrs[k]; }
   append(...c) { this.children.push(...c); }
   replaceChildren(...c) { this.children = c; }
   contains() { return false; }
+  addEventListener() {}
   querySelector(sel) {
     const cls = sel.replace(/^\./, '');
     for (const ch of this.children) {
@@ -88,6 +90,8 @@ const deferred = () => {
 const OK = { status: 'ok', title: 'Nothing stood out', sub: "That doesn't prove the photo is genuine." };
 const BAD = { status: 'bad', title: "One thing doesn't add up", sub: 'Open Shadows below to see which marks disagree.' };
 const S = (x) => ({ x, y: x });
+// The AI's result changes the summary, as its item does in the app.
+const withAi = (o, ai) => (ai?.status === 'done' ? { ...o, sub: `${o.sub} The AI check found no signs.` } : o);
 const SAVED = (sha256) => JSON.stringify({
   image: { name: 'bollards.jpg', width: 400, height: 300, sha256 },
   shadows: [{ s: S(1), o: S(2), deg: 2 }, { s: S(3), o: S(4), deg: 2 }],
@@ -113,6 +117,7 @@ function kit({ unfixed = false } = {}) {
   const images = [];
   class Image { constructor() { this.naturalWidth = 400; this.naturalHeight = 300; images.push(this); } }
   const runs = [];
+  const scores = [];
   const renders = [];
   const parse = (d) => d;
   const env = {
@@ -148,7 +153,15 @@ function kit({ unfixed = false } = {}) {
     statusTile: () => new El('span'),
     summaryStep: () => null,
     // The verdict follows the marks in state: two shadows that disagree.
-    summaryOf: () => (env.state.constraints.length ? BAD : OK),
+    summaryOf: () => withAi(env.state.constraints.length ? BAD : OK, env.ai),
+    // A cached model: the detector is there at once, the score takes a while.
+    ai: { auto: false, running: false, status: 'idle', img: null },
+    aiOk: true,
+    AI_THRESHOLD: 0.5,
+    AI_ERRORS: {},
+    fmtScore: (x) => String(x),
+    fetch: async () => ({ blob: async () => ({}) }),
+    loadDetector: async () => ({ runAiSignal: () => { const d = deferred(); scores.push(d); return d.p; } }),
   };
   const render = () => {
     env.api.renderSummary([]);
@@ -168,9 +181,10 @@ function kit({ unfixed = false } = {}) {
     slice('function applyMarks(preset)', '\n}\n'),
     slice('function loadImage(url', '\n}\n'),
     slice('async function loadAnalysisFile(file)', '\n}\n'),
+    slice('async function runAi()', '\n}\n'),
   ].join('\n');
   if (unfixed) code = UNFIXED(code);
-  env.api = lift(code, 'renderSummary, loadImage, loadAnalysisFile', env);
+  env.api = lift(code, 'renderSummary, loadImage, loadAnalysisFile, runAi', env);
   const title = () => summary.querySelector('.sum-title')?.textContent || '';
   // A photo of the user's own, with a saved analysis dropped beside it whose
   // text is read slowly.
@@ -185,7 +199,10 @@ function kit({ unfixed = false } = {}) {
     runs[runs.length - 1].resolve({ groups: [], horizon: { flagged: [] } });
     await tick();
   };
-  return { c, env, heard, hints, renders, title, drop, open, finishAuto };
+  // An AI run that starts on its own, as resetAi starts it with the model cached.
+  const startAi = async () => { env.ai.auto = true; env.api.runAi(); await tick(); };
+  const finishAi = async () => { scores[scores.length - 1].resolve({ score: 0.1, timings: { load: 0, infer: 100 } }); await tick(); };
+  return { c, env, heard, hints, renders, title, drop, open, finishAuto, startAi, finishAi };
 }
 
 const said = (o) => `${o.title}. ${o.sub}`;
@@ -278,4 +295,134 @@ test('a newer photo while the analysis is read is not held, and the old file doe
   assert.equal(k.title(), OK.title);
   k.c.advance(1000);
   assert.deepEqual(k.heard, [said(OK)]);
+});
+
+// The AI check, its model cached, starts on its own while the analysis is
+// read. Its hold waits behind the analysis's and holds on its own once the
+// marks are in: the summary is said once, after the AI result, not when the
+// analysis lets go and again when the AI ends.
+test('an AI run that starts while the analysis is read: the summary is said once, after the AI result', async () => {
+  const k = kit();
+  const f = k.drop(SAVED('abc'));
+  await k.open();
+  await k.startAi();
+  assert.equal(k.env.ai.running, true);
+  await k.finishAuto();
+  k.c.advance(1000);
+  assert.equal(k.title(), 'Checking the photo');
+  f.read.resolve(f.text);
+  await tick();
+  assert.equal(k.title(), BAD.title, 'the marks are in and drawn');
+  k.c.advance(2000);
+  assert.deepEqual(k.heard, [], 'the AI run holds the summary now');
+  await k.finishAi();
+  k.c.advance(1000);
+  const final = said(withAi(BAD, k.env.ai));
+  assert.equal(k.heard.filter((h) => h.startsWith(BAD.title)).length, 1, k.heard.join(' | '));
+  assert.equal(k.heard[k.heard.length - 1], final);
+  assert.ok(k.heard.findIndex((h) => h.startsWith('AI check:')) < k.heard.indexOf(final), k.heard.join(' | '));
+});
+
+test('an analysis dropped while an AI run holds the summary carries that hold along', async () => {
+  const k = kit();
+  k.env.state.pendingAnalysis = null;
+  k.env.api.loadImage('blob:photo', 'bollards.jpg', null, Promise.resolve(new ArrayBuffer(4)), null, { owned: true });
+  await k.open();
+  await k.startAi();
+  const read = deferred();
+  k.env.api.loadAnalysisFile({ size: 500, text: () => read.p });
+  await k.finishAuto();
+  k.c.advance(1000);
+  assert.equal(k.title(), 'Checking the photo');
+  read.resolve(SAVED('abc'));
+  await tick();
+  assert.equal(k.title(), BAD.title);
+  k.c.advance(2000);
+  assert.deepEqual(k.heard, [], 'the AI run still holds the summary');
+  await k.finishAi();
+  k.c.advance(1000);
+  const final = said(withAi(BAD, k.env.ai));
+  assert.equal(k.heard.filter((h) => h.startsWith(BAD.title)).length, 1, k.heard.join(' | '));
+  assert.equal(k.heard[k.heard.length - 1], final);
+});
+
+test('an AI run that ended behind the analysis is not held again when the analysis lets go', async () => {
+  const k = kit();
+  const f = k.drop(SAVED('abc'));
+  await k.open();
+  await k.startAi();
+  await k.finishAuto();
+  await k.finishAi();
+  assert.equal(k.env.ai.running, false);
+  f.read.resolve(f.text);
+  await tick();
+  k.c.advance(1000);
+  assert.deepEqual(k.heard.filter((h) => h.startsWith(BAD.title)), [said(withAi(BAD, k.env.ai))], k.heard.join(' | '));
+});
+
+// The findings cards and the items under them wait with the summary, and
+// the 15 s cap draws them again when it lets an analysis go.
+function gate() {
+  const c = clock();
+  const cards = new El('ul');
+  const draws = [];
+  const env = {
+    setTimeout: c.setTimeout, clearTimeout: c.clearTimeout,
+    $: (id) => (id === 'cards' ? cards : new El()),
+    document: { activeElement: null, createElement: (t) => new El(t) },
+    state: { fileRun: 1, img: {}, file: {}, auto: { running: false }, constraints: [], groups: [], reflections: [], groupResults: [] },
+    ui: {},
+    ai: { status: 'idle' },
+    autoItems: () => [],
+    aiItem: () => ({ check: 'ai', status: 'info', text: 'AI' }),
+    metaMod: { fileFindings: () => [{ status: 'info', text: 'file' }] },
+    renderVerdict: () => draws.push(env.state.fileRun),
+  };
+  const code = [
+    slice("let summarySaid = '';", '\n}\n'),
+    slice('function releaseSummary(', '\n}\n'),
+    slice('const label = (n) =>', '\n'),
+    slice('function joinList(', '\n}\n'),
+    slice('function verdictItems() {', '\n}\n'),
+    slice('function renderCards(cards) {', '\n}\n'),
+  ].join('\n');
+  const api = lift(code, 'holdSummary, releaseSummary, verdictItems, renderCards, checking', env);
+  const card = { id: 'shadows', title: 'Shadows', summary: '', status: 'ok', glyph: 'shadows', items: [] };
+  const checks = () => api.verdictItems().map((x) => x.check);
+  return { c, env, api, cards, draws, card, checks };
+}
+
+test('while an analysis holds the summary, the cards and the file and AI items wait too', () => {
+  const g = gate();
+  assert.deepEqual(g.checks(), ['file', 'ai']);
+  g.api.renderCards([g.card]);
+  assert.equal(g.cards.hidden, false);
+  const hold = { analysis: 1 };
+  g.api.holdSummary(hold);
+  assert.equal(g.api.checking(), true);
+  assert.deepEqual(g.checks(), [], 'no unmarked findings');
+  g.api.renderCards([g.card]);
+  assert.equal(g.cards.hidden, true);
+  g.api.releaseSummary(hold);
+  assert.equal(g.api.checking(), false);
+  assert.deepEqual(g.checks(), ['file', 'ai']);
+  g.api.renderCards([g.card]);
+  assert.equal(g.cards.hidden, false);
+});
+
+test('the 15 s cap on an analysis hold draws the summary and cards again, for its own photo only', () => {
+  const g = gate();
+  g.api.holdSummary({ analysis: 1 });
+  g.c.advance(14999);
+  assert.deepEqual(g.draws, []);
+  g.c.advance(1);
+  assert.equal(g.api.checking(), false);
+  assert.deepEqual(g.draws, [1], 'drawn once, unheld');
+
+  // A photo that opened since: its own render is not the old hold's to make.
+  g.api.holdSummary({ analysis: 1 });
+  g.env.state.fileRun = 2;
+  g.c.advance(15000);
+  assert.equal(g.api.checking(), false);
+  assert.deepEqual(g.draws, [1]);
 });
