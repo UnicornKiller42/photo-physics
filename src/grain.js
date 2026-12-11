@@ -65,6 +65,8 @@ export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
  * Blocks skipped only for a channel at 0 or 255 (their grey level is fine:
  * a strongly coloured sign, not black or blown) are added to
  * `skips.colour`, so the app can say why too little was measured.
+ * Smooth-looking blocks skipped as a fine pixel pattern (sigma above
+ * SIGMA_MAX) are added to `skips.pattern` when skips is given.
  * @param {Float32Array} gray luminance 0..255
  * @param {number} w image width
  * @param {number} top image row that gray starts at
@@ -73,7 +75,8 @@ export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
  * @param {Array} out
  * @param {Uint8Array} [clip] per-pixel channel clipping; without it only
  *   the grey level is checked
- * @param {{colour:number}} [skips] counts blocks skipped for colour alone
+ * @param {{colour:number, pattern?:number}} [skips] counts blocks skipped
+ *   for colour alone, and for a fine pixel pattern
  */
 export function grainRow(gray, w, top, by, cols, out, clip, skips) {
   let total = 0;
@@ -116,7 +119,7 @@ export function grainRow(gray, w, top, by, cols, out, clip, skips) {
     total++;
     if (slope >= STRUCTURE_MAX) continue;
     const sigma = (C * sum) / n;
-    if (sigma > SIGMA_MAX) continue;
+    if (sigma > SIGMA_MAX) { if (skips) skips.pattern = (skips.pattern || 0) + 1; continue; }
     out.push({ x: bx, y: by, sigma, mean });
   }
   return total;
@@ -133,9 +136,16 @@ export const sigmaText = (s) => (Math.floor(s * 100 + 1e-9) / 100).toFixed(2);
  * The verdict from the measured blocks, as analyzeGrain returns it.
  * `colour` is how many of the cols * rows - total skipped blocks were
  * skipped only for a channel at 0 or 255 (grainRow's skips.colour); the
- * rest were too dark or too bright.
+ * rest were too dark or too bright. `pattern` is how many smooth-looking
+ * blocks grainRow skipped as a fine pixel pattern (skips.pattern).
+ *
+ * `why` says why level is 'none' (null otherwise): 'flat' when enough
+ * blocks were measured but most are perfectly flat, 'pattern' when there
+ * would have been enough but for blocks skipped as a pixel pattern, and
+ * 'few' for everything else (the app tells small, dark and coloured photos
+ * apart from cols, rows, total and colour).
  */
-export function grainResult(blocks, cols, rows, total, colour = 0) {
+export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) {
   const measured = blocks.length;
   const sig = blocks.map((b) => b.sigma).sort((a, b) => a - b);
   const median = measured ? sig[Math.floor(measured / 2)] : null;
@@ -144,8 +154,12 @@ export function grainResult(blocks, cols, rows, total, colour = 0) {
   // variation at all (a flat colour, a ramp along one axis, the sides of a
   // single drawn edge): no camera leaves that, and there is no grain to
   // judge, rather than very clean grain.
-  if (median !== 0 && measured >= Math.max(8, total * 0.03)) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
-  return { blocks, cols, rows, measured, total, colour, median, level, patches: findPatches(blocks) };
+  const enough = Math.max(8, total * 0.03);
+  if (median !== 0 && measured >= enough) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
+  const why = level !== 'none' ? null
+    : median === 0 && measured >= enough ? 'flat'
+      : pattern > 0 && measured + pattern >= enough ? 'pattern' : 'few';
+  return { blocks, cols, rows, measured, total, colour, median, level, patches: findPatches(blocks), why };
 }
 
 /**
@@ -155,15 +169,16 @@ export function grainResult(blocks, cols, rows, total, colour = 0) {
  * @param {Uint8Array} [clip] channel clipping from toGrayClip; pass it when
  *   the image is in colour, or a blown single channel goes unnoticed
  * @returns {{blocks: Array<{x,y,sigma,mean}>, cols:number, rows:number, measured:number,
- *   total:number, colour:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array}}
+ *   total:number, colour:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array,
+ *   why:'flat'|'pattern'|'few'|null}}
  */
 export function analyzeGrain(gray, w, h, clip) {
   const { cols, rows } = grainGrid(w, h);
   const blocks = [];
   let total = 0;
-  const skips = { colour: 0 };
+  const skips = { colour: 0, pattern: 0 };
   for (let by = 0; by < rows; by++) total += grainRow(gray, w, 0, by, cols, blocks, clip, skips);
-  return grainResult(blocks, cols, rows, total, skips.colour);
+  return grainResult(blocks, cols, rows, total, skips.colour, skips.pattern);
 }
 
 /**

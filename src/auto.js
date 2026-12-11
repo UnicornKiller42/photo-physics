@@ -236,7 +236,7 @@ export async function measureGrain(img, fit, stale = () => false) {
   let whole = null, strip = null;
   const blocks = [];
   let total = 0;
-  const skips = { colour: 0 }; // blocks skipped for a channel at 0 or 255 alone
+  const skips = { colour: 0, pattern: 0 }; // blocks skipped for a channel at 0 or 255 alone, or a fine pixel pattern
   try {
     let g;
     if (rows && fit.scale < 1) {
@@ -279,7 +279,7 @@ export async function measureGrain(img, fit, stale = () => false) {
     for (const cv of [whole, strip]) if (cv) { cv.width = 0; cv.height = 0; }
   }
   await breathe(stale);
-  return grainResult(blocks, cols, rows, total, skips.colour);
+  return grainResult(blocks, cols, rows, total, skips.colour, skips.pattern);
 }
 
 /**

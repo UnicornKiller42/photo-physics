@@ -226,6 +226,12 @@ export function plainCard(check, items, ctx = {}) {
     } else if (lvl?.data?.why === 'colour') {
       p.summary = 'Colours too strong to measure.';
       p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. Most of this photo has colours too strong to keep grain: one colour is at its very limit, as on a bright red sign, and grain doesn't survive there.");
+    } else if (lvl?.data?.why === 'flat') {
+      p.summary = 'No grain to measure: the smooth areas are perfectly flat.';
+      p.body.push('Grain is measured in smooth areas such as sky, walls and plain surfaces. Here they are perfectly flat, with no change at all from one pixel to the next. Camera photos are almost never like that; drawings, screenshots and graphics are.');
+    } else if (lvl?.data?.why === 'pattern') {
+      p.summary = 'No grain to measure: the smooth areas hold a pixel pattern.';
+      p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. Here the areas that look plain hold a fine pixel pattern, such as dithering or a checkerboard, whose steps are far bigger than camera grain, so it isn't measured.");
     } else if (lvl?.data?.why === 'mixed') {
       p.summary = 'Too dark, too bright or too strongly coloured to measure.';
       p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. It doesn't survive in black shadows, blown highlights or colours at their very limit, as on a bright red sign, and most of this photo is like that.");

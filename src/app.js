@@ -715,14 +715,18 @@ function autoItems() {
     // mostly black or blown out, or whose colour pins a channel at 0 or 255
     // (gr.colour of them), are not measured at all. When skipped blocks are
     // most of the grid, the larger kind gives the reason; when neither is
-    // twice the other, both are named.
+    // twice the other, both are named. Smooth areas that are perfectly flat
+    // (a drawing, a screenshot) or hold a fine pixel pattern (dithering)
+    // have no grain at all, which grainResult's why says first.
     const all = gr.cols * gr.rows, skipped = all - gr.total;
     const colour = gr.colour || 0, tone = skipped - colour;
-    const why = all < 8 ? 'small' : skipped <= gr.total ? 'texture'
+    const why = all < 8 ? 'small' : gr.why === 'flat' || gr.why === 'pattern' ? gr.why : skipped <= gr.total ? 'texture'
       : tone >= 2 * colour ? 'clipped' : colour >= 2 * tone ? 'colour' : 'mixed';
     const text = why === 'small' ? 'Grain: the photo is too small to measure.'
       : why === 'clipped' ? 'Grain: most of the photo is too dark or too bright to measure, as no grain survives in black shadows or blown highlights.'
       : why === 'colour' ? 'Grain: most of the photo has colours too strong to measure, as no grain survives where a colour channel sits at 0 or 255.'
+      : why === 'flat' ? 'Grain: the smooth areas are perfectly flat, as in a drawing or screenshot, so there is no grain to measure.'
+      : why === 'pattern' ? 'Grain: the smooth areas hold a fine pixel pattern, such as dithering, so there is no grain to measure.'
       : why === 'mixed' ? 'Grain: most of the photo is too dark, too bright or too strongly coloured to measure, as no grain survives in black shadows, blown highlights or a colour channel at 0 or 255.'
       : 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.';
     items.push({ check: 'grain', key: 'level-none', status: 'info', data: { why }, text });
@@ -1946,6 +1950,8 @@ function renderGrainCard() {
   const rows = [
     ['Smooth areas', gr.level !== 'none' ? `${Math.round((gr.measured / Math.max(1, all)) * 100)}% of the photo`
       : all < 8 ? 'photo too small to measure'
+      : gr.why === 'flat' ? 'perfectly flat, no grain'
+      : gr.why === 'pattern' ? 'a pixel pattern, no grain'
       : skipped <= gr.total ? 'too few to measure'
       : tone >= 2 * colour ? 'too dark or too bright to measure'
       : colour >= 2 * tone ? 'colours too strong to measure'
