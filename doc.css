@@ -108,9 +108,18 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 @media (max-width: 560px) {
   .doc figure { padding: 12px; }
   .doc svg .t { font-size: 22px; }
+  /* Labels this large no longer fit side by side under the two shadow
+     tips: tip A's label moves above its point, flush left and clear of the
+     wedges, and tip B's comes up under its point. */
+  .doc svg .t.tip-a { text-anchor: start; transform: translate(-66px, -68px); }
+  .doc svg .t.tip-b { transform: translateY(-24px); }
   /* The points stay visible dots: r 3 would draw under 3 px across at 320 px. */
   .doc svg .pt circle { r: 6px; }
   .doc svg .pt.hi circle { r: 8px; }
+}
+/* At 320 px the diagram is 264 px wide, so labels need 26 units for 12 px. */
+@media (max-width: 400px) {
+  .doc svg .t { font-size: 26px; }
 }
 /* Paper: light colours whatever the screen's theme (browsers drop
    backgrounds by default, so dark-theme text would print near-white on

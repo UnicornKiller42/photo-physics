@@ -1,7 +1,7 @@
 // Static checks for the explainer page, how-it-works.html and doc.css:
-// it prints readably, its diagram stays legible between phone and desktop
-// width, its anchors and links into the app resolve, its diagram's name
-// covers what the labels say, and the numbers it cites match src/.
+// it prints readably, its diagram stays legible and uncluttered between
+// phone and desktop width, its anchors and links into the app resolve, its
+// diagram's name covers what the labels say, and the numbers it cites match src/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -86,19 +86,100 @@ test('print: links are underlined and show their address', () => {
 // .doc: up to 960 px, 24 px padding a side, a 170 px contents column and a
 // 48 px gap; under 761 px one column with 16 px padding. Figures pad 16 px
 // a side, 12 px under 561 px. Read those numbers so a layout change is seen.
-test('diagram labels draw at least 12 px at every width from 375 to 1400 px', () => {
+function layout() {
   assert.match(rule(css, '.doc'), /max-width: 960px; margin: 0 auto; padding: 44px max\(24px[^;]*; display: grid; grid-template-columns: 170px minmax\(0, 1fr\); gap: 48px;/);
   assert.match(mediaBlock(css, '(max-width: 760px), (max-height: 500px)'), /padding: 24px max\(16px/);
   assert.match(rule(css, '.doc figure'), /padding: 16px/);
+  assert.match(mediaBlock(css, '(max-width: 560px)'), /\.doc figure \{ padding: 12px; \}/);
+  const size = (block) => Number(/\.doc svg \.t \{ font-size: (\d+)px; \}/.exec(block)[1]);
   const base = Number(/\.doc svg \.t \{ fill: var\(--text-2\); font: (\d+)px/.exec(css)[1]);
-  const mid = Number(/\.doc svg \.t \{ font-size: (\d+)px; \}/.exec(mediaBlock(css, '(max-width: 920px)'))[1]);
-  const phone = Number(/\.doc svg \.t \{ font-size: (\d+)px; \}/.exec(mediaBlock(css, '(max-width: 560px)'))[1]);
-  const view = Number(/<svg viewBox="0 0 (\d+) \d+"[^>]*role="img"/.exec(html)[1]);
-  for (let w = 375; w <= 1400; w += 1) {
-    const svg = w <= 560 ? w - 32 - 24 : w <= 760 ? w - 32 - 32 : Math.min(w, 960) - 48 - 170 - 48 - 32;
-    const unit = w <= 560 ? phone : w <= 920 ? mid : base;
-    const px = unit * svg / view;
-    assert.ok(px >= 12, `at ${w} px the labels draw ${px.toFixed(1)} px`);
+  const mid = size(mediaBlock(css, '(max-width: 920px)'));
+  const phone = size(mediaBlock(css, '(max-width: 560px)'));
+  const tiny = size(mediaBlock(css, '(max-width: 400px)'));
+  return {
+    /** Width in CSS px of a diagram in a window `w` px wide. */
+    svg: (w) => (w <= 560 ? w - 32 - 24 : w <= 760 ? w - 32 - 32 : Math.min(w, 960) - 48 - 170 - 48 - 32),
+    /** Label font size in viewBox units. */
+    font: (w) => (w <= 400 ? tiny : w <= 560 ? phone : w <= 920 ? mid : base),
+  };
+}
+const diagrams = [...html.matchAll(/<svg viewBox="0 0 (\d+) (\d+)"[^>]*role="img"[^>]*>([\s\S]*?)<\/svg>/g)]
+  .map((m) => ({ w: Number(m[1]), h: Number(m[2]), body: m[3] }));
+
+test('diagram labels draw at least 12 px at every width from 320 to 1400 px', () => {
+  const { svg, font } = layout();
+  assert.ok(diagrams.length >= 1, 'the page has a diagram');
+  for (const d of diagrams) {
+    for (let w = 320; w <= 1400; w += 1) {
+      const px = font(w) * svg(w) / d.w;
+      assert.ok(px >= 12, `at ${w} px the labels draw ${px.toFixed(1)} px`);
+    }
+  }
+});
+
+// Each label's box, estimated: 0.55 em a character wide, 0.75 em above the
+// baseline and 0.25 em below. Under 561 px, rules like
+// `.doc svg .t.tip-a { text-anchor: …; transform: translate(…) }` move it.
+function labelBoxes(d, w, font) {
+  const phone = mediaBlock(css, '(max-width: 560px)');
+  return [...d.body.matchAll(/<text\b([^>]*)>([^<]+)<\/text>/g)].map((m) => {
+    const attr = (k) => new RegExp(`\\b${k}="([^"]*)"`).exec(m[1])?.[1];
+    let x = Number(attr('x'));
+    let y = Number(attr('y'));
+    let anchor = attr('text-anchor') ?? 'start';
+    if (w <= 560) {
+      for (const cls of attr('class').split(/\s+/).filter((c) => c !== 't')) {
+        const r = new RegExp(`\\.doc svg \\.t\\.${cls} \\{([^}]*)\\}`).exec(phone)?.[1];
+        if (!r) continue;
+        anchor = /text-anchor:\s*(\w+)/.exec(r)?.[1] ?? anchor;
+        const t = /transform:\s*translate(X|Y)?\((-?[\d.]+)px(?:,\s*(-?[\d.]+)px)?\)/.exec(r);
+        if (t) {
+          if (t[1] === 'Y') y += Number(t[2]);
+          else { x += Number(t[2]); if (t[1] !== 'X') y += Number(t[3] ?? 0); }
+        }
+      }
+    }
+    const f = font(w);
+    const width = 0.55 * f * m[2].length;
+    const left = anchor === 'middle' ? x - width / 2 : anchor === 'end' ? x - width : x;
+    return { text: m[2], x0: left, x1: left + width, y0: y - 0.75 * f, y1: y + 0.25 * f };
+  });
+}
+
+test('diagram labels stay inside the diagram and clear of each other, the points and the wedges', () => {
+  const { font } = layout();
+  const phone = mediaBlock(css, '(max-width: 560px)');
+  const r = { pt: Number(/\.doc svg \.pt circle \{ r: (\d+)px; \}/.exec(phone)[1]), hi: Number(/\.doc svg \.pt\.hi circle \{ r: (\d+)px; \}/.exec(phone)[1]) };
+  const hit = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+  for (const d of diagrams) {
+    // Points, with their phone radius under 561 px.
+    const points = [...d.body.matchAll(/<g class="pt( hi)?">([\s\S]*?)<\/g>/g)].flatMap((g) =>
+      [...g[2].matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="([\d.]+)"\/>/g)].map((c) => ({ hi: !!g[1], cx: +c[1], cy: +c[2], r: +c[3] })));
+    // Straight edges of every path (M x y L x y … Z).
+    const edges = [...d.body.matchAll(/<path d="([^"]+)"/g)].flatMap((p) => {
+      const v = [...p[1].matchAll(/[ML]\s*(-?[\d.]+)[ ,](-?[\d.]+)/g)].map((q) => [+q[1], +q[2]]);
+      return v.map((a, i) => [a, v[(i + 1) % v.length]]);
+    });
+    assert.ok(points.length && edges.length, 'the diagram has points and wedges');
+    for (const w of [320, 375, 768, 1400]) {
+      const boxes = labelBoxes(d, w, font);
+      for (const b of boxes) {
+        const at = `at ${w} px "${b.text}" [${b.x0.toFixed(0)}–${b.x1.toFixed(0)}, ${b.y0.toFixed(0)}–${b.y1.toFixed(0)}]`;
+        assert.ok(b.x0 >= 0 && b.x1 <= d.w && b.y0 >= 0 && b.y1 <= d.h, `${at} is inside the ${d.w}×${d.h} view`);
+        for (const o of boxes) if (o !== b) assert.ok(!hit(b, o), `${at} clears "${o.text}"`);
+        for (const p of points) {
+          const rad = w <= 560 ? (p.hi ? r.hi : r.pt) : p.r;
+          assert.ok(!hit(b, { x0: p.cx - rad, x1: p.cx + rad, y0: p.cy - rad, y1: p.cy + rad }), `${at} clears the point at ${p.cx},${p.cy}`);
+        }
+        for (const [a, z] of edges) {
+          for (let i = 0; i <= 200; i++) {
+            const x = a[0] + (z[0] - a[0]) * i / 200;
+            const y = a[1] + (z[1] - a[1]) * i / 200;
+            assert.ok(!(x > b.x0 && x < b.x1 && y > b.y0 && y < b.y1), `${at} clears the wedge edge through ${x.toFixed(0)},${y.toFixed(0)}`);
+          }
+        }
+      }
+    }
   }
 });
 
