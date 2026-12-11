@@ -236,13 +236,22 @@ export function notChecked(cards) {
   const manual = MANUAL.filter((id) => !marked(id)).map((id) => printTitle({ id }));
   const ai = list.find((c) => c.id === 'ai');
   const parts = [];
-  if (manual.length) parts.push(`${manual.join(', ')} (nothing was marked by hand)`);
+  if (manual.length) parts.push(`${manual.join(', ')} (nothing was marked)`);
   if (ai && ai.print === 'Not run.') parts.push(`${printTitle(ai)} (not run)`);
   return parts.length ? `Not checked: ${parts.join('; ')}.` : '';
 }
 
-/** Said under the photo whenever the report rests on hand-placed marks. */
-export const HAND_NOTE = 'Shadows, lines and reflections were marked by hand by whoever made this report. A misplaced mark can make a genuine photo fail.';
+/**
+ * Said under the photo whenever the report rests on hand-placed marks,
+ * naming only the checks that were marked.
+ */
+export function handNote(cards) {
+  const list = cards || [];
+  const ids = MANUAL.filter((id) => list.some((c) => c.id === id && (c.items || []).length));
+  const names = ids.length ? ids : MANUAL;
+  const said = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return `${said[0].toUpperCase()}${said.slice(1)} were marked by hand by whoever made this report. A misplaced mark can make a genuine photo fail.`;
+}
 
 /** The footer's last line. */
 export const CAVEAT = 'Leads are not proof. A clean result does not prove a photo is genuine.';
@@ -454,10 +463,10 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
     g.font = F.small;
     cap.forEach((l, i) => g.fillText(l, X, y + 32 + i * 44));
     y += cap.length * 44;
-    if (hand) y = note(g, HAND_NOTE, y + 16, tw0);
+    if (hand) y = note(g, handNote(meta.cards), y + 16, tw0);
     y += GAP;
   } else if (hand) {
-    y = note(g, HAND_NOTE, y - 16, tw0) + GAP;
+    y = note(g, handNote(meta.cards), y - 16, tw0) + GAP;
   }
 
   // Findings, worst first, as rows of one grouped list.

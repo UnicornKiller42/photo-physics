@@ -157,6 +157,7 @@ const state = {
   thumbBusy: 0,
   anaRun: 0, // the newest analysis file picked
   pendingAnalysis: null, // an analysis File that waits for the next photo to open
+  loadingOwn: false, // the photo on its way is the user's own, not an example
 };
 
 // AI signal state (see the AI signal section below).
@@ -4461,8 +4462,8 @@ async function loadAnalysisFile(file) {
     // loadImage hands it back to this function once the next photo has opened.
     if (!state.img || settledSeq !== loadSeq) {
       state.pendingAnalysis = file;
-      // While the first photo is on its way, it is applied without a word.
-      if (settledSeq !== loadSeq) return;
+      // While the user's first photo is on its way, it is applied without a word.
+      if (settledSeq !== loadSeq && state.loadingOwn) return;
       const name = preset.image?.name ? clipText(cleanText(preset.image.name).trim(), 48) : '';
       setHint(`Analysis kept. Now open the photo it was made on${name ? `: ${name}` : ''}.`);
       return;
@@ -4819,6 +4820,9 @@ const NO_SIZE = 'This picture has no size of its own in pixels (an SVG without a
 function loadImage(url, name, preset = null, bytes = null, hint = null, { mode = null, owned = false } = {}) {
   const img = new Image();
   const seq = ++loadSeq;
+  // A photo of the user's own, not an example: an analysis dropped while it
+  // loads goes on it.
+  state.loadingOwn = !preset;
   // The sample's walkthrough or a case's notes belong to this request only:
   // a request that fails or is overtaken must not leave them for the next photo.
   const tour = pendingTour;
@@ -4921,9 +4925,12 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       offerTour(tourBack);
     } else closeTour(false);
     // An analysis dropped with this photo, or before it, goes on it now.
-    const kept = state.pendingAnalysis;
-    state.pendingAnalysis = null;
-    if (kept) loadAnalysisFile(kept);
+    // An example or the sample keeps it waiting for the user's own photo.
+    const kept = preset ? null : state.pendingAnalysis;
+    if (kept) {
+      state.pendingAnalysis = null;
+      loadAnalysisFile(kept);
+    }
   };
   img.onerror = async () => {
     if (owned) URL.revokeObjectURL(url);
@@ -4998,6 +5005,8 @@ const sampleName = () => EXAMPLES.find((c) => c.id === 'sample')?.title;
 async function demo() {
   const back = hideGallery();
   closeTour();
+  // An analysis waiting for a photo of the user's own never goes on the sample.
+  state.pendingAnalysis = null;
   warmPhotoModules();
   // A newer request (an example, a file) wins over this one.
   const seq = ++loadSeq;
@@ -5150,6 +5159,8 @@ async function openCase(c) {
   if (c.id === 'sample') { demo(); return; }
   const back = hideGallery();
   closeTour();
+  // An analysis waiting for a photo of the user's own never goes on an example.
+  state.pendingAnalysis = null;
   setHint(`Loading ${c.title}…`);
   // A newer request (another example, a file) wins over this one.
   const seq = ++loadSeq;

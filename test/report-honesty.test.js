@@ -59,7 +59,7 @@ function page(figure, m) {
 
 test('the report lists manual checks with no marks, and the AI check when it was not run', () => {
   const { all } = page({ width: 1000, height: 750 }, meta({ cards: [linesCard(), aiOff()] }));
-  assert.match(all, /Not checked: Shadows, Reflections \(nothing was marked by hand\); AI check \(not run\)\./);
+  assert.match(all, /Not checked: Shadows, Reflections \(nothing was marked\); AI check \(not run\)\./);
 });
 
 test('the not-checked line comes after the findings and reads like the example', () => {
@@ -67,7 +67,7 @@ test('the not-checked line comes after the findings and reads like the example',
   renderReport(null, meta({ cards: [linesCard(), aiClean()] }));
   const texts = canvases.at(-1).texts;
   const joined = texts.map((t) => t.text).join(' ');
-  assert.match(joined, /Not checked: Shadows, Reflections \(nothing was marked by hand\)\./);
+  assert.match(joined, /Not checked: Shadows, Reflections \(nothing was marked\)\./);
   assert.doesNotMatch(joined, /AI check \(not run\)/);
   const notAt = texts.findIndex((t) => t.text.startsWith('Not checked:'));
   const lastFinding = texts.reduce((a, t, i) => (/^600 46px/.test(t.font || '') ? i : a), -1);
@@ -87,14 +87,14 @@ test('only the AI check unrun: the line names just it', () => {
 });
 
 test('hand marks in the report are attributed under the photo caption', () => {
-  const NOTE = 'Shadows, lines and reflections were marked by hand by whoever made this report. A misplaced mark can make a genuine photo fail.';
+  const NOTE = 'Shadows were marked by hand by whoever made this report. A misplaced mark can make a genuine photo fail.';
   const canvases = fakeDom();
   renderReport({ width: 1000, height: 750 }, meta({ cards: [shadowsCard(), aiOff()] }));
   const texts = canvases.at(-1).texts;
   const joined = texts.map((t) => t.text).join(' ');
   assert.ok(joined.includes(NOTE));
   const cap = texts.findIndex((t) => t.text.startsWith('Marks shown:'));
-  const note = texts.findIndex((t) => t.text.startsWith('Shadows, lines and reflections'));
+  const note = texts.findIndex((t) => t.text.startsWith('Shadows were marked'));
   assert.ok(cap >= 0 && note > cap, 'under the caption');
   // No hand marks in the report: no note.
   const other = page({ width: 1000, height: 750 }, meta({ cards: [aiOff()] }));

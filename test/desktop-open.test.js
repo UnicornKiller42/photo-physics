@@ -138,6 +138,7 @@ test('an analysis with no photo open is kept, and names the photo it was made on
 test('an analysis kept while the first photo opens says nothing yet; a broken one is not kept', async () => {
   const { env, api } = analysisKit(null);
   env.loadSeq = 2;
+  env.state.loadingOwn = true;
   const f = file({ tag: 'a' });
   await api.loadAnalysisFile(f);
   assert.equal(env.state.pendingAnalysis, f);
@@ -146,6 +147,13 @@ test('an analysis kept while the first photo opens says nothing yet; a broken on
   await api.loadAnalysisFile({ text: async () => 'not json' });
   assert.equal(env.state.pendingAnalysis, null);
   assert.deepEqual(env.hints, ['That file is not valid JSON.']);
+  // While an example loads instead, the file is kept for a photo of the
+  // user's own, and the hint says so.
+  env.hints.length = 0;
+  env.state.loadingOwn = false;
+  await api.loadAnalysisFile(f);
+  assert.equal(env.state.pendingAnalysis, f);
+  assert.deepEqual(env.hints, ['Analysis kept. Now open the photo it was made on.']);
 });
 
 test('with a photo open, the analysis is applied as before and nothing is kept', async () => {
@@ -182,6 +190,10 @@ function loadKit() {
     api.loadImage(url, `${url}.jpg`, null, Promise.resolve(new ArrayBuffer(4)), null, { owned: true });
     return images[images.length - 1];
   };
+  open.example = (url) => {
+    api.loadImage(url, 'Example', { marks: [] }, Promise.resolve(new ArrayBuffer(4)), null, { owned: true });
+    return images[images.length - 1];
+  };
   return { env, open };
 }
 
@@ -198,6 +210,32 @@ test('a kept analysis is applied once the next photo has opened, not on one that
   await tick();
   assert.deepEqual(env.analyses, [[f, good, true]], 'on the new photo, settled');
   assert.equal(env.state.pendingAnalysis, null);
+});
+
+test('a kept analysis waits through an example and goes on the user\'s own photo', async () => {
+  const { env, open } = loadKit();
+  const f = { name: 'a.json' };
+  env.state.pendingAnalysis = f;
+  // An example comes with its own preset marks.
+  const ex = open.example('blob:example');
+  ex.onload();
+  await tick();
+  assert.deepEqual(env.analyses, [], 'never on the example');
+  assert.equal(env.state.pendingAnalysis, f);
+  assert.equal(env.state.loadingOwn, false);
+  const mine = open('blob:mine');
+  assert.equal(env.state.loadingOwn, true);
+  mine.onload();
+  await tick();
+  assert.deepEqual(env.analyses, [[f, mine, true]]);
+});
+
+test('opening an example or the sample drops an analysis held for the user\'s photo', () => {
+  for (const [start, name] of [['async function openCase(c) {', 'openCase'], ['async function demo() {', 'demo']]) {
+    const i = src.indexOf(start);
+    const head = src.slice(i, src.indexOf('const seq = ++loadSeq;', i));
+    assert.match(head, /state\.pendingAnalysis = null;/, `${name} clears it before loading`);
+  }
 });
 
 // ---------- changed marks and another photo ----------
