@@ -536,7 +536,11 @@ export const graphemes = (s) => (typeof Intl !== 'undefined' && Intl.Segmenter
 export function clipText(s, n) {
   const t = String(s);
   if (t.length <= n) return t;
-  const seg = graphemes(t);
+  // Only the start can show, so a long text is cut before it is split.
+  // Past the cut the last piece may be part of a character: it is dropped.
+  const cut = t.length > n * 8;
+  const seg = graphemes(cut ? t.slice(0, n * 8) : t);
+  if (cut) return `${seg.slice(0, Math.min(n - 1, seg.length - 1)).join('')}…`;
   return seg.length > n ? `${seg.slice(0, n - 1).join('')}…` : t;
 }
 

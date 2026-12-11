@@ -29,7 +29,8 @@ test('foreign or broken files are refused with a readable message', () => {
   assert.throws(() => parseAnalysis({ format: 'something/2' }), /Unsupported analysis format/);
   // The format string comes from the file and is shown on screen: no bidi or
   // control characters, and an emoji cut at the limit stays whole.
-  const format = `\u202Eevil\u0007${'x'.repeat(31)}\u{1F600}\u{1F600}\u{1F600}\u{1F600}`;
+  // Cleaned first, so the 40 count what shows: one emoji more than fits.
+  const format = `\u202Eevil\u0007${'x'.repeat(31)}\u{1F600}\u{1F600}\u{1F600}\u{1F600}\u{1F600}`;
   let message = '';
   try { parseAnalysis({ format }); } catch (err) { message = err.message; }
   assert.match(message, /^Unsupported analysis format: /);

@@ -4,7 +4,7 @@ import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, openError,
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
   cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
@@ -3525,7 +3525,8 @@ function addPoint(p, { keys = false } = {}) {
   // The horizon's news when the mark was analysed and no result carried it:
   // the hint shows it (see placePoint), but it is quiet from the keyboard.
   const horizonSaid = state.horizonResult !== hr && !done.result && hzNews ? ` ${horizonHint()}` : '';
-  if (done.tooClose) announce('Too close to the first point. Move the cursor a little further.');
+  if (done.full) announce(done.full);
+  else if (done.tooClose) announce('Too close to the first point. Move the cursor a little further.');
   else announce(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : '') + horizonSaid + oddMarkText(done));
 }
 
@@ -3650,8 +3651,37 @@ function markResultText(status) {
     : `${joinList(sr.conflict.map(label))} can\u2019t share one light.${end}`;
 }
 
+// The most marks of each kind, as an opened analysis may hold. They must
+// match LIMITS in report.js (a test checks), so the app never saves a file
+// it would refuse to open.
+const MARK_LIMITS = { shadows: 500, reflections: 40, lineGroups: 200, linesPerGroup: 30, lines: 300 };
+
+/** Why the open check takes no more marks, or ''. Asked before a first
+ * point is placed, so no half-made mark is lost. */
+function markLimit() {
+  const L = MARK_LIMITS;
+  if (state.mode === 'reflect') {
+    return state.reflections.length >= L.reflections ? `${L.reflections} reflection pairs is the most the check can handle.` : '';
+  }
+  if (state.mode === 'shadow') {
+    return state.constraints.length >= L.shadows ? `${L.shadows} shadows is the most the check can handle.` : '';
+  }
+  if (state.mode !== 'lines') return '';
+  const g = state.groups[state.activeGroup];
+  if (g && g.segments.length >= L.linesPerGroup) {
+    return `Group ${g.name} has ${L.linesPerGroup} lines, the most one group can check. Start a new group for more.`;
+  }
+  const total = state.groups.reduce((n, x) => n + x.segments.length, 0);
+  return total >= L.lines ? `${L.lines} lines in all is the most the check can handle.` : '';
+}
+
 function placePoint(p) {
   if (!state.pending) {
+    const full = markLimit();
+    if (full) {
+      setHint(full);
+      return { full };
+    }
     state.pending = p;
     setHint({
       shadow: state.shadowKind === 'attached'
@@ -4508,14 +4538,22 @@ async function exportAnalysis() {
 }
 
 /** A saved analysis with every point scaled by sx and sy. */
+// Null when a mark would land past the 1e6 pixels parseAnalysis allows
+// (MAX_COORD in report.js): the marks then stay as saved.
 function scalePreset(preset, sx, sy) {
-  const sc = (p) => ({ x: p.x * sx, y: p.y * sy });
-  return {
+  let far = false;
+  const sc = (p) => {
+    const q = { x: p.x * sx, y: p.y * sy };
+    if (!(Math.abs(q.x) <= 1e6 && Math.abs(q.y) <= 1e6)) far = true;
+    return q;
+  };
+  const out = {
     ...preset,
     shadows: preset.shadows.map((k) => (k.type === 'attached' ? { ...k, p: sc(k.p), n: sc(k.n) } : { ...k, s: sc(k.s), o: sc(k.o) })),
     groups: preset.groups.map((g) => ({ ...g, segments: g.segments.map((sg) => ({ ...sg, a: sc(sg.a), b: sc(sg.b) })) })),
     reflections: preset.reflections.map((r) => ({ ...r, a: sc(r.a), b: sc(r.b) })),
   };
+  return far ? null : out;
 }
 
 async function loadAnalysisFile(file) {
@@ -4526,6 +4564,11 @@ async function loadAnalysisFile(file) {
   // read now, to name its photo, and kept until a photo opens.
   const held = !state.img;
   if (!held) state.pendingAnalysis = null;
+  // A real analysis is a few kB; a huge file is not read at all.
+  if (file.size > 5 * 1024 * 1024) {
+    setHint('That file is too large to be a Photo Physics analysis (over 5 MB), so it was not read.');
+    return;
+  }
   let preset;
   try {
     const report = held ? await loadReport() : reportMod;
@@ -4547,7 +4590,7 @@ async function loadAnalysisFile(file) {
       // While the user's first photo is on its way, it is applied without a word.
       if (settledSeq !== loadSeq && state.loadingOwn) return;
       const name = preset.image?.name ? clipText(cleanText(preset.image.name).trim(), 48) : '';
-      setHint(`Analysis kept. Now open the photo it was made on${name ? `: ${name}` : ''}.`);
+      setHint(`Analysis kept. Now open the photo it was made on${name ? `: ${isolate(name)}` : ''}.`);
       return;
     }
     // A photo opened while the file was read: it goes on that one.
@@ -4561,11 +4604,17 @@ async function loadAnalysisFile(file) {
     return;
   }
   // The same photo re-saved at another size (by a messenger, say): its
-  // marks are scaled to this copy. A photo of another shape keeps them as saved.
+  // marks are scaled to this copy. A photo of another shape keeps them as
+  // saved, and so does the very file the analysis names by its fingerprint.
   const from = preset.image || {};
   const sx = state.w / from.width, sy = state.h / from.height;
-  const scaled = sx >= 0.01 && sx <= 100 && sy > 0 && (sx !== 1 || sy !== 1) && Math.abs(sx / sy - 1) < 0.01;
-  if (scaled) preset = scalePreset(preset, sx, sy);
+  const same = !!(from.sha256 && hash && from.sha256 === hash);
+  let scaled = !same && sx >= 0.01 && sx <= 100 && sy > 0 && (sx !== 1 || sy !== 1) && Math.abs(sx / sy - 1) < 0.01;
+  if (scaled) {
+    const s = scalePreset(preset, sx, sy);
+    if (s) preset = s;
+    else scaled = false;
+  }
   // One step in the history, like any other change: Undo brings back the
   // marks that were there before, and the steps before them stay.
   const before = takeMarks();
@@ -4585,7 +4634,7 @@ async function loadAnalysisFile(file) {
   // image size, was actually compared.
   const img = preset.image || {};
   const name = img.name ? clipText(cleanText(img.name).trim(), 48) : '';
-  const named = name ? ` (${name})` : '';
+  const named = name ? ` (${isolate(name)})` : '';
   const check = 'Check that the marks line up.';
   let msg;
   if (scaled) {
@@ -4613,9 +4662,10 @@ function applyAutoTicks() {
   const { ticks, missed } = reportMod.matchAutoTicks(saved, groups);
   groups.forEach((g, i) => { g.flat = ticks.includes(i); });
   if (!missed.length) return '';
-  const named = missed.filter((t) => t.name).map((t) => t.name);
+  // Each name once, and only a few: a long list says no more than the count.
+  const named = [...new Set(missed.filter((t) => t.name).map((t) => t.name))];
   const one = missed.length === 1;
-  const which = named.length === missed.length ? ` on ${joinList(named)}` : '';
+  const which = missed.every((t) => t.name) && named.length <= 5 ? ` on ${joinList(named)}` : '';
   // Ticks kept over Detect again were never saved.
   const word = missed.every((t) => t.kept) ? '' : 'saved ';
   return one
@@ -5640,6 +5690,12 @@ $('clear').addEventListener('click', () => {
 
 $('redetect').addEventListener('click', () => { if (state.img) startAuto(); });
 $('newGroup').addEventListener('click', (e) => {
+  if (state.groups.length >= MARK_LIMITS.lineGroups) {
+    const full = `${MARK_LIMITS.lineGroups} groups is the most the check can handle.`;
+    setHint(full);
+    announce(full);
+    return;
+  }
   const before = takeMarks();
   addGroup();
   const name = state.groups[state.activeGroup].name;

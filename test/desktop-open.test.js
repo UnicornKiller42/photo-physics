@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { isolate } from '../src/plain.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
@@ -113,6 +114,7 @@ function analysisKit(img) {
     loadReport: async () => ({ parseAnalysis: (d) => ({ image: d.image || {}, tag: d.tag }) }),
     cleanText: (t) => t,
     clipText: (t) => t,
+    isolate,
     setHint: (t) => env.hints.push(t),
     applyMarks: (p) => env.applied.push(p.tag),
     marksKey: () => '[]',

@@ -14,8 +14,24 @@ export async function sha256(buffer) {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+/** The largest distance from the origin, in pixels, a saved point may have.
+ * Far beyond any photo, and well inside the solver's working range (1e7). */
+export const MAX_COORD = 1e6;
+
+/** The most of each kind of mark an opened analysis may hold. Far more than
+ * anyone marks by hand, and few enough that checking them stays quick. */
+export const LIMITS = { shadows: 500, reflections: 40, lineGroups: 200, linesPerGroup: 30, lines: 300, detectedOnGround: 64 };
+
+/** How many characters of the photo's name an opened analysis keeps. */
+const FILE_NAME_LIMIT = 1000;
+
 const pt = (p) => ({ x: round(p.x), y: round(p.y) });
-const round = (v) => Math.round(v * 100) / 100;
+// Kept within MAX_COORD, so a point is always written as a number (never
+// null) and reads back.
+const round = (v) => {
+  const c = Math.min(MAX_COORD, Math.max(-MAX_COORD, v));
+  return Number.isNaN(c) ? 0 : Math.round(c * 100) / 100;
+};
 
 /** Everything needed to reproduce an analysis, as plain JSON. */
 export function serialize({ name, w, h, hash, constraints, groups, reflections, autoGround = null }) {
@@ -96,9 +112,13 @@ export function matchAutoTicks(saved, groups, maxDeg = TICK_MATCH_DEG) {
 export function parseAnalysis(obj) {
   if (!obj || typeof obj !== 'object') throw new Error('This file is not a Photo Physics analysis.');
   if (obj.format === undefined) throw new Error('That file is not a Photo Physics analysis.');
-  if (obj.format !== FORMAT) throw new Error(`Unsupported analysis format: ${cleanText(clipText(String(obj.format), 40))}`);
+  if (obj.format !== FORMAT) {
+    // Cleaned before it is cut, so hidden characters do not use up the 40.
+    throw new Error(`Unsupported analysis format: ${clipText(cleanText(String(obj.format).slice(0, 1000)).trim(), 40)}`);
+  }
+  const ok = (v) => Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
   const P = (p) => {
-    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error('The analysis contains an invalid point.');
+    if (!p || !ok(p.x) || !ok(p.y)) throw new Error('The analysis contains an invalid point.');
     return { x: p.x, y: p.y };
   };
   // A tolerance outside (0, 60] is damage and gets the default. One a
@@ -107,16 +127,25 @@ export function parseAnalysis(obj) {
   // Lines have no slider and the app always writes 1 degree, so a line's
   // tolerance is kept to 0.5 to 5: a hidden 60 would let any line pass.
   const D = (v, dflt, lo = 0, hi = 60) => (Number.isFinite(v) && v > 0 && v <= 60 ? Math.min(hi, Math.max(lo, v)) : dflt);
-  // Each entry must be an object; a null or a number is a damaged file.
-  const arr = (a, what) => (Array.isArray(a) ? a : []).map((x) => {
-    if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`The analysis contains an invalid ${what}.`);
-    return x;
-  });
+  // A missing list (or null) is empty; anything else that is not a list is
+  // a damaged file, and so is a list longer than `max`. Each entry must be
+  // an object; a null or a number is a damaged file.
+  const arr = (a, what, list, max) => {
+    if (a == null) return [];
+    if (!Array.isArray(a)) throw new Error(`The analysis contains an invalid list of ${list}.`);
+    if (a.length > max) throw new Error(`The analysis has more than ${max} ${list}, more than the app can check.`);
+    return a.map((x) => {
+      if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`The analysis contains an invalid ${what}.`);
+      return x;
+    });
+  };
   // Group names are kept when every one is a name the app gives (A to Z
   // without G, P, R, S and V, then AA, AB, …) and no two are the same, so
   // A and C stay A and C after B was removed. Otherwise (old files named
   // groups G or S) the app names them afresh, in order.
-  const groupList = arr(obj.lineGroups, 'line group');
+  const groupList = arr(obj.lineGroups, 'line group', 'line groups', LIMITS.lineGroups);
+  const lineCount = groupList.reduce((n, g) => n + (Array.isArray(g.lines) ? g.lines.length : 0), 0);
+  if (lineCount > LIMITS.lines) throw new Error(`The analysis has more than ${LIMITS.lines} lines, more than the app can check.`);
   const names = groupList.map((g) => g.name);
   const keepNames = names.every((n) => typeof n === 'string' && (/^[A-Z]$/.test(n) ? !RESERVED_LETTERS.includes(n) : /^[A-Z]{2,3}$/.test(n)))
     && new Set(names).size === names.length;
@@ -128,24 +157,27 @@ export function parseAnalysis(obj) {
   const size = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
   return {
     image: {
-      name: typeof img.name === 'string' || typeof img.name === 'number' ? String(img.name) : '',
+      name: typeof img.name === 'string' || typeof img.name === 'number' ? String(img.name).slice(0, FILE_NAME_LIMIT) : '',
       width: size(img.width),
       height: size(img.height),
       sha256: typeof img.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(img.sha256) ? img.sha256.toLowerCase() : null,
     },
-    shadows: arr(obj.shadows, 'shadow').map((k) => (k.kind === 'attached'
-      ? { type: 'attached', p: P(k.point), n: P(k.litSide), deg: D(k.tolerance, 5, 0.5, 30) }
-      : { s: P(k.shadow), o: P(k.object), deg: D(k.tolerance, 3, 0.5, 30) })),
+    // The app writes 'cast' or 'attached'; a shadow with no kind is cast.
+    shadows: arr(obj.shadows, 'shadow', 'shadows', LIMITS.shadows).map((k) => {
+      if (k.kind === 'attached') return { type: 'attached', p: P(k.point), n: P(k.litSide), deg: D(k.tolerance, 5, 0.5, 30) };
+      if (k.kind === 'cast' || k.kind === undefined) return { s: P(k.shadow), o: P(k.object), deg: D(k.tolerance, 3, 0.5, 30) };
+      throw new Error('The analysis contains a shadow of an unknown kind.');
+    }),
     groups: groupList.map((g) => ({
       ...(keepNames ? { name: g.name } : {}),
       ...(typeof g.color === 'string' && /^#[0-9a-f]{6}$/i.test(g.color) ? { color: g.color.toLowerCase(), dots: g.dots === true } : {}),
-      flat: !!g.flat,
-      segments: arr(g.lines, 'line').map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1, 0.5, 5) })),
+      flat: g.flat === true,
+      segments: arr(g.lines, 'line', 'lines in one group', LIMITS.linesPerGroup).map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1, 0.5, 5) })),
     })),
-    reflections: arr(obj.reflections, 'reflection').map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2, 0.5, 15) })),
+    reflections: arr(obj.reflections, 'reflection', 'reflections', LIMITS.reflections).map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2, 0.5, 15) })),
     // null for files from before the field: their opening leaves the ticks
     // alone. An explicit null says the same, not "none ticked".
-    autoGround: obj.detectedOnGround == null ? null : arr(obj.detectedOnGround, 'detected group').map((t) => {
+    autoGround: obj.detectedOnGround == null ? null : arr(obj.detectedOnGround, 'detected group', 'On ground ticks', LIMITS.detectedOnGround).map((t) => {
       const v = t.direction;
       if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite) || !v.some((x) => x !== 0)) {
         throw new Error('The analysis contains an invalid detected group.');

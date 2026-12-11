@@ -299,6 +299,7 @@ The message says what was compared: the fingerprint, or the image size for a fil
 - A file that names neither says so, and asks you to check that the marks line up.
 - A fingerprint that is not 64 hexadecimal digits, or a width or height that is not a positive number, counts as missing, so the message never claims a match or a mismatch from it.
 - A file that is not an analysis, or a damaged one, gets a plain message instead.
+- So that checking stays quick, a file over 5 MB is not read, and one with more than 500 shadows, 40 reflections, 200 line groups, 30 lines in a group or 300 lines in all is refused with a message. Marking by hand stops at the same limits, with a message, so a saved analysis always opens again.
 
 ## Accessibility
 

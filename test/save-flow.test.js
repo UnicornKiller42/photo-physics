@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHistory, snapshotMarks, sameMarks } from '../src/history.js';
 import { EXAMPLES } from '../src/examples.js';
+import { isolate } from '../src/plain.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
@@ -59,6 +60,7 @@ function analysisKit({ image = {}, hash = null, w = 800, h = 600 } = {}) {
     resetHistory: () => { env.resets += 1; },
     clipText: (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s),
     cleanText: (s) => String(s),
+    isolate,
   };
   const api = lift([
     'const takeMarks = () => snapshotMarks(state);',
