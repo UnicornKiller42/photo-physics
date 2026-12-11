@@ -44,6 +44,9 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 .doc dd { margin: 0; color: var(--text-2); }
 .doc figure { margin: 22px 0; padding: 16px; background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); }
 .doc figure svg { width: 100%; height: auto; display: block; }
+/* The wedge outlines stay one screen pixel wide when the figure shrinks:
+   at 320 px a 1-unit stroke would draw under half a pixel and fade. */
+.doc figure svg path { vector-effect: non-scaling-stroke; }
 .doc figcaption { font-size: 13px; color: var(--text-2); margin-top: 10px; }
 .doc svg .t { fill: var(--text-2); font: 11px var(--sans); }
 .doc svg .pt circle { fill: var(--text); }
@@ -94,9 +97,36 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
   /* The footer's link: 44px tall without opening up its line. */
   .doc .foot a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; margin: -12px -6px; }
 }
+/* Between phone and desktop width the figure is 0.83 to 1.1 times its
+   viewBox (a 761 px window leaves it 463 px wide), so 11-unit labels would
+   draw at 9 px; 15 units keep them at 12 px or more. */
+@media (max-width: 920px) {
+  .doc svg .t { font-size: 15px; }
+}
 /* Diagram labels stay readable when the figure shrinks to phone width:
    at 375 px the 560-unit diagram is 319 px wide, so 22 units draw 12.5 px. */
 @media (max-width: 560px) {
   .doc figure { padding: 12px; }
   .doc svg .t { font-size: 22px; }
+  /* The points stay visible dots: r 3 would draw under 3 px across at 320 px. */
+  .doc svg .pt circle { r: 6px; }
+  .doc svg .pt.hi circle { r: 8px; }
+}
+/* Paper: light colours whatever the screen's theme (browsers drop
+   backgrounds by default, so dark-theme text would print near-white on
+   white), no sticky bar, skip link or contents, borders instead of
+   shadows, and links underlined with their address after them. */
+@media print {
+  :root { color-scheme: light; --bg: #fff; --card: #fff; --text: #111113; --text-2: #5f5f66; --tint: #0050b8; --green: #1d8a4a; --red: #d92d20; --orange: #c26a00; --gray: #7b7b82; --shadow: none; }
+  html:has(body.doc-page) { scroll-padding-top: 0; }
+  .skip, .toc, .doc-page .actions { display: none; }
+  .doc-page .topbar { position: static; height: auto; padding: 0 0 12px; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+  .doc-page .fname { display: inline; }
+  .doc { display: block; max-width: none; padding: 0; }
+  .doc section { margin-top: 28px; }
+  .doc h2, .doc h3 { break-after: avoid; }
+  .doc figure, .verdicts > * { box-shadow: none; border: 1px solid #c7c7cc; break-inside: avoid; }
+  .doc main a { color: var(--tint); text-decoration: underline; }
+  .doc main a[href^="http"]::after { content: " (" attr(href) ")"; color: var(--text-2); font-size: 0.85em; overflow-wrap: anywhere; }
+  .verdicts h3::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
