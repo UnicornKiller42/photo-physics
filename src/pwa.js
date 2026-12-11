@@ -29,12 +29,18 @@ async function register() {
 
   // Only an update (a page already controlled) gets the pill, not the first install.
   if (reg.waiting && sw.controller) offer(reg.waiting, reg);
-  reg.addEventListener('updatefound', () => {
-    const next = reg.installing;
-    next?.addEventListener('statechange', () => {
+  let watched = null;
+  const watch = (next) => {
+    if (!next || next === watched) return;
+    watched = next;
+    next.addEventListener('statechange', () => {
       if (next.state === 'installed' && sw.controller) offer(next, reg);
     });
-  });
+  };
+  // The browser checks for a new sw.js on the navigation itself, so a new
+  // version is often already installing here, its updatefound long gone.
+  watch(reg.installing);
+  reg.addEventListener('updatefound', () => watch(reg.installing));
 
   // An installed app on a phone can stay open for days: look again on return.
   document.addEventListener('visibilitychange', () => {

@@ -246,7 +246,7 @@ function network() {
 }
 
 /** One service worker instance, from the given sw.js text, sharing caches and clients. */
-function swInstance(net, caches, clients, source = net.release.files.get('sw.js').toString()) {
+function swInstance(net, caches, clients, source = net.release.files.get('sw.js').toString(), hooks = {}) {
   const handlers = {};
   const self = {
     registration: { scope: SCOPE, installing: null },
@@ -254,7 +254,7 @@ function swInstance(net, caches, clients, source = net.release.files.get('sw.js'
     crypto: globalThis.crypto,
     clients: {
       claim: async () => {},
-      matchAll: async () => [...clients.values()],
+      matchAll: () => (hooks.matchAll ? hooks.matchAll() : Promise.resolve([...clients.values()])),
       get: async (id) => clients.get(id),
     },
     skipWaiting: () => {},
@@ -413,8 +413,8 @@ test('the AI model and runtime are not precached and pass by the worker untouche
 // ---------- 4. the pill ----------
 
 /** src/pwa.js on a stub page, as a fresh module instance. */
-async function pwaPage({ controller = {}, waiting = null, installed = null } = {}) {
-  const reg = listeners({ waiting, installing: null, update: async () => {} });
+async function pwaPage({ controller = {}, waiting = null, installing = null, installed = null } = {}) {
+  const reg = listeners({ waiting, installing, update: async () => {} });
   const container = listeners({ controller, register: async () => reg });
   Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: container }, configurable: true, writable: true });
   globalThis.window = listeners({ isSecureContext: true });
@@ -484,4 +484,114 @@ test('another tab woke a newer version: this page gets the pill, not a reload', 
   p.bar.kids[0].fire('click');
   assert.equal(p.reloads, 1, 'nothing waits: the tap reloads');
   delete globalThis.caches;
+});
+
+// ---------- 6. found in review ----------
+
+test('an update already installing when the page registers still gets its pill', async () => {
+  // The browser checks for a new sw.js on the navigation itself, so the new
+  // worker is often installing before the page's load event registers, and
+  // its updatefound has already fired.
+  const w = worker('w');
+  const p = await pwaPage({ installing: w, installed: 'f'.repeat(16) });
+  assert.equal(p.bar.kids.length, 0, 'nothing yet: it is still installing');
+  w.state = 'installed';
+  p.reg.waiting = w;
+  p.reg.installing = null;
+  w.fire('statechange');
+  await settle();
+  assert.equal(p.bar.kids.length, 1, 'the pill, once it waits');
+  delete globalThis.caches;
+
+  // And a page that already runs that version wakes it quietly.
+  const q = worker('q');
+  const p2 = await pwaPage({ installing: q, installed: SHELL_VERSION });
+  q.state = 'installed';
+  p2.reg.waiting = q;
+  p2.reg.installing = null;
+  q.fire('statechange');
+  await settle();
+  assert.deepEqual(q.sent, [{ type: 'skip-waiting' }]);
+  assert.equal(p2.bar.kids.length, 0);
+  delete globalThis.caches;
+});
+
+test('a broken Cache Storage never stops the site loading online', async () => {
+  const net = network();
+  const caches = cacheStorage();
+  const clients = new Map();
+  const sw = swInstance(net, caches, clients);
+  await sw.run('install');
+  await sw.run('activate');
+  await openPage(sw, clients, 'tab');
+  // The browser's cache backend fails from now on (disk full, a corrupt profile).
+  const broken = async () => { throw new Error('UnknownError'); };
+  caches.open = broken;
+  caches.match = broken;
+  caches.has = broken;
+  caches.keys = broken;
+  const page = await sw.get('', { mode: 'navigate', destination: 'document' });
+  assert.equal(await text(page), net.release.files.get('index.html').toString(), 'the page still comes from the network');
+  const mod = await sw.get('src/report.js', { client: 'tab' });
+  assert.equal(await text(mod), net.release.files.get('src/report.js').toString(), 'and so do its modules');
+});
+
+test("a push whose sw.js the server still has old is not written into the old version's cache", async () => {
+  const net = network();
+  const caches = cacheStorage();
+  const clients = new Map();
+  const v1files = net.release.files;
+  const sw1 = swInstance(net, caches, clients);
+  await sw1.run('install');
+  await sw1.run('activate');
+  await openPage(sw1, clients, 'old-tab');
+
+  // Mid-deploy: every file is the new release except sw.js, still the old one.
+  const r2 = release({ 'src/report.js': '\n// v2\n' });
+  const lagging = new Map(r2.files);
+  lagging.set('sw.js', v1files.get('sw.js'));
+  net.release = r2;
+  net.override = () => lagging;
+  await sw1.get('', { mode: 'navigate', destination: 'document' });
+
+  assert.equal(await text(await sw1.get('src/report.js', { client: 'old-tab' })), v1files.get('src/report.js').toString(), 'the old page keeps its own version');
+  net.online = false;
+  assert.equal(await text(await sw1.get('src/report.js')), v1files.get('src/report.js').toString(), "offline, this worker's cache is still one whole version");
+});
+
+test('a page that pins its version while a tidy-up runs keeps its pin', async () => {
+  const net = network();
+  const caches = cacheStorage();
+  const clients = new Map();
+  let gate;
+  let asked = false;
+  const hooks = {};
+  const sw1 = swInstance(net, caches, clients, undefined, hooks);
+  await sw1.run('install');
+  await sw1.run('activate');
+
+  // A tidy-up (another tab's navigation) asks which pages are open...
+  hooks.matchAll = async () => {
+    const snapshot = [...clients.values()];
+    asked = true;
+    await new Promise((r) => { gate = r; });
+    return snapshot;
+  };
+  const nav = sw1.get('', { mode: 'navigate', destination: 'document' });
+  for (let i = 0; !asked && i < 200; i++) await new Promise((r) => setImmediate(r));
+  assert.ok(asked, 'the navigation tidies up');
+  // ...and a tab restored at the same moment starts before the answer comes.
+  clients.set('restored', { id: 'restored', type: 'window', url: SCOPE });
+  await sw1.get('src/version.js', { client: 'restored' });
+  gate();
+  await nav;
+  hooks.matchAll = null;
+
+  // A new version takes over; the restored tab still gets its own modules.
+  const v1files = net.release.files;
+  net.release = release({ 'src/report.js': '\n// v2\n' });
+  const sw2 = swInstance(net, caches, clients);
+  await sw2.run('install');
+  await sw2.run('activate');
+  assert.equal(await text(await sw2.get('src/report.js', { client: 'restored' })), v1files.get('src/report.js').toString());
 });

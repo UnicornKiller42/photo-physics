@@ -24,7 +24,7 @@
 // newer copy from the network or a newer worker's cache. Its version comes
 // from the src/version.js it loaded (SHELL_VERSION).
 
-const VERSION = 'fff3b556e575b8dd';
+const VERSION = 'aedcd6710d56e2cd';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -227,13 +227,15 @@ async function tidy() {
   const latest = await getMeta('latest');
   if (typeof latest === 'string') keep.add(shellCache(latest));
   const map = await pins();
+  // A page that pins itself while matchAll runs is not in its answer: keep it.
+  const known = new Set(map.keys());
   let live = null;
   try {
     live = new Set((await self.clients.matchAll({ includeUncontrolled: true, type: 'all' })).map((c) => c.id));
   } catch { /* cannot tell: keep every pinned version */ }
   let changed = false;
   for (const [id, version] of map) {
-    if (!live || live.has(id)) keep.add(shellCache(version));
+    if (!live || live.has(id) || !known.has(id)) keep.add(shellCache(version));
     else {
       map.delete(id);
       changed = true;
@@ -256,7 +258,10 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || !url.href.startsWith(scope())) return;
   const path = url.pathname.slice(new URL(scope()).pathname.length);
   if (SELF_CACHED.test(path)) return;
-  event.respondWith(req.mode === 'navigate' ? page(event, url, path) : asset(event, url, path));
+  const reply = req.mode === 'navigate' ? page(event, url, path) : asset(event, url, path);
+  // A Cache Storage that fails (disk full, a damaged profile) must never stop
+  // the site loading: then it is the network's answer, as with no worker.
+  event.respondWith(reply.catch(() => fetch(req)));
 });
 
 /** Pages: the network first (so a new version shows at once), then the cached copy, then the app itself. */
@@ -362,6 +367,10 @@ function refreshShell() {
       const reqs = SHELL.map((p) => new Request(new URL(p, scope()), { cache: 'no-cache' }));
       const fresh = await Promise.all(reqs.map((r) => fetch(r)));
       if (!fresh.every((r) => r.ok && r.type === 'basic')) return;
+      // The new files name another version (the server's sw.js is just
+      // behind): a new worker is coming, and these are not this version's.
+      const named = (await fresh[SHELL.indexOf('src/version.js')].clone().text()).match(/SHELL_VERSION = '([^']+)'/);
+      if (named && named[1] !== VERSION) return;
       const cache = await caches.open(SHELL_CACHE);
       await Promise.all(reqs.map((r, i) => cache.put(r, fresh[i])));
     })().catch(() => {}).then(() => { refreshing = null; });
