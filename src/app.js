@@ -80,16 +80,18 @@ const $ = (id) => document.getElementById(id);
 // readers. Messages within a moment of each other are read as one. `first`
 // puts an action ("S3 removed.") ahead of the result it caused.
 let sayQueue = [];
+let sayLead = 0; // how many actions lead the queue, in the order they came
 let sayTimer = 0;
 function announce(text, first = false) {
   if (!text) return;
-  if (first) sayQueue.unshift(text);
+  if (first) sayQueue.splice(sayLead++, 0, text);
   else sayQueue.push(text);
   clearTimeout(sayTimer);
   $('announce').textContent = '';
   sayTimer = setTimeout(() => {
     $('announce').textContent = sayQueue.join(' ');
     sayQueue = [];
+    sayLead = 0;
   }, 150);
 }
 const canvas = $('canvas');
@@ -415,6 +417,9 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) {
     setTimeout(() => { settleQuick(); sayHeldTick(); });
   }, true);
 }
+// A context menu that ends a mouse drag (see abandonGesture) swallows the
+// release: a tick note held for the drop is said once the drag is gone.
+window.addEventListener('contextmenu', () => setTimeout(sayHeldTick), true);
 
 // A quick result must not outlive the move: a slider let go where it began
 // sends no change event, and a list rebuilt mid-slide loses its slider. Any
