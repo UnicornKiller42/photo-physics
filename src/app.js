@@ -4706,6 +4706,31 @@ function renderFigure(show) {
   return cv;
 }
 
+/** What a built report shows, to tell later whether it still matches the
+ * screen: the photo, the automatic pass, the marks with their tolerances,
+ * ticks and group names, the AI result, and the verdict and findings as the
+ * report prints them. A copy kept for a second Share tap goes out only while
+ * this is unchanged (sameReport). */
+function reportKey(cards, summary) {
+  return {
+    img: state.img,
+    run: state.fileRun,
+    auto: state.auto,
+    text: JSON.stringify([
+      marksKey(), state.groups.map((g) => [g.name, g.color]), state.name, state.w, state.h,
+      ai.status, ai.score, summary.status, summary.title, summary.sub, summary.print,
+      reportMod.reportFindings(cards), cards.map((c) => (c.items || []).map((it) => [it.key, it.status, it.box || null])),
+    ]),
+  };
+}
+
+/** Whether a report built under key `k` still shows what the screen does. */
+function sameReport(k) {
+  if (!k || k.img !== state.img || k.run !== state.fileRun || k.auto !== state.auto || state.auto?.running) return false;
+  const { items, cards } = cardsModel();
+  return reportKey(cards, summaryOf(items)).text === k.text;
+}
+
 /** The report page as a PNG blob, with its file name and headline. */
 async function buildReport() {
   const img = state.img;
@@ -4713,6 +4738,7 @@ async function buildReport() {
   const hash = await state.hashPromise;
   const { items, cards } = cardsModel();
   const summary = summaryOf(items);
+  const key = reportKey(cards, summary);
   const figure = renderFigure(figureChecks(cards));
   const page = renderReport(figure, {
     name: state.name,
@@ -4729,7 +4755,7 @@ async function buildReport() {
   const blob = await new Promise((resolve) => page.toBlob(resolve, 'image/png'));
   releaseCanvas(page);
   if (!blob) return null;
-  return { img, blob, filename: `${baseName(state.name)}-photo-physics-report.png`, headline: summary.title, at: Date.now() };
+  return { img, blob, filename: `${baseName(state.name)}-photo-physics-report.png`, headline: summary.title, at: Date.now(), key };
 }
 
 // Building the report takes about a second. Meanwhile the row says so, and
@@ -4775,7 +4801,9 @@ function canShareFiles() {
 }
 
 // A report built for a share the browser then refused for lack of a fresh
-// tap (rendering can outlast it); the next tap shares this copy at once.
+// tap (rendering can outlast it); the next tap shares this copy at once,
+// unless the photo, marks, sliders, checks or AI result changed since
+// (sameReport): then it is built again, so the PNG matches the screen.
 let readyShare = null;
 let sharing = false;
 
@@ -4784,7 +4812,7 @@ async function shareReport() {
   if (state.auto?.running) { setHint('Wait for the checks to finish, then share the report.'); return; }
   sharing = true;
   try {
-    let r = readyShare && readyShare.img === state.img && Date.now() - readyShare.at < 30000 ? readyShare : null;
+    let r = readyShare && readyShare.img === state.img && Date.now() - readyShare.at < 30000 && sameReport(readyShare.key) ? readyShare : null;
     readyShare = null;
     if (!r) r = await buildReport();
     if (!r) { setHint('The report could not be created.'); return; }
