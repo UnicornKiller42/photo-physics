@@ -229,9 +229,31 @@ self.addEventListener('message', (event) => {
  * from another version now.
  */
 async function repin(client, version) {
-  await pin(client.id, version).catch(() => {});
+  await pinWithRetry(client.id, version).catch(() => {});
   if (await caches.has(shellCache(version))) return;
   if (typeof client.postMessage === 'function') client.postMessage({ type: 'lost', version });
+}
+
+// A restored page names its version only once, so a pin that fails because
+// the pins note could not be read is tried again a little later. Without
+// that, the page would stay unpinned and a later tidy-up could drop the
+// cache it still loads its modules from. The waits are short, since the
+// message event keeps the worker alive only for a while.
+const PIN_RETRY_WAITS = [250, 1000];
+const wait = (ms) => new Promise((resolve) => {
+  if (typeof setTimeout === 'function') setTimeout(resolve, ms);
+  else resolve();
+});
+
+async function pinWithRetry(id, version) {
+  for (let i = 0; ; i++) {
+    try {
+      return await pin(id, version);
+    } catch (err) {
+      if (i >= PIN_RETRY_WAITS.length) throw err;
+      await wait(PIN_RETRY_WAITS[i]);
+    }
+  }
 }
 
 // ---------- which version each page runs ----------
