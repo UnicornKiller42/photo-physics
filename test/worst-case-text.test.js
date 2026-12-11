@@ -348,7 +348,8 @@ test('a 10,000-character comment with markup, NUL bytes, newlines and RTL overri
   assert.match(app, /p\.textContent = clipText\(s, 400\);/);
   // The compare page cuts every value to 60 characters.
   const d = metaDiff({ exif: { software: comment, make: '\u0000', model: 'x'.repeat(10000) } }, { exif: {} });
-  for (const [, va] of d.rows) assert.ok(graphemes(va).length <= 60, va);
+  // (Right-to-left text also gets its two isolate marks.)
+  for (const [, va] of d.rows) assert.ok(graphemes(va.replace(/[\u2068\u2069]/g, '')).length <= 60, va);
 });
 
 test('long unbroken names wrap in the hint pill, the compare row and the compare caption at 320 px', () => {

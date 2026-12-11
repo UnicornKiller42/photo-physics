@@ -9,7 +9,7 @@
 // compared.
 
 import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText } from './metadata.js';
-import { clipText, joinNames } from './plain.js';
+import { cleanText, clipText, isolate, joinNames } from './plain.js';
 
 /** Long side, in pixels, of each copy as compared. */
 export const SIDE = 512;
@@ -640,7 +640,11 @@ function* differences(a, b, ra, rb) {
 
 const FORMAT = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF', tiff: 'TIFF', gif: 'GIF' };
 const fileSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
-const text = (v) => (v == null || v === '' ? null : clipText(String(v).replace(/\s+/g, ' ').trim(), 60));
+// Shown after "This photo: ": cleaned, one line, cut, and isolated when right to left.
+const text = (v) => {
+  const t = v == null ? '' : cleanText(v).replace(/\s+/g, ' ').trim();
+  return t ? isolate(clipText(t, 60)) : null;
+};
 
 /** The fields compared, in order: [label, (info, size) => text or null]. */
 export const META_FIELDS = [
