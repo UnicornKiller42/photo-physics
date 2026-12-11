@@ -199,4 +199,6 @@ function show(worker, reg) {
   // Its place is the top bar, after the app's name (style.css): never over
   // the photo, the hint or the sheet.
   (document.querySelector('.topbar .brand') || document.querySelector('.topbar') || document.body).append(pill);
+  // The app says it once in its live region (src/app.js); focus stays put.
+  window.dispatchEvent(new CustomEvent('pwa-shown'));
 }

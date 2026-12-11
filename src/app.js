@@ -6299,6 +6299,10 @@ window.addEventListener('pwa-reload', (e) => {
     setHint('Reloading drops the marks you changed. Save analysis keeps them. Press Updated again to reload.');
   }
 });
+// The pill appears once, in the top bar, and is said once; focus stays put.
+window.addEventListener('pwa-shown', () => {
+  announce('A new version of Photo Physics is ready. Press Updated in the top bar to reload and use it.');
+});
 
 // Opening another photo resets the history, so marks changed by hand are held
 // as the wordmark holds them: the first try says so and points to Save
@@ -6587,12 +6591,15 @@ function showUndo() {
   undoPill.style.top = h.hidden ? '' : `${h.offsetTop + h.offsetHeight + 8}px`;
   undoPill.hidden = false;
   clearTimeout(undoTimer);
-  undoTimer = setTimeout(() => {
-    // Focus on the pill's button would be lost with it: it moves on as after an undo.
-    const held = undoPill.contains(document.activeElement);
-    hideUndo();
-    if (held) focusAfterUndoPill();
-  }, UNDO_MS);
+  // It stays while its Undo has focus or a mouse rests on it, and looks again
+  // a few seconds later, so a keyboard user is never left on a vanished button.
+  const later = () => {
+    const kept = undoPill.contains(document.activeElement) ||
+      (!!undoPill.matches?.(':hover') && matchMedia('(hover: hover)').matches);
+    if (kept) undoTimer = setTimeout(later, UNDO_MS);
+    else hideUndo();
+  };
+  undoTimer = setTimeout(later, UNDO_MS);
 }
 // The pill hides once its clear is undone, so focus on its button moves to
 // what is on screen: Clear all while marking, else the open page's own start.

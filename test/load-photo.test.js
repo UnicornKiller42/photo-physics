@@ -295,7 +295,7 @@ test('saving an analysis while another photo opens saves nothing under the wrong
 
 // ---------- the Clear all pill ----------
 
-test('the Clear all pill hides after its timeout, handing on focus held by its button', () => {
+test('the Clear all pill hides after its timeout, but waits while its button has focus', () => {
   const timers = [];
   const focused = [];
   const button = { id: 'undo-btn' };
@@ -325,14 +325,14 @@ test('the Clear all pill hides after its timeout, handing on focus held by its b
   assert.match(env.said[0], /^2 shadows cleared\. Undo/);
   assert.equal(timers.at(-1).ms, 6000);
   timers.at(-1).f();
-  assert.equal(pill.hidden, true);
-  assert.deepEqual(focused, ['moved']);
-  // Focus elsewhere stays where it is.
+  // Focused, it stays and looks again later.
+  assert.equal(pill.hidden, false);
+  assert.equal(timers.at(-1).ms, 6000);
+  // Once focus is elsewhere it hides, and that focus stays where it is.
   env.document.activeElement = { id: 'other' };
-  api.showUndo();
   timers.at(-1).f();
   assert.equal(pill.hidden, true);
-  assert.deepEqual(focused, ['moved']);
+  assert.deepEqual(focused, []);
 });
 
 // ---------- Delete after a keyboard placement ----------
