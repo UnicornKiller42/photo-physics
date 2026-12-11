@@ -617,8 +617,8 @@ function startAuto() {
 
 // The automatic leads name the view that outlines their area on screen. The
 // report has no views, so its copy (`print`) names the label on its photo.
-const REGION_WHY = 'An object there may come from another photo or another camera angle, or it may simply be tilted, such as a box lying on a slope.';
-const PATCH_WHY = 'has far less grain than similar areas in the same photo. It may have been retouched, pasted or generated.';
+const REGION_WHY = 'Often its edges are not really straight or level, the lens bends them, or the surface curves or slopes, like a box lying on a slope. Less often, an object there comes from another photo or another camera angle.';
+const PATCH_WHY = 'has far less grain than similar areas in the same photo. It may be portrait-mode background blur, local denoising or smoothing by a phone or editor, or skin smoothing, or it may have been retouched, pasted or generated.';
 
 /** A detected group removed with × is left out of the test: the automatic
  * horizon (status, flagged group, line) is worked out again from the groups
@@ -752,7 +752,7 @@ function autoItems() {
   } else if (gr.level === 'grainy') {
     // The blue squares drawGrain puts on the photo.
     const squares = gr.blocks.filter((b) => b.sigma < 1).length;
-    items.push({ check: 'grain', key: 'level-grainy', status: 'info', data: { squares }, text: `Grain: smooth areas show ordinary camera grain (grain strength σ ${sig}).` });
+    items.push({ check: 'grain', key: 'level-grainy', status: 'info', data: { squares }, text: `Grain: smooth areas show grain like a camera's (grain strength σ ${sig}).` });
   } else {
     const shrunk = gr.reduced ? Math.round(gr.scale * 100) : null;
     items.push({
@@ -4282,8 +4282,8 @@ const MODE_SAID = { shadow: 'Shadows.', lines: 'Lines.', reflect: 'Reflections.'
 const TOUR = [
   {
     mode: 'shadow', box: null, sel: null,
-    title: 'Three things here were faked',
-    text: 'This sample scene was drawn with one light and one camera, then three things were altered. The findings already name them. Step through to see how each check catches one.',
+    title: 'Three things here were altered for the demo',
+    text: 'This sample scene was drawn with one light and one camera, then three things were altered on purpose for this demo. The findings already name them. Step through to see how each check catches one. In a real photo, a flag is a lead to look at, not proof.',
   },
   {
     mode: 'shadow', box: null, sel: { kind: 'shadow', i: 3 },

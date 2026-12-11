@@ -29,7 +29,7 @@ export const CHECKS = {
   grain: {
     title: 'Grain',
     glyph: 'grain',
-    how: 'Camera sensors leave fine grain everywhere, easiest to see in smooth areas like sky and plain walls. The tool measures it in those areas and compares them with each other. An area much cleaner than its neighbours may have been retouched, pasted or generated.',
+    how: 'Camera sensors leave fine grain everywhere, easiest to see in smooth areas like sky and plain walls. The tool measures it in those areas and compares them with each other. An area much cleaner than its neighbours may be portrait-mode background blur, local denoising or smoothing by a phone or editor, or skin smoothing, or it may have been retouched, pasted or generated.',
   },
   file: {
     title: 'File',
@@ -151,8 +151,8 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('Lines on the ground must all meet on one horizon, and these can’t. One of the groups is tilted, or comes from another photo.');
     } else if (region) {
       p.summary = "One object's edges don't line up with the rest of the scene.";
-      p.body.push('The edges of one object meet at a different horizon from everything else in the photo. That happens when something is pasted in from another photo or drawn for another camera angle.');
-      p.body.push('It also happens honestly when the object is tilted, like a box lying on a slope. The area is outlined on the photo.');
+      p.body.push('The edges of one object meet at a different horizon from everything else in the photo. Often the cause is honest: its edges aren’t really straight or level, the lens bends them, an edge was picked up wrongly, or the surface curves or slopes. It also happens when something is pasted in from another photo or drawn for another camera angle.');
+      p.body.push('A box lying on a slope does this honestly. The area is outlined on the photo.');
     } else if (flag) {
       p.summary = "One group of lines doesn't point at the scene's horizon.";
       // An unknown angle is left out rather than shown as 0° or NaN°.
@@ -198,10 +198,10 @@ export function plainCard(check, items, ctx = {}) {
     const patches = items.filter((x) => x.key === 'patch').length;
     if (patches > 1) {
       p.summary = `${patches} smooth areas have much less grain than similar areas.`;
-      p.body.push(`Most of the smooth areas carry the fine grain a camera leaves, but ${patches} have far less. They may have been retouched, pasted or generated. The areas are outlined on the photo.`, SQUARES);
+      p.body.push(`Most of the smooth areas carry the fine grain a camera leaves, but ${patches} have far less. They may be portrait-mode background blur, local denoising or smoothing by a phone or editor, or skin smoothing, or they may have been retouched, pasted or generated. The areas are outlined on the photo.`, SQUARES);
     } else if (f('patch')) {
       p.summary = 'One smooth area has much less grain than similar areas.';
-      p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
+      p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may be portrait-mode background blur, local denoising or smoothing by a phone or editor, or skin smoothing, or it may have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
     } else if (lvl?.key === 'level-clean') {
       p.summary = 'Very clean. Phones, editors and generators all do this.';
       p.body.push('Smooth areas show almost no camera grain. Phone processing, denoising, resizing and compression all remove it, and generated images often lack it too. On its own this says nothing either way.');
@@ -213,8 +213,8 @@ export function plainCard(check, items, ctx = {}) {
       if (shrunk) p.body.push(SHRUNK);
       p.body.push(SQUARES);
     } else if (lvl?.key === 'level-grainy') {
-      p.summary = 'Ordinary camera grain.';
-      p.body.push('Smooth areas show the fine grain a camera sensor leaves, and no area stands out.');
+      p.summary = "Grain like a camera's. Generators and editors can add it too.";
+      p.body.push('Smooth areas show the fine grain a camera sensor would leave, and no area stands out.');
       // drawGrain still marks the blocks below 1, so say what they are.
       if (lvl.data?.squares) p.body.push("Blue squares on the photo mark smooth areas with less grain than the rest. A few are normal in any photo, and here they don't gather into an odd area.");
     } else if (lvl?.data?.why === 'small') {
@@ -380,8 +380,8 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'Saved again after it was taken. That is routine.';
       p.body.push('The file was resized or saved again by other software. Phones, editors and platforms do this all the time.');
     } else {
-      p.summary = 'Nothing unusual in the file.';
-      p.body.push('The camera data reads like an ordinary photo. Metadata is easy to fake, so this proves nothing.');
+      p.summary = 'Nothing unusual in the file. Metadata is easy to fake.';
+      p.body.push('The camera data fits a camera photo, but metadata is easy to fake or copy, so this proves nothing.');
     }
     return p;
   }

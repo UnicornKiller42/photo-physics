@@ -104,7 +104,7 @@ for (const p of PHONES) {
     assert.match(note.text, /says little on its own/);
     const c = card(items);
     assert.equal(c.status, 'info');
-    assert.equal(c.summary, 'Nothing unusual in the file.');
+    assert.equal(c.summary, 'Nothing unusual in the file. Metadata is easy to fake.');
   });
 }
 
