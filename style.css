@@ -622,6 +622,7 @@ body.no-img .panel { display: none; }
 @media (prefers-color-scheme: dark) { .sum-glyph.lead, .sum-glyph.ok, .sum-glyph.bad { color: #000; } }
 .sum-title { overflow-wrap: anywhere; margin: 0 0 6px; font: 700 24px/1.15 var(--display); letter-spacing: -0.025em; text-wrap: balance; }
 .sum-sub { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.4; text-wrap: pretty; }
+.sum-sub + .sum-sub { margin-top: 8px; }
 
 /* The progress moment */
 .summary.running .sum-sub { margin-bottom: 14px; }
