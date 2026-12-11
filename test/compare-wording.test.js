@@ -60,7 +60,7 @@ test('every result is worded as planned', () => {
   assert.equal(c('scaled').title, 'The same picture at a different size (4032 × 3024 versus 1080 × 810).');
   assert.equal(c('mirror').title, 'The other copy is the same picture, mirrored.');
   assert.equal(c('none').title, 'Probably not the same photo.');
-  assert.equal(c('none').sub, 'These two pictures don’t line up. They may show the same place from another angle, or a different photo altogether. This check only compares copies of one photo.');
+  assert.equal(c('none').sub, 'These two pictures don’t line up. They may show the same place from another angle, the same photo turned on its side, or a different photo altogether. This check only compares copies of one photo.');
   assert.equal(c('unsure').title, 'These copies couldn’t be lined up.');
   assert.equal(c('global').title, 'Too much differs to point at areas.');
   assert.match(c('global').sub, /as after a filter, a colour change or heavy compression\./);

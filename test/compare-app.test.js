@@ -128,13 +128,13 @@ test('a run made stale after its canvases exist frees them', async () => {
   decodes[0].ok();
   for (let i = 0; i < 5 && !gates.length; i++) await tick();
   assert.equal(gates.length, 1, 'reading the metadata');
-  assert.equal(log.created, 3);
+  assert.equal(log.created, 1, 'only the view so far; the thumbnails come after the metadata');
   api.clearCompare();
   gates[0]();
   await p;
   assert.equal(env.state.cmp, null);
   assert.equal(log.opened, 0);
-  assert.equal(log.released, 3);
+  assert.equal(log.released, log.created, 'everything it made is freed');
 });
 
 test('a newer copy overtakes an older one still decoding', async () => {

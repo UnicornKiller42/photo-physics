@@ -1917,11 +1917,20 @@ async function loadCompareFile(file) {
     if (!stale()) failCompare(NO_SIZE);
     return;
   }
-  const view = orientedCanvas(img, sizeB.w, sizeB.h, 1, CMP_VIEW_SIDE);
-  URL.revokeObjectURL(url);
-  const thumbA = orientedCanvas(state.img, state.w, state.h, 1, mod.SIDE);
-  const thumbB = orientedCanvas(view, view.width, view.height, 1, mod.SIDE);
-  const made = { view, thumbA, thumbB };
+  // Canvases can fail under memory pressure (iOS): say so rather than stay on Comparing.
+  const made = {};
+  const failed = () => {
+    dropCompare(made);
+    if (!stale()) failCompare('These copies couldn’t be compared.');
+  };
+  try {
+    made.view = orientedCanvas(img, sizeB.w, sizeB.h, 1, CMP_VIEW_SIDE);
+  } catch {
+    failed();
+    return;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
   const pixels = (cv) => cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height);
   // This photo's file info may still be being read (state.fileInfo, see loadImage).
   const [infoA, infoB] = await Promise.all([
@@ -1929,7 +1938,15 @@ async function loadCompareFile(file) {
     Promise.all([file.arrayBuffer(), loadMetadata()]).then(([b, m]) => m.readFileInfo(b)).catch(() => null),
   ]);
   if (stale()) { dropCompare(made); return; }
-  const steps = mod.compareCopies(pixels(thumbA), pixels(thumbB), { infoA, infoB, sizeA: { w: state.w, h: state.h }, sizeB });
+  let steps;
+  try {
+    made.thumbA = orientedCanvas(state.img, state.w, state.h, 1, mod.SIDE);
+    made.thumbB = orientedCanvas(made.view, made.view.width, made.view.height, 1, mod.SIDE);
+    steps = mod.compareCopies(pixels(made.thumbA), pixels(made.thumbB), { infoA, infoB, sizeA: { w: state.w, h: state.h }, sizeB });
+  } catch {
+    failed();
+    return;
+  }
   let result = null;
   try {
     result = await mod.runSliced(steps, stale, CMP_SLICE_MS);
@@ -5279,7 +5296,10 @@ function sameReport(k) {
 async function buildReport() {
   const img = state.img;
   const { renderReport, figureChecks, baseName } = reportMod;
+  const run = state.fileRun;
   const hash = await state.hashPromise;
+  // Another photo opened meanwhile: its findings must not go under this hash.
+  if (run !== state.fileRun || img !== state.img || state.auto?.running) return null;
   const { items, cards } = cardsModel();
   const summary = summaryOf(items);
   const key = reportKey(cards, summary);

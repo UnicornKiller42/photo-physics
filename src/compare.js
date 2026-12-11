@@ -839,7 +839,7 @@ export function compareCard(r) {
   }
   if (r.kind === 'none') {
     out.title = 'Probably not the same photo.';
-    out.sub = 'These two pictures don’t line up. They may show the same place from another angle, or a different photo altogether. This check only compares copies of one photo.';
+    out.sub = 'These two pictures don’t line up. They may show the same place from another angle, the same photo turned on its side, or a different photo altogether. This check only compares copies of one photo.';
     return out;
   }
   if (!aligned) {
