@@ -1385,7 +1385,9 @@ function renderCards(cards) {
 function renderDetail() {
   const c = ui.cards.find((x) => x.id === ui.check);
   if (!c) {
-    if (state.auto?.running) return;
+    // Still checking, or a dropped analysis is being read: the finding may
+    // come back once the marks are in, so the page stays open until then.
+    if (checking()) return;
     goHome({ animate: false });
     return;
   }

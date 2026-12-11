@@ -196,6 +196,23 @@ test('a finding closed because its marks went hands focus to Mark it yourself', 
   assert.equal(focused.at(-1), 'card-shadows');
 });
 
+test('an open finding with no card stays open while a dropped analysis is read', () => {
+  let home = 0;
+  const env = {
+    ui: { view: 'detail', check: 'shadows', cards: [] },
+    goHome: () => { home++; },
+    checking: () => true,
+  };
+  const { renderDetail } = lift(slice('function renderDetail() {', '\n}\n'), 'renderDetail', env);
+  renderDetail();
+  assert.equal(home, 0);
+  // The marks are in and the finding is gone: the page closes.
+  env.checking = () => false;
+  const again = lift(slice('function renderDetail() {', '\n}\n'), 'renderDetail', env).renderDetail;
+  again();
+  assert.equal(home, 1);
+});
+
 // ---------- every odd grain area is a finding ----------
 
 function grainItems(patches) {
