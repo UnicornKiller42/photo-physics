@@ -324,11 +324,11 @@ With reduced motion turned on, zooming to a finding fades instead of moving, the
 
 ## Install, offline use and browsers
 
-After the first visit the app works offline, installed or not. To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge; it then opens like an app. Offline, the AI check needs its one download first, and the full-size example photos are there once you have opened them.
+After the first visit the app works offline, installed or not. To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge; it then opens like an app. The AI check's model is downloaded only when you turn the check on, and works offline after that. Full-size example photos and their saved analyses stay available offline once you have opened them, also when you open one in a tab of its own.
 
-Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs.
+Safari on iOS may clear a site's stored data, the saved AI model included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The model then downloads again the next time the AI check runs. If the browser clears the app's offline copy, the next visit with a network stores it again.
 
-Online, the app asks the server for fresh files each time, so a new version is found on the next visit. When a new version of the app is out, a small **Updated, reload** pill appears in the top bar; without a tap, the new version takes over the next time you open the app. A tap reloads the page, so with unsaved changes to the marks the first tap only warns, as **Photo Physics** does, and a second tap within a few seconds reloads.
+Online, the app asks the server for fresh files each time, so a new version is found on the next visit, and a page that loaded it simply runs it, with no prompt. A new version is kept for offline use only once all of its files have arrived. A page still running an older version, such as one left open in another tab, shows a small **Updated, reload** pill in the top bar instead. Until it reloads, it keeps using the version it started with, so old and new parts never mix; without a tap, the new version takes over the next time you open the app. A tap reloads the page, so with unsaved changes to the marks the first tap only warns, and a second tap within a few seconds reloads.
 
 If the page does not start, as can happen while an update is still arriving, it fetches its scripts again and reloads once. If it still does not start, a short message with a **Reload** button appears instead of a blank page.
 
