@@ -22,7 +22,7 @@ const listeners = () => {
   return {
     on,
     addEventListener: (t, f) => { (on[t] ||= []).push(f); },
-    fire(t, e) { for (const f of on[t] || []) f({ type: t, ...e }); },
+    fire(t, e) { for (const f of on[t] || []) f({ type: t, preventDefault() {}, ...e }); },
   };
 };
 
@@ -32,6 +32,8 @@ function makeCanvas({ mark = true } = {}) {
   const code = [
     slice('function zoomAt(sx, sy, f) {', '\n}\n'),
     slice('let drag = null;', "window.addEventListener('blur', () => { if (drag || pointers.size) abandonGesture(); });"),
+    slice('function cancelPointDrag(d = drag) {', '\n}\n'),
+    slice('function keepInView(', '\n}\n'),
   ].join('\n');
   const env = {
     canvas: Object.assign(listeners(), {
@@ -58,7 +60,8 @@ function makeCanvas({ mark = true } = {}) {
     let loupe = null, autoFit = true, framedBox = null;
     const $ = () => ({ textContent: '' });
     const draw = () => {}, markLists = () => {}, renderGroupList = () => {}, hideKeyCursor = () => {};
-    const analyze = () => {}, reanalyze = () => {};
+    const analyze = () => {}, reanalyze = () => {}, announce = () => {}, setLinesHint = () => {};
+    const visibleRect = () => ({ x: 0, y: 0, w: 1000, h: 1000 });
     const zoomFloor = () => 0.02;
     const stopViewAnim = () => { env.stops++; };
     const viewMoved = () => { autoFit = false; framedBox = null; };
@@ -132,7 +135,8 @@ test('a mouse release lost to a context menu ends the pan, and the hover does no
   assert.deepEqual(m.env.added, [], 'a late release places nothing');
 });
 
-test('a point dragged with the mouse is kept as one step when the release is lost', () => {
+// The release lost: the point goes back and no step is saved, as with Esc.
+test('a point dragged with the mouse goes back, with no step, when the release is lost', () => {
   for (const lose of [
     (k) => k.env.canvas.fire('contextmenu', {}),
     (k) => k.env.window.fire('blur', {}),
@@ -145,9 +149,10 @@ test('a point dragged with the mouse is kept as one step when the release is los
     k.move(1, 150, 150, mouse);
     lose(k);
     assert.equal(k.api.drag, null);
-    assert.deepEqual(k.env.commits, ['S1 moved']);
+    assert.deepEqual(k.env.commits, []);
+    assert.deepEqual(k.s.constraints[0].a, { x: 100, y: 100 }, 'the point is back where it was');
     k.move(1, 400, 400, { ...mouse, buttons: 0 });
-    assert.deepEqual(k.s.constraints[0].a, { x: 148, y: 148 }, 'the mark no longer follows the mouse');
+    assert.deepEqual(k.s.constraints[0].a, { x: 100, y: 100 }, 'the mark no longer follows the mouse');
     assert.deepEqual(k.env.added, []);
   }
 });

@@ -241,7 +241,7 @@ Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on.
 
 ### Adjusting and removing marks
 
-- **Move a point:** drag it; on a touch screen, touch and hold to aim with a magnifier. A point dropped onto the other end of its own mark goes back where it was, since a mark needs two separate ends.
+- **Move a point:** drag it; on a touch screen, touch and hold to aim with a magnifier. Sliding the finger off the photo, onto the sheet or a bar, before lifting it cancels a held aim. A point dropped onto the other end of its own mark goes back where it was, since a mark needs two separate ends.
 - **Snap to edges** (key `E`, on by default and remembered on this device) moves a placed or dragged point onto the centre of the strongest edge pixel within about 8 screen pixels, with nearer pixels favoured (never less than 3 photo pixels). Where there is no clear edge, the point stays where you put it.
 - **Pan and zoom:** drag empty space or scroll with two fingers to pan; pinch, or ⌘/Ctrl + scroll, to zoom. A mouse wheel zooms. Zooming out stops at half the fitted size.
 - **Labels:** near the buttons or the edge of the screen, a mark's label moves to the other side of its point.

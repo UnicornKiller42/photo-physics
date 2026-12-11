@@ -127,7 +127,8 @@ test('a tap on another group\'s point selects it without switching the group', (
   const down = slice("canvas.addEventListener('pointerdown'", '\n});\n');
   assert.doesNotMatch(down, /state\.activeGroup = /);
   const move = slice("canvas.addEventListener('pointermove'", '\n});\n');
-  assert.match(move, /if \(!drag\.took && Math\.hypot\(p\.x - drag\.start\.x, p\.y - drag\.start\.y\) > 4\) \{ drag\.took = true; takeGroupOf\(drag\.hit\); \}/);
+  // The group is taken only once the press passes the slop.
+  assert.match(move, /if \(Math\.hypot\(p\.x - drag\.start\.x, p\.y - drag\.start\.y\) <= drag\.slop\) return;\s*drag\.took = true;\s*drag\.moved = true;\s*takeGroupOf\(drag\.hit\);/);
 });
 
 test('dragging a point takes its group, and the hint names it', () => {

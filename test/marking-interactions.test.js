@@ -102,7 +102,7 @@ function dragKit() {
     pointRef: (hit) => state.groups[hit.g].segments[hit.i],
   };
   const code = [
-    slice('function cancelPointDrag() {', '\n}\n'),
+    slice('function cancelPointDrag(d = drag) {', '\n}\n'),
     slice('function markId(sel) {', '\n}\n'),
     slice('function endPointer(e) {', '\n}\n'),
   ].join('\n');

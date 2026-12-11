@@ -99,10 +99,11 @@ function makeCanvas({ scale = 1 } = {}) {
   const code = [
     slice('function zoomAt(sx, sy, f) {', '\n}\n'),
     slice('let drag = null;', "window.addEventListener('blur', () => { if (drag || pointers.size) abandonGesture(); });"),
+    slice('function cancelPointDrag(d = drag) {', '\n}\n'),
   ].join('\n');
   const listeners = () => {
     const on = {};
-    return { addEventListener: (t, f) => { (on[t] ||= []).push(f); }, fire(t, e) { for (const f of on[t] || []) f({ type: t, ...e }); } };
+    return { addEventListener: (t, f) => { (on[t] ||= []).push(f); }, fire(t, e) { for (const f of on[t] || []) f({ type: t, preventDefault() {}, ...e }); } };
   };
   const env = {
     canvas: Object.assign(listeners(), {
@@ -128,7 +129,8 @@ function makeCanvas({ scale = 1 } = {}) {
     let loupe = null, autoFit = true, framedBox = null;
     const $ = () => ({ textContent: '' });
     const draw = () => {}, markLists = () => {}, renderGroupList = () => {}, hideKeyCursor = () => {};
-    const analyze = () => {}, reanalyze = () => {}, stopViewAnim = () => {}, viewMoved = () => {};
+    const analyze = () => {}, reanalyze = () => {}, stopViewAnim = () => {}, viewMoved = () => {}, setLinesHint = () => {};
+    const visibleRect = () => ({ x: 0, y: 0, w: 2000, h: 2000 });
     const toImage = (x, y) => ({ x: (x - state.view.tx) / state.view.scale, y: (y - state.view.ty) / state.view.scale });
     const toScreen = (p) => ({ x: p.x * state.view.scale + state.view.tx, y: p.y * state.view.scale + state.view.ty });
     const pointRef = (hit) => state.constraints[hit.i];

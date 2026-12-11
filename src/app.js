@@ -493,7 +493,13 @@ function startAuto() {
     .finally(() => {
       if (run !== state.autoRun) return;
       document.body.classList.remove('analysing');
-      analyze();
+      // Mid point drag, nothing is said and the snapshot from before the
+      // drag stays, so the drop says the whole change.
+      if (drag?.kind === 'point') {
+        const seen = markSeen;
+        markQuiet = true;
+        try { analyze(); } finally { markQuiet = false; markSeen = seen; }
+      } else analyze();
       maybeAutoAi();
     });
 }
@@ -3016,6 +3022,16 @@ function local(e) {
 // hold to aim with the loupe before a point is placed.
 const isTouch = (e) => e.pointerType === 'touch' || e.pointerType === 'pen';
 const HOLD_MS = 350;
+// How far a press may wander and still be a tap (or a hold): a finger rolls
+// a few pixels, a mouse hardly moves.
+const slopFor = (e) => (e.pointerType === 'mouse' ? 4 : 10);
+
+// Whether a screen point is over the visible part of the photo, not under
+// the bars or the sheet.
+function inView(p) {
+  const r = visibleRect();
+  return p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
+}
 let holdTimer = 0;
 
 // Two fingers zoom: the first two still down, by id, so a third changes nothing.
@@ -3025,8 +3041,8 @@ function startPinch() {
 }
 
 // A press the page loses track of (a context menu opened, the window lost
-// focus, the release went elsewhere) ends here: a moved point is kept as one
-// step, nothing else happens, and no point is placed.
+// focus, the release went elsewhere) ends here: a moved point goes back where
+// it was with no step saved, nothing else happens, and no point is placed.
 function abandonGesture() {
   clearTimeout(holdTimer);
   pointers.clear();
@@ -3034,7 +3050,7 @@ function abandonGesture() {
   drag = null;
   canvas.classList.remove('grab');
   loupe = null;
-  if (d?.kind === 'point') finishPointDrag(d);
+  if (d?.kind === 'point' && d.moved) cancelPointDrag(d);
   if (d) draw();
 }
 
@@ -3066,7 +3082,8 @@ canvas.addEventListener('pointerdown', (e) => {
   pointers.set(e.pointerId, p);
   clearTimeout(holdTimer);
   if (pointers.size === 2) {
-    // A second finger ends a point drag first, so the move is kept as one step.
+    // A second finger ends a point drag first, so the move is kept as one
+    // step; a point not yet dragged past the slop stays put and saves nothing.
     if (drag?.kind === 'point') finishPointDrag(drag);
     startPinch();
     loupe = null;
@@ -3075,6 +3092,7 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   const id = e.pointerId;
   const mouse = e.pointerType === 'mouse';
+  const slop = slopFor(e);
   // Points can be grabbed only while marking; otherwise the photo just pans.
   const hit = ui.mark ? hitTest(p.x, p.y, isTouch(e) ? 22 : 12) : null;
   if (hit && !state.pending) {
@@ -3087,11 +3105,11 @@ canvas.addEventListener('pointerdown', (e) => {
     // The marks before the drag: the whole drag is one undo step.
     // Where it started, so a drop onto its partner can put it back.
     const from = { ...pointRef(hit)[hit.which] };
-    drag = { kind: 'point', id, mouse, hit, moved: false, start: p, from, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
+    drag = { kind: 'point', id, mouse, slop, hit, moved: false, start: p, from, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
     if (isTouch(e)) loupe = q;
     renderGroupList();
   } else {
-    drag = { kind: 'pan', id, mouse, start: p, last: p, moved: false };
+    drag = { kind: 'pan', id, mouse, slop, start: p, last: p, moved: false };
     if (isTouch(e) && ui.mark) {
       const d = drag;
       holdTimer = setTimeout(() => {
@@ -3123,12 +3141,18 @@ canvas.addEventListener('pointermove', (e) => {
     if (!a || !b || !drag.ids.includes(e.pointerId)) return;
     const dist = Math.hypot(a.x - b.x, a.y - b.y);
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const prev = { ...state.view };
     state.view.tx += mid.x - drag.mid.x;
     viewMoved();
     state.view.ty += mid.y - drag.mid.y;
     // Fingers on top of each other have no distance to scale by.
-    if (dist >= 1 && drag.dist >= 1) zoomAt(mid.x, mid.y, dist / drag.dist);
-    else draw();
+    const zoomed = dist >= 1 && drag.dist >= 1;
+    if (zoomed) zoomAt(mid.x, mid.y, dist / drag.dist);
+    // Some of the photo stays in sight, as with the wheel.
+    const t = keepInView(state.view, state.w, state.h, visibleRect(), prev);
+    const clamped = t.tx !== state.view.tx || t.ty !== state.view.ty;
+    if (clamped) Object.assign(state.view, t);
+    if (clamped || !zoomed) draw();
     drag.dist = dist;
     drag.mid = mid;
     return;
@@ -3136,14 +3160,16 @@ canvas.addEventListener('pointermove', (e) => {
   // A one-pointer gesture follows only its own pointer.
   if (drag && drag.id !== e.pointerId) return;
   if (drag?.kind === 'pan') {
-    if (!drag.moved && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 4) drag.moved = true;
+    if (!drag.moved && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > drag.slop) drag.moved = true;
     if (drag.moved) {
       // By the step since the last move, so a zoom or reframe during the pan
       // is kept; a running zoom gives way to the hand.
       stopViewAnim();
+      const prev = { ...state.view };
       state.view.tx += p.x - drag.last.x;
       viewMoved();
       state.view.ty += p.y - drag.last.y;
+      Object.assign(state.view, keepInView(state.view, state.w, state.h, visibleRect(), prev));
       drag.last = p;
       canvas.classList.add('grab');
     }
@@ -3157,9 +3183,14 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   if (drag?.kind === 'point') {
-    // Past a finger's jitter, the drag takes the point's group.
-    if (!drag.took && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > 4) { drag.took = true; takeGroupOf(drag.hit); }
-    drag.moved = true;
+    // A tap only selects: the point stays put until the press passes the
+    // slop. Then it moves, keeping the grab offset, and takes its group.
+    if (!drag.took) {
+      if (Math.hypot(p.x - drag.start.x, p.y - drag.start.y) <= drag.slop) return;
+      drag.took = true;
+      drag.moved = true;
+      takeGroupOf(drag.hit);
+    }
     // The closest the two ends may be at the zoom of the drop: 2 screen
     // pixels, as placePoint allows.
     drag.min = 2 / state.view.scale;
@@ -3220,7 +3251,7 @@ function endPointer(e) {
     if (pointers.size >= 2) startPinch();
     else if (pointers.size === 1) {
       const [[id, p]] = [...pointers];
-      drag = { kind: 'pan', id, mouse: false, start: p, last: p, moved: true };
+      drag = { kind: 'pan', id, mouse: false, slop: 10, start: p, last: p, moved: true };
     } else drag = null;
     return;
   }
@@ -3230,12 +3261,16 @@ function endPointer(e) {
   if (loupe) { loupe = null; draw(); }
   drag = null;
   canvas.classList.remove('grab');
+  // Lifted off the photo (over the sheet or a bar): an aim places nothing,
+  // which is how a finger cancels it, and a dragged point goes back.
   if (d.kind === 'aim') {
-    if (e.type === 'pointerup') addPoint(toImage(d.at.x, d.at.y));
+    if (e.type === 'pointerup' && inView(d.at)) addPoint(toImage(d.at.x, d.at.y));
     return;
   }
   if (d.kind === 'point') {
-    finishPointDrag(d);
+    // Anything but a release on the photo (a cancel, a lost capture) puts it back.
+    if (d.moved && (e.type !== 'pointerup' || !inView(local(e)))) cancelPointDrag(d);
+    else finishPointDrag(d);
     return;
   }
   const p = local(e);
@@ -3248,18 +3283,21 @@ canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('lostpointercapture', endPointer);
 // A context menu swallows the mouse release on a Mac; a press held while the
 // window loses focus never sees its release either. A finger's long press
-// may also open the menu on Android: the hold to aim keeps going.
-canvas.addEventListener('contextmenu', () => { if (drag?.mouse) abandonGesture(); });
+// would open the menu on Android: no menu during a touch press, and the hold
+// to aim keeps going. A right click keeps the browser's own menu.
+canvas.addEventListener('contextmenu', (e) => {
+  if (state.img && drag && !drag.mouse) e.preventDefault();
+  if (drag?.mouse) abandonGesture();
+});
 window.addEventListener('blur', () => { if (drag || pointers.size) abandonGesture(); });
 
 // Esc in the middle of a point drag puts the mark back where it was, with
 // its group, and saves no step. The press goes on as nothing: its release
-// places no point.
-function cancelPointDrag() {
-  const d = drag;
+// places no point. A drag that ended another way (`d`) goes back the same way.
+function cancelPointDrag(d = drag) {
   if (d?.kind !== 'point') return false;
   clearTimeout(holdTimer);
-  drag = null;
+  if (drag === d) drag = null;
   loupe = null;
   canvas.classList.remove('grab');
   if (d.moved) pointRef(d.hit)[d.hit.which] = d.from;
