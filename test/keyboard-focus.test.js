@@ -193,7 +193,7 @@ function keysKit() {
     setShadowKind: (k) => { env.state.shadowKind = k; },
   };
   const code = [slice("window.addEventListener('keydown'", '\n});\n'), slice('const MODE_KEYS =', '\n'), slice('const MODE_SAID =', '\n'),
-    slice('function sayTourStep() {', '\n}\n')].join('\n');
+    slice('function sayTourStep(', '\n}\n')].join('\n');
   lift(code, '', env);
   const press = (key, target) => {
     const e = { key, target, defaultPrevented: false, preventDefault() { e.prevented = true; } };

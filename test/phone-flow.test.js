@@ -170,7 +170,7 @@ test('the walkthrough ends on "Open a photo", which opens the file picker', () =
   assert.equal(t.api.walkthroughEnd(), false);
   // The button opens the picker there; the Right arrow still just ends it.
   const handler = slice("$('tourNext').addEventListener('click', (e) => {", '\n});\n');
-  assert.match(handler, /if \(walkthroughEnd\(\)\) \$\('file'\)\.click\(\);\n\s*else tourNext\(/);
+  assert.match(handler, /if \(walkthroughEnd\(\)\) \$\('file'\)\.click\(\);\n\s*else \{ tourNext\(/);
   assert.doesNotMatch(slice('function tourNext(', '\n}\n'), /file/);
 });
 

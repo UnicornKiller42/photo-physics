@@ -1672,6 +1672,8 @@ function renderAutoGroups() {
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = g.flat;
+      // Every row has one: the name says whose it is.
+      cb.setAttribute('aria-label', `On ground, group ${g.name}`);
       cb.addEventListener('change', () => {
         const back = listFocus(cb);
         const before = takeMarks();
@@ -1767,6 +1769,8 @@ function renderGroupList() {
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = g.flat;
+    // Every row has one: the name says whose it is.
+    cb.setAttribute('aria-label', `On ground, group ${g.name}`);
     cb.addEventListener('change', () => {
       const back = listFocus(cb);
       const before = takeMarks();
@@ -3573,9 +3577,21 @@ function defaultHint() {
 }
 
 const keysDialog = $('keys');
+// Not every browser puts focus back when a modal dialog closes (older Safari
+// leaves it on the page), so it goes back to what opened the list.
+let keysReturn = null;
 function showKeys() {
-  if (!keysDialog.open) keysDialog.showModal();
+  if (keysDialog.open) return;
+  keysReturn = document.activeElement;
+  keysDialog.showModal();
 }
+keysDialog.addEventListener('close', () => {
+  const a = document.activeElement;
+  const el = keysReturn;
+  keysReturn = null;
+  const lost = !a || a === document.body || keysDialog.contains(a);
+  if (lost && el && el !== document.body && el.isConnected && !el.closest('[hidden], [inert]')) el.focus({ preventScroll: true });
+});
 $('keysBtn').addEventListener('click', showKeys);
 keysDialog.querySelector('[data-close]').addEventListener('click', () => keysDialog.close());
 // A click on the backdrop lands on the dialog element itself.
@@ -4010,12 +4026,12 @@ function focusAfterTour() {
 }
 
 /** Say the step the arrow keys moved to, and bring the notes into view. */
-function sayTourStep() {
+function sayTourStep({ scroll = true } = {}) {
   if (tourStep < 0) return; // the last step closed them, which says so
   const st = steps[tourStep];
   if (steps.length > 1) announce(`${tourStep + 1} of ${steps.length}. ${st.title}`);
   else announce(tourApplied ? 'The marks are shown on the photo.' : 'Showing the whole photo.');
-  $('tour').scrollIntoView({ block: 'nearest' });
+  if (scroll) $('tour').scrollIntoView({ block: 'nearest' });
 }
 
 // A walkthrough that opens with a new photo takes focus when focus was lost
@@ -4835,12 +4851,14 @@ $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnal
 $('expShare').addEventListener('click', shareReport);
 updateExportButtons();
 $('expPng').addEventListener('click', exportReport);
+// Next and Back keep focus while the notes change around them, so the new
+// step is said, as with the arrow keys (the notes are already in view).
 $('tourNext').addEventListener('click', (e) => {
   // The notes stay until the new photo opens, so a cancelled picker leaves them be.
   if (walkthroughEnd()) $('file').click();
-  else tourNext(e.detail !== 0);
+  else { tourNext(e.detail !== 0); sayTourStep({ scroll: false }); }
 });
-$('tourBack').addEventListener('click', (e) => tourGo(tourStep - 1, e.detail !== 0));
+$('tourBack').addEventListener('click', (e) => { tourGo(tourStep - 1, e.detail !== 0); sayTourStep({ scroll: false }); });
 $('tourClose').addEventListener('click', (e) => closeTour(e.detail !== 0));
 for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', demo);
 $('expJson').addEventListener('click', exportAnalysis);
@@ -5371,13 +5389,15 @@ for (const b of document.querySelectorAll('[data-mode]')) {
 function setShadowKind(kind) {
   state.shadowKind = kind;
   state.pending = null;
-  for (const b of document.querySelectorAll('[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
+  // Buttons only: the tolerance sliders carry data-kind too (the mark they
+  // belong to), and a slider has no pressed state.
+  for (const b of document.querySelectorAll('button[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
   setHint(null);
   // Dropping a first point changes the Undo label and can disable Clear all.
   renderLists();
   draw();
 }
-for (const b of document.querySelectorAll('[data-kind]')) b.addEventListener('click', () => setShadowKind(b.dataset.kind));
+for (const b of document.querySelectorAll('button[data-kind]')) b.addEventListener('click', () => setShadowKind(b.dataset.kind));
 
 // A pointer press springs; keyboard activation (detail 0) stays instant.
 $('zin').addEventListener('click', (e) => {
