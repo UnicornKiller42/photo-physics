@@ -5,7 +5,7 @@ import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
 import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, nextStep, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
-  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText } from './plain.js';
+  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, compareCard, compareAreaText, COMPARE_ROW, COMPARE_LIMITS } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 import { createHistory, snapshotMarks, sameMarks } from './history.js';
@@ -43,6 +43,8 @@ const loadVanish = once(() => import('./vanish.js'));
 // photo modules too. auto.js and vanish.js import them anyway.
 const loadSolver = once(() => import('./solver.js'));
 const loadPerspective = once(() => import('./perspective.js'));
+// src/compare.js only when another copy is first compared with the photo.
+const loadCompare = once(() => import('./compare.js'));
 // Set once the photo modules are in; every photo waits for them before it shows,
 // so code that runs with a photo open can use them directly. With no photo
 // there are no marks, so compute() and the drawing never reach them.
@@ -163,6 +165,8 @@ const state = {
   anaRun: 0, // the newest analysis file picked
   pendingAnalysis: null, // an analysis File that waits for the next photo to open
   loadingOwn: false, // the photo on its way is the user's own, not an example
+  cmp: null, // another copy compared with the photo: {name, busy, result, ...} (see loadCompareFile)
+  cmpRun: 0, // the newest comparison asked for; a run behind it is stale
 };
 
 // AI signal state (see the AI signal section below).
@@ -1391,6 +1395,7 @@ function renderDetail() {
     b.addEventListener('click', (e) => openMark(CHECK_MODE[c.id], { animate: e.detail !== 0 }));
     acts.append(b);
   }
+  if (c.id === 'file') acts.append(compareButton());
   acts.hidden = !acts.children.length;
 
   // The original, technical wording.
@@ -1417,7 +1422,7 @@ function renderDetail() {
 
 // ---------- views ----------
 
-const VIEWS = { home: 'vHome', detail: 'vDetail', mark: 'vMark' };
+const VIEWS = { home: 'vHome', detail: 'vDetail', mark: 'vMark', compare: 'vCompare' };
 
 // The browser's Back (and Android's back gesture) leaves a finding page for
 // the findings, as the in-app Back does, instead of leaving the app, and
@@ -1476,9 +1481,9 @@ function showView(name, { animate = true, dir = 1 } = {}) {
   syncHistory();
   for (const [k, id] of Object.entries(VIEWS)) $(id).hidden = k !== name;
   $('panelNav').hidden = name === 'home';
-  $('navTitle').textContent = name === 'mark' ? 'Mark it yourself' : '';
+  $('navTitle').textContent = name === 'mark' ? 'Mark it yourself' : name === 'compare' ? 'Compare' : '';
   // An empty title would still be read as a heading; hide it, keep its space.
-  $('navTitle').style.visibility = name === 'mark' ? '' : 'hidden';
+  $('navTitle').style.visibility = name === 'mark' || name === 'compare' ? '' : 'hidden';
   $('navDone').hidden = name !== 'mark';
   $('navBack').style.visibility = name === 'mark' ? 'hidden' : '';
   $('panel').dataset.view = name;
@@ -1535,6 +1540,7 @@ function openDetail(check, { animate = true } = {}) {
 function goHome({ animate = true } = {}) {
   const back = ui.check;
   const fromMark = ui.view === 'mark';
+  const fromCompare = ui.view === 'compare';
   ui.check = null;
   ui.focus = null;
   setMarking(false);
@@ -1549,7 +1555,7 @@ function goHome({ animate = true } = {}) {
   // A finding whose marks went while it was open (an analysis dropped on it)
   // has no card left: focus goes to Mark it yourself, not to the page.
   const card = back && $('cards').querySelector(`[data-check="${back}"]`);
-  moveFocus(card || (fromMark || back ? $('markBtn') : null));
+  moveFocus(card || (fromMark || back ? $('markBtn') : fromCompare ? $('cmpFile') : null));
 }
 
 function setMarking(on) {
@@ -1743,6 +1749,315 @@ function renderFileCard() {
     ul.append(li);
   }
   text.hidden = !ul.children.length;
+}
+
+// ---------- compare with another copy ----------
+// Another copy of the photo, such as an earlier one from a reverse image
+// search, is lined up with it by src/compare.js (loaded when first used) and
+// the differences are listed on their own page. The result belongs to the
+// photo on screen: opening another photo clears it, and a run overtaken by a
+// newer one or by another photo never paints. It is not part of the report,
+// Save analysis or Copy as text.
+
+/** Long side of the other copy as drawn on the photo ("Other copy"). */
+const CMP_VIEW_SIDE = 1600;
+/** Longest stretch the comparison works before the page gets a turn. */
+const CMP_SLICE_MS = 8;
+// While true, a click on the hidden picker opens it even with a result shown.
+let cmpPicking = false;
+
+const cmpAligned = (r) => !!r && ['same', 'scaled', 'mirror', 'crop'].includes(r.kind);
+
+/** The home row: what it opens, and the last result in a few words. */
+function renderCompareRow() {
+  const c = state.cmp;
+  const done = c && !c.busy && c.result ? c : c?.prev || null;
+  $('cmpRowTitle').textContent = done ? `Compared with ${isolate(clipText(done.name, 60))}` : 'Compare with another copy';
+  $('cmpRowSub').textContent = c?.busy ? 'Comparing…' : done ? compareCard(done.result).title : COMPARE_ROW;
+}
+
+/** Frees a comparison's canvases, and those of the one it replaces. */
+function dropCompare(c) {
+  if (!c) return;
+  releaseCanvas(c.view);
+  releaseCanvas(c.thumbA);
+  releaseCanvas(c.thumbB);
+  dropCompare(c.prev);
+}
+
+/** Forgets the comparison: a new photo opened, or Remove other copy. */
+function clearCompare() {
+  state.cmpRun++;
+  dropCompare(state.cmp);
+  state.cmp = null;
+  renderCompareRow();
+}
+
+/** Opens the picker for the other copy. */
+function pickCompare() {
+  cmpPicking = true;
+  try { $('cmpFile').click(); } finally { cmpPicking = false; }
+}
+
+/** The File finding's way in: the comparison if there is one, else the picker. */
+function compareButton() {
+  const has = !!state.cmp?.result;
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn tint', textContent: has ? 'Show the comparison' : 'Compare with another copy' });
+  b.addEventListener('click', (e) => (state.cmp?.result ? openCompare({ animate: e.detail !== 0 }) : pickCompare()));
+  return b;
+}
+
+/** A comparison that could not run: the one before it comes back, and the hint says why. */
+function failCompare(text) {
+  const prev = state.cmp?.prev || null;
+  state.cmp = prev;
+  renderCompareRow();
+  if (ui.view === 'compare') {
+    if (prev) renderCompare();
+    else goHome({ animate: false });
+  }
+  setHint(text);
+}
+
+/**
+ * Compares `file` with the photo on screen. Each await checks the run is
+ * still the newest; a stale one frees what it made and paints nothing.
+ */
+async function loadCompareFile(file) {
+  if (!state.img) { setHint('Open a photo first, then compare it with another copy.'); return; }
+  if (!file || !(file.type.startsWith('image/') || IMAGE_EXT.test(file.name))) {
+    setHint(file ? openError(null) : 'Please choose a photo file.');
+    return;
+  }
+  const run = ++state.cmpRun;
+  const stale = () => run !== state.cmpRun || !state.img;
+  // The last finished comparison stays on hand until this one has its result.
+  const prev = state.cmp?.busy ? state.cmp.prev : state.cmp?.result ? state.cmp : null;
+  if (state.cmp?.busy) { state.cmp.prev = null; dropCompare(state.cmp); }
+  if (prev) prev.prev = null;
+  state.cmp = { name: cleanText(file.name || '') || 'Pasted picture', busy: true, result: null, prev, show: 'diff', sel: -1 };
+  renderCompareRow();
+  if (ui.view === 'compare') renderCompare();
+  let mod;
+  try {
+    mod = await loadCompare();
+  } catch {
+    if (!stale()) failCompare(MODULE_ERROR);
+    return;
+  }
+  if (stale()) return;
+  // An <img> shows the picture upright, as the photo itself is shown.
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.src = url;
+  try {
+    await img.decode();
+  } catch {
+    URL.revokeObjectURL(url);
+    const head = await Promise.all([file.arrayBuffer(), loadMetadata()]).then(([b, m]) => m.sniffFormat(b)).catch(() => null);
+    if (!stale()) failCompare(openError(head, file.name));
+    return;
+  }
+  const sizeB = { w: img.naturalWidth, h: img.naturalHeight };
+  if (stale() || !sizeB.w || !sizeB.h) {
+    URL.revokeObjectURL(url);
+    if (!stale()) failCompare(NO_SIZE);
+    return;
+  }
+  const view = orientedCanvas(img, sizeB.w, sizeB.h, 1, CMP_VIEW_SIDE);
+  URL.revokeObjectURL(url);
+  const thumbA = orientedCanvas(state.img, state.w, state.h, 1, mod.SIDE);
+  const thumbB = orientedCanvas(view, view.width, view.height, 1, mod.SIDE);
+  const made = { view, thumbA, thumbB };
+  const pixels = (cv) => cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height);
+  const infoB = await Promise.all([file.arrayBuffer(), loadMetadata()]).then(([b, m]) => m.readFileInfo(b)).catch(() => null);
+  if (stale()) { dropCompare(made); return; }
+  const steps = mod.compareCopies(pixels(thumbA), pixels(thumbB), { infoA: state.file, infoB, sizeA: { w: state.w, h: state.h }, sizeB });
+  let result = null;
+  try {
+    result = await mod.runSliced(steps, stale, CMP_SLICE_MS);
+  } catch {
+    result = null;
+  }
+  if (stale() || !result) {
+    dropCompare(made);
+    if (!stale()) failCompare('These copies couldn’t be compared.');
+    return;
+  }
+  dropCompare(prev);
+  state.cmp = { ...state.cmp, ...made, busy: false, result, prev: null };
+  renderCompareRow();
+  const card = compareCard(result);
+  if (ui.view === 'compare') renderCompare();
+  else openCompare();
+  announce(`${card.title} ${card.sub}`);
+}
+
+/** The compare page. */
+function openCompare({ animate = true } = {}) {
+  if (!state.img || !state.cmp) return;
+  const from = ui.view;
+  ui.check = null;
+  setMarking(false);
+  state.selected = null;
+  state.pending = null;
+  ui.focus = { check: 'compare', box: null };
+  if (tourStep >= 0) { tourApplied = false; renderTour(); }
+  showView('compare', { animate, dir: from === 'home' ? 1 : -1 });
+  renderCompare();
+  if (sheet?.enabled && sheet.detent !== 'half') sheet.to('half', { animate });
+  fitView(animate);
+  draw();
+  moveFocus($('navTitle'));
+}
+
+/** Fills the compare page from state.cmp. */
+function renderCompare() {
+  const c = state.cmp;
+  const sum = $('cmpSummary');
+  if (!c) return;
+  const h = Object.assign(document.createElement('h2'), { className: 'sum-title', id: 'cmpTitle' });
+  const sub = Object.assign(document.createElement('p'), { className: 'sum-sub' });
+  sum.setAttribute('aria-busy', String(!!c.busy));
+  $('cmpBody').hidden = !!c.busy;
+  if (c.busy) {
+    h.textContent = 'Comparing the copies';
+    sub.textContent = 'Nothing leaves this device.';
+    sum.className = 'summary running';
+    sum.replaceChildren(h, sub);
+    return;
+  }
+  const r = c.result;
+  const card = compareCard(r);
+  h.textContent = card.title;
+  sub.textContent = card.sub;
+  sum.className = `summary ${card.status}`;
+  sum.replaceChildren(statusTile(card.status, card.status, 'sum-glyph'), h, sub,
+    ...card.notes.map((t) => Object.assign(document.createElement('p'), { className: 'sum-sub', textContent: t })));
+
+  // The two copies side by side.
+  const put = (id, cv) => {
+    const fig = $(id);
+    fig.querySelector('canvas')?.remove();
+    cv.setAttribute('aria-hidden', 'true');
+    fig.prepend(cv);
+  };
+  put('cmpThis', c.thumbA);
+  put('cmpOther', c.thumbB);
+  $('cmpOtherCap').textContent = `Other copy: ${isolate(clipText(c.name, 40))}`;
+  $('cmpOtherCap').title = c.name;
+
+  // Flip between the differences and the other copy, lined up on the photo.
+  $('cmpSeg').hidden = !cmpAligned(r);
+  for (const b of $('cmpSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === c.show));
+
+  // The areas, each a row that zooms to it.
+  const ul = $('cmpAreas');
+  ul.replaceChildren();
+  r.areas.forEach((a, i) => {
+    const t = compareAreaText(a);
+    const li = document.createElement('li');
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'row' });
+    b.dataset.area = String(i);
+    const id = Object.assign(document.createElement('span'), { className: 'cmp-id', textContent: `C${i + 1}` });
+    const text = Object.assign(document.createElement('span'), { className: 'row-text' });
+    text.append(Object.assign(document.createElement('span'), { className: 'row-title', textContent: t.name }),
+      Object.assign(document.createElement('span'), { className: 'row-sub', textContent: t.sub }));
+    b.append(id, text, glyph('chevron', 'chev'));
+    b.addEventListener('click', (e) => showCompareArea(i, e.detail !== 0));
+    li.append(b);
+    ul.append(li);
+  });
+  ul.hidden = !r.areas.length;
+  $('cmpAreasLabel').hidden = ul.hidden;
+
+  // What the files say differently.
+  const dl = $('cmpMeta');
+  dl.replaceChildren();
+  for (const [k, va, vb] of r.meta.rows) {
+    const dt = Object.assign(document.createElement('dt'), { textContent: k });
+    const dd = document.createElement('dd');
+    dd.append(Object.assign(document.createElement('span'), { className: 'cmp-v', textContent: `This photo: ${va}` }),
+      Object.assign(document.createElement('span'), { className: 'cmp-v', textContent: `Other copy: ${vb}` }));
+    dl.append(dt, dd);
+  }
+  const n = r.meta.same;
+  const more = r.meta.unread ? `${r.meta.unread === 'this' ? 'This photo’s' : 'The other copy’s'} file couldn’t be read, so only the pixel sizes are compared.`
+    : !r.meta.rows.length ? (n ? `All ${n === 1 ? '1 field matches' : `${n} fields match`}.` : 'Neither file states anything to compare.')
+      : n ? `${n} other ${n === 1 ? 'field matches' : 'fields match'}.` : '';
+  $('cmpMetaMore').textContent = more;
+  $('cmpMetaMore').hidden = !more;
+  dl.hidden = !r.meta.rows.length;
+  $('cmpEarlier').textContent = card.earlier;
+  $('cmpCaveat').textContent = card.caveat;
+}
+
+/** Zooms to a differing area and outlines it more strongly. */
+function showCompareArea(i, animate = true) {
+  const c = state.cmp;
+  const a = c?.result?.areas[i];
+  if (!a) return;
+  c.sel = i;
+  c.show = 'diff';
+  for (const b of $('cmpSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === 'diff'));
+  zoomToBox([a.x0 * state.w, a.y0 * state.h, a.x1 * state.w, a.y1 * state.h], animate);
+  draw();
+}
+
+/** The comparison on the photo: the areas outlined, or the other copy in its place. */
+function drawCompare() {
+  const c = state.cmp;
+  const r = c?.result;
+  if (!r || c.busy || rectOverride || !cmpAligned(r)) return;
+  const v = state.view;
+  const o = toScreen({ x: 0, y: 0 });
+  const W = state.w * v.scale;
+  const H = state.h * v.scale;
+  const fr = r.frame;
+  const p = toScreen({ x: fr.x * state.w, y: fr.y * state.h });
+  const fw = fr.w * W;
+  const fh = fr.h * H;
+  if (c.show === 'other' && c.view) {
+    ctx.save();
+    if (r.mirror) {
+      ctx.translate(p.x + fw, p.y);
+      ctx.scale(-1, 1);
+      ctx.drawImage(c.view, 0, 0, fw, fh);
+    } else ctx.drawImage(c.view, p.x, p.y, fw, fh);
+    ctx.restore();
+    return;
+  }
+  const boxes = r.areas.map((a) => {
+    const q0 = toScreen({ x: a.x0 * state.w, y: a.y0 * state.h });
+    const q1 = toScreen({ x: a.x1 * state.w, y: a.y1 * state.h });
+    return [q0.x - 4, q0.y - 4, q1.x - q0.x + 8, q1.y - q0.y + 8];
+  });
+  if (boxes.length) {
+    // Dim the photo, then draw it again inside the areas, so they stand out.
+    ctx.fillStyle = 'rgba(13, 14, 16, 0.5)';
+    ctx.fillRect(o.x, o.y, W, H);
+    ctx.save();
+    ctx.beginPath();
+    for (const b of boxes) ctx.rect(...b);
+    ctx.clip();
+    ctx.drawImage(photoFor(W * (window.devicePixelRatio || 1)), o.x, o.y, W, H);
+    ctx.restore();
+    ctx.strokeStyle = COLORS.bad;
+    boxes.forEach((b, i) => {
+      ctx.lineWidth = i === c.sel ? 3 : 1.5;
+      ctx.strokeRect(...b);
+      tag({ x: b[0], y: b[1] - 4 }, `C${i + 1}`, COLORS.bad);
+    });
+  }
+  // A crop: where the other copy's picture reaches.
+  if (r.kind === 'crop') {
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = COLORS.axis;
+    ctx.strokeRect(p.x, p.y, fw, fh);
+    ctx.setLineDash([]);
+    tag({ x: Math.max(p.x, o.x), y: Math.max(p.y, o.y) + 18 }, 'Other copy', COLORS.axis);
+  }
 }
 
 // ---------- side lists ----------
@@ -2498,7 +2813,7 @@ function drawFocus(f) {
     drawReflections();
   } else if (c === 'grain') {
     drawGrain();
-  }
+  } else if (c === 'compare') drawCompare();
 }
 
 /** Dim the photo slightly outside the area a finding is about. */
@@ -5492,6 +5807,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     releaseCanvas(state.fileThumb?.thumbCanvas);
     releaseCanvas(state.fileThumb?.mainCanvas);
     state.fileThumb = null;
+    clearCompare();
     infoP?.then((info) => {
       if (!info || fileRun !== state.fileRun) return;
       state.file = info;
@@ -6316,7 +6632,7 @@ const phone = window.matchMedia('(max-width: 759px)');
 // above the step, so it is no taller than the answer alone, and the step and
 // its button show once the sheet is raised.
 const peekEnd = () => {
-  if (ui.view !== 'home') return $(ui.view === 'detail' ? 'dSummary' : 'tools');
+  if (ui.view !== 'home') return $(ui.view === 'detail' ? 'dSummary' : ui.view === 'compare' ? 'cmpSummary' : 'tools');
   const sum = $('summary');
   return sum.querySelector('.sum-step')?.previousElementSibling || sum;
 };
@@ -6362,6 +6678,60 @@ function layout(rise = false) {
   return changed && on;
 }
 phone.addEventListener('change', () => { layout(); if (state.img) fit(); });
+
+// ---------- compare with another copy: listeners ----------
+// The home row's label opens the picker; once there is a result, it opens
+// the comparison instead (Choose another copy picks a new one).
+$('cmpFile').addEventListener('click', (e) => {
+  if (cmpPicking) return;
+  if (!state.img) {
+    e.preventDefault();
+    setHint('Open a photo first, then compare it with another copy.');
+  } else if (state.cmp?.result) {
+    e.preventDefault();
+    openCompare({ animate: e.detail !== 0 });
+  }
+});
+$('cmpFile').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) loadCompareFile(f);
+});
+$('cmpAgain').addEventListener('click', pickCompare);
+$('cmpRemove').addEventListener('click', (e) => {
+  clearCompare();
+  goHome({ animate: e.detail !== 0 });
+  announce('Other copy removed.');
+});
+for (const b of $('cmpSeg').querySelectorAll('button')) {
+  b.addEventListener('click', () => {
+    if (!state.cmp?.result) return;
+    state.cmp.show = b.dataset.cmp;
+    for (const x of $('cmpSeg').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
+    draw();
+  });
+}
+$('cmpLimitList').replaceChildren(...COMPARE_LIMITS.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+// While the compare page is open, a dropped or pasted picture is the other
+// copy, not a new photo. These run first (capture, on window) and stop the
+// usual handlers only then.
+window.addEventListener('drop', (e) => {
+  if (ui.view !== 'compare' || !state.img) return;
+  const f = [...(e.dataTransfer?.files || [])].find(isPhoto);
+  if (!f) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  endDrag();
+  loadCompareFile(f);
+}, true);
+window.addEventListener('paste', (e) => {
+  if (ui.view !== 'compare' || !state.img) return;
+  const item = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));
+  if (!item) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  loadCompareFile(item.getAsFile());
+}, true);
 
 $('aiIntro').textContent = `A trained model (Community Forensics, CVPR 2025) looks for traces of image generators. It downloads about 100 MB once, then runs on this device, on every photo you open. In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files. Below its threshold it says nothing about authenticity.`;
 

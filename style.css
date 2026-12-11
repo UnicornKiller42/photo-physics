@@ -119,7 +119,7 @@
 /* Continuous (squircle) corners where the browser can draw them. */
 @supports (corner-shape: squircle) {
   :root { --r-card: 24px; --r-row: 18px; }
-  .card-shape, .summary, .cards li, .list, .notes, .d-details, .ai-box, .case, .keys, .hero-mark, .tile, .row-icon, .seg, .zoom, .btn {
+  .card-shape, .summary, .cards li, .list, .notes, .d-details, .ai-box, .case, .keys, .hero-mark, .tile, .row-icon, .seg, .zoom, .btn, .cmp-card, .cmp-id {
     corner-shape: squircle;
   }
 }
@@ -293,6 +293,8 @@ body.no-img .workspace { grid-template-columns: minmax(0, 1fr); }
 }
 /* A drop then replaces marks changed by hand (see mayReplace in src/app.js). */
 .stage.drag.drag-replace::after { content: "Drop to open. Your marks will be replaced."; }
+/* On the compare page a dropped picture is the other copy (see src/app.js). */
+.workspace:has(#panel[data-view="compare"]) .stage.drag::after { content: "Drop to compare it with this photo"; }
 
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
 body.marking canvas { cursor: crosshair; }
@@ -957,6 +959,36 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .ai-prog-text { margin: 8px 0 0; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
+/* ---------- compare with another copy ---------- */
+/* The page reuses the summary, .fthumbs, .seg, .list rows, .stats and the
+   finding's text styles; only these are its own. */
+.cmp-seg { margin-top: 14px; }
+.cmp-card {
+  background: var(--card);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+}
+.cmp-card .note { margin: 0; }
+.cmp-card .stats + .note { margin-top: 12px; }
+.stats .cmp-v { display: block; }
+.stats .cmp-v + .cmp-v { color: var(--text-2); }
+/* A differing area's tag, as the photo labels it, in the row's icon place. */
+.cmp-id {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  font: 600 12px/1 var(--mono);
+  color: var(--red-text);
+  background: var(--red-fill);
+}
+#vCompare .d-how { margin-top: 0; }
+#vCompare .cmp-caveat { margin-top: 10px; font-size: 14px; }
+#vCompare .d-details { margin-top: 18px; }
+
 /* ---------- mark it yourself ---------- */
 
 .seg {
@@ -1438,7 +1470,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .zbtn + .zbtn { box-shadow: 0 -1px 0 var(--sep); }
   .panel { box-shadow: -1px 0 0 var(--sep); }
   .panel-nav { box-shadow: 0 1px 0 var(--sep); }
-  .cards li, .list, .summary, .notes, .d-details, .rows, .method, .case, .ai-box, .keys { box-shadow: 0 0 0 1px var(--sep); }
+  .cards li, .list, .summary, .notes, .d-details, .rows, .method, .case, .ai-box, .keys, .cmp-card { box-shadow: 0 0 0 1px var(--sep); }
   .list > li + li::before { height: 1px; }
   .tech li + li, .rows li + li { box-shadow: inset 0 1px 0 var(--sep); }
   .seg { box-shadow: inset 0 0 0 1px var(--sep); }

@@ -24,7 +24,7 @@ Open a photo and the automatic checks run on their own:
 
 For the rest, you [mark the photo by hand](#mark-it-yourself): match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections.
 
-**Contents:** [Why](#why) · [How to use it](#how-to-use-it) · [What a result means](#what-a-result-means) · [Worked examples](#sample-case-and-worked-examples) · [Automatic checks](#automatic-checks) · [Mark it yourself](#mark-it-yourself) · [Keyboard shortcuts](#keyboard-shortcuts) · [Sharing a result](#sharing-a-result) · [Accessibility](#accessibility) · [Install and browsers](#install-offline-use-and-browsers) · [Large photos](#large-photos) · [When the check can mislead](#when-the-check-can-mislead) · [How it works](#how-it-works) · [Run it locally](#run-it-locally) · [References](#references)
+**Contents:** [Why](#why) · [How to use it](#how-to-use-it) · [What a result means](#what-a-result-means) · [Worked examples](#sample-case-and-worked-examples) · [Automatic checks](#automatic-checks) · [Mark it yourself](#mark-it-yourself) · [Compare with another copy](#compare-with-another-copy) · [Keyboard shortcuts](#keyboard-shortcuts) · [Sharing a result](#sharing-a-result) · [Accessibility](#accessibility) · [Install and browsers](#install-offline-use-and-browsers) · [Large photos](#large-photos) · [When the check can mislead](#when-the-check-can-mislead) · [How it works](#how-it-works) · [Run it locally](#run-it-locally) · [References](#references)
 
 ## Why
 
@@ -252,6 +252,19 @@ To remove one mark, select it by clicking or tapping one of its points, then pre
 Under **Detected lines**, × leaves a detected group out of the test (Undo brings it back with its **On ground** tick), and **Detect again** finds the groups afresh. Its **On ground** ticks go back on the new groups that point the same way, and a tick that matches no group is named in a message.
 
 **Clear all marks** removes every mark at once; **On ground** ticks on detected groups stay. A pill then says what went, such as "4 shadows, 6 lines cleared", and offers **Undo** for a few seconds. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
+
+## Compare with another copy
+
+If a reverse image search turns up another copy of the photo, perhaps an earlier one, choose **Compare with another copy** under the findings and pick it (or drop or paste it while the compare page is open). Both copies are lined up on this device, nothing is uploaded, and the page says:
+
+- **whether they line up**: the same picture, the same at another size, mirrored, a different crop (with the other copy's frame drawn as a dashed outline), or probably not the same photo;
+- **which areas differ** by more than re-saving explains, outlined on the photo as C1, C2 and so on; each row zooms to its area, and **Other copy** shows the other copy lined up in place, to flip between the two;
+- **what the files say** differently: format, size, JPEG quality, camera, software, dates, GPS, thumbnail, editing history and credentials;
+- **which looks earlier**, from its size, how much of the scene it shows, its camera data and quality and whether it names an editor. One copy is named only when it leads clearly, and it is a hint, not proof: metadata can be copied, and a copy can be enlarged.
+
+How: each copy is drawn upright at 512 pixels on its long side. Copies of the same shape are compared on a 48-pixel grid, as with the EXIF thumbnail; otherwise one copy is searched for inside the other at 17 sizes from half to full width, by normalised cross-correlation on a 64-cell grid, refined on finer grids. The overlap is then compared on a 256-pixel grid in 8-pixel blocks, after matching brightness and contrast and allowing a one-pixel shift; a block counts as different when it stands well clear of the rest (six robust spreads above the median, and at least 4 levels), so a JPEG re-save or a levels change does not light up.
+
+Limits: areas smaller than about 3% of the width are missed, and an edit made to both copies is invisible. A crop to less than half the picture, a turn, a change of perspective or a photo of a screen can't be lined up. Platforms strip metadata, so missing fields mean little. HEIC photos open only in Safari, and an iPhone's photo picker may hand over a converted copy. The comparison is not part of the report, **Save analysis** or **Copy as text**, and opening another photo clears it.
 
 ## Keyboard shortcuts
 

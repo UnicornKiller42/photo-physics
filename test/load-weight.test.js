@@ -8,11 +8,14 @@
 //   - the offline shell: every file sw.js precaches once the page has loaded.
 // Modules loaded with import() are in the shell but not on the critical path.
 //
-// Measured on 11 Dec 2026: critical path 476,774 bytes raw, about 149,000
-// gzipped (src/app.js is 85,000 of that); shell 1,128,928 raw, about 580,000
-// gzipped, half of it the seven example thumbnails. The budgets leave about
-// 10% headroom. If one trips, first look for what grew; raise a budget only
-// on purpose, and note the new measurement here.
+// Measured on 11 Dec 2026, with Compare with another copy: critical path
+// 513,094 bytes raw, about 160,000 gzipped (src/app.js is 91,000 of that);
+// shell 1,203,069 raw, about 604,000 gzipped, half of it the seven example
+// thumbnails (src/compare.js, loaded on demand, is 29,000 raw of it). The
+// budgets were not raised for it: they now leave about 2% headroom on the
+// critical path raw, 3% gzipped, and 4-6% on the shell. If one trips, first
+// look for what grew; raise a budget only on purpose, and note the new
+// measurement here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

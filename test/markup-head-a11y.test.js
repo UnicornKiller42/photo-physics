@@ -32,7 +32,7 @@ for (const [name, html] of Object.entries(pages)) {
 
   test(`${name}: aria id references resolve and new tabs are safe`, () => {
     // Ids app.js creates at run time.
-    const runtime = new Set(['sumTitle']);
+    const runtime = new Set(['sumTitle', 'cmpTitle']);
     const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
     for (const m of html.matchAll(/aria-(?:labelledby|describedby|controls)="([^"]+)"/g)) {
       for (const id of m[1].split(/\s+/)) assert.ok(ids.has(id) || runtime.has(id), `aria reference #${id} exists`);

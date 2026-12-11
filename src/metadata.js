@@ -1750,7 +1750,7 @@ export function resampleArea(gray, w, h, rect, ow, oh) {
   return out;
 }
 
-function zNorm(a) {
+export function zNorm(a) {
   let s = 0;
   for (const v of a) s += v;
   const m = s / a.length;
@@ -1760,7 +1760,7 @@ function zNorm(a) {
   return Float32Array.from(a, (v) => (v - m) / sd);
 }
 
-function blur3(a, w, h) {
+export function blur3(a, w, h) {
   const out = new Float32Array(a.length);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {

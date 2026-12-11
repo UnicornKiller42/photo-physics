@@ -218,6 +218,11 @@
               <span class="row-text"><span class="row-title">Mark it yourself</span><span class="row-sub">Test shadows or reflections you can see clearly. Takes a few minutes.</span></span>
               <i data-glyph="chevron" class="chev"></i>
             </button></li>
+            <li><label class="row" for="cmpFile" id="cmpRow">
+              <span class="row-icon"><i data-glyph="compare"></i></span>
+              <span class="row-text"><span class="row-title" id="cmpRowTitle">Compare with another copy</span><span class="row-sub" id="cmpRowSub">An earlier or original copy, for example from a reverse image search.</span></span>
+              <i data-glyph="chevron" class="chev"></i>
+            </label><input id="cmpFile" class="vh" type="file" accept="image/*"></li>
           </ul>
 
           <h3 class="group-label" id="saveLabel">Save</h3>
@@ -386,6 +391,38 @@
             <li><button class="row destructive" id="clear" type="button" disabled><span class="row-icon"><i data-glyph="trash"></i></span><span class="row-text"><span class="row-title">Clear all marks</span><span class="row-sub">Shadows, lines and reflections</span></span></button></li>
           </ul>
 
+        </div>
+        <!-- Compare with another copy. Not part of the report, Save analysis or Copy as text. -->
+        <div class="view" id="vCompare" hidden>
+          <section class="summary" id="cmpSummary" aria-labelledby="cmpTitle"></section>
+          <div id="cmpBody">
+            <div class="fthumbs" id="cmpThumbs">
+              <figure id="cmpThis"><figcaption>This photo</figcaption></figure>
+              <figure id="cmpOther"><figcaption id="cmpOtherCap">Other copy</figcaption></figure>
+            </div>
+            <div class="seg cmp-seg" id="cmpSeg" role="group" aria-label="What the photo shows">
+              <button type="button" data-cmp="diff" aria-pressed="true">Differences</button>
+              <button type="button" data-cmp="other" aria-pressed="false">Other copy</button>
+            </div>
+            <h3 class="group-label" id="cmpAreasLabel">Areas that differ</h3>
+            <ul class="list cmp-diff" id="cmpAreas" aria-labelledby="cmpAreasLabel"></ul>
+            <h3 class="group-label">What the files say</h3>
+            <div class="cmp-card">
+              <dl class="stats" id="cmpMeta"></dl>
+              <p class="note" id="cmpMetaMore"></p>
+            </div>
+            <h3 class="group-label">Which looks earlier</h3>
+            <p class="d-how" id="cmpEarlier"></p>
+            <p class="d-how cmp-caveat" id="cmpCaveat"></p>
+            <div class="d-actions">
+              <button class="btn tint" id="cmpAgain" type="button">Choose another copy</button>
+              <button class="btn tint" id="cmpRemove" type="button">Remove other copy</button>
+            </div>
+            <details class="d-details" id="cmpLimits">
+              <summary><span>Limits</span><i data-glyph="chevron" class="chev"></i></summary>
+              <div class="d-details-body"><ul class="tech" id="cmpLimitList"></ul></div>
+            </details>
+          </div>
         </div>
       </div>
     </aside>

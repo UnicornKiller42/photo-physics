@@ -1,0 +1,715 @@
+// Compare with another copy. Lines this photo up with another copy of it
+// (an earlier one found by a reverse image search, say), then says which
+// areas differ by more than re-saving explains, what the two files say
+// differently, and which copy looks earlier. Pure: pixels and file info in,
+// a plain result out. src/app.js decodes both copies upright to at most SIDE
+// pixels on the long side and runs compareCopies a slice at a time
+// (runSliced), so the page stays responsive. The words are in src/plain.js
+// (compareCard). Loaded only when a copy is first compared.
+
+import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText } from './metadata.js';
+import { clipText } from './plain.js';
+
+/** Long side, in pixels, of each copy as compared. */
+export const SIDE = 512;
+
+// Lining up. Same shape: the EXIF-thumbnail test (compareThumb). Otherwise a
+// search for one copy inside the other: normalised cross-correlation (NCC) on
+// a coarse grid at `scales` sizes from minScale to 1, refined on a finer grid.
+export const ALIGN = {
+  aspect: 0.01, // |log(aspect ratio)| under which the copies have the same shape
+  score: 0.35, // compareThumb score at or under which they show the same picture
+  cells: 10, // ... or this many of its 16 cells agree (a large edit spoils the score)
+  fewCells: 3, // a weaker match whose cells agree this little is no match
+  cell: 0.35,
+  crop: 0.9, // NCC at or over which a crop is accepted
+  none: 0.6, // NCC under which the copies are taken as different photos
+  grid: 64,
+  fine: 128,
+  scales: 17,
+  minScale: 0.5,
+  whole: 0.985, // a frame within 1.5% of the whole photo is no crop
+};
+
+// The difference map: the overlap on a grid of `grid` pixels (long side), in
+// blocks of `block`. A block differs when its mean residual passes
+// max(floor, median + k * 1.4826 * MAD) of all blocks.
+export const DIFF = { grid: 256, block: 8, floor: 4, k: 6, global: 0.3, maxAreas: 9 };
+
+const now = typeof performance === 'object' && performance && typeof performance.now === 'function'
+  ? () => performance.now() : () => Date.now();
+
+// A message, not a timer: hidden tabs slow chained timers to one a second.
+const yieldTask = () => new Promise((resolve) => {
+  if (typeof MessageChannel !== 'function') { setTimeout(resolve, 0); return; }
+  const ch = new MessageChannel();
+  ch.port1.onmessage = () => { ch.port1.close(); resolve(); };
+  ch.port2.postMessage(0);
+});
+
+/**
+ * Runs a generator of steps to its end, handing the page back whenever
+ * `sliceMs` have gone by. Resolves to its result, or to null once `stale()`
+ * says the work is no longer wanted.
+ */
+export async function runSliced(steps, stale = () => false, sliceMs = 8) {
+  let start = now();
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return stale() ? null : r.value;
+    if (now() - start > sliceMs) {
+      await yieldTask();
+      if (stale()) return null;
+      start = now();
+    }
+  }
+}
+
+/** Runs a generator of steps at once; for tests and small inputs. */
+export function runNow(steps) {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+// ---------- pixels ----------
+
+/** An ImageData-like {data, width, height} as Y, Cb and Cr planes (0..255). */
+export function channels(img) {
+  const { data, width: w, height: h } = img;
+  const n = w * h;
+  const y = new Float32Array(n);
+  const cb = new Float32Array(n);
+  const cr = new Float32Array(n);
+  for (let i = 0, j = 0; j < n; i += 4, j++) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    y[j] = 0.299 * r + 0.587 * g + 0.114 * b;
+    cb[j] = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+    cr[j] = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+  }
+  return { w, h, y, cb, cr };
+}
+
+/** One axis of an area average: for each output cell, its source indices and weights. */
+function taps(start, size, n, limit) {
+  const step = size / n;
+  const idx = [];
+  const wt = [];
+  const sum = new Float64Array(n);
+  for (let o = 0; o < n; o++) {
+    const a = start + o * step;
+    const b = a + step;
+    const i = [];
+    const w = [];
+    for (let p = Math.floor(a); p < Math.ceil(b) && p < limit; p++) {
+      const v = Math.min(p + 1, b) - Math.max(p, a);
+      if (v <= 0 || p < 0) continue;
+      i.push(p);
+      w.push(v);
+      sum[o] += v;
+    }
+    idx.push(i);
+    wt.push(w);
+  }
+  return { idx, wt, sum };
+}
+
+/**
+ * Area-average a rectangle of a plane down (or up) to ow x oh: the same
+ * numbers as resampleArea in src/metadata.js, in two passes (rows, then
+ * columns), which is several times faster for the larger grids here.
+ */
+export function resample(plane, w, h, rect, ow, oh) {
+  const X = taps(rect.x, rect.w, ow, w);
+  const Y = taps(rect.y, rect.h, oh, h);
+  const y0 = Math.max(0, Math.floor(rect.y));
+  const y1 = Math.min(h, Math.ceil(rect.y + rect.h));
+  const rows = new Float32Array((y1 - y0) * ow);
+  for (let y = y0; y < y1; y++) {
+    const src = y * w;
+    const dst = (y - y0) * ow;
+    for (let o = 0; o < ow; o++) {
+      const i = X.idx[o];
+      const k = X.wt[o];
+      let s = 0;
+      for (let t = 0; t < i.length; t++) s += plane[src + i[t]] * k[t];
+      rows[dst + o] = s;
+    }
+  }
+  const out = new Float32Array(ow * oh);
+  for (let o = 0; o < oh; o++) {
+    const i = Y.idx[o];
+    const k = Y.wt[o];
+    for (let x = 0; x < ow; x++) {
+      let s = 0;
+      for (let t = 0; t < i.length; t++) s += rows[(i[t] - y0) * ow + x] * k[t];
+      const ws = X.sum[x] * Y.sum[o];
+      out[o * ow + x] = ws ? s / ws : 0;
+    }
+  }
+  return out;
+}
+
+function flipX(a, w, h) {
+  const out = new Float32Array(a.length);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) out[row + x] = a[row + w - 1 - x];
+  }
+  return out;
+}
+
+const flipCopy = (c) => ({ w: c.w, h: c.h, y: flipX(c.y, c.w, c.h), cb: flipX(c.cb, c.w, c.h), cr: flipX(c.cr, c.w, c.h) });
+const whole = (c) => ({ x: 0, y: 0, w: c.w, h: c.h });
+const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
+
+// ---------- lining up ----------
+
+/**
+ * How many of a 4 x 4 grid of cells agree, on the grid compareThumb uses:
+ * rect ra of copy a against rect rb of copy b, both in pixels.
+ */
+function cellsAgree(a, b, rb, ra = whole(a)) {
+  const aspect = ra.w / ra.h;
+  const gw = aspect >= 1 ? 48 : Math.max(8, Math.round(48 * aspect));
+  const gh = aspect >= 1 ? Math.max(8, Math.round(48 / aspect)) : 48;
+  const za = zNorm(blur3(resample(a.y, a.w, a.h, ra, gw, gh), gw, gh));
+  const zb = zNorm(blur3(resample(b.y, b.w, b.h, rb, gw, gh), gw, gh));
+  const sum = new Float32Array(16);
+  const cnt = new Float32Array(16);
+  for (let y = 0; y < gh; y++) {
+    for (let x = 0; x < gw; x++) {
+      const c = Math.min(3, Math.floor((y / gh) * 4)) * 4 + Math.min(3, Math.floor((x / gw) * 4));
+      sum[c] += Math.abs(za[y * gw + x] - zb[y * gw + x]);
+      cnt[c]++;
+    }
+  }
+  let good = 0;
+  for (let c = 0; c < 16; c++) if (cnt[c] && sum[c] / cnt[c] <= ALIGN.cell) good++;
+  return good;
+}
+
+/** Copies of the same shape that show the same picture: B's picture area (bars trimmed), or null. */
+function sameTest(a, b) {
+  if (Math.abs(Math.log(a.w / a.h / (b.w / b.h))) > ALIGN.aspect) return null;
+  const r = compareThumb({ gray: b.y, w: b.w, h: b.h }, { gray: a.y, w: a.w, h: a.h });
+  if (r.score == null) return null;
+  if (r.score <= ALIGN.score || cellsAgree(a, b, r.rect) >= ALIGN.cells) return r.rect;
+  return null;
+}
+
+// Grids already made, by copy and size: the searches and their refinements ask again.
+const grids = new WeakMap();
+
+/** A copy's grey image area-averaged to `long` cells on its long side, softened. */
+function gridOf(c, long) {
+  let byLong = grids.get(c);
+  if (!byLong) grids.set(c, (byLong = new Map()));
+  if (!byLong.has(long)) byLong.set(long, makeGrid(c, long));
+  return byLong.get(long);
+}
+
+function makeGrid(c, long) {
+  const w = c.w >= c.h ? long : Math.max(4, Math.round((long * c.w) / c.h));
+  const h = c.w >= c.h ? Math.max(4, Math.round((long * c.h) / c.w)) : long;
+  const g = blur3(resample(c.y, c.w, c.h, whole(c), w, h), w, h);
+  // Sums and sums of squares, for each window's mean and spread at once.
+  const W = w + 1;
+  const s = new Float64Array(W * (h + 1));
+  const s2 = new Float64Array(W * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let rs = 0;
+    let rs2 = 0;
+    for (let x = 0; x < w; x++) {
+      const v = g[y * w + x];
+      rs += v;
+      rs2 += v * v;
+      s[(y + 1) * W + x + 1] = s[y * W + x + 1] + rs;
+      s2[(y + 1) * W + x + 1] = s2[y * W + x + 1] + rs2;
+    }
+  }
+  return { g, w, h, s, s2 };
+}
+
+/** Zero mean, unit length; null for a flat patch. */
+function normed(a) {
+  let m = 0;
+  for (const v of a) m += v;
+  m /= a.length;
+  let ss = 0;
+  for (const v of a) ss += (v - m) * (v - m);
+  if (ss < 1e-6 * a.length) return null;
+  const k = 1 / Math.sqrt(ss);
+  const out = new Float32Array(a.length);
+  for (let i = 0; i < a.length; i++) out[i] = (a[i] - m) * k;
+  return out;
+}
+
+/** Cells the small copy covers on the big copy's grid at scale s (its width as a share of the big one's). */
+function footprint(big, small, grid, s) {
+  let sw = Math.round(s * grid.w);
+  let sh = Math.round((s * big.w * (small.h / small.w)) / (big.h / grid.h));
+  // A rounding cell over the edge still fits.
+  if (sw === grid.w + 1) sw = grid.w;
+  if (sh === grid.h + 1) sh = grid.h;
+  return [sw, sh];
+}
+
+function nccAt(grid, sn, sw, sh, ox, oy) {
+  const W = grid.w + 1;
+  const n = sw * sh;
+  const i00 = oy * W + ox;
+  const i01 = oy * W + ox + sw;
+  const i10 = (oy + sh) * W + ox;
+  const i11 = (oy + sh) * W + ox + sw;
+  const sum = grid.s[i11] - grid.s[i01] - grid.s[i10] + grid.s[i00];
+  const sum2 = grid.s2[i11] - grid.s2[i01] - grid.s2[i10] + grid.s2[i00];
+  const spread = sum2 - (sum * sum) / n;
+  if (spread < 1e-6 * n) return 0;
+  const g = grid.g;
+  let dot = 0;
+  for (let y = 0; y < sh; y++) {
+    const row = (oy + y) * grid.w + ox;
+    const srow = y * sw;
+    for (let x = 0; x < sw; x++) dot += sn[srow + x] * g[row + x];
+  }
+  return dot / Math.sqrt(spread);
+}
+
+const scaleList = () => Array.from({ length: ALIGN.scales }, (_, i) => ALIGN.minScale + (i * (1 - ALIGN.minScale)) / (ALIGN.scales - 1));
+
+/**
+ * Where `small` best sits inside `big`: tries each scale in `scales` at
+ * every position, one cell at a time, on a grid of `long` cells. `near`
+ * ({rect, r}) keeps positions within r cells of a rect found before.
+ * Returns {ncc, s, rect} with rect as shares of big's width and height.
+ */
+export function* nccSearch(big, small, scales = scaleList(), { long = ALIGN.grid, near = null } = {}) {
+  const grid = gridOf(big, long);
+  // Each scale is drawn from a copy twice the grid's size, not from the full
+  // pixels: area-averaging all of them again for every scale costs more than the search.
+  const src = Math.max(small.w, small.h) > 2 * long ? gridOf(small, 2 * long) : { g: small.y, w: small.w, h: small.h };
+  let best = null;
+  for (const s of scales) {
+    if (s <= 0 || s > 1.001) continue;
+    const [sw, sh] = footprint(big, small, grid, s);
+    if (sw < 4 || sh < 4 || sw > grid.w || sh > grid.h) continue;
+    const sn = normed(blur3(resample(src.g, src.w, src.h, { x: 0, y: 0, w: src.w, h: src.h }, sw, sh), sw, sh));
+    if (!sn) continue;
+    let x0 = 0;
+    let x1 = grid.w - sw;
+    let y0 = 0;
+    let y1 = grid.h - sh;
+    if (near) {
+      const cx = Math.round(near.rect.x * grid.w);
+      const cy = Math.round(near.rect.y * grid.h);
+      x0 = Math.max(x0, cx - near.r);
+      x1 = Math.min(x1, cx + near.r);
+      y0 = Math.max(y0, cy - near.r);
+      y1 = Math.min(y1, cy + near.r);
+    }
+    for (let oy = y0; oy <= y1; oy++) {
+      for (let ox = x0; ox <= x1; ox++) {
+        const v = nccAt(grid, sn, sw, sh, ox, oy);
+        if (!best || v > best.ncc) best = { ncc: v, s, rect: { x: ox / grid.w, y: oy / grid.h, w: sw / grid.w, h: sh / grid.h } };
+      }
+      yield;
+    }
+  }
+  return best;
+}
+
+/** A match refined on a grid of `long` cells: +-r cells and +-2 steps of scale around it. */
+function* refine(big, small, found, long, r = 2) {
+  const fine = [-2, -1, 0, 1, 2].map((k) => Math.min(1, found.s + k / long));
+  const best = yield* nccSearch(big, small, [...new Set(fine)], { long, near: { rect: found.rect, r } });
+  return best && best.ncc >= found.ncc - 0.02 ? best : found;
+}
+
+/** The coarse search, refined on the fine grid. */
+function* findInside(big, small, scales) {
+  const coarse = yield* nccSearch(big, small, scales);
+  return coarse && (yield* refine(big, small, coarse, ALIGN.fine));
+}
+
+/** Turn "where one copy sits in the other" into the overlap in each and B's frame in A. */
+function placed(found, bigIsA) {
+  const R = found.rect;
+  if (bigIsA) return { ra: R, rb: WHOLE, frame: R };
+  return { ra: WHOLE, rb: R, frame: { x: -R.x / R.w, y: -R.y / R.h, w: 1 / R.w, h: 1 / R.h } };
+}
+
+const nearWhole = (f) => f.x > -0.015 && f.y > -0.015 && f.x + f.w < 1.015 && f.y + f.h < 1.015 &&
+  f.w > ALIGN.whole && f.h > ALIGN.whole && f.w < 2 - ALIGN.whole && f.h < 2 - ALIGN.whole;
+
+/**
+ * Lines copy b up with copy a (both from channels()). Steps of a generator;
+ * the result is {kind, mirror, ncc, scale, ra, rb, frame}: kind 'same' (same
+ * picture, same shape), 'mirror', 'crop', 'unsure' or 'none'; ra and rb the
+ * overlap in each copy and frame b's whole picture in a, all as shares of
+ * each copy's width and height (frame may reach past a's edges).
+ */
+export function* alignSteps(a, b) {
+  const rect = sameTest(a, b);
+  yield;
+  if (rect) {
+    const rb = { x: rect.x / b.w, y: rect.y / b.h, w: rect.w / b.w, h: rect.h / b.h };
+    // A slight, even crop passes the coarse test as the same picture; the
+    // fine grid tells: a crop that fits clearly better than the whole wins.
+    const id = { kind: 'same', mirror: false, ncc: 1, scale: 1, ra: WHOLE, rb, frame: { x: -rb.x / rb.w, y: -rb.y / rb.h, w: 1 / rb.w, h: 1 / rb.h } };
+    if (rb.w < 0.99 || rb.h < 0.99) return id; // padding bars were trimmed
+    id.rb = WHOLE;
+    id.frame = WHOLE;
+    const near = Array.from({ length: 4 }, (_, i) => 1 - (i + 1) / ALIGN.grid);
+    const self = yield* nccSearch(a, b, [1], { near: { rect: WHOLE, r: 0 } });
+    const inA = yield* nccSearch(a, b, near);
+    const inB = yield* nccSearch(b, a, near);
+    id.ncc = self ? self.ncc : 1;
+    let better = [inA && { ...inA, bigIsA: true }, inB && { ...inB, bigIsA: false }]
+      .filter((x) => x && x.ncc > id.ncc + 0.01)
+      .sort((x, y) => y.ncc - x.ncc)[0];
+    if (!better) return id;
+    const [big, small] = better.bigIsA ? [a, b] : [b, a];
+    const fine = yield* refine(big, small, better, ALIGN.fine);
+    better = { ...(yield* refine(big, small, fine, DIFF.grid, 1)), bigIsA: better.bigIsA };
+    const p = placed(better, better.bigIsA);
+    if (nearWhole(p.frame)) return id;
+    return { kind: 'crop', mirror: false, ncc: better.ncc, scale: better.s, ...p };
+  }
+  // The same picture flipped left to right.
+  const flipped = flipCopy(b);
+  const mrect = sameTest(a, flipped);
+  yield;
+  if (mrect) return { kind: 'mirror', mirror: true, ncc: 1, scale: 1, ra: WHOLE, rb: { x: mrect.x / b.w, y: mrect.y / b.h, w: mrect.w / b.w, h: mrect.h / b.h }, frame: WHOLE };
+  // One copy cut out of the other, in either direction.
+  const scales = scaleList();
+  const inA = yield* findInside(a, b, scales);
+  const inB = yield* findInside(b, a, scales);
+  let pick = [inA && { ...inA, bigIsA: true }, inB && { ...inB, bigIsA: false }].filter(Boolean).sort((x, y) => y.ncc - x.ncc)[0];
+  if (!pick || pick.ncc < ALIGN.none) return { kind: 'none', mirror: false, ncc: pick ? pick.ncc : 0, scale: null, ra: null, rb: null, frame: null };
+  // The winner only, on the difference map's own grid, so its blocks line up.
+  pick = { ...(yield* refine(pick.bigIsA ? a : b, pick.bigIsA ? b : a, pick, DIFF.grid, 1)), bigIsA: pick.bigIsA };
+  const p = placed(pick, pick.bigIsA);
+  if (pick.ncc < ALIGN.crop) {
+    // Between the two: the match's own cells decide. Unrelated pictures still
+    // find a window whose broad light and dark agree, but hardly a cell that does.
+    const agree = cellsAgree(a, b, pixelRect(p.rb, b), pixelRect(p.ra, a));
+    yield;
+    if (agree <= ALIGN.fewCells) return { kind: 'none', mirror: false, ncc: pick.ncc, scale: null, ra: null, rb: null, frame: null };
+    if (agree < ALIGN.cells) return { kind: 'unsure', mirror: false, ncc: pick.ncc, scale: pick.s, ...p };
+  }
+  if (nearWhole(p.frame)) return { kind: 'same', mirror: false, ncc: pick.ncc, scale: 1, ra: WHOLE, rb: WHOLE, frame: WHOLE };
+  return { kind: 'crop', mirror: false, ncc: pick.ncc, scale: pick.s, ...p };
+}
+
+/** alignSteps at once: {kind, mirror, ncc, scale, ra, rb, frame}. */
+export const alignCopies = (a, b) => runNow(alignSteps(a, b));
+
+// ---------- the difference map ----------
+
+/** A share-of-size rect as pixels, kept inside the copy. */
+function pixelRect(r, c) {
+  const x0 = Math.max(0, Math.min(c.w, r.x * c.w));
+  const y0 = Math.max(0, Math.min(c.h, r.y * c.h));
+  const x1 = Math.max(x0, Math.min(c.w, (r.x + r.w) * c.w));
+  const y1 = Math.max(y0, Math.min(c.h, (r.y + r.h) * c.h));
+  return { x: x0, y: y0, w: Math.max(1e-3, x1 - x0), h: Math.max(1e-3, y1 - y0) };
+}
+
+/** Least-squares gain and offset taking b to a, over the pixels `use` keeps (all without it). */
+function fitLevels(a, b, use = null) {
+  let n = 0;
+  let ma = 0;
+  let mb = 0;
+  for (let i = 0; i < a.length; i++) if (!use || use[i]) { ma += a[i]; mb += b[i]; n++; }
+  if (!n) return [1, 0];
+  ma /= n;
+  mb /= n;
+  let cov = 0;
+  let vb = 0;
+  for (let i = 0; i < a.length; i++) {
+    if (use && !use[i]) continue;
+    const d = b[i] - mb;
+    cov += d * (a[i] - ma);
+    vb += d * d;
+  }
+  const g = Math.max(0.5, Math.min(2, vb > 1e-3 * n ? cov / vb : 1));
+  return [g, ma - g * mb];
+}
+
+/**
+ * Fit b's levels to a's (a brightness, contrast or levels change), in place.
+ * An edit is no levels change, and a large one would pull a plain fit off,
+ * so the fit is made again without the pixels the first one left far out.
+ */
+function matchLevels(a, b) {
+  let [g, o] = fitLevels(a, b);
+  // The typical misfit, from a histogram of quarter levels.
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < a.length; i++) hist[Math.min(255, Math.floor(Math.abs(a[i] - (g * b[i] + o)) * 4))]++;
+  let med = 0;
+  for (let k = 0, seen = 0; k < 256; k++) { seen += hist[k]; if (seen * 2 >= a.length) { med = (k + 0.5) / 4; break; } }
+  const far = Math.max(2, 4 * med);
+  const use = new Uint8Array(a.length);
+  for (let i = 0; i < a.length; i++) use[i] = Math.abs(a[i] - (g * b[i] + o)) <= far ? 1 : 0;
+  [g, o] = fitLevels(a, b, use);
+  for (let i = 0; i < b.length; i++) b[i] = g * b[i] + o;
+}
+
+const WEIGHT = [1, 0.5, 0.5]; // Y, Cb, Cr: chroma is coarser in a JPEG
+
+const median = (arr) => {
+  const s = Float32Array.from(arr).sort();
+  const n = s.length;
+  return n ? (n % 2 ? s[(n - 1) >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2) : 0;
+};
+
+/**
+ * Block residuals of two copies already resampled onto one w x h grid
+ * (A and B: [Y, Cb, Cr] planes; B's levels fitted to A's). Per pixel the
+ * smallest difference over B moved by up to one pixel, which absorbs what
+ * misalignment is left; per block its mean. Returns {res, T, flagged, bw, bh}.
+ */
+export function* diffSteps(A, B, w, h, { block = DIFF.block } = {}) {
+  const e = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      let best = Infinity;
+      for (let dy = -1; dy <= 1; dy++) {
+        const yy = y + dy;
+        if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          if (xx < 0 || xx >= w) continue;
+          const j = yy * w + xx;
+          const d = Math.abs(A[0][i] - B[0][j]) + WEIGHT[1] * Math.abs(A[1][i] - B[1][j]) + WEIGHT[2] * Math.abs(A[2][i] - B[2][j]);
+          if (d < best) best = d;
+        }
+      }
+      e[i] = best;
+    }
+    if ((y & 15) === 15) yield;
+  }
+  const bw = Math.floor(w / block);
+  const bh = Math.floor(h / block);
+  const res = new Float32Array(bw * bh);
+  for (let by = 0; by < bh; by++) {
+    for (let bx = 0; bx < bw; bx++) {
+      let s = 0;
+      for (let y = by * block; y < (by + 1) * block; y++) for (let x = bx * block; x < (bx + 1) * block; x++) s += e[y * w + x];
+      res[by * bw + bx] = s / (block * block);
+    }
+  }
+  const med = median(res);
+  const mad = median(Array.from(res, (v) => Math.abs(v - med)));
+  const T = Math.max(DIFF.floor, med + DIFF.k * 1.4826 * mad);
+  const flagged = new Uint8Array(res.length);
+  for (let i = 0; i < res.length; i++) flagged[i] = res[i] > T ? 1 : 0;
+  return { res, T, flagged, bw, bh };
+}
+
+/** diffSteps at once. */
+export const diffBlocks = (A, B, w, h, opts) => runNow(diffSteps(A, B, w, h, opts));
+
+/**
+ * Flagged blocks as 4-connected areas, largest summed excess first, at most
+ * DIFF.maxAreas. A lone block counts only when it passes 2T.
+ * Each area: {x0, y0, x1, y1} in blocks (x1, y1 past the end), blocks, excess.
+ */
+export function diffAreas(flagged, gw, gh, res, T) {
+  const seen = new Uint8Array(flagged.length);
+  const areas = [];
+  const stack = [];
+  for (let i = 0; i < flagged.length; i++) {
+    if (!flagged[i] || seen[i]) continue;
+    seen[i] = 1;
+    stack.push(i);
+    const a = { x0: gw, y0: gh, x1: 0, y1: 0, blocks: 0, excess: 0, peak: 0 };
+    while (stack.length) {
+      const j = stack.pop();
+      const x = j % gw;
+      const y = (j - x) / gw;
+      a.x0 = Math.min(a.x0, x);
+      a.y0 = Math.min(a.y0, y);
+      a.x1 = Math.max(a.x1, x + 1);
+      a.y1 = Math.max(a.y1, y + 1);
+      a.blocks++;
+      a.excess += res[j] - T;
+      a.peak = Math.max(a.peak, res[j]);
+      for (const k of [x > 0 ? j - 1 : -1, x < gw - 1 ? j + 1 : -1, y > 0 ? j - gw : -1, y < gh - 1 ? j + gw : -1]) {
+        if (k >= 0 && flagged[k] && !seen[k]) { seen[k] = 1; stack.push(k); }
+      }
+    }
+    if (a.blocks === 1 && a.peak < 2 * T) continue;
+    areas.push(a);
+  }
+  return areas.sort((p, q) => q.excess - p.excess).slice(0, DIFF.maxAreas);
+}
+
+/** Resample the overlap of both copies onto one grid, levels matched; then the block map. */
+function* differences(a, b, ra, rb) {
+  const pa = pixelRect(ra, a);
+  const pb = pixelRect(rb, b);
+  const long = DIFF.grid;
+  const w = pa.w >= pa.h ? long : Math.max(DIFF.block, Math.round((long * pa.w) / pa.h));
+  const h = pa.w >= pa.h ? Math.max(DIFF.block, Math.round((long * pa.h) / pa.w)) : long;
+  const A = [];
+  const B = [];
+  for (const k of ['y', 'cb', 'cr']) {
+    A.push(resample(a[k], a.w, a.h, pa, w, h));
+    yield;
+    const bk = resample(b[k], b.w, b.h, pb, w, h);
+    matchLevels(A[A.length - 1], bk);
+    B.push(bk);
+    yield;
+  }
+  const d = yield* diffSteps(A, B, w, h);
+  const n = d.flagged.reduce((s, v) => s + v, 0);
+  const global = n > DIFF.global * d.flagged.length;
+  const blocks = global ? [] : diffAreas(d.flagged, d.bw, d.bh, d.res, d.T);
+  // Blocks to shares of a's width and height.
+  const bx = (DIFF.block / w) * ra.w;
+  const by = (DIFF.block / h) * ra.h;
+  const areas = blocks.map((q) => ({
+    x0: ra.x + q.x0 * bx,
+    y0: ra.y + q.y0 * by,
+    x1: ra.x + q.x1 * bx,
+    y1: ra.y + q.y1 * by,
+    share: q.blocks * bx * by,
+    blocks: q.blocks,
+  }));
+  return { T: d.T, global, areas, flagged: n, blocks: d.flagged.length };
+}
+
+// ---------- what the files say ----------
+
+const FORMAT = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF', tiff: 'TIFF', gif: 'GIF' };
+const fileSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+const text = (v) => (v == null || v === '' ? null : clipText(String(v).replace(/\s+/g, ' ').trim(), 60));
+
+/** The fields compared, in order: [label, (info, size) => text or null]. */
+export const META_FIELDS = [
+  ['Format', (i) => FORMAT[i.format] || (i.kind ? String(i.kind).toUpperCase() : null)],
+  ['Pixel size', (i, s) => (s?.w && s?.h ? `${s.w} × ${s.h}` : i.width && i.height ? `${i.width} × ${i.height}` : null)],
+  ['File size', (i) => (i.bytes ? fileSize(i.bytes) : null)],
+  ['Quality', (i) => qualityText(i.quality)],
+  ['Camera', (i) => (i.exif ? cameraName(i.exif.make, i.exif.model) : null)],
+  ['Lens', (i) => i.exif?.lens],
+  ['Software', (i) => i.exif?.software],
+  ['Taken', (i) => (i.exif?.dateTimeOriginal ? dateText(i.exif.dateTimeOriginal, i.exif.offsetTimeOriginal) : null)],
+  ['Modified', (i) => (i.exif?.modifyDate ? dateText(i.exif.modifyDate, i.exif.offsetTime) : null)],
+  ['GPS', (i) => (i.exif?.gps ? 'present' : null)],
+  ['EXIF thumbnail', (i) => (i.exif?.thumb ? (i.exif.thumb.width ? `${i.exif.thumb.width} × ${i.exif.thumb.height}` : 'present') : null)],
+  ['Creator tool', (i) => i.xmp?.creatorTool],
+  ['Editing history', (i) => (i.xmp?.history?.length ? `${i.xmp.history.length}${i.xmp.historyMore ? '+' : ''} ${i.xmp.history.length === 1 ? 'step' : 'steps'}` : null)],
+  ['Credentials', (i) => (i.c2pa ? `${i.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, not verified` : null)],
+  ['Generators', (i) => (i.generators?.length ? [...new Set(i.generators.map((g) => g.name))].join(', ') : null)],
+];
+
+/**
+ * The fields the two files state differently. Returns {rows, same, unread}:
+ * rows [label, this photo's value, other copy's value] ('none' when a file
+ * lacks it), same the number of fields that match (both empty ones
+ * left out), unread which file could not be read ('this', 'other' or null).
+ */
+export function metaDiff(infoA, infoB, { a = null, b = null } = {}) {
+  const unread = !infoA ? 'this' : !infoB ? 'other' : null;
+  const rows = [];
+  let same = 0;
+  for (const [label, get] of META_FIELDS) {
+    // An unread file still has its pixel size.
+    if (unread && label !== 'Pixel size') continue;
+    const va = text(get(infoA || {}, a));
+    const vb = text(get(infoB || {}, b));
+    if (va == null && vb == null) continue;
+    if (va === vb) same++;
+    else rows.push([label, va ?? 'none', vb ?? 'none']);
+  }
+  return { rows, same, unread };
+}
+
+const cameraFields = (i) => (i?.exif ? [cameraName(i.exif.make, i.exif.model), i.exif.lens, i.exif.dateTimeOriginal, i.exif.gps, i.exif.thumb].filter(Boolean).length : 0);
+
+/**
+ * Which copy looks earlier: a point each for the larger pixel size, showing
+ * more of the scene (the crop that holds the other), more camera fields,
+ * higher JPEG quality or a camera's own tables, and no editor named. A copy
+ * is named only with a lead of 2 points or more.
+ * Returns {which: 'this' | 'other' | null, reasons, points: {this, other}}.
+ */
+export function earlierCopy(infoA, infoB, cmp = {}) {
+  const pts = { this: [], other: [] };
+  const give = (x, y, why) => {
+    if (x > y) pts.this.push(why);
+    else if (y > x) pts.other.push(why);
+  };
+  const { sizeA, sizeB, kind, frame } = cmp;
+  if (sizeA && sizeB) {
+    const pa = sizeA.w * sizeA.h;
+    const pb = sizeB.w * sizeB.h;
+    if (pa > pb * 1.02 || pb > pa * 1.02) give(pa, pb, 'larger');
+  }
+  if (kind === 'crop' && frame) {
+    const otherShowsMore = frame.w > 1.001 || frame.h > 1.001;
+    give(otherShowsMore ? 0 : 1, otherShowsMore ? 1 : 0, 'more');
+  }
+  if (infoA && infoB) {
+    give(cameraFields(infoA), cameraFields(infoB), 'camera');
+    const qa = infoA.quality;
+    const qb = infoB.quality;
+    if (qa && qb) {
+      if (Math.abs(qa.quality - qb.quality) >= 3) give(qa.quality, qb.quality, 'quality');
+      else if (qa.standard !== qb.standard) give(qa.standard ? 0 : 1, qb.standard ? 0 : 1, 'tables');
+    }
+    const ea = infoA.editors?.length ? 1 : 0;
+    const eb = infoB.editors?.length ? 1 : 0;
+    give(eb, ea, 'noEditor');
+  }
+  const t = pts.this.length;
+  const o = pts.other.length;
+  const which = t - o >= 2 ? 'this' : o - t >= 2 ? 'other' : null;
+  return { which, reasons: which ? pts[which] : [], points: { this: t, other: o } };
+}
+
+// ---------- all of it ----------
+
+export const ALIGNED = new Set(['same', 'scaled', 'mirror', 'crop']);
+
+/**
+ * Compare copy b with copy a (this photo): ImageData-like pixels, each at
+ * most SIDE on its long side and upright. Options: infoA and infoB from
+ * readFileInfo (or null), sizeA and sizeB the full pixel sizes. Steps of a
+ * generator (see runSliced); the result:
+ * {kind, mirror, ncc, scale, frame, areas, global, T, sizeA, sizeB, meta, earlier}.
+ * kind is 'same', 'scaled' (same picture, other pixel size), 'mirror',
+ * 'crop', 'unsure' or 'none'. Areas and frame are shares of this photo's
+ * width and height.
+ */
+export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA = null, sizeB = null } = {}) {
+  const a = channels(imgA);
+  yield;
+  let b = channels(imgB);
+  yield;
+  sizeA = sizeA || { w: a.w, h: a.h };
+  sizeB = sizeB || { w: b.w, h: b.h };
+  const al = yield* alignSteps(a, b);
+  let kind = al.kind;
+  if (kind === 'same' && (sizeA.w !== sizeB.w || sizeA.h !== sizeB.h)) kind = 'scaled';
+  const out = {
+    kind, mirror: al.mirror, ncc: al.ncc, scale: al.scale, frame: al.frame,
+    areas: [], global: false, T: null, sizeA, sizeB, meta: null, earlier: null,
+  };
+  if (ALIGNED.has(kind)) {
+    if (al.mirror) b = flipCopy(b);
+    const d = yield* differences(a, b, al.ra, al.rb);
+    Object.assign(out, { areas: d.areas, global: d.global, T: d.T });
+  }
+  yield;
+  out.meta = metaDiff(infoA, infoB, { a: sizeA, b: sizeB });
+  out.earlier = earlierCopy(infoA, infoB, out);
+  return out;
+}

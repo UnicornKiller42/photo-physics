@@ -934,3 +934,137 @@ export function keyPointText({ mode, shadowKind = 'cast', first, id = '', more =
         : shadowKind === 'attached' ? ' Next, a shade point on another object.' : ' Next, a point on another shadow.';
   return `${id} added.${snap}${next}`;
 }
+
+// ---------- compare with another copy ----------
+
+// The words for src/compare.js's result. Like the findings, these are leads:
+// copies that match don't make either one genuine, and the one that looks
+// earlier is a hint from its size and metadata, never a verdict.
+
+/** The home row's subtitle before anything is compared. */
+export const COMPARE_ROW = 'An earlier or original copy, for example from a reverse image search.';
+
+/** Under every result. */
+export const COMPARE_CAVEAT = 'Edits smaller than about 3% of the width, and edits made to both copies, don’t show here. Copies that match are not proof that either one is unedited.';
+
+/** What the check can't do, for the view's Limits. */
+export const COMPARE_LIMITS = [
+  'Areas smaller than about 3% of the width are missed.',
+  'An edit made to both copies is invisible here.',
+  'A crop to less than half the picture, a turn, a change of perspective, or a photo of a screen can’t be lined up.',
+  'Platforms strip metadata, so missing fields mean little.',
+  'HEIC photos open only in Safari.',
+  'On an iPhone, the photo picker may hand over a converted copy, not the file as it was saved.',
+];
+
+const pctText = (f) => `${Math.max(5, Math.min(95, Math.round(f * 20) * 5))}%`;
+const sizeText = (s) => `${s.w} × ${s.h}`;
+
+/** The sides of the picture a crop rect (shares of width and height) leaves out. */
+function cutSides(r) {
+  const sides = [];
+  if (r.x > 0.03) sides.push('left');
+  if (r.x + r.w < 0.97) sides.push('right');
+  if (r.y > 0.03) sides.push('top');
+  if (r.y + r.h < 0.97) sides.push('bottom');
+  if (sides.length === 4) return 'without any of its edges';
+  if (!sides.length) return 'with almost the same edges';
+  return `without the ${joinNames(sides)} ${sides.length === 1 ? 'side' : 'sides'}`;
+}
+
+/** Which copy shows more, and how much of it the other shows. */
+function cropText(frame) {
+  if (frame.w > 1.001 || frame.h > 1.001) {
+    // The other copy shows more: this photo is the crop.
+    const inner = { x: -frame.x / frame.w, y: -frame.y / frame.h, w: 1 / frame.w, h: 1 / frame.h };
+    return `The other copy shows the same scene, cut differently: this photo shows about ${pctText(inner.w * inner.h)} of it, ${cutSides(inner)}.`;
+  }
+  return `The other copy shows the same scene, cut differently: it shows about ${pctText(frame.w * frame.h)} of this photo, ${cutSides(frame)}.`;
+}
+const CROP_WHY = 'A crop can remove context that changes what a photo seems to show.';
+
+/** C1, C1 and C2, C1, C2 and C3, C1 to C5. */
+function areaIds(n) {
+  const ids = Array.from({ length: n }, (_, i) => `C${i + 1}`);
+  return n > 3 ? `C1 to C${n}` : joinNames(ids);
+}
+
+const EARLIER_WHY = {
+  larger: 'is larger',
+  more: 'shows more of the scene',
+  camera: 'keeps more camera data',
+  quality: 'was saved at higher quality',
+  tables: 'keeps a camera’s own compression tables',
+  noEditor: 'names no editing software',
+};
+
+/** Which copy looks earlier, from earlierCopy() in src/compare.js. */
+export function earlierText(e) {
+  if (!e?.which) return 'Neither copy stands out as the earlier one.';
+  const who = e.which === 'other' ? 'The other copy' : 'This photo';
+  const why = joinNames(e.reasons.map((k) => EARLIER_WHY[k]).filter(Boolean));
+  return `${who} looks like the earlier one: it ${why}. That is a hint, not proof: metadata can be copied, and a copy can be enlarged.`;
+}
+
+const ROW_NAMES = ['Top', 'Middle', 'Bottom'];
+const COL_NAMES = ['left', 'centre', 'right'];
+
+/** A differing area's row: where it is, and how much of the picture it covers. */
+export function compareAreaText(a) {
+  const col = Math.min(2, Math.max(0, Math.floor(((a.x0 + a.x1) / 2) * 3)));
+  const row = Math.min(2, Math.max(0, Math.floor(((a.y0 + a.y1) / 2) * 3)));
+  const name = row === 1 && col === 1 ? 'Centre' : col === 1 ? ROW_NAMES[row] : `${ROW_NAMES[row]} ${COL_NAMES[col]}`;
+  const share = a.share * 100;
+  return { name, sub: share < 1 ? 'Under 1% of the picture' : `About ${Math.round(share)}% of the picture` };
+}
+
+/**
+ * The comparison in words: {status, title, sub, notes, earlier, caveat}.
+ * status as the findings use it: 'ok', 'lead' or 'info'.
+ */
+export function compareCard(r) {
+  const aligned = ['same', 'scaled', 'mirror', 'crop'].includes(r.kind);
+  const out = { status: 'info', title: '', sub: '', notes: [], earlier: earlierText(r.earlier), caveat: COMPARE_CAVEAT };
+  if (r.kind === 'none') {
+    out.title = 'Probably not the same photo.';
+    out.sub = 'These two pictures don’t line up. They may show the same place from another angle, or a different photo altogether. This check only compares copies of one photo.';
+    return out;
+  }
+  if (!aligned) {
+    out.title = 'These copies couldn’t be lined up.';
+    out.sub = 'They may be the same photo turned, seen at another angle, cut to less than half, or photographed off a screen. This check only compares copies it can line up.';
+    return out;
+  }
+  // What sets the copies apart besides edits.
+  const shape = r.kind === 'crop' ? `${cropText(r.frame)} ${CROP_WHY}`
+    : r.kind === 'mirror' ? 'The other copy is the same picture, mirrored.'
+      : r.kind === 'scaled' ? `The same picture at a different size (${sizeText(r.sizeA)} versus ${sizeText(r.sizeB)}).` : '';
+  const n = r.areas.length;
+  if (n) {
+    out.status = 'lead';
+    out.title = n === 1 ? '1 area differs.' : `${n} areas differ.`;
+    out.sub = `The copies show the same picture, but ${n === 1 ? 'one area differs' : `${n} areas differ`} by more than re-saving explains, outlined as ${areaIds(n)}. Something may have been added, removed or retouched in one of them.`;
+    if (shape) out.notes.push(shape);
+    return out;
+  }
+  if (r.global) {
+    out.title = 'Too much differs to point at areas.';
+    out.sub = 'The copies show the same picture, but most of it differs, as after a filter, a colour change or heavy compression.';
+    if (shape) out.notes.push(shape);
+    return out;
+  }
+  const rest = 'Apart from size and compression, nothing differs that this check can see.';
+  if (r.kind === 'same') {
+    out.status = 'ok';
+    out.title = 'No edits found between the copies.';
+    out.sub = `Both copies show the same picture. ${rest}`;
+  } else if (r.kind === 'crop') {
+    out.title = 'A different crop.';
+    out.sub = `${cropText(r.frame)} ${CROP_WHY}`;
+    out.notes.push('Where the copies overlap, nothing differs that this check can see.');
+  } else {
+    out.title = shape;
+    out.sub = rest;
+  }
+  return out;
+}

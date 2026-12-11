@@ -81,3 +81,27 @@ test('README states the drag slop for a finger and a mouse', () => {
   assert.equal(Number(said[1]), Number(m[2]));
   assert.equal(Number(said[2]), Number(m[1]));
 });
+
+test('both docs state the numbers Compare with another copy uses', () => {
+  const cmp = read('src/compare.js');
+  const A = constObject(cmp, 'ALIGN');
+  const D = constObject(cmp, 'DIFF');
+  const side = num(cmp, /export const SIDE = (\d+);/, 'SIDE');
+  for (const [doc, name] of [[readme, 'README'], [howto, 'how-it-works']]) {
+    assert.equal(num(doc, /drawn upright at (\d+) pixels/, `${name} side`), side);
+    assert.equal(num(doc, /at (\d+) sizes from half to full width/, `${name} scales`), A.scales);
+    assert.equal(A.minScale, 0.5, 'half');
+    assert.equal(num(doc, /cross-correlation on a (\d+)-cell grid/, `${name} coarse grid`), A.grid);
+    assert.equal(num(doc, /overlap[^.]*?(?:compared on|resampled to) a (\d+)-pixel grid/, `${name} diff grid`), D.grid);
+    assert.equal(num(doc, /(\d+)-pixel block/, `${name} block`), D.block);
+    assert.equal(num(doc, /at least (\d+) levels/, `${name} floor`), D.floor);
+    assert.match(doc, /\bsix robust spreads\b/);
+    assert.equal(D.k, 6);
+  }
+  assert.equal(num(howto, /A match of ([\d.]+) or more is a crop/, 'crop NCC'), A.crop);
+  assert.equal(num(howto, /under ([\d.]+) the copies are probably different photos/, 'none NCC'), A.none);
+  assert.equal(num(howto, /more than (\d+)% of the blocks differ/, 'global share') / 100, D.global);
+  assert.equal(num(howto, /with (\d+) or more agreeing it is a crop/, 'cells for a crop'), A.cells);
+  assert.equal(num(howto, /with (\d+) or fewer the copies are different photos/, 'cells for none'), A.fewCells);
+  assert.equal(num(howto, /outlined as C1 to C(\d+)/, 'most areas'), D.maxAreas);
+});
