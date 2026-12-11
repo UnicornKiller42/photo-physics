@@ -112,3 +112,17 @@ test('opened by hand, a trip to an empty check and back leaves it open; grain is
   k.syncHowto();
   assert.equal(k.howto.open, true);
 });
+
+test('opened by hand, an undo to zero and a redo in the same check leave it open', () => {
+  const k = kit();
+  k.state.constraints.push({});
+  k.syncHowto();
+  assert.equal(k.howto.open, false);
+  k.clickSummary(); // opened by hand
+  assert.equal(k.howto.open, true);
+  k.state.constraints.length = 0;
+  k.syncHowto();
+  k.state.constraints.push({});
+  k.syncHowto();
+  assert.equal(k.howto.open, true);
+});

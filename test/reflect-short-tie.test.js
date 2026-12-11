@@ -77,7 +77,7 @@ test('long pairs split two and two among short ones run opposite ways', () => {
   assert.equal(r.reversed.length, 2);
   const ids = r.reversed.map((i) => `R${i + 1}`).join(' and ');
   const [it] = findings(state);
-  assert.equal(it.text, `${ids} run the opposite way to the other pairs: in one flat surface every reflection lies beyond its object, on the same side. They may have been marked reflection first, or they belong to another surface.`);
+  assert.equal(it.text, `${ids} run the opposite way to the other pairs: in one flat surface every reflection lies beyond its object, on the same side. Either side may have been marked reflection first, or belong to another surface.`);
   assert.equal(hint(state), `${ids} run the opposite way to the other pairs. Add more, or click Done.`);
 });
 

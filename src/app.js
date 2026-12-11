@@ -783,11 +783,14 @@ function verdictItems() {
       // Only pairs long enough to show their direction count here.
       const directed = rr.directed ?? k - dead.length;
       let t = `${wrongSide(rev, directed)}: ${REFL_SIDE}`;
-      t += rev.length !== 1 ? ' They may have been marked reflection first, or they belong to another surface.'
-        : 2 >= directed ? ' Either of them may have been marked reflection first, or belong to another surface.'
+      // Half against half: neither side is named as the wrong one.
+      const tie = 2 * rev.length >= directed;
+      t += tie ? (directed <= 2 ? ' Either of them may have been marked reflection first, or belong to another surface.'
+        : ' Either side may have been marked reflection first, or belong to another surface.')
+        : rev.length !== 1 ? ' They may have been marked reflection first, or they belong to another surface.'
           : ' It may have been marked reflection first, or it belongs to another surface.';
       if (off.length) t += ` Separately, ${joinList(off.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.`;
-      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: rr.outliers.length, reversed: rev.length, tie: 2 * rev.length >= directed } });
+      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox((tie ? state.reflections.filter((_, i) => !dead.includes(i)) : rr.bad.map((i) => state.reflections[i]))), data: { outliers: rr.outliers.length, reversed: rev.length, tie } });
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. One flat surface cannot produce this.`;
@@ -1512,7 +1515,7 @@ function renderFileCard() {
   if (more > 0 || info.xmp?.historyMore) {
     const li = document.createElement('li');
     li.className = 'ftk';
-    li.textContent = info.xmp?.historyMore ? `…and over ${Math.max(0, more)} more not shown.` : `…and ${more} more not shown.`;
+    li.textContent = !info.xmp?.historyMore ? `…and ${more} more not shown.` : more > 0 ? `…and over ${more} more not shown.` : '…and more history steps not shown.';
     ul.append(li);
   }
   text.hidden = !ul.children.length;
@@ -1991,12 +1994,15 @@ function syncHowto() {
   howtoMode = state.mode;
   // A check with no marks opens the box. Its first mark closes it; switching
   // to a check that already has marks leaves the box as the user left it.
+  // One the user opened by hand stays open.
   if (empty) $('howto').open = true;
-  else if (sameMode) $('howto').open = false;
+  else if (sameMode && !howtoHand) $('howto').open = false;
 }
-// A click (or Enter or Space) on the summary of an open box closes it.
+let howtoHand = false;
+// A click (or Enter or Space) on the summary of an open box closes it; on a
+// closed one it opens it by hand.
 $('howto').querySelector('summary').addEventListener('click', () => {
-  if (!$('howto').open) return;
+  if (!$('howto').open) { howtoHand = true; return; }
   howtoClosed = true;
   try { localStorage.setItem('pp-howto', 'closed'); } catch {}
 });

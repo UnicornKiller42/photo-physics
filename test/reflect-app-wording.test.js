@@ -91,7 +91,7 @@ test('several reversed pairs use the plural; half against half names no wrong si
   assert.equal(many.text, 'R5 and R6 have their reflections on the wrong side of their objects: in one flat surface every reflection lies beyond its object, on the same side. They may have been marked reflection first, or they belong to another surface.');
   assert.equal(plainCard('reflections', [many]).summary, 'Some reflections lie on the wrong side of their objects.');
   const half = findings(reflState([DOWN[0], UP(300), DOWN[2], UP(700)]))[0];
-  assert.equal(half.text, 'R2 and R4 run the opposite way to the other pairs: in one flat surface every reflection lies beyond its object, on the same side. They may have been marked reflection first, or they belong to another surface.');
+  assert.equal(half.text, 'R2 and R4 run the opposite way to the other pairs: in one flat surface every reflection lies beyond its object, on the same side. Either side may have been marked reflection first, or belong to another surface.');
 });
 
 test('pairs that all head one way still pass, and a line that misses keeps its angle', () => {
