@@ -122,8 +122,12 @@ export function* segmentSteps(gray, w, h, opt = {}) {
   // in increasing pixel order within a bucket).
   const BINS = 1024;
   let maxMag = 0;
-  for (let i = 0; i < mag.length; i++) if (mag[i] > maxMag) maxMag = mag[i];
-  const { order, start } = bucketSort(mag, minMag, maxMag, BINS);
+  for (let i0 = 0; i0 < mag.length; i0 += SORT_STEP) {
+    const i1 = Math.min(mag.length, i0 + SORT_STEP);
+    for (let i = i0; i < i1; i++) if (mag[i] > maxMag) maxMag = mag[i];
+    yield;
+  }
+  const { order, start } = yield* bucketSortSteps(mag, minMag, maxMag, BINS);
   yield;
 
   const used = new Uint8Array(w * h);
@@ -218,23 +222,36 @@ function magnitude(gx, gy) {
 
 /** Pixels with mag above minMag by bucket of mag / maxMag; bucket b is
  *  order[start[b]] up to order[start[b + 1]], pixels in increasing order. */
-function bucketSort(mag, minMag, maxMag, bins) {
+// Pixels per step of the seed sort: a few hundred microseconds on a laptop.
+const SORT_STEP = 1 << 17;
+
+/** The bucket sort of the seeds as a generator that yields every SORT_STEP
+ *  pixels of each pass. */
+function* bucketSortSteps(mag, minMag, maxMag, bins) {
   const n = mag.length;
   const bin = new Int16Array(n).fill(-1);
   const start = new Int32Array(bins + 1);
   let count = 0;
-  for (let i = 0; i < n; i++) {
-    if (mag[i] > minMag) {
-      const b = Math.min(bins - 1, Math.floor((mag[i] / maxMag) * bins));
-      bin[i] = b;
-      start[b + 1]++;
-      count++;
+  for (let i0 = 0; i0 < n; i0 += SORT_STEP) {
+    const i1 = Math.min(n, i0 + SORT_STEP);
+    for (let i = i0; i < i1; i++) {
+      if (mag[i] > minMag) {
+        const b = Math.min(bins - 1, Math.floor((mag[i] / maxMag) * bins));
+        bin[i] = b;
+        start[b + 1]++;
+        count++;
+      }
     }
+    yield;
   }
   for (let b = 0; b < bins; b++) start[b + 1] += start[b];
   const order = new Int32Array(count);
   const fill = start.slice(0, bins);
-  for (let i = 0; i < n; i++) if (bin[i] >= 0) order[fill[bin[i]]++] = i;
+  for (let i0 = 0; i0 < n; i0 += SORT_STEP) {
+    const i1 = Math.min(n, i0 + SORT_STEP);
+    for (let i = i0; i < i1; i++) if (bin[i] >= 0) order[fill[bin[i]]++] = i;
+    yield;
+  }
   return { order, start };
 }
 

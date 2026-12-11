@@ -88,7 +88,7 @@ export function* groupSteps(segs, w, h, opt = {}) {
     }
     let best = null;
     for (let it = 0; it < iterations; it++) {
-      if ((it & 127) === 127) yield;
+      if ((it & 63) === 63) yield;
       const i = pick();
       const j = pick();
       if (i === j) continue;
@@ -756,7 +756,9 @@ export function findFaces(groups, line, hboot, w, h, opt = {}) {
   return drain(faceSteps(groups, line, hboot, w, h, opt));
 }
 
-/** findFaces as a generator that yields before each upright edge. */
+/** findFaces as a generator that yields before each upright edge, each
+ *  candidate pair of edges at its ends, and each edge of the search for the
+ *  object's other direction. */
 function* faceSteps(groups, line, hboot, w, h, opt) {
   const N = normalizer(w, h);
   const diag = Math.hypot(w, h);
@@ -847,6 +849,7 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
       if (p.s === q.s || side(p.far) === 0 || side(p.far) !== side(q.far)) continue;
       const v = cross(p.s.line, q.s.line);
       if (Math.hypot(...v) < 1e-12 || offHorizon(v, line) <= leadDeg || isGlobal(v)) continue;
+      yield; // each candidate pair's refit, bootstrap and search is a step
       const inl = refit(win, v);
       if (!inl.includes(p.s) || !inl.includes(q.s)) continue; // the face's own edges must belong
       if (inl.length < minLines || distinct(inl) < minLines) continue;
@@ -887,6 +890,7 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
       const rest = win.filter((s) => !inl.includes(s)).sort((a, b) => b.length - a.length).slice(0, 60);
       let D = null;
       for (const a of rest.filter(touches)) {
+        yield;
         for (const b of rest) {
           if (a === b) continue;
           const v2 = cross(a.line, b.line);

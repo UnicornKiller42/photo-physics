@@ -80,6 +80,17 @@ const dirOf = (s) => {
  *   segment oriented along the chain
  */
 export function linkChains(segs, w, h, opt = {}) {
+  const steps = linkChainSteps(segs, w, h, opt);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+// Segment ends per step of linkChainSteps when matching ends: a few hundred
+// microseconds on a laptop.
+const END_STEP = 256;
+
+/** linkChains as a generator of short steps (matching the ends is the slow
+ *  part); same result. */
+export function* linkChainSteps(segs, w, h, opt = {}) {
   const diag = Math.hypot(w, h);
   const maxGap = opt.maxGap ?? diag * 0.03;
   const maxTurn = (opt.maxTurnDeg ?? 10) * DEG;
@@ -102,7 +113,9 @@ export function linkChains(segs, w, h, opt = {}) {
   });
   const best = new Array(ends.length).fill(-1);
   const bestScore = new Array(ends.length).fill(Infinity);
-  ends.forEach((e, k) => {
+  for (let k = 0; k < ends.length; k++) {
+    if (k % END_STEP === END_STEP - 1) yield;
+    const e = ends[k];
     const gx = Math.floor(e.p.x / cell), gy = Math.floor(e.p.y / cell);
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       for (const m of grid.get(`${gx + dx},${gy + dy}`) || []) {
@@ -122,7 +135,7 @@ export function linkChains(segs, w, h, opt = {}) {
         if (score < bestScore[k]) { bestScore[k] = score; best[k] = m; }
       }
     }
-  });
+  }
   const link = new Array(ends.length).fill(-1);
   for (let k = 0; k < ends.length; k++) if (best[k] >= 0 && best[best[k]] === k) link[k] = best[k];
 
@@ -362,7 +375,7 @@ export function* distortionSteps(segs, w, h, opt = {}) {
   const at = opt.gray ? sampler(yield* blurSteps(opt.gray, w, h, 1), w, h) : null;
   const fr = frame(w, h);
   const chains = [];
-  const linked = linkChains(segs, w, h, opt);
+  const linked = yield* linkChainSteps(segs, w, h, opt);
   yield;
   let seen = 0;
   for (const ch of linked) {
