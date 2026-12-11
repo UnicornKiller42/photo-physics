@@ -1521,3 +1521,32 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 @media (forced-colors: active) {
   .pwa-pill { border: 1px solid ButtonText; }
 }
+
+/* ---------- print ----------
+   The app has no print layout of its own: the report to send or print is the
+   PNG from Share or Save report, drawn light whatever the theme. A page
+   printed anyway (Cmd+P) must not keep the dark palette, which prints as
+   near-white text on white paper once the browser drops backgrounds. Last in
+   the file, so it wins over the dark and high-contrast blocks above. */
+@media print {
+  :root {
+    color-scheme: light;
+    --bg: #f2f2f7; --card: #ffffff; --card-press: #e9e9ee; --stage: #e7e7ec;
+    --text: #111113; --text-2: #5f5f66; --text-3: #898990;
+    --sep: rgba(60, 60, 67, 0.18); --fill: rgba(120, 120, 128, 0.12); --fill-2: rgba(120, 120, 128, 0.2);
+    --material: rgba(248, 248, 250, 0.76); --material-solid: #f8f8fa; --bar-material: rgba(248, 248, 250, 0.88); --sheet: rgba(242, 242, 247, 0.9);
+    --tint: #0a66e0; --tint-fill: rgba(10, 102, 224, 0.1); --tint-text: #0050b8; --tint-solid: var(--tint);
+    --red: #d92d20; --orange: #c26a00; --green: #1d8a4a; --gray: #7b7b82;
+    --red-fill: rgba(217, 45, 32, 0.1); --orange-fill: rgba(214, 125, 0, 0.13); --green-fill: rgba(29, 138, 74, 0.11); --gray-fill: rgba(120, 120, 128, 0.13);
+    --red-text: #b3180c; --orange-text: #8f4e00; --green-text: #146b38;
+    --switch-off: #8e8e93; --switch-on: var(--green); --grip: #7b7b82;
+    --shadow: none; --shadow-float: none;
+  }
+  /* The phone sheet's raised cards (dark mode only) step back down. */
+  .panel { --card: #ffffff; --card-press: #e9e9ee; }
+  /* White glyphs and labels on a coloured disc or button: the disc prints, or
+     the glyph would be white on white paper in either theme. */
+  .sum-glyph, .badge, .step-mark, .bar-btn.primary, .btn.fill, .row.primary .row-icon, .local::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* Floating controls and transient hints say nothing on paper. */
+  .hint-pill, .undo-pill, .zoom, .pwa-pill { display: none !important; }
+}
