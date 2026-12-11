@@ -1429,6 +1429,8 @@ function renderDetail() {
     const li = document.createElement('li');
     li.className = it.status;
     const p = document.createElement('p');
+    // The dot's colour is said in words too, for screen readers.
+    if (STATUS_WORD[it.status]) p.append(Object.assign(document.createElement('span'), { className: 'vh', textContent: `${STATUS_WORD[it.status]}: ` }));
     appendWithIds(p, it.text, ids);
     if (it.progress != null) {
       const sp = document.createElement('span');
