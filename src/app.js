@@ -402,6 +402,20 @@ function fitGroup(segs) {
 // stay those of the last full run, or are all of them.
 const QUICK_SHADOWS = 100;
 let quickRun = false;
+let fullShadowKey = ''; // the shadow marks of the last full run (many marks only)
+
+for (const type of ['pointerup', 'pointercancel', 'blur']) {
+  window.addEventListener(type, () => setTimeout(settleQuick), true);
+}
+
+// A quick result must not outlive the move: a slider let go where it began
+// sends no change event, and a list rebuilt mid-slide loses its slider. Any
+// release or blur settles it with a full run.
+function settleQuick() {
+  if (drag || !state.shadowResult?.quick) return;
+  dropSlideFrame();
+  reanalyze();
+}
 
 function quickShadows(sr, prev) {
   if (sr.consistent) return sr;
@@ -415,9 +429,14 @@ function compute() {
   const center = { x: state.w / 2, y: state.h / 2 };
   const prev = state.shadowResult;
   const quick = quickRun === true && state.constraints.length > QUICK_SHADOWS;
+  // Shadows untouched since the last full run (a line or reflection moves)
+  // keep that run's result whole.
+  const key = state.constraints.length > QUICK_SHADOWS ? JSON.stringify(state.constraints) : '';
   state.shadowResult = !state.constraints.length ? null
-    : quick ? quickShadows(solverMod.analyzeShadows(state.constraints, center, { quick }), prev)
-      : solverMod.analyzeShadows(state.constraints, center);
+    : quick && prev && !prev.quick && key === fullShadowKey ? prev
+      : quick ? quickShadows(solverMod.analyzeShadows(state.constraints, center, { quick }), prev)
+        : solverMod.analyzeShadows(state.constraints, center);
+  if (!quick) fullShadowKey = key;
   state.reflResult = state.reflections.length ? fitGroup(state.reflections) : null;
   state.groupResults = state.groups.map((g) => (g.segments.length ? fitGroup(g.segments) : null));
   const flat = state.groups

@@ -269,3 +269,25 @@ test('the group rows keep their text when it has not changed', () => {
   markLists();
   assert.equal(writes, 1);
 });
+
+test('a quick result is settled by a full run once nothing is moving', () => {
+  const code = slice('function settleQuick() {', '\n}\n');
+  const run = (drag, quick) => {
+    const env = { full: 0, dropped: 0 };
+    new Function('env', 'drag', 'state', `
+      const dropSlideFrame = () => { env.dropped++; };
+      const reanalyze = () => { env.full++; };
+      ${code}
+      settleQuick();
+    `)(env, drag, { shadowResult: quick === null ? null : { quick } });
+    return env;
+  };
+  assert.deepEqual(run(null, true), { full: 1, dropped: 1 });
+  assert.deepEqual(run(null, false), { full: 0, dropped: 0 });
+  assert.deepEqual(run(null, null), { full: 0, dropped: 0 });
+  assert.deepEqual(run({ kind: 'point' }, true), { full: 0, dropped: 0 }, 'a drag settles at its own end');
+  // Any release or blur anywhere asks, after the slider's own change event.
+  assert.match(src, /for \(const type of \['pointerup', 'pointercancel', 'blur'\]\) \{\s*window\.addEventListener\(type, \(\) => setTimeout\(settleQuick\), true\);/);
+  // Shadows untouched since the last full run keep that result while lines move.
+  assert.match(src, /quick && prev && !prev\.quick && key === fullShadowKey \? prev/);
+});
