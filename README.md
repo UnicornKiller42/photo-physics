@@ -254,7 +254,7 @@ To remove one mark, select it by clicking or tapping one of its points, then pre
 
 Under **Detected lines**, × leaves a detected group out of the test (Undo brings it back with its **On ground** tick), and **Detect again** finds the groups afresh. Its **On ground** ticks go back on the new groups that point the same way, and a tick that matches no group is named in a message.
 
-**Clear all marks** removes every mark at once; **On ground** ticks on detected groups stay. A pill then says what went, such as "4 shadows, 6 lines cleared", and offers **Undo** for a few seconds. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
+**Clear all marks** removes every mark at once; **On ground** ticks on detected groups stay. A pill then says what went, such as "4 shadows, 6 lines cleared", and offers **Undo** for a few seconds, staying while its button has keyboard focus or the mouse rests on it. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
 
 ## Compare with another copy
 
@@ -275,7 +275,7 @@ Limits: areas smaller than about 3% of the width are missed, and an edit made to
 - `S`, `L` and `R` open marking for shadows, lines or reflections.
 - `A` switches between a cast and an attached shadow.
 - `E` turns **Snap to edges** on or off.
-- `Esc` cancels a half-made mark, or puts back a point being dragged. Otherwise it goes back, closes the examples or the walkthrough, or lowers a full-height sheet to half.
+- `Esc` cancels a half-made mark, or puts back a point being dragged or picked up from the keyboard. Otherwise it goes back, closes the examples or the walkthrough, or lowers a full-height sheet to half.
 - `Delete` (or `Backspace`), while marking, removes the selected mark, or, on a tolerance slider, that slider's mark.
 - `Cmd+Z` (`Ctrl+Z`), while marking, undoes the last change to the marks: a placed, moved or removed mark, a new group, a removed detected group, an **On ground** tick, a tolerance, **Clear all marks** or a loaded analysis. With a match or line half made, it first drops that first point. A step that would change nothing now, such as a tick on a detected group that **Detect again** has since replaced, is skipped, so every press does something.
 - `Shift+Cmd+Z` (`Shift+Ctrl+Z` or `Ctrl+Y`) redoes it. The Undo and Redo buttons by the zoom buttons do the same.
@@ -323,13 +323,14 @@ The message says what was compared: the fingerprint, or the image size for a fil
 
 ## Accessibility
 
-The photo and its marks are pixels on a canvas, so a screen reader gets them in words instead. The photo is named, along with the finding it is showing, and the marks are listed as text (S1, A2 and so on) under the finding's **Details** and under **Mark it yourself**. The answer, the AI check's progress and result, and short messages such as cleared or removed marks are read out as they change, without moving focus. Undo and Redo say what they changed, such as "Undone: S4 added."
+The photo and its marks are pixels on a canvas, so a screen reader gets them in words instead. The photo is named, along with the finding it is showing, and the marks are listed as text (S1, A2 and so on) under the finding's **Details** and under **Mark it yourself**. The answer, the AI check's progress and result, and short messages such as cleared or removed marks are read out as they change, without moving focus. Undo and Redo say what they changed, such as "Undone: S4 added." On a finding's page each technical line is read with its status, such as "Looks consistent" or "Worth a closer look". On the compare page the photo's description follows the area you pick, and a new version of the app is announced when it is ready to load.
 
 Reading the findings, opening cards and saving a report or analysis work from the keyboard, and so does marking:
 
 - In **Mark it yourself** the photo is in the tab order. With keyboard focus it shows a small crosshair in the middle of the visible part of the photo. The crosshair appears only with keyboard focus, so clicking and touch work as before.
 - The arrow keys move it 4 screen pixels at a time, 40 with `Shift` and 1 with `Option` (`Alt`), and the photo pans when it nears the edge.
 - `Enter` or `Space` places a point there exactly as a click would, edge snapping included.
+- On an existing point, `Enter` or `Space` picks it up instead. The arrow keys then carry it with the crosshair (`Shift` for bigger steps), and `Enter` or `Space` puts it down, as one step for Undo. `Esc`, leaving the photo or a click puts it back where it was.
 - Each point is read out briefly, such as "Shadow point placed. Now the point that casts it." or "S4 added.", followed by the check's result when it changes, or by "S4 disagrees with the others." when the new mark is flagged.
 - `Esc` cancels a half-made mark and `Delete` removes the mark just placed.
 - `S`, `L` and `R` switch checks without leaving the photo and say which one is open, and `E` and `A` say the new setting.
