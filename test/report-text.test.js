@@ -46,7 +46,7 @@ const aiCard = (key) => {
 test('the report says the AI check was not run, without the app\'s download offer', () => {
   for (const key of ['off', 'wait']) {
     const row = reportFindings([aiCard(key)])[0];
-    assert.equal(row.summary, 'Not run.');
+    assert.equal(row.summary, key === 'wait' ? 'Still running.' : 'Not run.');
     assert.doesNotMatch(row.summary, /100 MB|download/i);
   }
   // The app keeps its own wording.

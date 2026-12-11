@@ -5084,7 +5084,7 @@ const fmtScore = (s) => (s < 0.01 ? 'below 0.01' : s.toFixed(2));
 /** The findings line for the AI signal, or null when no image is open. */
 function aiItem() {
   if (!state.img || ai.img !== state.img) return null;
-  if (!aiOk) return { check: 'ai', key: 'unsupported', status: 'info', text: `AI generation: not checked. ${AI_UNSUPPORTED.short}` };
+  if (!aiOk) return { check: 'ai', key: 'unsupported', status: 'info', text: `AI generation: not checked. ${AI_UNSUPPORTED.short}`, print: "AI generation: not checked. The browser used can't run the AI check; it needs iOS 16.4 or newer, or a current Chrome, Edge, Firefox or Safari." };
   const tested = `In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`;
   if (ai.status === 'running') {
     return { check: 'ai', key: 'running', status: 'info', text: 'AI generation: checking with a trained model: ', progress: ai.stage || 'starting…' };

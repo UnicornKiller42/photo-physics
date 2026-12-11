@@ -141,7 +141,8 @@ export function plainCard(check, items, ctx = {}) {
   const f = (key) => has(items, key);
 
   if (check === 'perspective') {
-    if (ctx.running) return { status: 'info', summary: 'Checking…', body: [] };
+    // The report is a picture: "Checking…" would never finish there.
+    if (ctx.running) return { status: 'info', summary: 'Checking…', print: 'Still running.', body: [] };
     if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: ['The automatic analysis could not run on this photo.'] };
     const region = f('region');
     const flag = f('flag');
@@ -184,7 +185,7 @@ export function plainCard(check, items, ctx = {}) {
   }
 
   if (check === 'grain') {
-    if (ctx.running) return { status: 'info', summary: 'Checking…', body: [] };
+    if (ctx.running) return { status: 'info', summary: 'Checking…', print: 'Still running.', body: [] };
     if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: [] };
     const lvl = items.find((x) => x.key?.startsWith('level-'));
     // What the overlay on the photo shows (drawGrain): smooth areas with
@@ -282,6 +283,8 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('Edges in one group should meet at one point, and some don’t. They may not be parallel in the real world, or one part of the photo may come from somewhere else.');
     } else if (f('ok') || f('hz-ok')) {
       p.summary = 'Your lines agree.';
+      // The report's reader did not draw them.
+      p.print = 'The marked lines agree.';
       if (!f('need')) {
         p.body.push('Each group meets at one point, and the groups marked On ground share one horizon where enough of them are marked.');
       } else if (f('ok')) {
@@ -334,7 +337,7 @@ export function plainCard(check, items, ctx = {}) {
   }
 
   if (check === 'file') {
-    if (ctx.reading) return { status: 'info', summary: 'Reading the file…', body: [] };
+    if (ctx.reading) return { status: 'info', summary: 'Reading the file…', print: 'Still being read.', body: [] };
     const keys = items.map((x) => fileKey(x.text));
     if (keys.includes('generator')) {
       p.summary = 'The file says an image generator made it.';
@@ -371,7 +374,9 @@ export function plainCard(check, items, ctx = {}) {
   }
 
   if (check === 'ai') {
-    if (f('unsupported')) return { status: 'info', summary: AI_UNSUPPORTED.summary, body: [AI_UNSUPPORTED.body] };
+    // The report's reader may use another browser: name the one used, as
+    // the report's not-checked line does.
+    if (f('unsupported')) return { status: 'info', summary: AI_UNSUPPORTED.summary, print: "The browser used can't run it.", body: [AI_UNSUPPORTED.body] };
     // The report is a picture: "Checking…" would never finish there.
     if (f('running')) return { status: 'info', summary: `Checking… ${ctx.stage || ''}`.trim(), print: 'Still running.', body: ['The model is running on this device.'] };
     if (f('hit')) {
@@ -386,7 +391,8 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push(ctx.aiError || 'The check could not run in this browser.');
     } else if (f('wait')) {
       p.summary = 'Waiting for the other checks…';
-      p.print = 'Not run.';
+      // Queued, not skipped: the report's not-checked line says still running too.
+      p.print = 'Still running.';
     } else {
       p.summary = 'Not checked. Needs a one‑time 100 MB download.';
       p.print = 'Not run.';
