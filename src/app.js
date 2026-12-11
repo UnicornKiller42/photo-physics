@@ -167,6 +167,7 @@ const state = {
   thumbBusy: 0,
   anaRun: 0, // the newest analysis file picked
   pendingAnalysis: null, // an analysis File that waits for the next photo to open
+  pendingCompare: null, // { file, seq }: the second of two photos dropped together
   loadingOwn: false, // the photo on its way is the user's own, not an example
   cmp: null, // another copy compared with the photo: {name, busy, result, ...} (see loadCompareFile)
   cmpRun: 0, // the newest comparison asked for; a run behind it is stale
@@ -6071,6 +6072,9 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       state.pendingAnalysis = null;
       loadAnalysisFile(kept);
     }
+    // The second of two photos dropped or pasted together: only for this load.
+    const pc = state.pendingCompare;
+    if (pc?.seq === seq) { state.pendingCompare = null; loadCompareFile(pc.file); }
   };
   img.onerror = async () => {
     if (owned) URL.revokeObjectURL(url);
@@ -6840,6 +6844,9 @@ window.addEventListener('drop', (e) => {
     // Applied by loadImage once this photo has opened. A newer pick: an
     // older analysis still being read no longer takes the photo's place.
     if (json && isPhoto(photo)) { ++state.anaRun; state.pendingAnalysis = json; }
+    // Two photos: the second is compared with the first once it has opened.
+    const pics = files.filter(isPhoto);
+    if (!json && pics.length === 2) state.pendingCompare = { file: pics[1], seq: loadSeq };
   } else if (json) {
     hideGallery();
     loadAnalysisFile(json);
@@ -6847,7 +6854,11 @@ window.addEventListener('drop', (e) => {
 });
 window.addEventListener('paste', (e) => {
   const item = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));
-  if (item && mayReplace('Paste it again')) loadFile(item.getAsFile());
+  if (!item || !mayReplace('Paste it again')) return;
+  loadFile(item.getAsFile());
+  // Two copied files (not one picture in two formats): the second is compared.
+  const pics = [...(e.clipboardData.files || [])].filter(isPhoto);
+  if (pics.length === 2 && pics[0].name !== pics[1].name) state.pendingCompare = { file: pics[1], seq: loadSeq };
 });
 
 // iOS Safari applies :active on touch only below a touchstart listener, and
