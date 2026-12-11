@@ -417,6 +417,35 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) {
     setTimeout(() => { settleQuick(); sayHeldTick(); });
   }, true);
 }
+// A release that never comes: iOS Safari can send pointercancel before the
+// slider's input events, and a slider let go where it began sends no change.
+// A slide with no input for a second then ends as a release would. One
+// timer, set again by each input and by each move of a pressed pointer, so a
+// slide still held and moving is never ended; a release or change clears it.
+const SLIDE_IDLE_MS = 1000;
+let slideIdle = 0;
+function armSlideIdle() {
+  clearTimeout(slideIdle);
+  slideIdle = setTimeout(endIdleSlide, SLIDE_IDLE_MS);
+}
+function endIdleSlide() {
+  slideIdle = 0;
+  if (!sliding) return;
+  sliding = false;
+  settleQuick();
+  sayHeldTick();
+}
+function dropSlideIdle() {
+  if (sliding) return;
+  clearTimeout(slideIdle);
+  slideIdle = 0;
+}
+// Both after the slider's own handlers: input sets sliding (not for a slide
+// refused mid point drag), change clears it.
+window.addEventListener('input', (e) => { if (sliding && e.target?.type === 'range') armSlideIdle(); });
+window.addEventListener('change', dropSlideIdle);
+window.addEventListener('pointermove', (e) => { if (slideIdle && e.buttons) armSlideIdle(); }, { capture: true, passive: true });
+for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, dropSlideIdle, true);
 // A context menu that ends a mouse drag (see abandonGesture) swallows the
 // release: a tick note held for the drop is said once the drag is gone.
 window.addEventListener('contextmenu', () => setTimeout(sayHeldTick), true);
@@ -1109,9 +1138,22 @@ let summarySaid = '';
 let summaryNext = '';
 let summaryTimer = 0;
 // An AI run that started on its own holds the summary until its result is
-// in, so the summary is said once, not before and after it.
-let summaryHold = false;
+// in, so the summary is said once, not before and after it. The hold is that
+// run's own: only the run, its 15 s cap or a new photo lets it go, so a late
+// end of an old photo's run never frees a hold a newer run has taken.
+let summaryHold = null;
 let summaryHoldTimer = 0;
+function holdSummary(owner) {
+  summaryHold = owner;
+  clearTimeout(summaryHoldTimer);
+  summaryHoldTimer = setTimeout(() => releaseSummary(owner), 15000);
+}
+// With no owner given (a new photo opens), any hold goes.
+function releaseSummary(owner = summaryHold) {
+  if (summaryHold !== owner) return;
+  summaryHold = null;
+  clearTimeout(summaryHoldTimer);
+}
 function sayResult(text) {
   summaryNext = text;
   clearTimeout(summaryTimer);
@@ -5101,11 +5143,8 @@ async function runAi() {
   const img = state.img;
   ai.running = true;
   // A run on its own: the summary waits for it, 15 s at most.
-  if (auto) {
-    summaryHold = true;
-    clearTimeout(summaryHoldTimer);
-    summaryHoldTimer = setTimeout(() => { summaryHold = false; }, 15000);
-  }
+  const hold = auto ? { img } : null;
+  if (hold) holdSummary(hold);
   ai.img = img;
   ai.status = 'running';
   ai.error = '';
@@ -5147,8 +5186,7 @@ async function runAi() {
     setHint('The AI check could not run.');
   } finally {
     ai.running = false;
-    summaryHold = false;
-    clearTimeout(summaryHoldTimer);
+    if (hold) releaseSummary(hold);
     $('aiCard').removeAttribute('aria-busy');
     if (state.img === img) {
       if (ai.status === 'done') {
@@ -5293,6 +5331,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     // A new photo is announced even when its verdict reads like the last one's.
     clearTimeout(summaryTimer);
     summarySaid = '';
+    // An old photo's AI run, still going, no longer holds the summary.
+    releaseSummary();
     resetAi(img);
     state.w = img.naturalWidth;
     state.h = img.naturalHeight;
