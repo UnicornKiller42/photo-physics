@@ -1595,5 +1595,5 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   /* Floating controls and transient hints say nothing on paper. */
   .hint-pill, .undo-pill, .zoom, .pwa-pill { display: none !important; }
   /* Buttons do nothing on paper either. */
-  .topbar .actions, .hero-actions { display: none !important; }
+  .topbar .actions, .hero-actions, .notes-nav, #aiRun { display: none !important; }
 }

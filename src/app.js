@@ -1462,6 +1462,7 @@ const VIEWS = { home: 'vHome', detail: 'vDetail', mark: 'vMark', compare: 'vComp
 let popSkip = 0; // our own history.back() calls still to arrive
 let pushed = false; // whether our entry is on top of the history
 let galleryOpen = false; // the Examples page, open or on its way out
+let galleryTok = 0; // each open: an older open's animation adds nothing
 function syncHistory() {
   const away = ui.view !== 'home' || galleryOpen;
   if (away && !pushed) {
@@ -6220,7 +6221,8 @@ function showGallery(e) {
   g.scrollTop = 0;
   // The page behind is hidden only once the gallery covers it, so the
   // fade-in never shows an empty stage.
-  const browse = () => { if (galleryOpen && !g.hidden) document.body.classList.add('browsing'); };
+  const tok = ++galleryTok;
+  const browse = () => { if (tok === galleryTok && galleryOpen && !g.hidden) document.body.classList.add('browsing'); };
   if (e?.detail !== 0 && !reducedMotion.matches && e && typeof g.animate === 'function') {
     g.animate(
       [{ transform: 'translateY(32px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
