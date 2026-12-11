@@ -5014,6 +5014,7 @@ function renderTour() {
   $('tourLabel').textContent = stepsMeta.label;
   $('tourCount').textContent = multi ? `${tourStep + 1} of ${steps.length}` : '';
   $('tourBack').hidden = !multi;
+  $('tourActs').hidden = !stepsMeta.original;
   const credit = $('tourCredit');
   credit.hidden = !stepsMeta.credit;
   credit.textContent = '';
@@ -5977,6 +5978,7 @@ $('tourNext').addEventListener('click', (e) => {
 });
 $('tourBack').addEventListener('click', (e) => { tourGo(tourStep - 1, e.detail !== 0); sayTourStep({ scroll: false }); });
 $('tourClose').addEventListener('click', (e) => closeTour(e.detail !== 0));
+$('tourCompare').addEventListener('click', compareUntouched);
 for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', () => { if (mayReplace('Press it again')) demo(); });
 $('expJson').addEventListener('click', exportAnalysis);
 
@@ -6170,10 +6172,32 @@ async function openCase(c) {
   // Another photo was opened while this one loaded.
   if (seq !== loadSeq) return;
   steps = [{ mode: c.note.mode, box: c.note.box || null, sel: c.note.sel || null, title: c.note.title, text: c.note.text }];
-  stepsMeta = { label: 'Case notes', credit: c.credit };
+  stepsMeta = { label: 'Case notes', credit: c.credit, original: c.compareWith || null };
   pendingTour = true;
   pendingTourFocus = back || null;
   loadImage(URL.createObjectURL(blob), c.title, preset, blob.arrayBuffer(), null, { owned: true, mode: exampleMode(c) });
+}
+
+// A doctored example's notes offer its untouched original as the other copy:
+// fetched from examples/ and handed to loadCompareFile like a picked file.
+// Offline it may not be cached yet (only opened examples are), and then the
+// hint says so; a comparison already made stays.
+async function compareUntouched() {
+  const id = stepsMeta.original;
+  if (!id || !state.img) return;
+  const img = state.img;
+  let blob;
+  try {
+    const r = await fetch(imageUrl({ id }));
+    if (!r.ok) throw new Error(r.statusText);
+    blob = await r.blob();
+  } catch {
+    if (state.img === img) setHint('The untouched copy could not be loaded. Check your connection and try again.');
+    return;
+  }
+  // Another photo was opened while it loaded.
+  if (state.img !== img) return;
+  loadCompareFile(new File([blob], `${id}.jpg`, { type: blob.type || 'image/jpeg' }));
 }
 
 // The check an example's notes are about, so Mark it yourself opens on it.

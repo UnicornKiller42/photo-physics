@@ -70,6 +70,7 @@ The [sample case](https://unicornkiller42.github.io/photo-physics/?demo) has thr
 - An example opens on the photo alone; **Show on photo** in its notes draws the marks they name.
 - Once you open one, `?examples` is dropped from the address, so a reload does not bring the gallery back.
 - If you change an example's marks, its notes say so, since they describe the marks it came with.
+- The two doctored copies' notes have **Compare with the untouched copy**, which runs [Compare with another copy](#compare-with-another-copy) against the original photo and outlines the edited area as C1.
 
 What each one shows (the generated ones also show what the automatic checks miss):
 

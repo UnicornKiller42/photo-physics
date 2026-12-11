@@ -81,6 +81,8 @@ export const EXAMPLES = [
   {
     id: 'bollards-doctored',
     title: 'Stone bollards, doctored',
+    // The untouched photo it was edited from: its notes offer to compare the two.
+    compareWith: 'bollards',
     meta: 'Shadows · 6 marks',
     verdict: 'bad',
     credit: { text: 'Edited for this demo from a photo by Retired electrician, CC0', href: `${COMMONS}Moscow,_Bolshaya_Polyanka_9_bollards_June_2025_01.jpg` },
@@ -94,6 +96,7 @@ export const EXAMPLES = [
   {
     id: 'beaune-crate',
     title: 'Rue Monge, with a crate',
+    compareWith: 'beaune',
     meta: 'Lines · 13 marks',
     verdict: 'bad',
     credit: { text: 'Edited for this demo from a photo by Benoît Prieur, CC0', href: `${COMMONS}Rue_Monge_à_Beaune_(janvier_2021).jpg` },
