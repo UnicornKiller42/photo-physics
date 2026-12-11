@@ -163,14 +163,14 @@ test('Copy as text is a real button in the Save list, after Save report, wired o
 });
 
 // The click handler, lifted from src/app.js and run against stand-ins.
-function copyKit({ clipboard, hash = HASH, known = true } = {}) {
+function copyKit({ clipboard, hash = HASH, known = true, done = known } = {}) {
   const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   const a = app.indexOf('let copyingText = false;');
   const code = app.slice(a, app.indexOf('\n}\n', a) + 3);
   const env = { hints: [], downloads: [], writes: [] };
   const navigator = { clipboard };
   const run = new Function('env', 'navigator', `
-    const state = { img: {}, fileRun: 1, name: 'cat.jpg', hash: ${known ? 'env.hash' : 'null'}, hashPromise: Promise.resolve(env.hash) };
+    const state = { img: {}, fileRun: 1, name: 'cat.jpg', hash: ${known ? 'env.hash' : 'null'}, hashDone: ${done}, hashPromise: Promise.resolve(env.hash) };
     const setHint = (t) => env.hints.push(t);
     const reportTextFor = (h) => 'text for ' + h;
     const reportMod = { download: (blob, name) => env.downloads.push({ blob, name }), baseName: () => 'cat' };
@@ -200,4 +200,28 @@ test('without a clipboard, or when it refuses, the text is saved as a .txt file'
     assert.equal(await k.env.downloads[0].blob.text(), `text for ${HASH}`);
     assert.deepEqual(k.env.hints, ['This browser could not copy the text, so it was saved as a text file instead.']);
   }
+});
+
+test('a hash that finished with none is not awaited: the clipboard is written during the tap', async () => {
+  // The sample, or a failed hash: hashing is done and found nothing.
+  const writes = [];
+  const k = copyKit({ clipboard: { writeText: async (t) => { writes.push(t); } }, hash: null, known: false, done: true });
+  const p = k.copy();
+  // Synchronously, before any await of the handler has resumed.
+  assert.deepEqual(writes, ['text for null']);
+  await p;
+  assert.deepEqual(k.env.hints, ['Report copied as text. Paste it into your write-up.']);
+  // While hashing still runs, the fingerprint is waited for.
+  const w2 = [];
+  const k2 = copyKit({ clipboard: { writeText: async (t) => { w2.push(t); } }, known: false, done: false });
+  const p2 = k2.copy();
+  assert.deepEqual(w2, []);
+  await p2;
+  assert.deepEqual(w2, [`text for ${HASH}`]);
+});
+
+test('hashDone is set where the hash settles for this photo and reset where a new photo starts hashing', () => {
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.match(app, /state\.hash = null;\n {4}state\.hashDone = false;\n {4}state\.hashPromise = hashP\.then\(\(h\) => \{\n {6}if \(fileRun === state\.fileRun\) \{ state\.hash = h; state\.hashDone = true; \}/);
+  assert.match(app, /const hash = state\.hashDone \? state\.hash : await state\.hashPromise;/);
 });

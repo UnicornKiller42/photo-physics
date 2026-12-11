@@ -74,7 +74,7 @@ export const EXAMPLES = [
     credit: { text: 'Generated image, public domain', href: `${COMMONS}చెరువుకట్ట.png` },
     note: {
       mode: 'grain',
-      title: 'Ordinary grain, nothing more',
+      title: 'Grain like a camera\'s, nothing more',
       text: 'The Grain view finds grain in the sky and water much like a camera\'s, and the perspective check cannot fix a horizon, so neither gives a lead. At the top right the sky is so deep a blue that its red channel sits at zero; a channel pinned there holds no grain, so the Grain view leaves those blocks out rather than calling them clean. Neither check sees the "ai" mark in the corner, and saved smaller or at lower JPEG quality the same sky reads as very clean, so this file is kept at full size.',
     },
   },

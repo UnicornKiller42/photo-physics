@@ -131,6 +131,7 @@ const state = {
   name: '',
   hash: null, // SHA-256 of the opened file
   hashPromise: null,
+  hashDone: false, // hashPromise has settled, with a fingerprint or null
   w: 0,
   h: 0,
   mode: 'shadow', // 'lines' | 'grain' | 'shadow' | 'reflect'
@@ -1217,7 +1218,9 @@ function summaryOf(items) {
 function summaryStep(o) {
   const groups = state.auto?.groups || [];
   const manual = !!(state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length);
-  return nextStep(o, { manual, level: groups.filter((g) => !g.vertical).length, ground: groups.filter((g) => g.flat).length });
+  // One or two ticks start no test: Lines stays the step until it ran.
+  const ran = !!state.autoStrict && state.autoStrict.status !== 'need-more';
+  return nextStep(o, { manual, level: groups.filter((g) => !g.vertical).length, ground: groups.filter((g) => g.flat).length, ran });
 }
 
 function renderSummary(items) {
@@ -1283,7 +1286,8 @@ function renderSummary(items) {
   el.replaceChildren(tile, h, sub);
   const step = summaryStep(o);
   if (step) {
-    const p = Object.assign(document.createElement('p'), { className: 'sum-sub', textContent: step.text });
+    // sum-step: the peek ends above it (see peekEnd).
+    const p = Object.assign(document.createElement('p'), { className: 'sum-sub sum-step', textContent: step.text });
     const acts = Object.assign(document.createElement('div'), { className: 'd-actions' });
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn tint', textContent: step.action });
     b.dataset.next = step.mode;
@@ -4962,8 +4966,10 @@ async function copyReportText() {
   try {
     const run = state.fileRun;
     // Safari lets a page write to the clipboard only during the tap, so the
-    // text is made at once when the fingerprint is known (it usually is).
-    const hash = state.hash ?? await state.hashPromise;
+    // text is made at once once hashing has finished (it usually has), even
+    // when it found no fingerprint (the sample, or a failed hash): awaiting
+    // then would end the tap's turn for nothing.
+    const hash = state.hashDone ? state.hash : await state.hashPromise;
     if (run !== state.fileRun) { setHint('The photo changed before the report was copied. Copy it again.'); return; }
     const text = reportTextFor(hash);
     try {
@@ -5477,7 +5483,11 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     ownedUrl = owned ? url : null;
     const fileRun = ++state.fileRun;
     state.hash = null;
-    state.hashPromise = hashP.then((h) => { if (fileRun === state.fileRun) state.hash = h; return h; });
+    state.hashDone = false;
+    state.hashPromise = hashP.then((h) => {
+      if (fileRun === state.fileRun) { state.hash = h; state.hashDone = true; }
+      return h;
+    });
     state.file = null;
     releaseCanvas(state.fileThumb?.thumbCanvas);
     releaseCanvas(state.fileThumb?.mainCanvas);
@@ -6302,7 +6312,14 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 
 const phone = window.matchMedia('(max-width: 759px)');
 // The last thing the lowest detent shows; what follows it is off screen.
-const peekEnd = () => $(ui.view === 'home' ? 'summary' : ui.view === 'detail' ? 'dSummary' : 'tools');
+// A next step under the answer is not part of it: the peek ends at the text
+// above the step, so it is no taller than the answer alone, and the step and
+// its button show once the sheet is raised.
+const peekEnd = () => {
+  if (ui.view !== 'home') return $(ui.view === 'detail' ? 'dSummary' : 'tools');
+  const sum = $('summary');
+  return sum.querySelector('.sum-step')?.previousElementSibling || sum;
+};
 sheet = createSheet($('panel'), {
   grip: $('gripWrap'),
   header: $('panelNav'),
@@ -6314,7 +6331,14 @@ sheet = createSheet($('panel'), {
     const view = $(VIEWS[ui.view]);
     const anchor = peekEnd();
     // Both rectangles move with the sheet, so their difference is the layout offset.
-    const bottom = anchor.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top;
+    let bottom = anchor.getBoundingClientRect().bottom - $('panel').getBoundingClientRect().top;
+    // Ended inside the answer's box (a next step follows): add the box's own
+    // padding and border below, as when the box ends there.
+    const box = anchor.parentElement?.closest('.summary');
+    if (box) {
+      const cs = getComputedStyle(box);
+      bottom += (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
+    }
     return Math.max(112, Math.min(window.innerHeight * 0.46, (view.hidden ? 160 : bottom) + 14 + safeBottom()));
   },
   // As the sheet heads for a detent, the photo moves into the space it

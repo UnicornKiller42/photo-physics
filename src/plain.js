@@ -574,15 +574,27 @@ export const NEXT_STEPS = {
  * likely to work on this photo, from what the automatic pass found, or null.
  * Screen only: the report's reader cannot mark the photo.
  * level: detected line groups that are not upright. ground: detected groups
- * already ticked On ground. Reflections are never suggested: nothing the
+ * already ticked On ground. ran: the strict horizon test over those ticks
+ * actually ran (state.autoStrict with a status other than 'need-more').
+ * Until it ran, Lines stays the step, with how many more ticks it needs: one
+ * or two ticks start no test. Reflections are never suggested: nothing the
  * automatic pass measures says whether a photo has a mirror or still water.
  */
-export function nextStep(summary, { manual = false, level = 0, ground = 0 } = {}) {
+export function nextStep(summary, { manual = false, level = 0, ground = 0, ran = false } = {}) {
   if (!summary || manual) return null;
   if (summary.title !== 'Too little to check' && summary.status !== 'ok') return null;
-  // Three groups On ground in different directions test the horizon.
-  return level >= 3 && !ground ? NEXT_STEPS.lines : NEXT_STEPS.shadows;
+  // Three groups On ground in different directions test the horizon. Three
+  // ticked that still fix none (they point almost the same way) need one more.
+  const more = ground < 3 ? 3 - ground : 1;
+  if (ran || level < ground + more) return NEXT_STEPS.shadows;
+  if (!ground) return NEXT_STEPS.lines;
+  const groups = more === 1 ? 'group that lies' : 'groups that lie';
+  return {
+    ...NEXT_STEPS.lines,
+    text: `Next step: under Lines, tick On ground for ${COUNT_WORDS[more]} more detected ${groups} on level ground, such as paving or a floor, to test them strictly.`,
+  };
 }
+const COUNT_WORDS = ['no', 'one', 'two', 'three'];
 
 // What a summary that does not add up names as its likeliest causes, by
 // check: the one scene the marks must all fit, and the ordinary reason they

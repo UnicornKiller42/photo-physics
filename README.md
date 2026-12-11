@@ -285,7 +285,7 @@ The file is named after the photo, and letters from any script, such as Greek or
 
 ### Copy as text
 
-**Copy as text** puts the same report on the clipboard as plain text, to quote in a write-up, search or read with a screen reader: the answer, every finding with its technical lines, what was not checked, the note on hand marks, and the same footer, ending with a suggestion to look for earlier copies with a reverse image search. Where the browser cannot copy, the text is saved as a .txt file instead.
+**Copy as text** puts the same report on the clipboard as plain text, to quote in a write-up, search or read with a screen reader: the answer, the note on hand marks, every finding with its technical lines, what was not checked, and the same footer, ending with a suggestion to look for earlier copies with a reverse image search. Where the browser cannot copy, the text is saved as a .txt file instead.
 
 ### Save analysis
 
