@@ -415,8 +415,10 @@ export function badCaveat(check) {
     : 'Check each mark before concluding anything.';
 }
 
-/** "A", "A and B", "A, B and C". */
-function joinNames(a) {
+/** "A", "A and B", "A, B and C"; past `max` names, "A, B, … and 3 more"
+ * (as joinList in src/app.js). */
+function joinNames(a, max = Infinity) {
+  if (a.length > max) return `${a.slice(0, max).join(', ')} and ${a.length - max} more`;
   if (a.length <= 1) return a.join('');
   return `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
 }
@@ -612,11 +614,13 @@ export function shortText(items) {
   const lines = list.filter((e) => e.check === 'lines');
   const groups = lines.filter((e) => e.group).map((e) => e.group);
   const names = [];
-  if (groups.length) names.push(`${groups.length === 1 ? 'Group' : 'Groups'} ${joinNames(groups)}`);
+  // At most eight group names: 200 short groups would fill the summary.
+  if (groups.length) names.push(`${groups.length === 1 ? 'Group' : 'Groups'} ${joinNames(groups, 8)}`);
   if (lines.some((e) => !e.group)) names.push('your lines');
   if (list.some((e) => e.check === 'reflections')) names.push('the reflections');
   if (list.some((e) => e.check === 'shadows')) names.push('the shadows');
-  const who = joinNames(names);
+  // "Groups A and B, and the reflections", not "A and B and the reflections".
+  const who = names.length === 2 && groups.length > 1 ? `${names[0]}, and ${names[1]}` : joinNames(names);
   const apart = list.filter((e) => e.together).length;
   const need = !apart ? 'still need more marks'
     : apart === list.length ? 'need marks farther apart' : 'still need more marks, or marks farther apart,';
