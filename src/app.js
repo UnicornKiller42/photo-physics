@@ -6216,13 +6216,15 @@ function showGallery(e) {
   galleryOpen = true;
   syncHistory();
   g.scrollTop = 0;
-  document.body.classList.add('browsing');
-  if (e?.detail !== 0 && !reducedMotion.matches && e) {
+  // The page behind is hidden only once the gallery covers it, so the
+  // fade-in never shows an empty stage.
+  const browse = () => { if (galleryOpen && !g.hidden) document.body.classList.add('browsing'); };
+  if (e?.detail !== 0 && !reducedMotion.matches && e && typeof g.animate === 'function') {
     g.animate(
       [{ transform: 'translateY(32px)', opacity: 0 }, { transform: 'none', opacity: 1 }],
       { duration: 250, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' },
-    );
-  }
+    ).finished.then(browse, () => {});
+  } else browse();
   // Move focus into the gallery so Tab continues from the first card.
   $('galGrid').querySelector('button')?.focus({ preventScroll: true });
 }
@@ -6231,6 +6233,8 @@ function showGallery(e) {
 function hideGallery(e) {
   const g = $('gallery');
   if (g.hidden) return null;
+  // The page comes back first, so the fade-out reveals it rather than a gap.
+  document.body.classList.remove('browsing');
   // Focus inside goes back, and so does focus that fell to the page: a click
   // on the gallery's background drops it there. The opener counts only if it
   // was a control: Safari does not focus a tapped button, and ?examples
@@ -6246,7 +6250,6 @@ function hideGallery(e) {
   const done = () => {
     g.hidden = true;
     inertBehindGallery(false);
-    document.body.classList.remove('browsing');
     back?.focus({ preventScroll: true });
   };
   // Leave the way it came, a little faster than it arrived.

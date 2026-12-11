@@ -326,7 +326,7 @@ body.marking canvas.over-handle { cursor: move; }
   height: 76px;
   border-radius: 20px;
   background: var(--card);
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--shadow), 0 0 0 0.5px var(--sep);
   display: grid;
   place-items: center;
   margin-bottom: 22px;
@@ -593,7 +593,7 @@ body.no-img .panel { display: none; }
 .group-label {
   margin: 24px 16px 8px;
   font: 600 13px/1.2 var(--sans);
-  letter-spacing: 0.01em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-2);
   display: flex;
@@ -826,7 +826,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   padding: 14px 16px 16px;
 }
 .notes-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.notes-label { font: 600 13px/1.2 var(--sans); text-transform: uppercase; letter-spacing: 0.01em; color: var(--text-2); }
+.notes-label { font: 600 13px/1.2 var(--sans); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); }
 .notes-count { font-weight: 500; text-transform: none; color: var(--text-2); margin-left: 4px; }
 .notes-title { margin: 0 0 6px; font: 600 18px/1.25 var(--display); letter-spacing: -0.02em; }
 .notes-text { margin: 0; font-size: 15px; line-height: 1.45; color: var(--text); }
@@ -1240,6 +1240,8 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .bar-btn span { font-size: 16px; }
   .bar-btn:not(.primary) { padding: 0 8px; }
   .bar-btn:not(.primary) .gl { display: none; }
+  /* Equal halves, so Back stays put as Next's label changes width. */
+  .notes-nav .btn { flex: 1 1 0; }
 
   .panel {
     position: fixed;
@@ -1588,7 +1590,9 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .panel { --card: #ffffff; --card-press: #e9e9ee; }
   /* White glyphs and labels on a coloured disc or button: the disc prints, or
      the glyph would be white on white paper in either theme. */
-  .sum-glyph, .badge, .step-mark, .bar-btn.primary, .btn.fill, .row.primary .row-icon, .local::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sum-glyph, .badge, .step-mark, .row.primary .row-icon, .local::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   /* Floating controls and transient hints say nothing on paper. */
   .hint-pill, .undo-pill, .zoom, .pwa-pill { display: none !important; }
+  /* Buttons do nothing on paper either. */
+  .topbar .actions, .hero-actions { display: none !important; }
 }

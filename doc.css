@@ -13,7 +13,7 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 .doc-page a.wordmark { color: var(--text); text-decoration: none; }
 .doc-page a.bar-btn { text-decoration: none; }
 .doc { max-width: 960px; margin: 0 auto; padding: 44px max(24px, env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom, 0px)) max(24px, env(safe-area-inset-left)); display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 48px; }
-.toc { position: sticky; top: 84px; align-self: start; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.toc { position: sticky; top: calc(var(--bar-h) + 32px); align-self: start; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .doc .toc a { color: var(--text-2); text-decoration: none; padding: 6px 10px; border-radius: 8px; }
 @media (hover: hover) and (pointer: fine) {
   .doc .toc a:hover { color: var(--text); background: var(--fill); text-decoration: none; }
@@ -24,6 +24,7 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 .doc main a:active, .doc-page a.wordmark:active { opacity: 0.5; }
 .doc h1 { font: 700 34px/1.1 var(--display); letter-spacing: -0.03em; margin: 0 0 14px; }
 .doc h2 { font: 700 22px/1.2 var(--display); letter-spacing: -0.02em; color: var(--text); margin: 0 0 12px; }
+.doc h3 { font: 600 17px/1.3 var(--display); letter-spacing: -0.015em; margin: 28px 0 8px; }
 .doc section { margin-top: 48px; }
 /* Long words and links wrap instead of widening the page. */
 .doc main { min-width: 0; overflow-wrap: break-word; }
