@@ -92,8 +92,8 @@ test('an AI check that failed or was still running is named in the not-checked l
   const all = [linesCard(), shadowsCard(), reflCard()];
   assert.equal(notChecked([...all, ai('error')]), 'Not checked: AI check (could not run).');
   assert.equal(notChecked([...all, ai('running')]), 'Not checked: AI check (still running).');
-  assert.equal(notChecked([...all, ai('wait')]), 'Not checked: AI check (not run).');
-  assert.equal(notChecked([...all, ai('unsupported')]), '');
+  assert.equal(notChecked([...all, ai('wait')]), 'Not checked: AI check (still running).');
+  assert.equal(notChecked([...all, ai('unsupported')]), "Not checked: AI check (the browser used can't run it).");
   // The card's item decides, not its wording: a reworded print line still counts.
   assert.equal(notChecked([...all, { ...ai('off'), print: 'Not checked.' }]), 'Not checked: AI check (not run).');
   assert.equal(notChecked([...all, ai('clean')]), '');
@@ -178,9 +178,9 @@ test('a worst-case page with all the new lines stays bounded and ends with its f
   assert.match(pg.texts.at(-1).text, /genuine\.$/);
 });
 
-test('unmarked lines are named plainly, and an empty hand card is not called marked', async () => {
+test('unmarked lines are not called unchecked (the perspective check covers lines), and an empty hand card is not called marked', async () => {
   const { notChecked, handNote } = await import('../src/report.js');
   const card = (id, n) => ({ id, items: Array.from({ length: n }, () => ({})) });
-  assert.equal(notChecked([card('shadows', 1), card('reflections', 1)]), 'Not checked: Lines (nothing was marked).');
+  assert.equal(notChecked([card('shadows', 1), card('reflections', 1)]), '');
   assert.match(handNote([card('shadows', 1), card('lines', 0)]), /^Shadows were marked by hand/);
 });

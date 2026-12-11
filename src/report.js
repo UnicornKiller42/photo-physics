@@ -227,6 +227,9 @@ export function baseName(name) {
 export const SITE = 'https://unicornkiller42.github.io/photo-physics/';
 
 const MANUAL = ['shadows', 'lines', 'reflections'];
+// The hand checks named as not checked when nobody marked them, as on
+// screen (uncheckedText in src/plain.js).
+const UNMARKED = ['shadows', 'reflections'];
 const DRAWN = ['perspective', 'shadows', 'lines', 'reflections', 'grain'];
 
 /**
@@ -258,22 +261,29 @@ function printTitle(c) {
 }
 
 /**
- * What the report did not check: the manual checks nobody marked (the app
- * leaves their cards out), and the AI check when it gave no answer.
+ * What the report did not check, as the summary on screen says it
+ * (uncheckedText in src/plain.js): the hand checks nobody marked, shadows
+ * and reflections (the app leaves their cards out; lines have the automatic
+ * perspective check, so unmarked lines are not a gap), and the AI check when
+ * it gave no answer.
  * @returns {string} one sentence, or '' when everything was checked
  */
 export function notChecked(cards) {
   const list = cards || [];
   const marked = (id) => list.some((c) => c.id === id && (c.items || []).length);
   // Plain names: "Marked lines (nothing was marked)" would contradict itself.
-  const manual = MANUAL.filter((id) => !marked(id)).map((id) => id[0].toUpperCase() + id.slice(1));
+  const manual = UNMARKED.filter((id) => !marked(id)).map((id) => id[0].toUpperCase() + id.slice(1));
   const ai = list.find((c) => c.id === 'ai');
   const parts = [];
   if (manual.length) parts.push(`${manual.join(', ')} (nothing was marked)`);
-  // Read the AI card's own item, not its wording: off and wait never ran,
-  // error tried and failed, running had not finished when the report was made.
+  // Read the AI card's own item, not its wording: off never ran, error tried
+  // and failed, running (and wait, queued behind the automatic checks, which
+  // the summary also calls still running) had not finished, unsupported
+  // can't run in the browser that made the report. Any other key without a
+  // result counts as not run, as on screen.
   const key = ai && ((ai.items || []).find((x) => x.check === 'ai')?.key ?? (ai.print === 'Not run.' ? 'off' : ''));
-  const why = { off: 'not run', wait: 'not run', error: 'could not run', running: 'still running' }[key];
+  const why = !ai || !key || key === 'clean' || key === 'hit' ? ''
+    : { off: 'not run', wait: 'still running', error: 'could not run', running: 'still running', unsupported: "the browser used can't run it" }[key] || 'not run';
   if (why) parts.push(`${printTitle(ai)} (${why})`);
   return parts.length ? `Not checked: ${parts.join('; ')}.` : '';
 }
