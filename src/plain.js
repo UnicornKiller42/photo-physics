@@ -239,6 +239,13 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'Too few smooth areas to measure.';
       p.body.push('Grain is measured in smooth areas such as sky, walls and plain surfaces. This photo has too few of them.');
     }
+    // No measurable grain, but drawGrain still paints the measured blocks
+    // under σ 1 blue, the perfectly flat ones brightest.
+    if (lvl?.key === 'level-none' && lvl.data?.squares) {
+      p.body.push(lvl.data.why === 'flat'
+        ? 'Blue squares on the photo mark the smooth areas that were measured; the bright ones are perfectly flat.'
+        : "Blue squares on the photo mark the few smooth areas that could be measured, where grain is low. There aren't enough of them to judge the photo by.");
+    }
     return p;
   }
 

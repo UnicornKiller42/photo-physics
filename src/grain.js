@@ -145,6 +145,10 @@ export const sigmaText = (s) => (Math.floor(s * 100 + 1e-9) / 100).toFixed(2);
  * enough but for blocks skipped as a pixel pattern, and
  * 'few' for everything else (the app tells small, dark and coloured photos
  * apart from cols, rows, total and colour).
+ *
+ * With level 'none' there are no patches: an area can only have far less
+ * grain than the rest when the rest has measurable grain, and a card that
+ * says "no grain to measure" next to an odd-area lead contradicts itself.
  */
 export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) {
   const measured = blocks.length;
@@ -161,7 +165,8 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) 
   const why = level !== 'none' ? null
     : median === 0 && measured >= enough && measured >= pattern ? 'flat'
       : pattern > 0 && measured + pattern >= enough ? 'pattern' : 'few';
-  return { blocks, cols, rows, measured, total, colour, median, level, patches: findPatches(blocks), why };
+  const patches = level === 'none' ? [] : findPatches(blocks);
+  return { blocks, cols, rows, measured, total, colour, median, level, patches, why };
 }
 
 /**

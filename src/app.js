@@ -729,7 +729,10 @@ function autoItems() {
       : why === 'pattern' ? 'Grain: the smooth areas hold a fine pixel pattern, such as dithering, so there is no grain to measure.'
       : why === 'mixed' ? 'Grain: most of the photo is too dark, too bright or too strongly coloured to measure, as no grain survives in black shadows, blown highlights or a colour channel at 0 or 255.'
       : 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.';
-    items.push({ check: 'grain', key: 'level-none', status: 'info', data: { why }, text });
+    // drawGrain still paints the measured blocks below 1 blue (perfectly
+    // flat ones brightest), so the card can say what they are.
+    const squares = gr.blocks.filter((b) => b.sigma < 1).length;
+    items.push({ check: 'grain', key: 'level-none', status: 'info', data: { why, squares }, text });
   } else if (gr.level === 'grainy') {
     // The blue squares drawGrain puts on the photo.
     const squares = gr.blocks.filter((b) => b.sigma < 1).length;
@@ -745,9 +748,11 @@ function autoItems() {
   }
   // Every odd area is outlined and labelled on the photo (drawGrain, and the
   // report's figure), so each is a lead of its own, largest first, as the
-  // perspective areas are.
-  const many = gr.patches.length > 1;
-  gr.patches.forEach((p, i) => {
+  // perspective areas are. With no measurable grain there is nothing to
+  // compare with, so no area is a lead (grainResult gives none either).
+  const odd = gr.level === 'none' ? [] : gr.patches;
+  const many = odd.length > 1;
+  odd.forEach((p, i) => {
     const what = many ? `smooth area G${i + 1}` : 'one smooth area';
     items.push({
       check: 'grain', key: 'patch', box: grainBox(p),
@@ -1937,6 +1942,20 @@ function renderGrainCard() {
   const gr = state.auto?.grain;
   const el = $('grainStats');
   el.textContent = '';
+  // The colour key below the rows lists only what the Grain view draws:
+  // blue for measured blocks under σ 1, brighter under 0.3, red outlines
+  // for odd areas. With nothing drawn it is hidden.
+  const legend = el.parentElement?.querySelector('.legend');
+  if (legend) {
+    const odd = gr && gr.level !== 'none' ? gr.patches.length : 0;
+    const shown = {
+      'k-low': !!gr?.blocks.some((b) => b.sigma >= 0.3 && b.sigma < 1),
+      'k-none': !!gr?.blocks.some((b) => b.sigma < 0.3),
+      'k-odd': odd > 0,
+    };
+    for (const li of legend.children) li.hidden = !Object.keys(shown).some((k) => shown[k] && li.querySelector(`.${k}`));
+    legend.hidden = !Object.values(shown).some(Boolean);
+  }
   if (!gr) {
     el.textContent = state.auto?.running ? 'Measuring…'
       : state.auto?.grainFailed || state.auto?.failed ? "Grain couldn't be measured on this photo." : 'Open a photo to measure its grain.';
@@ -1957,7 +1976,7 @@ function renderGrainCard() {
       : colour >= 2 * tone ? 'colours too strong to measure'
       : 'too dark, too bright or too strongly coloured to measure'],
     ['Typical grain', gr.median == null || gr.level === 'none' ? '–' : `σ ${sigmaText(gr.median)}`],
-    ['Odd areas', String(gr.patches.length)],
+    ['Odd areas', gr.level === 'none' ? '–' : String(gr.patches.length)],
   ];
   if (gr.reduced) rows.push(['Measured at', `${Math.round(gr.scale * 100)}% size`]);
   for (const [k, v] of rows) {
