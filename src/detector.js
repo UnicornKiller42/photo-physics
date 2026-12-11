@@ -13,8 +13,8 @@
 //
 // The runtime (onnxruntime-web, wasm only) and the model are served from this site.
 // Both are kept in the Cache API, so later runs do not download them again.
-// Every file is checked against its known size, and the model against its
-// SHA-256, before it is used or stored; failures reach the page as a code
+// Every file is checked against its known size, and the model and the wasm
+// binary against their SHA-256, before they are used; failures reach the page as a code
 // whose plain wording lives in plain.js (AI_ERRORS), or below (AI_NOTES).
 
 import { fitCanvas } from './canvas.js';
@@ -47,6 +47,7 @@ export const RUNTIME = {
   module: 'vendor/onnxruntime-web/ort.wasm.bundle.min.mjs',
   wasm: 'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm',
   bytes: 14848852, // of the wasm file
+  sha256: '4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d', // of the wasm file
 };
 const CACHE_NAME = 'photo-physics-ai-v1';
 
@@ -446,7 +447,18 @@ export async function loadSession(base, progress, deps = {}) {
     progress({ stage: 'runtime', loaded: 0, total: 0 });
     ort = await env.importRuntime(url(R.module));
     wasm = new Uint8Array(R.bytes);
-    const wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, true, () => {});
+    let wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, true, () => {});
+    // The binary is checked like the model: a damaged copy on this device is
+    // dropped and fetched again once; a damaged download is refused.
+    if (R.sha256) {
+      for (let attempt = 0; ; attempt++) {
+        const sum = await env.digest(wasm);
+        if (sum === null || sum === R.sha256) break;
+        await forget(store, url(R.wasm));
+        if (!wasmCached || attempt > 0) throw new AiError('incomplete');
+        wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, false, () => {});
+      }
+    }
     // The parts stream straight into one buffer of the model's size: no part
     // is kept separately, so the model is held once (iOS closes tabs that use
     // too much memory). The cache keeps the parts under their old names.
