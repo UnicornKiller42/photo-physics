@@ -5,7 +5,7 @@
 // exactly; the copies are ImageData-like {data, width, height}.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareCopies, alignCopies, channels, runNow, runSliced, metaDiff, earlierCopy, diffAreas, resample, ALIGN } from '../src/compare.js';
+import { compareCopies, alignCopies, channels, runNow, runSliced, metaDiff, earlierCopy, diffAreas, resample, ALIGN, MIN_SIDE, FLAT, spread } from '../src/compare.js';
 import { ijgTable, IJG_LUMA, IJG_CHROMA, resampleArea } from '../src/metadata.js';
 
 // ---------- a scene and its copies ----------
@@ -318,4 +318,40 @@ test('earlierCopy names a copy only with a lead of two points', () => {
   const crop = earlierCopy(null, null, { sizeA: { w: 200, h: 200 }, sizeB: { w: 100, h: 100 }, kind: 'crop', frame: { x: 0.2, y: 0.2, w: 0.5, h: 0.5 } });
   assert.equal(crop.which, 'this');
   assert.deepEqual(crop.reasons, ['larger', 'more']);
+});
+
+// ---------- pictures too small or too plain to compare ----------
+
+const flat = (w, h, rgb) => {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) data.set([...rgb, 255], i * 4);
+  return { data, width: w, height: h };
+};
+
+test('two flat pictures of different colours are not called the same', () => {
+  const r = run(flat(64, 48, [200, 30, 30]), flat(64, 48, [30, 30, 200]));
+  assert.equal(r.kind, 'unsure');
+  assert.equal(r.flat, 'both');
+  assert.equal(r.areas.length, 0);
+  assert.ok(spread(channels(flat(64, 48, [200, 30, 30]))) < FLAT);
+  assert.ok(spread(channels(A)) > 10 * FLAT, 'a real scene is far from flat');
+});
+
+test('a flat copy against a real one says which copy is flat', () => {
+  assert.equal(run(A, flat(512, 384, [120, 120, 120])).flat, 'other');
+  assert.equal(run(flat(512, 384, [120, 120, 120]), A).flat, 'this');
+  assert.equal(run(A, clone(A)).flat, null);
+});
+
+test('tiny pictures are too small to compare, even identical ones', () => {
+  const r = run(flat(1, 1, [9, 9, 9]), flat(1, 1, [9, 9, 9]));
+  assert.equal(r.kind, 'small');
+  assert.equal(r.small, 'both');
+  assert.ok(r.meta, 'the files are still compared');
+  const tiny = render(f, WHOLE, MIN_SIDE - 1, MIN_SIDE - 1);
+  assert.equal(run(A, tiny).small, 'other');
+  assert.equal(run(tiny, A).small, 'this');
+  // At the minimum a textured picture still lines up.
+  const least = render(f, WHOLE, Math.round((MIN_SIDE * 4) / 3), MIN_SIDE);
+  assert.equal(run(least, clone(least)).kind, 'same');
 });

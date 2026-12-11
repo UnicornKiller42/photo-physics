@@ -5,7 +5,7 @@ import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
 import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, nextStep, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
-  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, compareCard, compareAreaText, COMPARE_ROW, COMPARE_LIMITS } from './plain.js';
+  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, compareCard, compareAreaText, compareMetaMore, compareCanvasText, COMPARE_ROW, COMPARE_LIMITS } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 import { createHistory, snapshotMarks, sameMarks } from './history.js';
@@ -167,6 +167,7 @@ const state = {
   loadingOwn: false, // the photo on its way is the user's own, not an example
   cmp: null, // another copy compared with the photo: {name, busy, result, ...} (see loadCompareFile)
   cmpRun: 0, // the newest comparison asked for; a run behind it is stale
+  fileInfo: null, // a promise of this photo's file info while it is read (see loadImage)
 };
 
 // AI signal state (see the AI signal section below).
@@ -1121,6 +1122,8 @@ function labelCanvas() {
   const c = ui.view === 'detail' ? ui.cards.find((x) => x.id === ui.check) : null;
   let t = state.name || 'The photo';
   if (c) t += `, showing the ${c.title} finding${c.box ? ', zoomed to where it applies' : ''}. Its marks are listed under Details.`;
+  // The compare page draws the comparison, not the marks.
+  else if (ui.view === 'compare' && state.cmp) t += compareCanvasText(state.cmp);
   // The calm photo draws no marks until marking, a finding or the notes show them.
   else if (n && (ui.mark || ui.focus)) t += `, with ${n === 1 ? '1 mark' : `${n} marks`} drawn on it. They are listed under Mark it yourself.`;
   else if (n) t += `. It has ${n === 1 ? '1 mark' : `${n} marks`}, not drawn until shown. They are listed under Mark it yourself.`;
@@ -1813,8 +1816,13 @@ function failCompare(text) {
   state.cmp = prev;
   renderCompareRow();
   if (ui.view === 'compare') {
-    if (prev) renderCompare();
-    else goHome({ animate: false });
+    if (prev) {
+      renderCompare();
+      fitView(false);
+      draw();
+      // The busy page hid what had focus.
+      if (document.activeElement === document.body) moveFocus($('navTitle'));
+    } else goHome({ animate: false });
   }
   setHint(text);
 }
@@ -1831,13 +1839,22 @@ async function loadCompareFile(file) {
   }
   const run = ++state.cmpRun;
   const stale = () => run !== state.cmpRun || !state.img;
+  // Where the run started: the result opens there only if the user is still
+  // on that page (home, or the File finding) and not in the middle of a mark.
+  const fromView = ui.view;
+  const fromCheck = ui.check;
   // The last finished comparison stays on hand until this one has its result.
   const prev = state.cmp?.busy ? state.cmp.prev : state.cmp?.result ? state.cmp : null;
   if (state.cmp?.busy) { state.cmp.prev = null; dropCompare(state.cmp); }
   if (prev) prev.prev = null;
   state.cmp = { name: cleanText(file.name || '') || 'Pasted picture', busy: true, result: null, prev, show: 'diff', sel: -1 };
   renderCompareRow();
-  if (ui.view === 'compare') renderCompare();
+  if (ui.view === 'compare') {
+    renderCompare();
+    // The old outlines go, and focus leaves the buttons the busy page hides.
+    draw();
+    moveFocus($('navTitle'));
+  }
   let mod;
   try {
     mod = await loadCompare();
@@ -1870,9 +1887,13 @@ async function loadCompareFile(file) {
   const thumbB = orientedCanvas(view, view.width, view.height, 1, mod.SIDE);
   const made = { view, thumbA, thumbB };
   const pixels = (cv) => cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height);
-  const infoB = await Promise.all([file.arrayBuffer(), loadMetadata()]).then(([b, m]) => m.readFileInfo(b)).catch(() => null);
+  // This photo's file info may still be being read (state.fileInfo, see loadImage).
+  const [infoA, infoB] = await Promise.all([
+    state.file || state.fileInfo || null,
+    Promise.all([file.arrayBuffer(), loadMetadata()]).then(([b, m]) => m.readFileInfo(b)).catch(() => null),
+  ]);
   if (stale()) { dropCompare(made); return; }
-  const steps = mod.compareCopies(pixels(thumbA), pixels(thumbB), { infoA: state.file, infoB, sizeA: { w: state.w, h: state.h }, sizeB });
+  const steps = mod.compareCopies(pixels(thumbA), pixels(thumbB), { infoA, infoB, sizeA: { w: state.w, h: state.h }, sizeB });
   let result = null;
   try {
     result = await mod.runSliced(steps, stale, CMP_SLICE_MS);
@@ -1888,8 +1909,19 @@ async function loadCompareFile(file) {
   state.cmp = { ...state.cmp, ...made, busy: false, result, prev: null };
   renderCompareRow();
   const card = compareCard(result);
-  if (ui.view === 'compare') renderCompare();
-  else openCompare();
+  const stayed = ui.view === fromView && ui.check === fromCheck && !state.pending && !ui.mark &&
+    (fromView === 'home' || (fromView === 'detail' && fromCheck === 'file'));
+  if (ui.view === 'compare') {
+    renderCompare();
+    fitView(false);
+    draw();
+    if (document.activeElement === document.body) moveFocus($('navTitle'));
+  } else if (stayed) openCompare();
+  else {
+    // The user moved on: the home row has the result, and they stay put.
+    announce(`Comparison ready. ${card.title}`);
+    return;
+  }
   announce(`${card.title} ${card.sub}`);
 }
 
@@ -1925,6 +1957,7 @@ function renderCompare() {
     sub.textContent = 'Nothing leaves this device.';
     sum.className = 'summary running';
     sum.replaceChildren(h, sub);
+    labelCanvas();
     return;
   }
   const r = c.result;
@@ -1981,15 +2014,13 @@ function renderCompare() {
       Object.assign(document.createElement('span'), { className: 'cmp-v', textContent: `Other copy: ${vb}` }));
     dl.append(dt, dd);
   }
-  const n = r.meta.same;
-  const more = r.meta.unread ? `${r.meta.unread === 'this' ? 'This photo’s' : 'The other copy’s'} file couldn’t be read, so only the pixel sizes are compared.`
-    : !r.meta.rows.length ? (n ? `All ${n === 1 ? '1 field matches' : `${n} fields match`}.` : 'Neither file states anything to compare.')
-      : n ? `${n} other ${n === 1 ? 'field matches' : 'fields match'}.` : '';
+  const more = compareMetaMore(r.meta);
   $('cmpMetaMore').textContent = more;
   $('cmpMetaMore').hidden = !more;
   dl.hidden = !r.meta.rows.length;
   $('cmpEarlier').textContent = card.earlier;
   $('cmpCaveat').textContent = card.caveat;
+  labelCanvas();
 }
 
 /** Zooms to a differing area and outlines it more strongly. */
@@ -5804,6 +5835,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       return h;
     });
     state.file = null;
+    // A comparison started before the file info is read waits for it.
+    state.fileInfo = infoP ? infoP.then((info) => (fileRun === state.fileRun ? info : null), () => null) : null;
     releaseCanvas(state.fileThumb?.thumbCanvas);
     releaseCanvas(state.fileThumb?.mainCanvas);
     state.fileThumb = null;
@@ -6708,15 +6741,16 @@ for (const b of $('cmpSeg').querySelectorAll('button')) {
     if (!state.cmp?.result) return;
     state.cmp.show = b.dataset.cmp;
     for (const x of $('cmpSeg').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b));
+    labelCanvas();
     draw();
   });
 }
 $('cmpLimitList').replaceChildren(...COMPARE_LIMITS.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
 // While the compare page is open, a dropped or pasted picture is the other
-// copy, not a new photo. These run first (capture, on window) and stop the
+// copy, not a new photo; not while the Examples gallery covers it. These run first (capture, on window) and stop the
 // usual handlers only then.
 window.addEventListener('drop', (e) => {
-  if (ui.view !== 'compare' || !state.img) return;
+  if (ui.view !== 'compare' || !state.img || !$('gallery').hidden) return;
   const f = [...(e.dataTransfer?.files || [])].find(isPhoto);
   if (!f) return;
   e.preventDefault();
@@ -6725,7 +6759,7 @@ window.addEventListener('drop', (e) => {
   loadCompareFile(f);
 }, true);
 window.addEventListener('paste', (e) => {
-  if (ui.view !== 'compare' || !state.img) return;
+  if (ui.view !== 'compare' || !state.img || !$('gallery').hidden) return;
   const item = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));
   if (!item) return;
   e.preventDefault();

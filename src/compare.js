@@ -36,6 +36,30 @@ export const ALIGN = {
 // max(floor, median + k * 1.4826 * MAD) of all blocks.
 export const DIFF = { grid: 256, block: 8, floor: 4, k: 6, global: 0.3, maxAreas: 9 };
 
+// Pictures the check can't compare: under MIN_SIDE pixels on the short side
+// (as compared), or with a spread of colour (the root of the summed variance
+// of Y, Cb and Cr, in levels) under FLAT: a flat picture lines up with
+// anything, or with nothing.
+export const MIN_SIDE = 16;
+export const FLAT = 2;
+
+/** The spread of a copy's colours, in levels (from channels()). */
+export function spread(c) {
+  let v = 0;
+  for (const p of [c.y, c.cb, c.cr]) {
+    let m = 0;
+    for (let i = 0; i < p.length; i++) m += p[i];
+    m /= p.length || 1;
+    let ss = 0;
+    for (let i = 0; i < p.length; i++) ss += (p[i] - m) * (p[i] - m);
+    v += ss / (p.length || 1);
+  }
+  return Math.sqrt(v);
+}
+
+/** Which copies fail a test: 'this', 'other', 'both' or null. */
+const which = (a, b) => (a && b ? 'both' : a ? 'this' : b ? 'other' : null);
+
 const now = typeof performance === 'object' && performance && typeof performance.now === 'function'
   ? () => performance.now() : () => Date.now();
 
@@ -684,10 +708,12 @@ export const ALIGNED = new Set(['same', 'scaled', 'mirror', 'crop']);
  * most SIDE on its long side and upright. Options: infoA and infoB from
  * readFileInfo (or null), sizeA and sizeB the full pixel sizes. Steps of a
  * generator (see runSliced); the result:
- * {kind, mirror, ncc, scale, frame, areas, global, T, sizeA, sizeB, meta, earlier}.
+ * {kind, mirror, ncc, scale, frame, areas, global, T, sizeA, sizeB, meta, earlier, small, flat}.
  * kind is 'same', 'scaled' (same picture, other pixel size), 'mirror',
- * 'crop', 'unsure' or 'none'. Areas and frame are shares of this photo's
- * width and height.
+ * 'crop', 'unsure', 'none' or 'small' (a copy under MIN_SIDE pixels on a
+ * side; small says which). A copy almost one flat colour is 'unsure', with
+ * flat saying which. Areas and frame are shares of this photo's width and
+ * height.
  */
 export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA = null, sizeB = null } = {}) {
   const a = channels(imgA);
@@ -696,13 +722,19 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
   yield;
   sizeA = sizeA || { w: a.w, h: a.h };
   sizeB = sizeB || { w: b.w, h: b.h };
-  const al = yield* alignSteps(a, b);
+  const out = {
+    kind: null, mirror: false, ncc: null, scale: null, frame: null,
+    areas: [], global: false, T: null, sizeA, sizeB, meta: null, earlier: null, small: null, flat: null,
+  };
+  out.small = which(Math.min(a.w, a.h) < MIN_SIDE, Math.min(b.w, b.h) < MIN_SIDE);
+  if (!out.small) out.flat = which(spread(a) < FLAT, spread(b) < FLAT);
+  yield;
+  // Too small or too plain: not lined up, and no areas.
+  const al = out.small || out.flat ? { kind: out.small ? 'small' : 'unsure', mirror: false, ncc: null, scale: null, frame: null }
+    : yield* alignSteps(a, b);
   let kind = al.kind;
   if (kind === 'same' && (sizeA.w !== sizeB.w || sizeA.h !== sizeB.h)) kind = 'scaled';
-  const out = {
-    kind, mirror: al.mirror, ncc: al.ncc, scale: al.scale, frame: al.frame,
-    areas: [], global: false, T: null, sizeA, sizeB, meta: null, earlier: null,
-  };
+  Object.assign(out, { kind, mirror: al.mirror, ncc: al.ncc, scale: al.scale, frame: al.frame });
   if (ALIGNED.has(kind)) {
     if (al.mirror) b = flipCopy(b);
     const d = yield* differences(a, b, al.ra, al.rb);

@@ -1025,6 +1025,18 @@ export function compareAreaText(a) {
 export function compareCard(r) {
   const aligned = ['same', 'scaled', 'mirror', 'crop'].includes(r.kind);
   const out = { status: 'info', title: '', sub: '', notes: [], earlier: earlierText(r.earlier), caveat: COMPARE_CAVEAT };
+  if (r.kind === 'small') {
+    const who = r.small === 'both' ? 'Both copies have' : r.small === 'other' ? 'The other copy has' : 'This photo has';
+    out.title = 'Too small to compare.';
+    out.sub = `${who} too few pixels to line the copies up or see what differs. A larger copy may work.`;
+    return out;
+  }
+  if (r.flat) {
+    const who = r.flat === 'both' ? 'Both copies are' : r.flat === 'other' ? 'The other copy is' : 'This photo is';
+    out.title = 'Too plain to compare.';
+    out.sub = `${who} almost one flat colour, with nothing to line the copies up by. This check can’t say whether they show the same picture.`;
+    return out;
+  }
   if (r.kind === 'none') {
     out.title = 'Probably not the same photo.';
     out.sub = 'These two pictures don’t line up. They may show the same place from another angle, or a different photo altogether. This check only compares copies of one photo.';
@@ -1067,4 +1079,27 @@ export function compareCard(r) {
     out.sub = rest;
   }
   return out;
+}
+
+/** Under what the files say differently: how many other fields match, or why none are compared. */
+export function compareMetaMore(meta) {
+  const n = meta.same;
+  if (meta.unread) return `${meta.unread === 'this' ? 'This photo’s' : 'The other copy’s'} file couldn’t be read, so only the pixel sizes are compared.`;
+  if (!meta.rows.length) return n === 1 ? '1 field matches.' : n ? `All ${n} fields match.` : 'Neither file states anything to compare.';
+  return n === 1 ? '1 other field matches.' : n ? `${n} other fields match.` : '';
+}
+
+/**
+ * The photo's label on the compare page, after its name: what the
+ * comparison draws on it. `cmp` is app.js's state.cmp.
+ */
+export function compareCanvasText(cmp) {
+  const r = cmp?.result;
+  if (cmp?.busy) return ', while it is compared with the other copy.';
+  if (!r || !['same', 'scaled', 'mirror', 'crop'].includes(r.kind)) return '. Nothing from the comparison is drawn on it.';
+  if (cmp.show === 'other') return ', showing the other copy in its place, lined up on it.';
+  const n = r.areas.length;
+  const crop = r.kind === 'crop' ? ' The dashed frame is where the other copy’s picture reaches.' : '';
+  if (!n) return `. No area that differs from the other copy is outlined.${crop}`;
+  return `, outlining ${areaIds(n)}, ${n === 1 ? 'the area that differs' : 'the areas that differ'} from the other copy. ${n === 1 ? 'It is' : 'They are'} listed under Areas that differ.${crop}`;
 }

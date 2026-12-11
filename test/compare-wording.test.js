@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compareCard, earlierText, compareAreaText, COMPARE_ROW, COMPARE_CAVEAT, COMPARE_LIMITS } from '../src/plain.js';
+import { compareCard, earlierText, compareAreaText, compareMetaMore, compareCanvasText, COMPARE_ROW, COMPARE_CAVEAT, COMPARE_LIMITS } from '../src/plain.js';
 
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
@@ -28,6 +28,10 @@ const CASES = {
   global: { ...base, global: true },
   none: { ...base, kind: 'none', frame: null },
   unsure: { ...base, kind: 'unsure' },
+  small: { ...base, kind: 'small', small: 'both', frame: null },
+  smallOther: { ...base, kind: 'small', small: 'other', frame: null },
+  flat: { ...base, kind: 'unsure', flat: 'both', frame: null },
+  flatThis: { ...base, kind: 'unsure', flat: 'this', frame: null },
   earlierOther: { ...base, kind: 'scaled', sizeB: { w: 1080, h: 810 }, earlier: { which: 'other', reasons: ['larger', 'camera', 'quality'] } },
 };
 
@@ -95,4 +99,45 @@ test('the caveat names what the check cannot see', () => {
 
 test('the home row starts with the words src/plain.js puts back', () => {
   assert.ok(index.includes(`<span class="row-title" id="cmpRowTitle">Compare with another copy</span><span class="row-sub" id="cmpRowSub">${COMPARE_ROW}</span>`));
+});
+
+test('pictures too small or too plain say so, not that the copies match or differ', () => {
+  const c = (k) => compareCard(CASES[k]);
+  assert.equal(c('small').title, 'Too small to compare.');
+  assert.equal(c('small').sub, 'Both copies have too few pixels to line the copies up or see what differs. A larger copy may work.');
+  assert.match(c('smallOther').sub, /^The other copy has too few pixels/);
+  assert.equal(c('flat').title, 'Too plain to compare.');
+  assert.equal(c('flat').sub, 'Both copies are almost one flat colour, with nothing to line the copies up by. This check can’t say whether they show the same picture.');
+  assert.match(c('flatThis').sub, /^This photo is almost one flat colour/);
+  for (const k of ['small', 'smallOther', 'flat', 'flatThis']) {
+    assert.equal(c(k).status, 'info', k);
+    assert.doesNotMatch(allText(c(k)), /No edits found|Probably not the same/, k);
+  }
+});
+
+test('the fields that match are counted in plain English', () => {
+  const m = (rows, same, unread = null) => compareMetaMore({ rows: Array.from({ length: rows }, () => ['Software', 'a', 'b']), same, unread });
+  assert.equal(m(0, 1), '1 field matches.');
+  assert.equal(m(0, 4), 'All 4 fields match.');
+  assert.equal(m(0, 0), 'Neither file states anything to compare.');
+  assert.equal(m(2, 1), '1 other field matches.');
+  assert.equal(m(2, 3), '3 other fields match.');
+  assert.equal(m(2, 0), '');
+  assert.equal(m(0, 1, 'this'), 'This photo’s file couldn’t be read, so only the pixel sizes are compared.');
+  assert.equal(m(0, 1, 'other'), 'The other copy’s file couldn’t be read, so only the pixel sizes are compared.');
+  for (let n = 0; n < 6; n++) assert.doesNotMatch(m(0, n), /All 1 /);
+});
+
+test('the photo on the compare page is described by the comparison', () => {
+  const done = (r, more = {}) => ({ busy: false, show: 'diff', result: { ...base, ...r }, ...more });
+  assert.equal(compareCanvasText(done({ areas: [area(0.1, 0.1, 0.2, 0.2), area(0.3, 0.3, 0.4, 0.4), area(0.5, 0.5, 0.6, 0.6)] })),
+    ', outlining C1, C2 and C3, the areas that differ from the other copy. They are listed under Areas that differ.');
+  assert.match(compareCanvasText(done({ areas: Array.from({ length: 5 }, () => area(0, 0, 0.1, 0.1)) })), /^, outlining C1 to C5, the areas that differ/);
+  assert.match(compareCanvasText(done({ areas: [area(0.1, 0.1, 0.2, 0.2)] })), /^, outlining C1, the area that differs from the other copy\. It is listed/);
+  assert.equal(compareCanvasText(done({}, { show: 'other' })), ', showing the other copy in its place, lined up on it.');
+  assert.match(compareCanvasText(done({})), /No area that differs from the other copy is outlined\.$/);
+  assert.match(compareCanvasText(done({ kind: 'crop', frame: { x: 0.3, y: 0, w: 0.7, h: 1 } })), /dashed frame/);
+  assert.equal(compareCanvasText(done({ kind: 'none' })), '. Nothing from the comparison is drawn on it.');
+  assert.equal(compareCanvasText({ busy: true, result: null }), ', while it is compared with the other copy.');
+  for (const t of [compareCanvasText(done({})), compareCanvasText({ busy: true })]) assert.doesNotMatch(t, /\bmarks?\b/);
 });
