@@ -262,6 +262,18 @@ function rng(seed) {
  *   fits pinned to the same end says nothing about how far beyond.
  */
 export function fitK1(chains, w, h, opt = {}) {
+  const steps = fitK1Steps(chains, w, h, opt);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+// Chains per step of the misfit table, and bootstrap rounds per step, in
+// fitK1Steps: each is a few hundred microseconds at most on a laptop.
+const TABLE_STEP = 4;
+const BOOT_STEP = 4;
+
+/** fitK1 as a generator of short steps (the misfit table and the bootstrap
+ *  are the slow parts); same result. */
+export function* fitK1Steps(chains, w, h, opt = {}) {
   const kMax = opt.kMax ?? 0.6;
   const steps = opt.steps ?? 120;
   const cap2 = (opt.cap ?? 1.5) ** 2;
@@ -269,7 +281,12 @@ export function fitK1(chains, w, h, opt = {}) {
   const ks = [];
   for (let i = 0; i <= steps; i++) ks.push(-kMax + (2 * kMax * i) / steps);
   // Each chain's capped misfit on the grid, weighted by its number of points.
-  const table = chains.map((pts) => ks.map((k) => Math.min(cap2, chainMisfit(pts, k, fr))));
+  const table = [];
+  for (let c = 0; c < chains.length; c++) {
+    const pts = chains[c];
+    table.push(ks.map((k) => Math.min(cap2, chainMisfit(pts, k, fr))));
+    if (c % TABLE_STEP === TABLE_STEP - 1) yield;
+  }
   const wts = chains.map((pts) => pts.length);
   const argmin = (idx) => {
     let bi = 0, bv = Infinity;
@@ -300,7 +317,10 @@ export function fitK1(chains, w, h, opt = {}) {
   // Uncertainty: resample the chains (bootstrap) and fit again.
   const rand = rng(99);
   const boots = [];
-  for (let b = 0; b < (opt.boot ?? 40); b++) boots.push(argmin(all.map(() => all[Math.floor(rand() * all.length)])));
+  for (let b = 0; b < (opt.boot ?? 40); b++) {
+    boots.push(argmin(all.map(() => all[Math.floor(rand() * all.length)])));
+    if (b % BOOT_STEP === BOOT_STEP - 1) yield;
+  }
   const m = boots.reduce((a, x) => a + x, 0) / boots.length;
   const sigma = atBound ? Infinity : Math.sqrt(boots.reduce((a, x) => a + (x - m) ** 2, 0) / boots.length);
   // Chains that are straight (within the cap) at the estimate.
@@ -375,7 +395,7 @@ export function* distortionSteps(segs, w, h, opt = {}) {
     return { ...base, status: 'info', measured: false, significant: false, k1: null, sigma: null, lines: chains.length, reason: 'too-few-lines' };
   }
   yield;
-  const fit = fitK1(chains, w, h, opt);
+  const fit = yield* fitK1Steps(chains, w, h, opt);
   if (fit.flat) {
     return { ...base, status: 'info', measured: false, significant: false, k1: null, sigma: null, lines: 0, reason: 'inconsistent' };
   }

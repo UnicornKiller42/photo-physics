@@ -309,7 +309,9 @@ export function* horizonSteps(groups, w, h, opt = {}) {
     }
     return out;
   };
-  const samples = flat.map((i) => boot(groups[i]));
+  // One group's bootstrap at a time: a large group's is a few milliseconds.
+  const samples = [];
+  for (const i of flat) { samples.push(boot(groups[i])); yield; }
   if (flat.length === 2) {
     return { status: 'need-more', line: fitHorizon(flat.map((i) => groups[i].vph)), flat, flagged: [], errors: [0, 0], sigmas: [0, 0], regions: [] };
   }
@@ -325,7 +327,7 @@ export function* horizonSteps(groups, w, h, opt = {}) {
   const upright = uprightOf(groups, opt);
   let notSquare = 0; // groups whose reference horizon was not square to the upright
   if (opt.horizonDebug) opt.horizonDebug.upright = upright;
-  flat.forEach((gi, a) => {
+  const judgeGroup = (gi, a) => {
     // The horizon this group is judged against comes from the strongest other
     // level groups: the first pair (by line support) far enough apart, as seen
     // from the camera, to fix the horizon's direction, plus any further strong
@@ -396,7 +398,9 @@ export function* horizonSteps(groups, w, h, opt = {}) {
       return;
     }
     flagged.push(gi);
-  });
+  };
+  // Each group's test (its own and the other groups' bootstraps) in a step.
+  for (let a = 0; a < flat.length; a++) { judgeGroup(flat[a], a); yield; }
   // If every group "misses" the others, there is no common horizon to speak
   // of (for example, no level structure at all); report only the worst one
   // when it clearly stands out, otherwise nothing.
@@ -469,7 +473,7 @@ export function findRegions(groups, line, hboot, w, h, opt = {}) {
   return drain(regionSteps(groups, line, hboot, w, h, opt));
 }
 
-/** findRegions as a generator that yields after each row of windows. */
+/** findRegions as a generator that yields between windows. */
 function* regionSteps(groups, line, hboot, w, h, opt) {
   const N = normalizer(w, h);
   const diag = Math.hypot(w, h);
@@ -626,6 +630,7 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
   const WL2 = new Float64Array(30), WLEN = new Float64Array(30);
   for (let cy = 0; cy <= h + 1e-9; cy += step) {
     for (let cx = 0; cx <= w + 1e-9; cx += step) {
+      if (cx > 0) yield; // a busy window is a few milliseconds
       const win = pool.filter((s) => (s.mx - cx) ** 2 + (s.my - cy) ** 2 <= R * R)
         .sort((p, q) => q.length - p.length).slice(0, 30);
       if (win.length < 2 * minLines) continue;
