@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { roundHalfEven, resizeCropRGB, cropBox, preprocess, sigmoid, MODEL, RUNTIME, CROP, loadSession, sharedSession, modelCached, isOutOfMemory, aiError, runAiSignal } from '../src/detector.js';
-import { AI_ERRORS, AI_NOTES } from '../src/plain.js';
+import { roundHalfEven, resizeCropRGB, cropBox, preprocess, sigmoid, MODEL, RUNTIME, CROP, loadSession, sharedSession, modelCached, isOutOfMemory, aiError, runAiSignal, AI_NOTES } from '../src/detector.js';
+import { AI_ERRORS } from '../src/plain.js';
 
 const root = new URL('../', import.meta.url);
 const fixture = JSON.parse(readFileSync(new URL('test/fixtures/pil-bilinear.json', root)));

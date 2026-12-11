@@ -5,7 +5,7 @@ import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
 import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, nextStep, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
-  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, compareCard, compareAreaText, compareMetaMore, compareCanvasText, COMPARE_ROW, COMPARE_LIMITS } from './plain.js';
+  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, COMPARE_ROW, COMPARE_LIMITS } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 import { createHistory, snapshotMarks, sameMarks } from './history.js';
@@ -1123,7 +1123,7 @@ function labelCanvas() {
   let t = state.name || 'The photo';
   if (c) t += `, showing the ${c.title} finding${c.box ? ', zoomed to where it applies' : ''}. Its marks are listed under Details.`;
   // The compare page draws the comparison, not the marks.
-  else if (ui.view === 'compare' && state.cmp) t += compareCanvasText(state.cmp);
+  else if (ui.view === 'compare' && state.cmp) t += compareCanvasText ? compareCanvasText(state.cmp) : ', while it is compared with the other copy.';
   // The calm photo draws no marks until marking, a finding or the notes show them.
   else if (n && (ui.mark || ui.focus)) t += `, with ${n === 1 ? '1 mark' : `${n} marks`} drawn on it. They are listed under Mark it yourself.`;
   else if (n) t += `. It has ${n === 1 ? '1 mark' : `${n} marks`}, not drawn until shown. They are listed under Mark it yourself.`;
@@ -1791,6 +1791,9 @@ const CMP_SLICE_MS = 8;
 // While true, a click on the hidden picker opens it even with a result shown.
 let cmpPicking = false;
 
+// The words for a result come with src/compare.js (see loadCompareFile).
+let compareCard, compareAreaText, compareMetaMore, compareCanvasText;
+
 const cmpAligned = (r) => !!r && ['same', 'scaled', 'mirror', 'crop'].includes(r.kind);
 
 /** The home row: what it opens, and the last result in a few words. */
@@ -1884,6 +1887,7 @@ async function loadCompareFile(file) {
     if (!stale()) failCompare(MODULE_ERROR);
     return;
   }
+  ({ compareCard, compareAreaText, compareMetaMore, compareCanvasText } = mod);
   if (stale()) return;
   // An <img> shows the picture upright, as the photo itself is shown.
   const url = URL.createObjectURL(file);
@@ -6582,9 +6586,6 @@ for (const [id, dir] of [['undo', -1], ['redo', 1]]) $(id).addEventListener('cli
 let cleared = null; // the history step of the last clear, while its pill can undo it
 let undoTimer = 0;
 const UNDO_MS = 6000;
-
-const hasMarks = () => state.constraints.length > 0 || state.reflections.length > 0 ||
-  state.groups.some((g) => g.segments.length);
 
 // The marks as they bear on the findings: points, tolerances and On ground
 // ticks, those on detected groups too, picked as Save analysis keeps them.

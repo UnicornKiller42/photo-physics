@@ -1,11 +1,12 @@
-// The words for Compare with another copy (compareCard and friends in
-// src/plain.js): every result reads as the plan words it, none calls a copy
+// The words for Compare with another copy (compareCard and friends at the
+// end of src/compare.js, COMPARE_ROW and COMPARE_LIMITS in src/plain.js): every result reads as the plan words it, none calls a copy
 // the original or says anything proves something, and the one that looks
 // earlier is a hint with a lead of two points, never a verdict.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compareCard, earlierText, compareAreaText, compareMetaMore, compareCanvasText, COMPARE_ROW, COMPARE_CAVEAT, COMPARE_LIMITS } from '../src/plain.js';
+import { compareCard, earlierText, compareAreaText, compareMetaMore, compareCanvasText, COMPARE_CAVEAT } from '../src/compare.js';
+import { COMPARE_ROW, COMPARE_LIMITS } from '../src/plain.js';
 
 const index = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 

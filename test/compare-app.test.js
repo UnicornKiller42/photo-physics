@@ -68,13 +68,15 @@ function kit() {
       SIDE: 512,
       compareCopies: (a, b, opts) => { log.opts = opts; return 'steps'; },
       runSliced: async (steps, stale) => (stale() ? null : env.fail ? null : { kind: 'same', areas: [] }),
+      // The words for a result, which loadCompareFile takes from the module.
+      compareCard: () => ({ title: 'No edits found between the copies.', sub: '' }),
     }),
     orientedCanvas: canvas,
     releaseCanvas: (cv) => { if (cv) log.released++; },
     renderCompareRow: () => {},
     renderCompare: () => { log.rendered++; },
     openCompare: () => { log.opened++; env.ui.view = 'compare'; },
-    compareCard: () => ({ title: 'No edits found between the copies.', sub: '' }),
+    compareCard: null, compareAreaText: null, compareMetaMore: null, compareCanvasText: null,
     announce: (t) => log.said.push(t),
     goHome: () => { env.ui.view = 'home'; },
   };
@@ -368,7 +370,7 @@ test('loadImage keeps the file info promise for the comparison, guarded by its r
 });
 
 test('the photo label on the compare page describes the comparison, not the marks', async () => {
-  const { compareCanvasText } = await import('../src/plain.js');
+  const { compareCanvasText } = await import('../src/compare.js');
   const code = slice('function labelCanvas(', '\n}\n');
   const attrs = {};
   const canvas = { setAttribute: (key, v) => { attrs[key] = v; }, removeAttribute() {}, getAttribute: (key) => attrs[key] };

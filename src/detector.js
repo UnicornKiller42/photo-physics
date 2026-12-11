@@ -15,14 +15,21 @@
 // Both are kept in the Cache API, so later runs do not download them again.
 // Every file is checked against its known size, and the model against its
 // SHA-256, before it is used or stored; failures reach the page as a code
-// whose plain wording lives in plain.js (AI_ERRORS, AI_NOTES).
+// whose plain wording lives in plain.js (AI_ERRORS), or below (AI_NOTES).
 
 import { fitCanvas } from './canvas.js';
-import { AI_ERRORS, AI_NOTES } from './plain.js';
+import { AI_ERRORS } from './plain.js';
 
 // The startup facts (aiSupport, THRESHOLD, ACCURACY) live in src/support.js,
 // so the page can use them without loading this module.
 export { aiSupport, THRESHOLD, ACCURACY } from './support.js';
+
+// Shown with a result when the model ran but could not be kept on this device
+// (here, not in src/plain.js, as only a finished run shows them).
+export const AI_NOTES = {
+  quota: "There wasn't room to keep the model on this device, so it downloads again on your next visit.",
+  nocache: "This browser doesn't let the page keep the model (private browsing often does this), so it downloads again on your next visit.",
+};
 
 export const CROP = 384;
 export const RESIZE = 440;
