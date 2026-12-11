@@ -262,7 +262,7 @@ If a reverse image search turns up another copy of the photo, perhaps an earlier
 
 - **whether they line up**: the same picture, the same at another size, mirrored, a different crop (with the other copy's frame drawn as a dashed outline), or probably not the same photo;
 - **which areas differ** by more than re-saving explains, outlined on the photo as C1, C2 and so on; each row zooms to its area, and **Other copy** shows the other copy lined up in place, to flip between the two;
-- **what the files say** differently: format, size, JPEG quality, camera, software, dates, GPS, thumbnail, editing history and credentials;
+- **what the files say** differently: format, size, JPEG quality, camera and lens, software and creator tool, dates, GPS, thumbnail, editing history, credentials and any generator named;
 - **which looks earlier**, from its size, how much of the scene it shows, its camera data and quality and whether it names an editor. One copy is named only when it leads clearly, and it is a hint, not proof: metadata can be copied, and a copy can be enlarged.
 
 How: each copy is drawn upright at 512 pixels on its long side. Copies of the same shape are compared on a 48-pixel grid, as with the EXIF thumbnail; otherwise one copy is searched for inside the other at 17 sizes from half to full width, by normalised cross-correlation on a 64-cell grid, refined on finer grids. The overlap is then compared on a 256-pixel grid in 8-pixel blocks, after matching brightness and contrast and allowing a one-pixel shift; a block counts as different when it stands well clear of the rest (six robust spreads above the median, and at least 4 levels), so a JPEG re-save or a levels change does not light up.
