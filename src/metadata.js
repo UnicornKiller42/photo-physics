@@ -274,6 +274,7 @@ export function parseExif(u8) {
   const ifd1 = readIfd(ifd0.next);
   const v1 = (tag) => value(ifd1.tags.get(tag));
   // Text fields never as numbers: a damaged entry's type can make them so.
+  // Sizes and orientation only as whole numbers: a fraction is damage.
   const noNum = (x) => (typeof x === 'number' || Array.isArray(x) ? null : x);
   const t0 = (tag) => noNum(v0(tag));
   const te = (tag) => noNum(ve(tag));
@@ -285,13 +286,13 @@ export function parseExif(u8) {
     modifyDate: t0(0x0132),
     description: t0(0x010e),
     artist: t0(0x013b),
-    orientation: typeof v0(0x0112) === 'number' ? v0(0x0112) : null,
+    orientation: Number.isSafeInteger(v0(0x0112)) ? v0(0x0112) : null,
     dateTimeOriginal: te(0x9003),
     createDate: te(0x9004),
     offsetTime: te(0x9010),
     offsetTimeOriginal: te(0x9011),
-    pixelX: typeof ve(0xa002) === 'number' ? ve(0xa002) : null,
-    pixelY: typeof ve(0xa003) === 'number' ? ve(0xa003) : null,
+    pixelX: Number.isSafeInteger(ve(0xa002)) ? ve(0xa002) : null,
+    pixelY: Number.isSafeInteger(ve(0xa003)) ? ve(0xa003) : null,
     lens: te(0xa434),
     userComment: decodeUserComment(view(exifIfd.tags.get(0x9286)), le),
     gps: ifd0.tags.has(0x8825),

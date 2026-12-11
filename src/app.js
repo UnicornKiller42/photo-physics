@@ -1878,7 +1878,7 @@ async function loadCompareFile(file) {
   const prev = state.cmp?.busy ? state.cmp.prev : state.cmp?.result ? state.cmp : null;
   if (state.cmp?.busy) { state.cmp.prev = null; dropCompare(state.cmp); }
   if (prev) prev.prev = null;
-  state.cmp = { name: cleanText(file.name || '') || 'Pasted picture', busy: true, result: null, prev, show: 'diff', sel: -1 };
+  state.cmp = { name: cleanText(file.name || '').trim() || 'Pasted picture', busy: true, result: null, prev, show: 'diff', sel: -1 };
   renderCompareRow();
   if (ui.view === 'compare') {
     renderCompare();
@@ -6002,9 +6002,11 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     forgetExamplesParam();
     const rose = layout(true);
     sheet?.to('peek', { animate: rose });
-    // The name comes from the file: no control or bidi characters on screen.
-    state.name = cleanText(name);
-    document.title = `${state.name} – Photo Physics`;
+    // The name comes from the file: no control or bidi characters on screen,
+    // tabs and newlines as one space, and the tab title cut to 80 characters.
+    state.name = cleanText(name).replace(/\s+/g, ' ').trim();
+    const tn = Array.from(state.name);
+    document.title = state.name ? `${tn.length > 80 ? `${tn.slice(0, 79).join('')}…` : state.name} – Photo Physics` : 'Photo Physics';
     setFileName(state.name);
     $('dims').textContent = `${state.w} × ${state.h}`;
     fit();

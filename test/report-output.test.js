@@ -129,7 +129,7 @@ test('the report path has no HTML sink and sends only the PNG', () => {
   // Only the file goes to the share sheet: no title or text carrying the name.
   assert.match(share, /const data = \{ files: \[new File\(\[r\.blob\], r\.filename, \{ type: 'image\/png' \}\)\] \};/);
   // The name the report prints was cleaned when the photo opened.
-  assert.match(app, /state\.name = cleanText\(name\);/);
+  assert.match(app, /state\.name = cleanText\(name\)\.replace\(\/\\s\+\/g, ' '\)\.trim\(\);/);
 });
 
 test('a hostile file name makes a plain download name', () => {
