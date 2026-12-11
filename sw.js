@@ -24,7 +24,7 @@
 // newer copy from the network or a newer worker's cache. Its version comes
 // from the src/version.js it loaded (SHELL_VERSION).
 
-const VERSION = '4167196f94d3acb2';
+const VERSION = '5e6494c4e1c523a0';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -103,6 +103,37 @@ async function stampOf(bodies) {
   return hex(await subtle.digest('SHA-256', new TextEncoder().encode(list))).slice(0, 16);
 }
 
+/**
+ * Why a set of fetched SHELL bodies is not exactly this version, or null when
+ * it is. The stamp leaves src/version.js's own stamp line out, so that line is
+ * checked by itself: a release that changes nothing but the stamp would
+ * otherwise pass with the old src/version.js, and every page loaded from this
+ * cache would then name, and pin itself to, the old version.
+ */
+async function notThisVersion(bodies) {
+  const named = (await new Response(bodies[SHELL.indexOf('src/version.js')]).text()).match(/SHELL_VERSION = '([^']+)'/);
+  if (named && named[1] !== VERSION) return `src/version.js names ${named[1]}, not ${VERSION}`;
+  const stamp = await stampOf(bodies);
+  if (stamp && stamp !== VERSION) return `the files are version ${stamp}, not ${VERSION}`;
+  return null;
+}
+
+/** Stores a whole, checked set of SHELL bodies; leaves no half-written cache behind. */
+async function storeShell(reqs, res, bodies) {
+  const name = SHELL_CACHE;
+  const had = await caches.has(name);
+  try {
+    const cache = await caches.open(name);
+    await Promise.all(reqs.map((r, i) => cache.put(r, new Response(bodies[i], { status: res[i].status, statusText: res[i].statusText, headers: res[i].headers }))));
+  } catch (err) {
+    // Out of space (QuotaExceededError), or no storage at all (some private
+    // modes). A cache this call created is dropped again, so no page is ever
+    // served part of it; one that was already there keeps what it had.
+    if (!had) await caches.delete(name).catch(() => {});
+    throw err;
+  }
+}
+
 // ---------- notes in Cache Storage ----------
 
 const metaUrl = (key) => new URL(`__meta/${key}`, scope()).href;
@@ -135,11 +166,11 @@ self.addEventListener('install', (event) => {
     });
     // All of one version or nothing: just after a push the server can still
     // hand out some old files beside new ones.
+    // A failed install is tried again at the browser's next update check.
     const bodies = await Promise.all(res.map((r) => r.arrayBuffer()));
-    const stamp = await stampOf(bodies);
-    if (stamp && stamp !== VERSION) throw new Error(`the files are version ${stamp}, not ${VERSION}`);
-    const cache = await caches.open(shellCache(VERSION));
-    await Promise.all(reqs.map((r, i) => cache.put(r, new Response(bodies[i], { status: res[i].status, statusText: res[i].statusText, headers: res[i].headers }))));
+    const wrong = await notThisVersion(bodies);
+    if (wrong) throw new Error(wrong);
+    await storeShell(reqs, res, bodies);
     // The newest version installed: src/pwa.js reads it, and tidy() keeps its cache.
     await setMeta('latest', VERSION);
   })());
@@ -147,7 +178,8 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    await tidy();
+    // A Cache Storage that fails must not keep the pages from being taken over.
+    await tidy().catch(() => {});
     await self.clients.claim();
   })());
 });
@@ -155,7 +187,14 @@ self.addEventListener('activate', (event) => {
 // The page asks for this when the person taps "Updated, reload", or by itself
 // when it already runs the version this worker brings (src/pwa.js).
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'skip-waiting') self.skipWaiting();
+  const d = event.data;
+  if (d && d.type === 'skip-waiting') self.skipWaiting();
+  // A page back from the back/forward cache names its version again: pages
+  // in that cache are not open clients, so a tidy-up while it was away may
+  // have dropped its pin (src/pwa.js).
+  else if (d && d.type === 'pin' && typeof d.version === 'string' && /^[0-9a-f]{16}$/.test(d.version) && event.source && event.source.id) {
+    event.waitUntil(pin(event.source.id, d.version).catch(() => {}));
+  }
 });
 
 // ---------- which version each page runs ----------
@@ -178,8 +217,11 @@ async function pin(id, version) {
 }
 
 // The AI check's worker is a client of its own. Its script is fetched by the
-// page, so the version is noted here by script URL and passed on to the worker
-// at its first request.
+// page, and the fetch names the worker it starts (resultingClientId): the
+// worker is pinned to its page's version right there, in the same note as the
+// pages, so a worker restarted by the browser in between still knows it.
+// Where resultingClientId is missing, the version is noted by script URL and
+// passed on to the worker at its first request (and then noted the same way).
 const workerScripts = new Map();
 
 async function clientVersion(event) {
@@ -191,7 +233,7 @@ async function clientVersion(event) {
     const client = await self.clients.get(id).catch(() => null);
     if (client && client.type === 'worker' && workerScripts.has(client.url)) {
       const version = workerScripts.get(client.url);
-      map.set(id, version);
+      event.waitUntil(pin(id, version).catch(() => {}));
       return version;
     }
   }
@@ -201,7 +243,10 @@ async function clientVersion(event) {
 /** Notes what a response tells about its page's version. */
 function learn(event, path, res, version) {
   const req = event.request;
-  if (version && req.destination === 'worker') workerScripts.set(req.url, version);
+  if (version && req.destination === 'worker') {
+    workerScripts.set(req.url, version);
+    if (event.resultingClientId) event.waitUntil(pin(event.resultingClientId, version).catch(() => {}));
+  }
   if (path === 'src/version.js' && event.clientId && !version) {
     event.waitUntil(res.clone().text().then((text) => {
       const m = text.match(/SHELL_VERSION = '([^']+)'/);
@@ -278,7 +323,7 @@ async function page(event, url, path) {
     // browser follow it itself.
     if (res.redirected) return Response.redirect(res.url, 302);
     if (res.ok && res.type === 'basic' && !url.search && IN_SHELL.has(target.href.slice(scope().length))) {
-      checkShell(event, await shell.match(target), res);
+      checkShell(event, await shell.match(target).catch(() => undefined), res);
     }
     return res;
   } catch {
@@ -312,7 +357,8 @@ async function asset(event, url, path) {
       if (shellFile) {
         // Never written into a version's cache one file at a time: that is
         // how a cache ends up half one version, half another.
-        checkShell(event, await caches.match(req, { cacheName: SHELL_CACHE }), res);
+        // A failing Cache Storage must not cost a second download of the file.
+        checkShell(event, await caches.match(req, { cacheName: SHELL_CACHE }).catch(() => undefined), res);
         learn(event, path, res, version);
       } else {
         const copy = res.clone();
@@ -331,17 +377,19 @@ async function asset(event, url, path) {
   }
 }
 
-// ---------- a push without a new stamp ----------
+// ---------- shell files that changed on the server ----------
 
-// Every push that changes a shell file should change VERSION, so a new worker
-// brings the new files. If the stamp was forgotten, sw.js stays the same, no
-// new worker comes, and a module the visit never imports (src/report.js,
-// src/demo.js, ...) would stay old beside the new src/app.js and break the
-// app offline. So a shell file that comes back different from its cached
-// copy fetches the whole shell again (a cheap 304 for each file that did not
-// change), and stores it only once every file arrived. When the server's
-// sw.js has a new VERSION instead, the new worker brings its own cache, and
-// this version's cache is left as it is for the pages that still run it.
+// Every push that changes a shell file changes VERSION, so a new worker
+// brings the new files. A shell file that comes back different from its
+// cached copy (a new ETag) fetches the whole shell again (a cheap 304 for
+// each file that did not change), and stores it only once every file arrived
+// and the set is exactly this version: then only the validators changed (a
+// redeploy of the same files). Any other set is a deploy still on its way, or
+// a push whose stamp was forgotten (test/pwa-update.test.js fails on that),
+// and is never written into this version's cache. Where the browser cannot
+// hash (no crypto.subtle), only src/version.js's own line is checked. When
+// the server's sw.js has a new VERSION, the new worker brings its own cache,
+// and this version's cache is left as it is for the pages that still run it.
 const validator = (res) => res.headers.get('etag') || res.headers.get('last-modified');
 
 function pushed(cached, res) {
@@ -390,22 +438,14 @@ function refreshShell(whole = false) {
       const reqs = SHELL.map((p) => new Request(new URL(p, scope()), { cache: 'no-cache' }));
       const fresh = await Promise.all(reqs.map((r) => fetch(r)));
       if (!fresh.every((r) => r.ok && r.type === 'basic')) return;
-      if (whole) {
-        // A refill: this version's files exactly, checked as the install does.
-        const bodies = await Promise.all(fresh.map((r) => r.arrayBuffer()));
-        const stamp = await stampOf(bodies);
-        if (stamp && stamp !== VERSION) return;
-        const cache = await caches.open(SHELL_CACHE);
-        await Promise.all(reqs.map((r, i) => cache.put(r, new Response(bodies[i], { status: fresh[i].status, statusText: fresh[i].statusText, headers: fresh[i].headers }))));
-        stored = true;
-        return;
-      }
-      // The new files name another version (the server's sw.js is just
-      // behind): a new worker is coming, and these are not this version's.
-      const named = (await fresh[SHELL.indexOf('src/version.js')].clone().text()).match(/SHELL_VERSION = '([^']+)'/);
-      if (named && named[1] !== VERSION) return;
-      const cache = await caches.open(SHELL_CACHE);
-      await Promise.all(reqs.map((r, i) => cache.put(r, fresh[i])));
+      // Stored only when every file is exactly this version, as at install.
+      // Just after a push the server can hand out new files beside an old
+      // sw.js and src/version.js (or the reverse) for a while: those are not
+      // this version's, and the pages pinned to it must never get them.
+      const bodies = await Promise.all(fresh.map((r) => r.arrayBuffer()));
+      if (await notThisVersion(bodies)) return;
+      await storeShell(reqs, fresh, bodies);
+      stored = true;
     })().catch(() => {}).then(() => {
       if (whole && !stored) refillFailed = Date.now();
       refreshing = null;

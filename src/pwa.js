@@ -9,6 +9,12 @@
 // page left on an older version, because another tab or window woke a newer
 // one, gets the pill; until it reloads, sw.js keeps serving it the modules of
 // the version it started with.
+//
+// A page back from the back/forward cache was not an open page to sw.js
+// while it was away, so a tidy-up may have dropped its pin, or its version's
+// cache. It names its version to the worker again; if that version's cache is
+// gone, it gets the pill, since its later modules could only come from
+// another version now.
 
 import { SHELL_VERSION } from './version.js';
 
@@ -17,6 +23,9 @@ const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
 if (sw && window.isSecureContext) {
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });
+  window.addEventListener('pageshow', (e) => {
+    if (e && e.persisted) restored();
+  });
 }
 
 async function register() {
@@ -26,6 +35,7 @@ async function register() {
   } catch {
     return; // offline use is a bonus; the app works without it
   }
+  noteCache();
 
   // Only an update (a page already controlled) gets the pill, not the first install.
   if (reg.waiting && sw.controller) offer(reg.waiting, reg);
@@ -45,6 +55,7 @@ async function register() {
   // An installed app on a phone can stay open for days: look again on return.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') reg.update().catch(() => {});
+    else noteCache();
   });
 }
 
@@ -61,6 +72,41 @@ async function installedVersion() {
 }
 const canAsk = () => typeof caches !== 'undefined' && !!caches;
 
+// Whether this page's own version is in Cache Storage: true, false, or null
+// when that cannot be read (private modes, a full or broken disk). Never throws.
+const OWN_CACHE = `photo-physics-shell-${SHELL_VERSION}`;
+async function ownCacheThere() {
+  if (!canAsk()) return null;
+  try {
+    return !!(await caches.has(OWN_CACHE));
+  } catch {
+    return null;
+  }
+}
+// Seen at least once: only a cache that was there and went away means this
+// page lost its version (one never stored, as while an install fails, does
+// not: then the page has always loaded its modules from the network).
+let hadCache = false;
+function noteCache() {
+  ownCacheThere().then((there) => {
+    if (there) hadCache = true;
+  });
+}
+
+async function restored() {
+  const ctl = sw && sw.controller;
+  if (!ctl) return;
+  const there = await ownCacheThere();
+  if (there === false) {
+    if (hadCache) show(null, null);
+    return;
+  }
+  try {
+    ctl.postMessage({ type: 'pin', version: SHELL_VERSION });
+  } catch { /* the worker is going away: the next one has the note */ }
+  if (there) hadCache = true;
+}
+
 let reloading = false;
 let reloaded = false;
 let woke = false;
@@ -74,6 +120,7 @@ sw?.addEventListener('controllerchange', () => {
     reloaded = true;
     return;
   }
+  noteCache();
   if (!controlled) {
     controlled = true;
     return;
