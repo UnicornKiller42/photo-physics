@@ -4905,6 +4905,53 @@ async function shareReport() {
   }
 }
 
+// ---------- copy as text ----------
+// The report's words as plain text (reportText in src/report.js), to quote in
+// a write-up or read with a screen reader. Where the clipboard is unavailable
+// or refuses, the same text is saved as a .txt file instead.
+
+/** The report's meta, as buildReport passes it to renderReport. */
+function reportTextFor(hash) {
+  const { items, cards } = cardsModel();
+  return reportMod.reportText({
+    name: state.name,
+    w: state.w,
+    h: state.h,
+    hash,
+    cards,
+    summary: summaryOf(items),
+    date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
+    version: APP_VERSION,
+  });
+}
+
+let copyingText = false;
+async function copyReportText() {
+  if (!state.img || copyingText) return;
+  if (state.auto?.running) { setHint('Wait for the checks to finish, then copy the report.'); return; }
+  copyingText = true;
+  try {
+    const run = state.fileRun;
+    // Safari lets a page write to the clipboard only during the tap, so the
+    // text is made at once when the fingerprint is known (it usually is).
+    const hash = state.hash ?? await state.hashPromise;
+    if (run !== state.fileRun) { setHint('The photo changed before the report was copied. Copy it again.'); return; }
+    const text = reportTextFor(hash);
+    try {
+      if (typeof navigator.clipboard?.writeText !== 'function') throw new Error('no clipboard');
+      await navigator.clipboard.writeText(text);
+      setHint('Report copied as text. Paste it into your write-up.');
+    } catch {
+      reportMod.download(new Blob([text], { type: 'text/plain;charset=utf-8' }), `${reportMod.baseName(state.name)}-photo-physics-report.txt`);
+      setHint('This browser could not copy the text, so it was saved as a text file instead.');
+    }
+  } catch {
+    setHint('The report could not be created.');
+  } finally {
+    copyingText = false;
+  }
+}
+
 async function exportAnalysis() {
   if (!state.img) return;
   const run = state.fileRun;
@@ -5308,6 +5355,7 @@ function updateExportButtons() {
   $('expShare').disabled = !state.img;
   $('expPng').disabled = !state.img;
   $('expJson').disabled = !state.img;
+  $('expText').disabled = !state.img;
 }
 
 // ---------- loading ----------
@@ -5531,6 +5579,7 @@ $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnal
 $('expShare').addEventListener('click', shareReport);
 updateExportButtons();
 $('expPng').addEventListener('click', exportReport);
+$('expText').addEventListener('click', copyReportText);
 // Next and Back keep focus while the notes change around them, so the new
 // step is said, as with the arrow keys (the notes are already in view).
 $('tourNext').addEventListener('click', (e) => {

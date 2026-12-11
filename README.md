@@ -271,7 +271,7 @@ Marking with the keyboard alone is described under [Accessibility](#accessibilit
 
 ## Sharing a result
 
-Under **Save** (**Share and save** where the browser can share files), below the findings, are two ways to keep a result. Both are created in the browser. Nothing is sent anywhere.
+Under **Save** (**Share and save** where the browser can share files), below the findings, are the ways to keep a result. All are created in the browser. Nothing is sent anywhere.
 
 ### Save report
 
@@ -282,6 +282,10 @@ Under the findings, a line says what was not checked: the hand checks nobody mar
 At the foot are the file name, the image size, the image's full SHA-256 fingerprint ("SHA-256 of the file checked:", all 64 characters, in a monospaced font so it can be compared with `shasum -a 256`), when the report was made and with which version of Photo Physics, a link to the tool, and a last line: "Leads are not proof. A clean result does not prove a photo is genuine." It is made for attaching to a fact-check or filing with a story, so its wording stands on its own: an AI check that has not run reads "Not run.", one that failed reads "Could not run.", one still running or waiting to run reads "Still running.", and one the browser used can't run reads "The browser used can't run it."
 
 The file is named after the photo, and letters from any script, such as Greek or Japanese, are kept; leading dots are dropped, so the file is not hidden. Where the browser can share files, as on most phones, **Share** sends the same PNG through the system share sheet. While the automatic checks are still running, neither one starts: the app says "Wait for the checks to finish, then save the report." (or share), since a half-finished report would read as a verdict.
+
+### Copy as text
+
+**Copy as text** puts the same report on the clipboard as plain text, to quote in a write-up, search or read with a screen reader: the answer, every finding with its technical lines, what was not checked, the note on hand marks, and the same footer, ending with a suggestion to look for earlier copies with a reverse image search. Where the browser cannot copy, the text is saved as a .txt file instead.
 
 ### Save analysis
 

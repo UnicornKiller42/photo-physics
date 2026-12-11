@@ -303,6 +303,68 @@ export function handNote(cards) {
 /** The footer's last line. */
 export const CAVEAT = 'Leads are not proof. A clean result does not prove a photo is genuine.';
 
+const HASH_LABEL = 'SHA-256 of the file checked:';
+
+/**
+ * The footer's words, for the PNG and the text report alike: the file's
+ * name, its size, its fingerprint, and when and with which version the
+ * report was made ('' when neither is known).
+ */
+export function footer(meta) {
+  const m = meta || {};
+  const made = m.date || m.version
+    ? [`Report made ${m.date || ''}`.trim(), m.version ? `with Photo Physics version ${m.version}` : ''].filter(Boolean).join(' ')
+    : '';
+  return { name: m.name || 'Untitled image', size: `${m.w} × ${m.h} px`, hash: m.hash ? String(m.hash) : '', made };
+}
+
+/** Whether any check in the report rests on marks placed by hand. */
+const handMarked = (cards) => (cards || []).some((c) => MANUAL.includes(c.id) && (c.items || []).length);
+
+/** The text report's last line: what to do next, and what the tool did not do. */
+export const NEXT_STEP = 'Next step: look for earlier copies of the photo with a reverse image search, such as Google Lens or TinEye. An older copy can show where it came from and what changed. Photo Physics itself uploads nothing, but a reverse image search sends the photo to that search engine.';
+
+/** One paragraph of the text report: no control or direction characters,
+ * and no line breaks, so a file name or a metadata field cannot start a
+ * line of its own or turn the text around. */
+const para = (s) => cleanText(s).replace(/\s+/g, ' ').trim();
+
+/**
+ * The report as plain text to paste into an email or a write-up, with the
+ * same words as the PNG (renderReport): the answer, the note on hand marks,
+ * every finding with its technical lines, what was not checked, and the
+ * footer, then a next step. A title line, blank lines between sections and
+ * "- " bullets; no HTML.
+ * @param {{name,w,h,hash,date,version,summary:{status,title,sub,print},cards}} meta
+ * @returns {string}
+ */
+export function reportText(meta) {
+  const m = meta || {};
+  const s = m.summary || {};
+  const blocks = ['Photo Physics report'];
+  blocks.push([para(s.title), para(s.print || s.sub)].filter(Boolean).join('\n'));
+  if (handMarked(m.cards)) blocks.push(para(handNote(m.cards)));
+  const findings = reportFindings(m.cards);
+  if (findings.length) {
+    blocks.push(['Findings', ...findings.map((f) => {
+      const head = [`- ${para(f.title)}: ${para(f.word)}.`, para(f.summary)].filter(Boolean).join(' ');
+      return [head, ...f.detail.map(para).filter(Boolean).map((d) => `  - ${d}`)].join('\n');
+    })].join('\n'));
+  }
+  const skipped = notChecked(m.cards);
+  if (skipped) blocks.push(para(skipped));
+  const foot = footer(m);
+  blocks.push([
+    `File: ${clipText(para(foot.name), FILE_NAME_LIMIT) || 'Untitled image'}`,
+    `Size: ${para(foot.size)}`,
+    ...(foot.hash ? [`${HASH_LABEL} ${para(foot.hash)}`] : []),
+    ...(foot.made ? [para(foot.made)] : []),
+    SITE,
+  ].join('\n'));
+  blocks.push(CAVEAT, NEXT_STEP);
+  return `${blocks.filter(Boolean).join('\n\n')}\n`;
+}
+
 /**
  * The findings as the report lists them: plain title, status word and
  * one-liner from src/plain.js, then the technical wording, worst first.
@@ -480,7 +542,7 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
 
   // The photo, with only the marks that matter. Marks placed by hand are
   // only as good as the hand, and the reader should know whose it was.
-  const hand = (meta.cards || []).some((c) => MANUAL.includes(c.id) && (c.items || []).length);
+  const hand = handMarked(meta.cards);
   if (figure) {
     const shown = [...new Set([...figureChecks(meta.cards)].map((id) => printTitle({ id: id === 'regions' ? 'perspective' : id })))].filter(Boolean);
     y = header(g, 'Photo', y);
@@ -545,17 +607,16 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
   // Footer: what was checked, when, with what, and where. Everything a
   // reader needs to check the report against the file: the full fingerprint.
   // Which build gave the verdict, as thresholds change between versions.
-  const made = meta.date || meta.version
-    ? [`Report made ${meta.date || ''}`.trim(), meta.version ? `with Photo Physics version ${meta.version}` : ''].filter(Boolean).join(' ')
-    : '';
+  // The words come from footer(), which the text report uses too.
+  const foot = footer(meta);
   const rows = [
-    [F.name, LIGHT.text, fitLines(g, meta.name || 'Untitled image', tw0, F.name, 2)],
-    [F.small, LIGHT.text2, `${meta.w} × ${meta.h} px`],
-    ...(meta.hash ? [
-      [F.small, LIGHT.text2, 'SHA-256 of the file checked:'],
-      [HASH_FONT, LIGHT.text2, hexLines(g, String(meta.hash), tw0, HASH_FONT)],
+    [F.name, LIGHT.text, fitLines(g, foot.name, tw0, F.name, 2)],
+    [F.small, LIGHT.text2, foot.size],
+    ...(foot.hash ? [
+      [F.small, LIGHT.text2, HASH_LABEL],
+      [HASH_FONT, LIGHT.text2, hexLines(g, foot.hash, tw0, HASH_FONT)],
     ] : []),
-    ...(made ? [[F.small, LIGHT.text2, made]] : []),
+    ...(foot.made ? [[F.small, LIGHT.text2, foot.made]] : []),
     [F.name, LIGHT.tint, SITE],
     [F.small, LIGHT.text2, CAVEAT],
   ];
