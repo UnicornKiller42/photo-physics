@@ -21,6 +21,14 @@ function rng(seed) {
   };
 }
 
+/** Runs a generator of steps to its end and returns its result. */
+function drain(steps) {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
 /**
  * @param {Array<{a,b,length}>} segs detected segments, image pixels
  * @param {number} w image width
@@ -29,6 +37,13 @@ function rng(seed) {
  * @returns {Array<{segments: Array, vph: number[], vp: object, vertical: boolean, support: number}>}
  */
 export function groupByVanishingPoint(segs, w, h, opt = {}) {
+  return drain(groupSteps(segs, w, h, opt));
+}
+
+/** groupByVanishingPoint in steps of a few milliseconds at most: a
+ *  generator that yields between them and returns the groups, so a caller
+ *  can let the page respond in between. Same result, to the bit. */
+export function* groupSteps(segs, w, h, opt = {}) {
   const inlierDeg = opt.inlierDeg ?? 1.5;
   const maxGroups = opt.maxGroups ?? 5;
   const iterations = opt.iterations ?? 600;
@@ -73,6 +88,7 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
     }
     let best = null;
     for (let it = 0; it < iterations; it++) {
+      if ((it & 127) === 127) yield;
       const i = pick();
       const j = pick();
       if (i === j) continue;
@@ -273,6 +289,12 @@ function consensus(idx, groups) {
  * @returns {{status:'need-more'|'ok'|'bad'|'no-test', reason, detail, line:number[]|null, flat:number[], flagged:number[], errors:number[], sigmas:number[], regions:Array}}
  */
 export function autoHorizon(groups, w, h, opt = {}) {
+  return drain(horizonSteps(groups, w, h, opt));
+}
+
+/** autoHorizon in steps (the local checks are most of the work): a
+ *  generator that yields between them and returns the result. */
+export function* horizonSteps(groups, w, h, opt = {}) {
   const minDeg = opt.minDeg ?? 6; // real level lines scatter a few degrees (sagging, curving streets)
   const k = opt.k ?? 3;
   const N = normalizer(w, h);
@@ -397,9 +419,11 @@ export function autoHorizon(groups, w, h, opt = {}) {
     if (rest && level(rline, upright)) {
       const hboot = [];
       for (let b = 0; b < 40; b++) hboot.push(fitHorizon(rest.map((i) => samples[flat.indexOf(i)][b])));
-      regions = findRegions(groups, rline, hboot, w, h, opt);
+      yield;
+      regions = yield* regionSteps(groups, rline, hboot, w, h, opt);
       if (opt.faces !== false) {
-        for (const f of findFaces(groups, rline, hboot, w, h, opt)) {
+        yield;
+        for (const f of yield* faceSteps(groups, rline, hboot, w, h, opt)) {
           const ov = regions.some((o) => Math.min(o.x1, f.x1) > Math.max(o.x0, f.x0) && Math.min(o.y1, f.y1) > Math.max(o.y0, f.y0));
           if (!ov) regions.push(f);
         }
@@ -442,6 +466,11 @@ export function autoHorizon(groups, w, h, opt = {}) {
  *   between the object's horizon plane and the scene's (degrees).
  */
 export function findRegions(groups, line, hboot, w, h, opt = {}) {
+  return drain(regionSteps(groups, line, hboot, w, h, opt));
+}
+
+/** findRegions as a generator that yields after each row of windows. */
+function* regionSteps(groups, line, hboot, w, h, opt) {
   const N = normalizer(w, h);
   const diag = Math.hypot(w, h);
   const tol = opt.regionInlierDeg ?? 1;
@@ -669,6 +698,7 @@ export function findRegions(groups, line, hboot, w, h, opt = {}) {
       if (!A || !B) continue;
       found.push({ ...boxOf([...A.segments, ...B.segments]), A, B, shift: A.shift, shiftSigma: A.shiftSigma, score: A.support + B.support });
     }
+    yield;
   }
 
   // Overlapping windows find the same object: keep the strongest of each.
@@ -718,6 +748,11 @@ export function findRegions(groups, line, hboot, w, h, opt = {}) {
  *   scene's own level vanishing points.
  */
 export function findFaces(groups, line, hboot, w, h, opt = {}) {
+  return drain(faceSteps(groups, line, hboot, w, h, opt));
+}
+
+/** findFaces as a generator that yields before each upright edge. */
+function* faceSteps(groups, line, hboot, w, h, opt) {
   const N = normalizer(w, h);
   const diag = Math.hypot(w, h);
   const tol = opt.regionInlierDeg ?? 1;
@@ -799,6 +834,7 @@ export function findFaces(groups, line, hboot, w, h, opt = {}) {
     });
   };
   for (const u of ups) {
+    yield;
     if (runsOn(u, u.a, u.b) || runsOn(u, u.b, u.a)) continue;
     const side =(pt) => Math.sign((u.b.x - u.a.x) * (pt.y - u.a.y) - (u.b.y - u.a.y) * (pt.x - u.a.x));
     const win = flatish.filter((s) => (s.mx - u.mx) ** 2 + (s.my - u.my) ** 2 <= R * R);

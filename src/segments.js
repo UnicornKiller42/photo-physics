@@ -17,6 +17,23 @@ export function toGray(rgba, w, h) {
 
 /** Separable Gaussian blur, sigma in pixels. */
 export function blur(src, w, h, sigma) {
+  return drain(blurSteps(src, w, h, sigma));
+}
+
+// Rows per step of the generators below: about a millisecond of work at the
+// working size of line detection on a laptop.
+const BAND = 64;
+
+/** Runs a generator of steps to its end and returns its result. */
+function drain(steps) {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** blur in steps of BAND rows: yields between them, returns the result. */
+export function* blurSteps(src, w, h, sigma) {
   if (!(sigma > 0)) return Float32Array.from(src);
   const r = Math.max(1, Math.ceil(sigma * 3));
   const k = new Float32Array(r * 2 + 1);
@@ -26,8 +43,8 @@ export function blur(src, w, h, sigma) {
   const tmp = new Float32Array(w * h);
   const out = new Float32Array(w * h);
   const acc = new Float64Array(w);
-  blurRows(src, tmp, w, h, k, r, acc);
-  blurCols(tmp, out, w, h, k, r, acc);
+  for (let y = 0; y < h; y += BAND) { blurRows(src, tmp, w, y, Math.min(h, y + BAND), k, r, acc); yield; }
+  for (let y = 0; y < h; y += BAND) { blurCols(tmp, out, w, h, y, Math.min(h, y + BAND), k, r, acc); yield; }
   return out;
 }
 
@@ -35,10 +52,11 @@ export function blur(src, w, h, sigma) {
 // (a = 0; a += k[i + r] * pixel, for i from -r to r), in doubles, so the
 // output is identical to the bit. Edges are clamped (repeat the border
 // pixel); the interior needs no clamp. The sums of one row are kept in
-// `acc` and built tap by tap, which walks memory in order.
-function blurRows(src, tmp, w, h, k, r, acc) {
+// `acc` and built tap by tap, which walks memory in order. Each pass does
+// the output rows from y0 up to y1.
+function blurRows(src, tmp, w, y0, y1, k, r, acc) {
   const xa = Math.min(r, w), xb = Math.max(xa, w - r);
-  for (let y = 0; y < h; y++) {
+  for (let y = y0; y < y1; y++) {
     const row = y * w;
     for (let x = 0; x < xa; x++) tmp[row + x] = clampTap(src, row, x, w, k, r);
     if (xb > xa) {
@@ -60,8 +78,8 @@ function clampTap(src, row, x, w, k, r) {
   return a;
 }
 
-function blurCols(tmp, out, w, h, k, r, acc) {
-  for (let y = 0; y < h; y++) {
+function blurCols(tmp, out, w, h, y0, y1, k, r, acc) {
+  for (let y = y0; y < y1; y++) {
     const row = y * w;
     for (let i = -r; i <= r; i++) {
       const kv = k[i + r];
@@ -82,14 +100,23 @@ function blurCols(tmp, out, w, h, k, r, acc) {
  * @returns {Array<{a:{x,y}, b:{x,y}, length:number, width:number}>}
  */
 export function detectSegments(gray, w, h, opt = {}) {
+  return drain(segmentSteps(gray, w, h, opt));
+}
+
+/**
+ * detectSegments in steps of about a millisecond each on a laptop: a
+ * generator that yields between steps and returns the segments, so a caller
+ * can let the page respond in between. Same result, to the bit.
+ */
+export function* segmentSteps(gray, w, h, opt = {}) {
   const minLength = opt.minLength ?? Math.max(20, Math.round(Math.max(w, h) * 0.025));
   const minMag = opt.minMag ?? 5.2; // LSD's default: q = 2 at 22.5 degrees
-  const img = blur(gray, w, h, 0.8);
+  const img = yield* blurSteps(gray, w, h, 0.8);
 
   // 2x2 gradient, as in LSD; values sit at pixel corners.
   const mag = new Float32Array(w * h);
   const ang = new Float32Array(w * h);
-  gradient(img, w, h, minMag, mag, ang);
+  for (let y = 0; y < h - 1; y += BAND) { gradient(img, w, y, Math.min(h - 1, y + BAND), minMag, mag, ang); yield; }
 
   // Seeds in order of decreasing gradient magnitude (coarse bucket sort,
   // in increasing pixel order within a bucket).
@@ -97,16 +124,20 @@ export function detectSegments(gray, w, h, opt = {}) {
   let maxMag = 0;
   for (let i = 0; i < mag.length; i++) if (mag[i] > maxMag) maxMag = mag[i];
   const { order, start } = bucketSort(mag, minMag, maxMag, BINS);
+  yield;
 
   const used = new Uint8Array(w * h);
   const segs = [];
   const stack = new Int32Array(w * h); // each pixel enters a region once
   const region = new Int32Array(w * h);
+  let grown = 0; // pixels taken into regions since the last step
   for (let b = BINS - 1; b >= 0; b--) {
     for (let o = start[b]; o < start[b + 1]; o++) {
       const seed = order[o];
       if (used[seed]) continue;
       const n = grow(seed, w, h, mag, ang, minMag, used, stack, region);
+      grown += n;
+      if (grown >= 1 << 14) { grown = 0; yield; }
       if (n < minLength * 0.75) continue;
       const seg = fitSegment(region, n, w, mag);
       if (seg && seg.length >= minLength && seg.length >= seg.width * 5) segs.push(seg);
@@ -155,10 +186,10 @@ function grow(seed, w, h, mag, ang, minMag, used, stack, region) {
 /**
  * Gradient magnitude and level-line angle at the pixel corners. The angle is
  * only read where the magnitude is above minMag, so it is only computed
- * there (elsewhere it stays 0).
+ * there (elsewhere it stays 0). Rows y0 up to y1 (at most h - 1).
  */
-function gradient(img, w, h, minMag, mag, ang) {
-  for (let y = 0; y < h - 1; y++) {
+function gradient(img, w, y0, y1, minMag, mag, ang) {
+  for (let y = y0; y < y1; y++) {
     for (let x = 0; x < w - 1; x++) {
       const i = y * w + x;
       const A = img[i], B = img[i + 1], C = img[i + w], D = img[i + w + 1];

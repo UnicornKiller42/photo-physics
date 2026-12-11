@@ -3,8 +3,8 @@
 // Browser glue around the pure modules segments.js, lens.js, vanish.js and
 // grain.js.
 
-import { detectSegments } from './segments.js';
-import { groupByVanishingPoint, autoHorizon } from './vanish.js';
+import { segmentSteps } from './segments.js';
+import { groupSteps, horizonSteps } from './vanish.js';
 import { BLOCK, grainGrid, grainRow, grainResult, rowSpan, readPixels } from './grain.js';
 import { measureDistortion, undistortSegments, distort } from './lens.js';
 import { fitCanvas, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from './canvas.js';
@@ -19,7 +19,7 @@ const MAX_GRAIN_PIXELS = MAX_CANVAS_PIXELS;
 // over after 100 ms.
 const tick = () => new Promise((resolve) => {
   let done = false, timer = 0;
-  const go = () => { if (done) return; done = true; clearTimeout(timer); setTimeout(resolve, 0); };
+  const go = () => { if (done) return; done = true; clearTimeout(timer); setTimeout(() => { taskStart = now(); resolve(); }, 0); };
   timer = setTimeout(go, 100);
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go);
 });
@@ -40,7 +40,7 @@ const superseded = () => new Error('superseded');
  * @param {number} h full height
  * @param {number} lw output width
  * @param {number} lh output height
- * @returns {{rows: (rgba: ArrayLike<number>, y0: number, n: number) => void, result: () => Float32Array}}
+ * @returns {{rows: (rgba: ArrayLike<number>, y0: number, n: number) => void, result: () => Float32Array, resultSteps: () => Generator<void, Float32Array>}}
  */
 export function shrinker(w, h, lw, lh) {
   const sinc = (x) => (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x));
@@ -68,15 +68,25 @@ export function shrinker(w, h, lw, lh) {
   };
   const tx = taps(w, lw), ty = taps(h, lh);
   const mid = new Uint8Array(h * lw * 3); // rows filtered across, not yet down
+  // The rows filtered down, turned grey: yields after every 16 of them.
+  function* resultSteps() {
+    const out = new Float32Array(lw * lh);
+    for (let i = 0; i < lh; i++) {
+      down(mid, lw, ty.first[i] * lw * 3, ty.at[i], ty.at[i + 1], ty.wts, out, i * lw);
+      if ((i & 15) === 15) yield;
+    }
+    return out;
+  }
   return {
     rows(rgba, y0, n) {
       for (let r = 0; r < n; r++) across(rgba, r * w * 4, mid, (y0 + r) * lw * 3, lw, tx.first, tx.at, tx.wts);
     },
     result() {
-      const out = new Float32Array(lw * lh);
-      for (let i = 0; i < lh; i++) down(mid, lw, ty.first[i] * lw * 3, ty.at[i], ty.at[i + 1], ty.wts, out, i * lw);
-      return out;
+      const steps = resultSteps();
+      for (;;) { const r = steps.next(); if (r.done) return r.value; }
     },
+    /** result() as a generator of steps, for lineGray. */
+    resultSteps,
   };
 }
 
@@ -115,15 +125,39 @@ function down(mid, lw, p0, j0, e, wts, out, o) {
   }
 }
 
-// Longest stretch the strip loop runs before it lets the page respond.
-const SLICE_MS = 40;
+// Longest stretch the pass runs before it lets the page respond (taps,
+// the sheet, the spinner): a phone takes several times as long as a laptop,
+// so this keeps its tasks near 100 ms and a laptop's well under 50.
+const SLICE_MS = 20;
+const now = typeof performance === 'object' && performance && typeof performance.now === 'function'
+  ? () => performance.now() : () => Date.now();
+// When the task running now began, as near as this module knows: set
+// whenever its work resumes after handing the page back.
+let taskStart = now();
 // A message, not a timer: hidden tabs slow chained timers to one a second.
 const yieldTask = () => new Promise((resolve) => {
-  if (typeof MessageChannel !== 'function') { setTimeout(resolve, 0); return; }
+  const go = () => { taskStart = now(); resolve(); };
+  if (typeof MessageChannel !== 'function') { setTimeout(go, 0); return; }
   const ch = new MessageChannel();
-  ch.port1.onmessage = () => { ch.port1.close(); resolve(); };
+  ch.port1.onmessage = () => { ch.port1.close(); go(); };
   ch.port2.postMessage(0);
 });
+// Has the work run SLICE_MS since the page last had a turn?
+const due = () => now() - taskStart > SLICE_MS;
+/** Lets the page respond, then stops if another photo has opened. */
+async function breathe(stale) {
+  await yieldTask();
+  if (stale()) throw superseded();
+}
+/** Runs a generator of steps (segmentSteps and the like) to its end,
+ *  letting the page respond whenever SLICE_MS have gone by; its result. */
+async function runSteps(steps, stale) {
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+    if (due()) await breathe(stale);
+  }
+}
 
 /** The working-size grey image for line detection: the full-size pixels,
  *  read in strips at 1:1 (no resampling by the browser), then shrunk. A
@@ -136,7 +170,6 @@ export async function lineGray(img, w, h, lw, lh, stale = () => false) {
   const strip = Math.max(1, Math.min(h, MAX_CANVAS_SIDE, Math.floor(2.5e5 / w)));
   const tile = Math.min(w, MAX_CANVAS_SIDE);
   const joined = tile < w ? new Uint8ClampedArray(w * strip * 4) : null;
-  let since = Date.now();
   const cv = document.createElement('canvas');
   cv.width = tile;
   cv.height = strip;
@@ -160,17 +193,13 @@ export async function lineGray(img, w, h, lw, lh, stale = () => false) {
         }
         shrink.rows(joined, y0, n);
       }
-      if (Date.now() - since > SLICE_MS) {
-        await yieldTask();
-        if (stale()) throw superseded();
-        since = Date.now();
-      }
+      if (due()) await breathe(stale);
     }
   } finally {
     cv.width = 0;
     cv.height = 0;
   }
-  return shrink.result();
+  return runSteps(shrink.resultSteps(), stale);
 }
 
 /** The size the grain pass measures a w x h photo at: within
@@ -187,7 +216,7 @@ export function grainFit(w, h) {
 }
 
 // Grain is read in bands of block rows of about this many pixels: about
-// 20 ms of work each on a laptop, so a phone stays near SLICE_MS.
+// 20 ms of work each on a laptop.
 const GRAIN_BAND_PIXELS = 5e5;
 
 /**
@@ -226,7 +255,6 @@ export async function measureGrain(img, fit, stale = () => false) {
     }
     const gray = new Float32Array(fw * bandRows);
     const clip = new Uint8Array(fw * bandRows); // a channel at 0 or 255
-    let since = Date.now();
     for (let by = 0; by < rows; by += per) {
       const last = Math.min(rows, by + per) - 1;
       const top = rowSpan(by).y0, n = Math.min(fh, rowSpan(last).y1) - top;
@@ -238,11 +266,11 @@ export async function measureGrain(img, fit, stale = () => false) {
         rgba = g.getImageData(0, 0, fw, n).data;
       }
       readPixels(rgba, gray, clip, fw * n); // grey as toGray, to the bit
-      for (let r = by; r <= last; r++) total += grainRow(gray, fw, top, r, cols, blocks, clip, skips);
-      if (Date.now() - since > SLICE_MS) {
-        await yieldTask();
-        if (stale()) throw superseded();
-        since = Date.now();
+      // A band is about 20 ms of work on a laptop: a turn between its block
+      // rows too, as needed (gray and clip hold the band until the next read).
+      for (let r = by; r <= last; r++) {
+        total += grainRow(gray, fw, top, r, cols, blocks, clip, skips);
+        if (due()) await breathe(stale);
       }
     }
   } finally {
@@ -250,8 +278,7 @@ export async function measureGrain(img, fit, stale = () => false) {
     // Safari counts canvas memory against a limit.
     for (const cv of [whole, strip]) if (cv) { cv.width = 0; cv.height = 0; }
   }
-  await yieldTask();
-  if (stale()) throw superseded();
+  await breathe(stale);
   return grainResult(blocks, cols, rows, total, skips.colour);
 }
 
@@ -274,13 +301,13 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
     const lw = Math.max(1, Math.round(w * k));
     const lh = Math.max(1, Math.round(h * k));
     const small = await lineGray(img, w, h, lw, lh, stale);
-    const found = detectSegments(small, lw, lh);
+    const found = await runSteps(segmentSteps(small, lw, lh), stale);
 
     onStep('Measuring lens distortion and grouping lines…');
     await tick();
     // Caught below as linesError; the check after the try throws it again.
     if (stale()) throw superseded();
-    lines = analyzeLines(found, small, lw, lh, w, h);
+    lines = await runSteps(lineSteps(found, small, lw, lh, w, h), stale);
   } catch (err) {
     linesError = err;
   }
@@ -327,6 +354,12 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
  * @param {object} [opt] options for autoHorizon
  */
 export function analyzeLines(found, small, lw, lh, w, h, opt = {}) {
+  const steps = lineSteps(found, small, lw, lh, w, h, opt);
+  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+}
+
+/** analyzeLines as a generator of steps of a few milliseconds, for runAuto. */
+function* lineSteps(found, small, lw, lh, w, h, opt = {}) {
   // Per axis: runAuto rounds each side of the working image on its own.
   const kx = lw / w, ky = lh / h;
   const segs = found.map((s) => {
@@ -338,9 +371,12 @@ export function analyzeLines(found, small, lw, lh, w, h, opt = {}) {
   lens.corrected = lens.significant;
   // With a bent lens, group the straightened edges, then put the results
   // back where the edges are in the photo for drawing.
+  yield;
   const work = lens.corrected ? undistortSegments(segs, lens.k1, w, h) : segs;
-  const groups = groupByVanishingPoint(work, w, h);
-  const horizon = autoHorizon(groups, w, h, opt);
+  const groups = yield* groupSteps(work, w, h);
+  yield;
+  const horizon = yield* horizonSteps(groups, w, h, opt);
+  yield;
   if (lens.corrected) toPhoto(groups, horizon, lens.k1, w, h);
   return { segs, lens, groups, horizon };
 }
