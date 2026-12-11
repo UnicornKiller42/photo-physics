@@ -63,7 +63,8 @@ test('many small bomb chunks share one text budget', async () => {
   const { r: info, ms: t } = await ms(() => readFileInfo(png(chunks)));
   const total = info.text.reduce((n, x) => n + x.value.length, 0);
   assert.ok(total <= 2_000_000, `text ${total}`);
-  assert.ok(t < 1000, `took ${t} ms`);
+  // About 200 ms on a quiet laptop; a busy one can be several times slower.
+  assert.ok(t < 2500, `took ${t} ms`);
 });
 
 test('generatorIn on repeated "Steps: N" without a sampler is fast', () => {

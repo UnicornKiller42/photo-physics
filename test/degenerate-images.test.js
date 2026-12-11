@@ -321,7 +321,8 @@ for (const [w, h] of [[16000, 1000], [1000, 16000]]) {
   test(`a flat ${w} x ${h} photo (16 MP) is read whole, quickly, and is too little to check`, async (t) => {
     assert.equal(w * h, MAX_CANVAS_PIXELS);
     const data = new Uint8ClampedArray(w * h * 4).fill(128);
-    const out = await check({ width: w, height: h, data }, 2500);
+    // About 450 ms on a quiet laptop; the cap leaves room for a busy one.
+    const out = await check({ width: w, height: h, data }, 6000);
     t.diagnostic(`runAuto took ${out.ms.toFixed(0)} ms`);
     assert.equal(out.res.grain.reduced, false);
     nothing(out, `${w}x${h}`);
