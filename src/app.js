@@ -6193,6 +6193,12 @@ window.addEventListener('paste', (e) => {
   if (item && mayReplace('Paste it again')) loadFile(item.getAsFile());
 });
 
+// iOS Safari applies :active on touch only below a touchstart listener, and
+// style.css clears the tap highlight, so without this the bars, the start
+// page, the zoom buttons and the examples show no press at all (the sheet
+// has its own listener). Passive: it never holds up a scroll or a drag.
+document.addEventListener('touchstart', () => {}, { passive: true });
+
 // ---------- layout: sidebar on wide screens, bottom sheet on phones ----------
 
 const phone = window.matchMedia('(max-width: 759px)');

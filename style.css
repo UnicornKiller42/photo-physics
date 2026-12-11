@@ -436,6 +436,9 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   display: flex;
   align-items: center;
   gap: 4px;
+  /* As wide as its line up to max-width; past that the text wraps (see
+     .undo-text), so Undo stays inside the capsule on a 320px phone. */
+  width: max-content;
   max-width: calc(100% - 24px);
   padding: 4px 4px 4px 16px;
   border-radius: 999px;
@@ -454,7 +457,10 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 @starting-style {
   .undo-pill { opacity: 0; transform: translateY(-6px); }
 }
+/* "4 shadows, 6 lines, 2 reflections cleared" is wider than a small phone's pill. */
+.undo-text { min-width: 0; white-space: normal; }
 .undo-btn {
+  flex: none;
   min-height: 32px;
   padding: 0 12px;
   border: 0;
@@ -1303,6 +1309,15 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   }
   .gal-grid { grid-template-columns: 1fr; }
   .large-title { font-size: 32px; }
+}
+
+/* The narrowest phones (320px): the wordmark, Examples and Open need about
+   340px side by side, so the wordmark ran into Examples. Open drops its icon
+   as Examples already does, and the bar's gaps tighten. */
+@media (max-width: 359px) {
+  .topbar { gap: 8px; padding-left: max(12px, env(safe-area-inset-left)); }
+  .bar-btn.primary { padding: 0 14px; }
+  .bar-btn.primary .gl { display: none; }
 }
 
 /* Very short screens: give the sheet every pixel it can have. */
