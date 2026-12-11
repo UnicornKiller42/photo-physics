@@ -22,9 +22,14 @@ const tick = async (n = 5) => { for (let i = 0; i < n; i++) await new Promise((r
 
 // ---------- the sandbox ----------
 
-/** Cache Storage; `fail` makes put, open or keys throw from then on. */
+/**
+ * Cache Storage; `fail` makes put, open or keys throw from then on (and
+ * match, for the caches whose name it accepts); `hold.keys`, a promise, makes
+ * keys wait for it.
+ */
 function cacheStorage() {
-  const fail = { put: null, open: null, keys: null };
+  const fail = { put: null, open: null, keys: null, match: null };
+  const hold = { keys: null, asked: 0 };
   const stores = new Map();
   const store = () => {
     const m = new Map();
@@ -44,6 +49,7 @@ function cacheStorage() {
   return {
     stores,
     fail,
+    hold,
     open: async (name) => {
       if (fail.open) throw new DOMException('The operation is insecure.', 'SecurityError');
       if (!stores.has(name)) stores.set(name, store());
@@ -51,11 +57,14 @@ function cacheStorage() {
     },
     keys: async () => {
       if (fail.keys) throw new DOMException('The operation failed.', 'UnknownError');
+      hold.asked++;
+      if (hold.keys) await hold.keys;
       return [...stores.keys()];
     },
     delete: async (n) => stores.delete(n),
     has: async (n) => stores.has(n),
     match: async (req, o = {}) => {
+      if (fail.match && fail.match(o.cacheName)) throw new DOMException('The operation failed.', 'UnknownError');
       for (const n of (o.cacheName ? [o.cacheName] : [...stores.keys()])) {
         const hit = stores.get(n) && await stores.get(n).match(req, o);
         if (hit) return hit;
@@ -122,7 +131,7 @@ function swInstance(net, caches, clients, source = net.release.files.get('sw.js'
     resultingClientId: resulting,
     request: { url: new URL(path, SCOPE).href, method: 'GET', mode, destination, headers: new Headers() },
   });
-  const message = (data, sourceId) => run('message', { data, source: { id: sourceId } });
+  const message = (data, source) => run('message', { data, source: typeof source === 'string' ? { id: source } : source });
   return { run, get, message, self };
 }
 
@@ -216,7 +225,11 @@ const listeners = (o) => {
   return o;
 };
 
-/** src/pwa.js on a stub page, as a fresh module instance; `store.has` says whether its version's cache is there. */
+/**
+ * src/pwa.js on a stub page, as a fresh module instance; `store.has` says
+ * whether its version's cache holds its files (`store.empty`: the cache is
+ * there, but empty).
+ */
 async function pwaPage(store) {
   const controller = { sent: [], postMessage(m) { this.sent.push(m); } };
   const reg = listeners({ waiting: null, installing: null, update: async () => {} });
@@ -231,14 +244,18 @@ async function pwaPage(store) {
     querySelector: (q) => (q === '.topbar .brand' ? bar : null),
     createElement: () => listeners({ disabled: false, setAttribute() {} }),
   });
-  const page = { reloads: 0, controller, bar };
+  const page = { reloads: 0, controller, bar, container };
   globalThis.location = { reload: () => { page.reloads++; } };
   globalThis.caches = {
     asked: [],
     has: async (name) => {
-      globalThis.caches.asked.push(name);
       if (store.broken) throw new DOMException('The operation is insecure.', 'SecurityError');
-      return store.has;
+      return store.has || !!store.empty;
+    },
+    match: async (url, o = {}) => {
+      globalThis.caches.asked.push(o.cacheName);
+      if (store.broken) throw new DOMException('The operation is insecure.', 'SecurityError');
+      return store.has && url === new URL('../src/version.js', import.meta.url).href ? new Response('') : undefined;
     },
     open: async () => {
       if (store.broken) throw new DOMException('The operation is insecure.', 'SecurityError');
@@ -404,4 +421,181 @@ test('with every write failing, the page and its files come from the network, an
   assert.equal(sw2.self.claimed, 1);
   await tick();
   assert.deepEqual(unhandled, []);
+});
+
+// ---------- 5. found in review ----------
+
+const metaNote = async (caches, key) => {
+  const res = await caches.match(`${SCOPE}__meta/${key}`, { cacheName: 'photo-physics-meta' });
+  return res ? res.json() : null;
+};
+
+test('an evicted shell cache is never recreated empty, and a refill out of space leaves nothing half filled', async () => {
+  const net = network();
+  const caches = cacheStorage();
+  const clients = new Map();
+  const r1 = net.release;
+  const name = shellName(r1.version);
+  const sw = swInstance(net, caches, clients);
+  await sw.run('install');
+  await sw.run('activate');
+  await openPage(sw, clients, 'tab');
+
+  // Evicted under storage pressure. Offline, nothing reads it back into being.
+  caches.stores.delete(name);
+  net.online = false;
+  await sw.get('', { mode: 'navigate', destination: 'document' });
+  await assert.rejects(sw.get('src/report.js', { client: 'tab' }), /offline/, 'nothing cached: the network\'s answer');
+  assert.ok(!caches.stores.has(name), 'reads never create the cache');
+  net.online = true;
+
+  // Online, the refill runs out of space part way: no half-filled cache stays.
+  caches.fail.put = (m) => m.size >= 5;
+  await sw.get('', { mode: 'navigate', destination: 'document' });
+  assert.ok(!caches.stores.has(name), 'the partial refill is dropped');
+
+  // An empty cache of that name (left by anything else) is not "had" either.
+  await caches.open(name);
+  await sw.get('', { mode: 'navigate', destination: 'document' });
+  assert.ok(!caches.stores.has(name), 'an empty cache counts as none');
+
+  // With room again, the next navigation fills it whole.
+  caches.fail.put = null;
+  await sw.get('', { mode: 'navigate', destination: 'document' });
+  assert.equal(caches.stores.get(name).m.size, shellList().length);
+});
+
+test('a restored page whose version cache is there but empty gets the pill', async () => {
+  const store = { has: true };
+  const p = await pwaPage(store);
+  assert.deepEqual(globalThis.caches.asked, [`photo-physics-shell-${SHELL_VERSION}`]);
+  store.has = false;
+  store.empty = true; // evicted, then recreated empty
+  window.fire('pageshow', { persisted: true });
+  await tick();
+  assert.equal(p.bar.kids.length, 1, 'the pill');
+  assert.deepEqual(p.controller.sent, []);
+  delete globalThis.caches;
+});
+
+/** v1 open in a tab that then went into the back/forward cache; v2 installed, not yet active. */
+async function restoredAfterPush() {
+  const net = network();
+  const caches = cacheStorage();
+  const clients = new Map();
+  const r1 = net.release;
+  const sw1 = swInstance(net, caches, clients);
+  await sw1.run('install');
+  await sw1.run('activate');
+  await openPage(sw1, clients, 'old');
+  const r2 = release({ 'src/report.js': '\n// v2\n' });
+  net.release = r2;
+  const sw2 = swInstance(net, caches, clients);
+  await sw2.run('install');
+  clients.delete('old'); // in the back/forward cache: not an open client
+  return { net, caches, clients, r1, r2, sw1, sw2 };
+}
+const pageClient = (id) => ({ id, sent: [], postMessage(m) { this.sent.push(m); } });
+
+test('a page that re-pins while a tidy-up is deleting keeps its version cache', async () => {
+  const { caches, clients, r1, sw2 } = await restoredAfterPush();
+  let open;
+  caches.hold.keys = new Promise((r) => { open = r; });
+  const asked = caches.hold.asked;
+  const activating = sw2.run('activate'); // tidies up: the pin of 'old' goes
+  for (let i = 0; caches.hold.asked === asked && i < 200; i++) await new Promise((r) => setImmediate(r));
+  assert.ok(caches.hold.asked > asked, 'the tidy-up is listing the caches');
+
+  // Restored right then: src/pwa.js names its version.
+  clients.set('old', { id: 'old', type: 'window', url: SCOPE });
+  const old = pageClient('old');
+  await sw2.message({ type: 'pin', version: r1.version }, old);
+  caches.hold.keys = null;
+  open();
+  await activating;
+
+  assert.ok(caches.stores.has(shellName(r1.version)), 'its cache is kept');
+  assert.deepEqual(old.sent, [], 'nothing lost');
+  assert.equal(await text(await sw2.get('src/report.js', { client: 'old' })), file(r1, 'src/report.js'));
+});
+
+test('a page that re-pins just after its cache went is told, and shows the pill', async () => {
+  const { caches, clients, r1, sw2 } = await restoredAfterPush();
+  await sw2.run('activate');
+  assert.ok(!caches.stores.has(shellName(r1.version)), 'no open page ran v1: its cache went');
+
+  clients.set('old', { id: 'old', type: 'window', url: SCOPE });
+  const old = pageClient('old');
+  await sw2.message({ type: 'pin', version: r1.version }, old);
+  assert.deepEqual(JSON.parse(JSON.stringify(old.sent)), [{ type: 'lost', version: r1.version }]);
+  // A pin message with no way to answer is still taken, and nothing throws.
+  await sw2.message({ type: 'pin', version: r1.version }, 'old');
+
+  // src/pwa.js: 'lost' for its own version shows the pill, for another nothing.
+  const p = await pwaPage({ has: true });
+  p.container.fire('message', { data: { type: 'lost', version: 'f'.repeat(16) } });
+  p.container.fire('message', { data: { type: 'other' } });
+  assert.equal(p.bar.kids.length, 0);
+  p.container.fire('message', { data: { type: 'lost', version: SHELL_VERSION } });
+  assert.equal(p.bar.kids.length, 1, 'the pill');
+  p.bar.kids[0].fire('click');
+  assert.equal(p.reloads, 1, 'nothing waits: the tap reloads');
+  delete globalThis.caches;
+  await tick();
+  assert.deepEqual(unhandled, []);
+});
+
+test("a failed read of the pins note never wipes other pages' pins, and is tried again", async () => {
+  const net = network();
+  const caches = cacheStorage();
+  const clients = new Map();
+  const r1 = net.release;
+  const sw1 = swInstance(net, caches, clients);
+  await sw1.run('install');
+  await sw1.run('activate');
+  await openPage(sw1, clients, 'a');
+  assert.deepEqual(await metaNote(caches, 'pins'), { a: r1.version });
+
+  // A restarted worker whose first read of the note fails.
+  const sw2 = swInstance(net, caches, clients);
+  caches.fail.match = (n) => n === 'photo-physics-meta';
+  clients.set('b', { id: 'b', type: 'window', url: SCOPE });
+  await sw2.message({ type: 'pin', version: r1.version }, 'b');
+  caches.fail.match = null;
+  assert.deepEqual(await metaNote(caches, 'pins'), { a: r1.version }, 'the note is not overwritten while unknown');
+
+  // The next pin reads the note again, and adds to it.
+  clients.set('c', { id: 'c', type: 'window', url: SCOPE });
+  await sw2.message({ type: 'pin', version: r1.version }, 'c');
+  assert.deepEqual(await metaNote(caches, 'pins'), { a: r1.version, c: r1.version });
+});
+
+test('a tidy-up that cannot read the notes deletes nothing', async () => {
+  const net = network();
+  const caches = cacheStorage();
+  const clients = new Map();
+  const r1 = net.release;
+  const sw1 = swInstance(net, caches, clients);
+  await sw1.run('install');
+  await sw1.run('activate');
+  await openPage(sw1, clients, 'tab');
+  await caches.open('photo-physics-runtime-2026-12-01.1');
+  net.release = release({ 'src/report.js': '\n// v2\n' });
+  const sw2 = swInstance(net, caches, clients);
+  await sw2.run('install');
+
+  // A fresh worker activates while the notes cannot be read.
+  const sw3 = swInstance(net, caches, clients);
+  caches.fail.match = (n) => n === 'photo-physics-meta';
+  await sw3.run('activate');
+  assert.equal(sw3.self.claimed, 1, 'it still takes the pages over');
+  assert.ok(caches.stores.has(shellName(r1.version)), "the open page's version stays");
+  assert.ok(caches.stores.has('photo-physics-runtime-2026-12-01.1'), 'nothing at all is deleted');
+
+  // Readable again: the next tidy-up keeps what the open page needs.
+  caches.fail.match = null;
+  await sw3.get('', { mode: 'navigate', destination: 'document' });
+  assert.ok(caches.stores.has(shellName(r1.version)));
+  assert.ok(!caches.stores.has('photo-physics-runtime-2026-12-01.1'));
+  assert.equal(await text(await sw3.get('src/report.js', { client: 'tab' })), file(r1, 'src/report.js'));
 });

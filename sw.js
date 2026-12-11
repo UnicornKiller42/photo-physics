@@ -24,7 +24,7 @@
 // newer copy from the network or a newer worker's cache. Its version comes
 // from the src/version.js it loaded (SHELL_VERSION).
 
-const VERSION = '5e6494c4e1c523a0';
+const VERSION = '66aedd5c691aef07';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -118,17 +118,27 @@ async function notThisVersion(bodies) {
   return null;
 }
 
+/**
+ * Whether a cache holds any of the shell. Read without caches.open, which
+ * would create a missing cache: an empty one is not "there" (one the browser
+ * evicted, recreated by an open on a read path, holds nothing).
+ */
+async function holdsShell(name, reqs) {
+  const hits = await Promise.all(reqs.map((r) => caches.match(r, { cacheName: name })));
+  return hits.some(Boolean);
+}
+
 /** Stores a whole, checked set of SHELL bodies; leaves no half-written cache behind. */
 async function storeShell(reqs, res, bodies) {
   const name = SHELL_CACHE;
-  const had = await caches.has(name);
+  const had = await holdsShell(name, reqs);
   try {
     const cache = await caches.open(name);
     await Promise.all(reqs.map((r, i) => cache.put(r, new Response(bodies[i], { status: res[i].status, statusText: res[i].statusText, headers: res[i].headers }))));
   } catch (err) {
     // Out of space (QuotaExceededError), or no storage at all (some private
-    // modes). A cache this call created is dropped again, so no page is ever
-    // served part of it; one that was already there keeps what it had.
+    // modes). A cache this call created, or found empty, is dropped again, so
+    // no page is ever served part of it; one that held the shell keeps it.
     if (!had) await caches.delete(name).catch(() => {});
     throw err;
   }
@@ -138,10 +148,24 @@ async function storeShell(reqs, res, bodies) {
 
 const metaUrl = (key) => new URL(`__meta/${key}`, scope()).href;
 
+/**
+ * A note, or null when there is none; throws when Cache Storage cannot be
+ * read, so a caller can tell "no note" from "do not know". A note that is
+ * there but does not parse counts as none: waiting would never mend it.
+ */
+async function readMeta(key) {
+  const res = await caches.match(metaUrl(key), { cacheName: META_CACHE });
+  if (!res) return null;
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 async function getMeta(key) {
   try {
-    const res = await (await caches.open(META_CACHE)).match(metaUrl(key));
-    return res ? await res.json() : null;
+    return await readMeta(key);
   } catch {
     return null;
   }
@@ -193,18 +217,38 @@ self.addEventListener('message', (event) => {
   // in that cache are not open clients, so a tidy-up while it was away may
   // have dropped its pin (src/pwa.js).
   else if (d && d.type === 'pin' && typeof d.version === 'string' && /^[0-9a-f]{16}$/.test(d.version) && event.source && event.source.id) {
-    event.waitUntil(pin(event.source.id, d.version).catch(() => {}));
+    event.waitUntil(repin(event.source, d.version).catch(() => {}));
   }
 });
+
+/**
+ * Pins a restored page, then looks for its version's cache. A tidy-up that
+ * ran before the pin landed may have dropped it: the page is told, and shows
+ * "Updated, reload" (src/pwa.js), since its later modules could only come
+ * from another version now.
+ */
+async function repin(client, version) {
+  await pin(client.id, version).catch(() => {});
+  if (await caches.has(shellCache(version))) return;
+  if (typeof client.postMessage === 'function') client.postMessage({ type: 'lost', version });
+}
 
 // ---------- which version each page runs ----------
 
 // Client id to SHELL_VERSION, kept in META_CACHE so a restarted or newer
 // worker still knows the pages that were open before it.
+//
+// A load that fails is not kept: the next call reads the note again. Until a
+// load succeeds, pins() rejects, so pin() never writes the note (it would
+// overwrite every other page's pin with its own) and tidy() deletes nothing.
 let pinsLoaded = null;
 function pins() {
   if (!pinsLoaded) {
-    pinsLoaded = getMeta('pins').then((o) => new Map(Object.entries(o && typeof o === 'object' ? o : {})));
+    const loading = readMeta('pins').then((o) => new Map(Object.entries(o && typeof o === 'object' ? o : {})));
+    pinsLoaded = loading;
+    loading.catch(() => {
+      if (pinsLoaded === loading) pinsLoaded = null;
+    });
   }
   return pinsLoaded;
 }
@@ -257,9 +301,8 @@ function learn(event, path, res, version) {
 
 /** A version's own copy of a shell file, if that version is cached. */
 async function fromVersion(version, req) {
-  const name = shellCache(version);
-  if (!(await caches.has(name))) return undefined;
-  return (await caches.open(name)).match(req);
+  // caches.match, not caches.open: never recreate a version's cache.
+  return caches.match(req, { cacheName: shellCache(version) });
 }
 
 /**
@@ -269,7 +312,9 @@ async function fromVersion(version, req) {
 async function tidy() {
   if (self.registration.installing) return; // its cache may be half written
   const keep = new Set([SHELL_CACHE]);
-  const latest = await getMeta('latest');
+  // Notes that cannot be read throw here: nothing is deleted while it is not
+  // known which versions are still needed.
+  const latest = await readMeta('latest');
   if (typeof latest === 'string') keep.add(shellCache(latest));
   const map = await pins();
   // A page that pins itself while matchAll runs is not in its answer: keep it.
@@ -289,7 +334,13 @@ async function tidy() {
   if (changed) await setMeta('pins', Object.fromEntries(map));
   for (const key of await caches.keys()) {
     const oldRuntime = key.startsWith(`${PREFIX}runtime-`);
-    const oldShell = key.startsWith(`${PREFIX}shell-`) && !keep.has(key);
+    let oldShell = key.startsWith(`${PREFIX}shell-`) && !keep.has(key);
+    if (oldShell) {
+      // A restored page may have pinned itself to this version since keep
+      // was built: look at the pins as they are now, right before deleting.
+      const now = await pins();
+      oldShell = ![...now.values()].some((v) => shellCache(v) === key);
+    }
     if (oldRuntime || oldShell) await caches.delete(key);
   }
 }
@@ -311,7 +362,9 @@ self.addEventListener('fetch', (event) => {
 
 /** Pages: the network first (so a new version shows at once), then the cached copy, then the app itself. */
 async function page(event, url, path) {
-  const shell = await caches.open(SHELL_CACHE);
+  // caches.match with cacheName, never caches.open: an open would recreate an
+  // evicted cache empty, and an empty cache would then pass for this version's.
+  const shell = { match: (req, o = {}) => caches.match(req, { ...o, cacheName: SHELL_CACHE }) };
   const target = new URL(path === '' ? 'index.html' : path, scope());
   event.waitUntil(tidy().catch(() => {}));
   refillFailed = 0; // a navigation may try a failed refill again

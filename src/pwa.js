@@ -14,7 +14,8 @@
 // while it was away, so a tidy-up may have dropped its pin, or its version's
 // cache. It names its version to the worker again; if that version's cache is
 // gone, it gets the pill, since its later modules could only come from
-// another version now.
+// another version now. The worker looks again once the pin is in, and answers
+// 'lost' when a tidy-up dropped the cache just before: that also gets the pill.
 
 import { SHELL_VERSION } from './version.js';
 
@@ -26,6 +27,12 @@ if (sw && window.isSecureContext) {
   window.addEventListener('pageshow', (e) => {
     if (e && e.persisted) restored();
   });
+  sw.addEventListener('message', (e) => {
+    const d = e && e.data;
+    if (d && d.type === 'lost' && d.version === SHELL_VERSION) show(null, null);
+  });
+  // Messages from the worker wait for this until the page has loaded.
+  if (typeof sw.startMessages === 'function') sw.startMessages();
 }
 
 async function register() {
@@ -74,11 +81,14 @@ const canAsk = () => typeof caches !== 'undefined' && !!caches;
 
 // Whether this page's own version is in Cache Storage: true, false, or null
 // when that cannot be read (private modes, a full or broken disk). Never throws.
+// It looks for a file in it, not just the name: a cache the browser evicted
+// can come back empty, and an empty cache is not this version.
 const OWN_CACHE = `photo-physics-shell-${SHELL_VERSION}`;
+const OWN_FILE = new URL('./version.js', import.meta.url).href;
 async function ownCacheThere() {
   if (!canAsk()) return null;
   try {
-    return !!(await caches.has(OWN_CACHE));
+    return !!(await caches.match(OWN_FILE, { cacheName: OWN_CACHE }));
   } catch {
     return null;
   }
