@@ -9,15 +9,16 @@
   --stage: #e7e7ec;         /* behind the photo */
   --text: #111113;
   --text-2: #5f5f66;        /* secondary, 6:1 on white */
-  --text-3: #8a8a91;        /* glyphs and hints, not body text */
+  --text-3: #898990;        /* glyphs and hints, not body text: 3:1 on the cards, their hover and a selected row */
   --sep: rgba(60, 60, 67, 0.18);
   --fill: rgba(120, 120, 128, 0.12);
   --fill-2: rgba(120, 120, 128, 0.2);
   --material: rgba(248, 248, 250, 0.76);
   --material-solid: #f8f8fa;
   /* Bars and the Undo pill carry tint labels over the photo: 4.5:1 for
-     --tint-text even over a black photo (0.76 gives 3.9:1). */
-  --bar-material: rgba(248, 248, 250, 0.82);
+     --tint-text even over a black photo (0.76 gives 3.9:1), and for the
+     file name in --text-2 (0.82 gives 3.9:1). */
+  --bar-material: rgba(248, 248, 250, 0.88);
   --sheet: rgba(242, 242, 247, 0.9);
   --tint: #0a66e0;
   --tint-fill: rgba(10, 102, 224, 0.1);
@@ -27,7 +28,7 @@
   --red: #d92d20;
   --orange: #c26a00;
   --green: #1d8a4a;
-  --gray: #8a8a91;
+  --gray: #7b7b82;           /* 3:1 as a glyph on --gray-fill, on a card and its hover */
   --red-fill: rgba(217, 45, 32, 0.1);
   --orange-fill: rgba(214, 125, 0, 0.13);
   --green-fill: rgba(29, 138, 74, 0.11);
@@ -39,6 +40,11 @@
   --green-text: #146b38;
   /* Behind white button labels: 4.5:1 with white. */
   --tint-solid: var(--tint);
+  /* Controls drawn without a border: 3:1 against the card they sit on,
+     and the switch's white knob 3:1 against its track. */
+  --switch-off: #8e8e93;
+  --switch-on: var(--green);
+  --grip: #7b7b82;          /* the sheet's grabber, 3:1 on the sheet over any photo */
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05);
   --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.06), 0 10px 30px rgba(0, 0, 0, 0.1);
 
@@ -78,14 +84,14 @@
     --card-press: #2c2c2e;
     --stage: #0c0c0d;
     --text: #f5f5f7;
-    --text-2: #a1a1a8;
-    --text-3: #808087;        /* 3:1 for glyphs on the sheet's raised cards */
+    --text-2: #a5a5ac;        /* 4.5:1 also on a selected row of the sheet's raised cards */
+    --text-3: #85858c;        /* 3:1 for glyphs on the sheet's raised cards, selected rows too */
     --sep: rgba(84, 84, 88, 0.55);
     --fill: rgba(120, 120, 128, 0.22);
     --fill-2: rgba(120, 120, 128, 0.32);
     --material: rgba(22, 22, 24, 0.72);
     --material-solid: #161618;
-    --bar-material: rgba(22, 22, 24, 0.82);  /* 4.5:1 over a white photo */
+    --bar-material: rgba(22, 22, 24, 0.86);  /* 4.5:1 over a white photo, --text-2 too */
     --sheet: rgba(28, 28, 30, 0.88);
     --tint: #4c94ff;
     --tint-fill: rgba(76, 148, 255, 0.16);
@@ -97,11 +103,14 @@
     --red-fill: rgba(255, 98, 87, 0.16);
     --orange-fill: rgba(255, 173, 59, 0.16);
     --green-fill: rgba(60, 207, 117, 0.15);
-    --gray-fill: rgba(142, 142, 148, 0.18);
+    --gray-fill: rgba(142, 142, 148, 0.16);
     --red-text: #ff8a80;
     --orange-text: #ffad3b;
     --green-text: #3ccf75;
     --tint-solid: #1f6fe5;
+    --switch-off: #767679;
+    --switch-on: #2c9d5a;
+    --grip: var(--text-3);
     --shadow: none;
     --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.45);
   }
@@ -158,7 +167,8 @@ body {
   height: 100dvh;
 }
 
-a { color: var(--tint); text-decoration: none; }
+/* --tint-text: plain --tint is under 4.5:1 on the phone sheet over a photo. */
+a { color: var(--tint-text); text-decoration: none; }
 @media (hover: hover) and (pointer: fine) {
   a:hover { text-decoration: underline; text-underline-offset: 2px; }
 }
@@ -175,6 +185,10 @@ kbd {
 
 /* A solid ring: 3:1 or more against the page, the cards and the bars. */
 :focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
+
+/* Links in running text: next to --text-2 the link blue is about 1.2:1 in
+   both schemes, so an underline marks them, not colour alone. */
+.colophon a, .hero-foot a, .notes-credit a, .doc-page .foot a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 
 .gl { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; display: block; }
 
@@ -269,7 +283,8 @@ body.no-img .workspace { grid-template-columns: minmax(0, 1fr); }
   padding: 24px;
   border: 2px dashed var(--tint);
   border-radius: var(--r-card);
-  background: var(--material);
+  /* Solid: the tint label keeps 4.5:1 over a black or white photo. */
+  background: var(--material-solid);
   color: var(--tint);
   font-size: 17px;
   font-weight: 600;
@@ -485,7 +500,8 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .zbtn + .zbtn { box-shadow: 0 -0.5px 0 var(--sep); }
 .zbtn .gl { width: 18px; height: 18px; }
 .zbtn:active { background: var(--fill); }
-.zbtn:focus-visible { outline-offset: -3px; }
+/* The ring sits on the translucent material: --tint-text keeps 3:1 over any photo. */
+.zbtn:focus-visible { outline-offset: -3px; outline-color: var(--tint-text); }
 @media (hover: hover) and (pointer: fine) { .zbtn:hover { background: var(--fill); } }
 body.no-img .zoom { display: none; }
 /* Undo and redo sit above the zoom buttons, only while marking. */
@@ -761,9 +777,10 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .row .chev { width: 15px; height: 15px; color: var(--text-3); stroke-width: 2.2; transition: transform 200ms var(--ease-out); }
 .row kbd { margin-left: auto; }
 .list > li[hidden] + li::before { display: none; }
-.row.primary .row-title { color: var(--tint); font-weight: 600; }
+.row.primary .row-title { color: var(--tint-text); font-weight: 600; }
 .row.primary .row-icon { background: var(--tint-solid); color: #fff; }
-.row.destructive { color: var(--red); }
+/* Text shade: --red is under 4.5:1 on the row's hover. */
+.row.destructive { color: var(--red-text); }
 .row.destructive .row-icon { background: var(--red-fill); color: var(--red); }
 .row-details[open] > summary .chev { transform: rotate(90deg); }
 .limits { margin: 0; padding: 2px 18px 14px 74px; color: var(--text-2); font-size: 14px; }
@@ -772,8 +789,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 
 .colophon { padding: 18px 16px 0; color: var(--text-2); font-size: 12px; line-height: 1.5; }
 .colophon p { margin: 0 0 6px; }
-/* Links in running text: in dark mode the link blue is under 3:1 against
-   the text around it, so an underline marks them instead. */
+/* In dark mode the link blue is under 3:1 even against --text, so these
+   stay underlined there whatever the rule near the top says. */
 @media (prefers-color-scheme: dark) {
   .colophon a, .hero-foot a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 }
@@ -957,7 +974,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 }
 .seg button:active { background: var(--fill-2); }
 .seg button[aria-pressed="true"] { background: var(--card); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04); }
-@media (prefers-color-scheme: dark) { .seg button[aria-pressed="true"] { background: #636366; } }
+@media (prefers-color-scheme: dark) { .seg button[aria-pressed="true"] { background: #666669; } }
 .seg.small { margin-top: 0; }
 .seg.small button { font-size: 13px; min-height: 30px; }
 
@@ -979,7 +996,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 }
 .rows li + li { box-shadow: inset 0 0.5px 0 var(--sep); }
 .rows li.sel { background: var(--tint-fill); }
-.rows li.conflict .tid, .rows li.conflict .gname { color: var(--red); }
+.rows li.conflict .tid, .rows li.conflict .gname { color: var(--red-text); }
 .tid { font: 600 12px var(--mono); color: var(--text); }
 .tid-kind { display: block; font: 500 11px/1.2 var(--sans); color: var(--text-2); }
 .val { font: 12px var(--mono); color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
@@ -1034,9 +1051,10 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   cursor: pointer;
 }
 .del-line .x { font-size: 20px; line-height: 1; color: var(--text-3); }
-.del-line:active { background: var(--red-fill); color: var(--red); }
+/* Its words take the text shade (--red is under 4.5:1 on --red-fill); the × glyph keeps --red. */
+.del-line:active { background: var(--red-fill); color: var(--red-text); }
 .del-line:active .x { color: var(--red); }
-@media (hover: hover) and (pointer: fine) { .del-line:hover { background: var(--red-fill); color: var(--red); } .del-line:hover .x { color: var(--red); } }
+@media (hover: hover) and (pointer: fine) { .del-line:hover { background: var(--red-fill); color: var(--red-text); } .del-line:hover .x { color: var(--red); } }
 .gname { font: 600 12px var(--mono); }
 .gtxt { color: var(--text-2); font-size: 14px; }
 .gflat { font-size: 14px; color: var(--text-2); display: flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; min-height: 44px; }
@@ -1054,7 +1072,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   height: 31px;
   margin: 0;
   border-radius: 999px;
-  background: var(--fill-2);
+  background: var(--switch-off);
   position: relative;
   cursor: pointer;
   transition: background-color 200ms ease;
@@ -1071,7 +1089,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
   transition: transform 240ms var(--ease-out);
 }
-.switch:checked { background: var(--green); }
+.switch:checked { background: var(--switch-on); }
 .switch:checked::after { transform: translateX(20px); }
 
 .method { margin-top: 14px; background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); overflow: hidden; }
@@ -1230,7 +1248,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
     top: 18px;
     height: 5px;
     border-radius: 3px;
-    background: var(--fill-2);
+    background: var(--grip);
   }
   /* Wider still for a sideways-sloppy finger. */
   .grip::after { content: ""; position: absolute; inset: 0 -28px; }
@@ -1442,7 +1460,8 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   padding: 0 12px;
   border: 0;
   border-radius: 999px;
-  background: var(--tint-fill);
+  /* The wash sits on solid material: 4.5:1 for its label over any photo. */
+  background: linear-gradient(var(--tint-fill), var(--tint-fill)), var(--material-solid);
   color: var(--text);
   font: 500 14px/1 var(--sans);
   white-space: nowrap;
@@ -1453,11 +1472,11 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 @starting-style {
   .pwa-pill { opacity: 0; transform: scale(0.94); }
 }
-.pwa-pill span { color: var(--tint); font-weight: 600; margin-left: 0.25em; }
+.pwa-pill span { color: var(--tint-text); font-weight: 600; margin-left: 0.25em; }
 .pwa-pill:active { transform: scale(0.97); }
 .pwa-pill:disabled { cursor: default; opacity: 0.6; }
 @media (hover: hover) and (pointer: fine) {
-  .pwa-pill:hover { background: color-mix(in srgb, var(--tint) 16%, transparent); }
+  .pwa-pill:hover { background: color-mix(in srgb, var(--tint) 16%, var(--material-solid)); }
 }
 /* Fingers get 44px; the transparent border keeps the visible capsule at 30. */
 @media (pointer: coarse) {
