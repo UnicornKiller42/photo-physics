@@ -276,7 +276,9 @@ Under **Save** (**Share and save** where the browser can share files), below the
 
 **Save report** saves a PNG: a one-page report that gives the answer first, then the photo with your own marks and the marks of any automatic finding worth a look, then every finding, worst first, in plain words with the technical wording under it. With very many findings, every finding is still listed, but each one's technical lines are cut short, ending with how many more were not shown.
 
-At the foot are the file name, the image size, the first 16 characters of the image's SHA-256 fingerprint, the time it was saved and a link to the tool. It is made for attaching to a fact-check or filing with a story, so its wording stands on its own: an AI check that has not run reads "Not run."
+Under the findings, a line says what was not checked: the hand checks nobody marked ("Not checked: Shadows, Reflections (nothing was marked by hand).") and the AI check when it was not run. When the report includes shadows, lines or reflections, a note under the photo says they were marked by hand by whoever made the report, and that a misplaced mark can make a genuine photo fail. The report calls the lines card **Marked lines**, since its reader did not draw them.
+
+At the foot are the file name, the image size, the image's full SHA-256 fingerprint ("SHA-256 of the file checked:", all 64 characters, in a monospaced font so it can be compared with `shasum -a 256`), when the report was made and with which version of Photo Physics, a link to the tool, and a last line: "Leads are not proof. A clean result does not prove a photo is genuine." It is made for attaching to a fact-check or filing with a story, so its wording stands on its own: an AI check that has not run reads "Not run."
 
 The file is named after the photo, and letters from any script, such as Greek or Japanese, are kept; leading dots are dropped, so the file is not hidden. Where the browser can share files, as on most phones, **Share** sends the same PNG through the system share sheet.
 

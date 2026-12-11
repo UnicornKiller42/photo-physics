@@ -154,7 +154,8 @@ test('report findings use the plain copy, worst first, with the technical wordin
   ];
   const f = reportFindings(cards);
   assert.deepEqual(f.map((x) => x.id), ['lines', 'grain']);
-  assert.equal(f[0].title, CHECKS.lines.title);
+  // The report's own title for the card: its reader did not draw the lines.
+  assert.equal(f[0].title, CHECKS.lines.printTitle);
   assert.equal(f[0].word, STATUS_WORD.bad);
   assert.equal(f[0].summary, plainCard('lines', cards[1].items).summary);
   assert.deepEqual(f[0].detail, ['Horizon: groups A and B cannot both lie flat.', 'Lines A: all 3 meet.']);

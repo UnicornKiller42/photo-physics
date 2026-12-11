@@ -28,7 +28,7 @@ test('the offline shell and the preloads list src/version.js', () => {
   assert.match(read('index.html'), /<link rel="modulepreload" href="src\/version\.js">/);
 });
 
-test('the page footer prints the app version after the save time', () => {
+test('the page footer says the report was made with this version', () => {
   const texts = [];
   globalThis.Path2D = class { arc() {} roundRect() {} };
   globalThis.document = {
@@ -51,6 +51,5 @@ test('the page footer prints the app version after the save time', () => {
     name: 'photo.jpg', w: 40, h: 30, hash: null, date: '2026-12-11 08:00:00 UTC', ids: [], cards: [],
     summary: { status: 'ok', title: 'Nothing found', sub: '' }, version: APP_VERSION,
   });
-  const at = texts.lastIndexOf('Saved 2026-12-11 08:00:00 UTC');
-  assert.equal(texts[at + 1], `App version ${APP_VERSION}`);
+  assert.ok(texts.join(' ').includes(`Report made 2026-12-11 08:00:00 UTC with Photo Physics ${APP_VERSION}`));
 });

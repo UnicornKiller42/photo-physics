@@ -16,6 +16,8 @@ export const CHECKS = {
   },
   lines: {
     title: 'Your lines',
+    // A report is read by someone else, who did not draw the lines.
+    printTitle: 'Marked lines',
     glyph: 'lines',
     how: 'Edges marked as parallel must meet at one point. Groups marked On ground must meet on one horizon. Groups that point the same way can’t fix a horizon, so the test needs three that run in different directions.',
   },

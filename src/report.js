@@ -219,6 +219,34 @@ export function figureChecks(cards) {
   return show;
 }
 
+/** A check's title as the report prints it: a card can word it for a
+ * reader who did not make the marks (Marked lines, not Your lines). */
+function printTitle(c) {
+  return c.printTitle || CHECKS[c.id]?.printTitle || c.title || CHECKS[c.id]?.title || c.id;
+}
+
+/**
+ * What the report did not check: the manual checks nobody marked (the app
+ * leaves their cards out), and the AI check when it was not run.
+ * @returns {string} one sentence, or '' when everything was checked
+ */
+export function notChecked(cards) {
+  const list = cards || [];
+  const marked = (id) => list.some((c) => c.id === id && (c.items || []).length);
+  const manual = MANUAL.filter((id) => !marked(id)).map((id) => printTitle({ id }));
+  const ai = list.find((c) => c.id === 'ai');
+  const parts = [];
+  if (manual.length) parts.push(`${manual.join(', ')} (nothing was marked by hand)`);
+  if (ai && ai.print === 'Not run.') parts.push(`${printTitle(ai)} (not run)`);
+  return parts.length ? `Not checked: ${parts.join('; ')}.` : '';
+}
+
+/** Said under the photo whenever the report rests on hand-placed marks. */
+export const HAND_NOTE = 'Shadows, lines and reflections were marked by hand by whoever made this report. A misplaced mark can make a genuine photo fail.';
+
+/** The footer's last line. */
+export const CAVEAT = 'Leads are not proof. A clean result does not prove a photo is genuine.';
+
 /**
  * The findings as the report lists them: plain title, status word and
  * one-liner from src/plain.js, then the technical wording, worst first.
@@ -228,7 +256,7 @@ export function reportFindings(cards) {
     .sort((a, b) => RANK[a.status] - RANK[b.status])
     .map((c) => ({
       id: c.id,
-      title: c.title || CHECKS[c.id]?.title || c.id,
+      title: printTitle(c),
       glyph: c.glyph || CHECKS[c.id]?.glyph || c.id,
       status: c.status,
       word: STATUS_WORD[c.status] || '',
@@ -394,9 +422,11 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
   sub.forEach((l, i) => g.fillText(l, X, cy + 40 + i * 54));
   y += sumH + GAP;
 
-  // The photo, with only the marks that matter.
+  // The photo, with only the marks that matter. Marks placed by hand are
+  // only as good as the hand, and the reader should know whose it was.
+  const hand = (meta.cards || []).some((c) => MANUAL.includes(c.id));
   if (figure) {
-    const shown = [...new Set([...figureChecks(meta.cards)].map((id) => CHECKS[id === 'regions' ? 'perspective' : id]?.title))].filter(Boolean);
+    const shown = [...new Set([...figureChecks(meta.cards)].map((id) => printTitle({ id: id === 'regions' ? 'perspective' : id })))].filter(Boolean);
     y = header(g, 'Photo', y);
     // The marks are drawn into the figure, so they scale with the photo.
     const box = figureBox(figure.width, figure.height, maxH);
@@ -423,7 +453,11 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
     g.fillStyle = LIGHT.text2;
     g.font = F.small;
     cap.forEach((l, i) => g.fillText(l, X, y + 32 + i * 44));
-    y += cap.length * 44 + GAP;
+    y += cap.length * 44;
+    if (hand) y = note(g, HAND_NOTE, y + 16, tw0);
+    y += GAP;
+  } else if (hand) {
+    y = note(g, HAND_NOTE, y - 16, tw0) + GAP;
   }
 
   // Findings, worst first, as rows of one grouped list.
@@ -445,21 +479,33 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
       finding(g, f, ids, ry, true, cap, drawn, wrapped);
       ry += heights[i];
     });
-    y += total + GAP;
+    y += total;
   }
+  // What was not checked, so a short list of findings is not read as a full one.
+  const skipped = notChecked(meta.cards);
+  if (skipped) y = note(g, skipped, findings.length ? y + 16 : y - 16, tw0);
+  if (findings.length || skipped) y += GAP;
 
-  // Footer: what was checked, when, and where.
+  // Footer: what was checked, when, with what, and where. Everything a
+  // reader needs to check the report against the file: the full fingerprint.
+  // Which build gave the verdict, as thresholds change between versions.
+  const made = meta.date || meta.version
+    ? [`Report made ${meta.date || ''}`.trim(), meta.version ? `with Photo Physics ${meta.version}` : ''].filter(Boolean).join(' ')
+    : '';
   const rows = [
     [F.name, LIGHT.text, fitLines(g, meta.name || 'Untitled image', tw0, F.name, 2)],
-    [F.small, LIGHT.text2, `${meta.w} × ${meta.h} px${meta.hash ? ` · SHA-256 ${meta.hash.slice(0, 16)}…` : ''}`],
-    [F.small, LIGHT.text2, `Saved ${meta.date || ''}`.trim()],
-    // Which build gave the verdict, as thresholds change between versions.
-    ...(meta.version ? [[F.small, LIGHT.text2, `App version ${meta.version}`]] : []),
+    [F.small, LIGHT.text2, `${meta.w} × ${meta.h} px`],
+    ...(meta.hash ? [
+      [F.small, LIGHT.text2, 'SHA-256 of the file checked:'],
+      [HASH_FONT, LIGHT.text2, hexLines(g, String(meta.hash), tw0, HASH_FONT)],
+    ] : []),
+    ...(made ? [[F.small, LIGHT.text2, made]] : []),
     [F.name, LIGHT.tint, SITE],
+    [F.small, LIGHT.text2, CAVEAT],
   ];
   y -= 16;
   for (const [font, color, text] of rows) {
-    for (const l of lines(g, text, tw0, font)) {
+    for (const l of Array.isArray(text) ? text : lines(g, text, tw0, font)) {
       g.font = font;
       g.fillStyle = color;
       g.fillText(l, X, y + 32);
@@ -467,6 +513,32 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
     }
   }
   return y + M;
+}
+
+/** The fingerprint in the footer: monospaced, so it can be read off and compared. */
+const HASH_FONT = `32px ${MONO}`;
+
+/** A hex string as the fewest lines of equal length that fit `width`, so a
+ * 64-digit hash splits 32 and 32 instead of 47 and 17. */
+function hexLines(g, hex, width, font) {
+  g.font = font;
+  const seg = graphemes(hex);
+  for (let n = 1; n <= seg.length; n++) {
+    const per = Math.ceil(seg.length / n);
+    const out = [];
+    for (let i = 0; i < seg.length; i += per) out.push(seg.slice(i, i + per).join(''));
+    if (out.every((l) => g.measureText(l).width <= width)) return out;
+  }
+  return [hex];
+}
+
+/** A paragraph in the caption style, starting at `y`; returns where it ends. */
+function note(g, text, y, width) {
+  const ls = lines(g, text, width, F.small);
+  g.fillStyle = LIGHT.text2;
+  g.font = F.small;
+  ls.forEach((l, i) => g.fillText(l, X, y + 32 + i * 44));
+  return y + ls.length * 44;
 }
 
 /**

@@ -179,7 +179,8 @@ test('a report with 60 reflections, 40 shadows, 30 groups and huge findings stay
     // Every line stays inside the page's margin, and the page ends with its footer.
     for (const t of texts) assert.ok(t.x >= 0 && t.x + t.w <= page.width - 40 + 0.5, `${t.s.slice(0, 40)} ends at ${t.x + t.w}`);
     assert.ok(texts.at(-1).y <= page.height, 'footer drawn on the page');
-    assert.match(texts.at(-1).s, /photo-physics/);
+    assert.ok(texts.some((t) => /photo-physics/.test(t.s)), 'the link is drawn');
+    assert.match(texts.at(-1).s, /genuine\.$/);
     assert.ok(texts.some((t) => /more not shown|…$/.test(t.s)), 'cut rows say so');
   }
 });
