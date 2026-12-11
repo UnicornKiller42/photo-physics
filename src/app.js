@@ -4,7 +4,7 @@ import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, nextStep, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, nextStep, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
   cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, COMPARE_ROW, COMPARE_LIMITS } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';

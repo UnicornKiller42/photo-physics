@@ -48,29 +48,18 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05);
   --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.06), 0 10px 30px rgba(0, 0, 0, 0.1);
 
-  /* aliases used by the long-form page (doc.css) */
-  --panel: var(--card);
-  --raised: var(--fill);
-  --line: var(--sep);
-  --line-2: var(--fill-2);
-  --cyan: var(--tint);
-  --amber: var(--orange);
-
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
   --bar-h: calc(52px + env(safe-area-inset-top, 0px));
   /* Safe-area insets, read by the photo's fit and framing in src/app.js. */
-  --sai-top: env(safe-area-inset-top, 0px);
   --sai-right: env(safe-area-inset-right, 0px);
   --sai-bottom: env(safe-area-inset-bottom, 0px);
   --sai-left: env(safe-area-inset-left, 0px);
   --r-card: 16px;
-  --r-row: 12px;
   --panel-w: 384px;
   --body: 15px;
 
@@ -118,8 +107,8 @@
 
 /* Continuous (squircle) corners where the browser can draw them. */
 @supports (corner-shape: squircle) {
-  :root { --r-card: 24px; --r-row: 18px; }
-  .card-shape, .summary, .cards li, .list, .notes, .d-details, .ai-box, .case, .keys, .hero-mark, .tile, .row-icon, .seg, .zoom, .btn, .cmp-card, .cmp-id {
+  :root { --r-card: 24px; }
+  .summary, .cards li, .list, .notes, .d-details, .ai-box, .case, .keys, .hero-mark, .tile, .row-icon, .seg, .zoom, .btn, .cmp-card, .cmp-id {
     corner-shape: squircle;
   }
 }
@@ -960,9 +949,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .ai-prog { align-self: stretch; }
 .ai-bar { position: relative; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
 .ai-bar span { position: absolute; inset: 0 auto 0 0; width: 100%; background: var(--tint); border-radius: 2px; transform-origin: left; transform: scaleX(0); transition: transform 200ms linear; }
-.ai-bar.indet span { width: 30%; animation: sweep 1.2s linear infinite; }
 /* Entering the sweep jumps to it; leaving it is handled in aiProgress(). */
-.ai-bar.indet span { transition: none; }
+.ai-bar.indet span { width: 30%; animation: sweep 1.2s linear infinite; transition: none; }
 .ai-prog-text { margin: 8px 0 0; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
@@ -1304,13 +1292,12 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .grip::after { content: ""; position: absolute; inset: 0 -28px; }
   .grip:focus-visible { outline-offset: -10px; border-radius: 18px; }
   .grip:focus-visible::before { background: var(--tint); }
-  .panel-nav { background: transparent; box-shadow: none; padding-top: 0; min-height: 44px; touch-action: none; }
+  .panel-nav { background: transparent; box-shadow: none; padding-top: 0; padding-left: max(4px, env(safe-area-inset-left, 0px)); min-height: 44px; touch-action: none; }
   .panel-scroll { padding-top: 6px; padding-left: max(16px, env(safe-area-inset-left, 0px)); }
   /* At half height the sheet's lower part is below the screen. This much
      room at the list's end lets its last rows scroll up into view there
      (src/sheet.js sets --sheet-hidden). */
   .panel[data-detent="half"] .panel-scroll::after { content: ""; display: block; height: var(--sheet-hidden, 0px); }
-  .panel-nav { padding-left: max(4px, env(safe-area-inset-left, 0px)); }
   .panel[data-detent="full"] .panel-nav { box-shadow: 0 0.5px 0 var(--sep); }
   /* A mouse drag must not select text on its way, and shows it holds the sheet. */
   .panel.dragging { -webkit-user-select: none; user-select: none; }
