@@ -43,16 +43,14 @@ const superseded = () => new Error('superseded');
  * @returns {{rows: (rgba: ArrayLike<number>, y0: number, n: number) => void, result: () => Float32Array}}
  */
 export function shrinker(w, h, lw, lh) {
-  const BITS = 22; // Pillow's PRECISION_BITS for 8-bit images
-  const ONE = 2 ** BITS, HALF = 2 ** (BITS - 1);
   const sinc = (x) => (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x));
   const lanczos = (x) => (x >= -3 && x < 3 ? sinc(x) * sinc(x / 3) : 0);
-  const clip8 = (v) => Math.min(255, Math.max(0, Math.floor(v / ONE)));
-  // Taps for each output pixel along one axis: first source index and
-  // fixed-point weights.
+  // Taps for each output pixel along one axis: first source index, and
+  // fixed-point weights packed in one array (those of output pixel i at
+  // wts[at[i]] up to wts[at[i + 1]]).
   const taps = (n, m) => {
     const scale = n / m, f = Math.max(1, scale), support = 3 * f;
-    const first = new Int32Array(m), wts = [];
+    const first = new Int32Array(m), at = new Int32Array(m + 1), all = [];
     for (let i = 0; i < m; i++) {
       const c = (i + 0.5) * scale;
       const x0 = Math.max(0, Math.trunc(c - support + 0.5)), x1 = Math.min(n, Math.trunc(c + support + 0.5));
@@ -61,47 +59,60 @@ export function shrinker(w, h, lw, lh) {
       for (let x = x0; x < x1; x++) sum += (k[x - x0] = lanczos((x - c + 0.5) / f));
       for (let j = 0; j < k.length; j++) {
         const v = sum ? k[j] / sum : k[j];
-        k[j] = Math.trunc(v < 0 ? v * ONE - 0.5 : v * ONE + 0.5);
+        all.push(Math.trunc(v < 0 ? v * ONE - 0.5 : v * ONE + 0.5));
       }
       first[i] = x0;
-      wts.push(k);
+      at[i + 1] = all.length;
     }
-    return { first, wts };
+    return { first, at, wts: Float64Array.from(all) };
   };
   const tx = taps(w, lw), ty = taps(h, lh);
-  // Grey in single precision, step by step, so the result is the same to the bit everywhere.
-  const f32 = Math.fround, R = f32(0.299), G = f32(0.587), B = f32(0.114);
   const mid = new Uint8Array(h * lw * 3); // rows filtered across, not yet down
   return {
     rows(rgba, y0, n) {
-      for (let r = 0; r < n; r++) {
-        const src = r * w * 4, o = (y0 + r) * lw * 3;
-        for (let i = 0; i < lw; i++) {
-          const k = tx.wts[i];
-          let a0 = HALF, a1 = HALF, a2 = HALF;
-          for (let j = 0, p = src + tx.first[i] * 4; j < k.length; j++, p += 4) {
-            a0 += k[j] * rgba[p]; a1 += k[j] * rgba[p + 1]; a2 += k[j] * rgba[p + 2];
-          }
-          mid[o + i * 3] = clip8(a0); mid[o + i * 3 + 1] = clip8(a1); mid[o + i * 3 + 2] = clip8(a2);
-        }
-      }
+      for (let r = 0; r < n; r++) across(rgba, r * w * 4, mid, (y0 + r) * lw * 3, lw, tx.first, tx.at, tx.wts);
     },
     result() {
       const out = new Float32Array(lw * lh);
-      const row = lw * 3;
-      for (let i = 0; i < lh; i++) {
-        const k = ty.wts[i], y0 = ty.first[i];
-        for (let x = 0; x < lw; x++) {
-          let a0 = HALF, a1 = HALF, a2 = HALF;
-          for (let j = 0, p = y0 * row + x * 3; j < k.length; j++, p += row) {
-            a0 += k[j] * mid[p]; a1 += k[j] * mid[p + 1]; a2 += k[j] * mid[p + 2];
-          }
-          out[i * lw + x] = f32(f32(f32(R * clip8(a0)) + f32(G * clip8(a1))) + f32(B * clip8(a2)));
-        }
-      }
+      for (let i = 0; i < lh; i++) down(mid, lw, ty.first[i] * lw * 3, ty.at[i], ty.at[i + 1], ty.wts, out, i * lw);
       return out;
     },
   };
+}
+
+// The inner loops of shrinker, one row per call. They live at the top level
+// so the engine optimises them once for every photo, not inside a fresh
+// closure each time.
+const BITS = 22; // Pillow's PRECISION_BITS for 8-bit images
+const ONE = 2 ** BITS, HALF = 2 ** (BITS - 1), TOP = 255 * ONE;
+// min(255, max(0, floor(v / ONE))) for the whole number v, without the calls.
+const clip8 = (v) => (v < 0 ? 0 : v >= TOP ? 255 : (v / ONE) | 0);
+// Grey in single precision, step by step, so the result is the same to the bit everywhere.
+const f32 = Math.fround, R = f32(0.299), G = f32(0.587), B = f32(0.114);
+
+/** One row filtered across: rgba from index src into mid from index o. */
+function across(rgba, src, mid, o, lw, first, at, wts) {
+  for (let i = 0; i < lw; i++, o += 3) {
+    let a0 = HALF, a1 = HALF, a2 = HALF;
+    for (let j = at[i], e = at[i + 1], p = src + first[i] * 4; j < e; j++, p += 4) {
+      const kj = wts[j];
+      a0 += kj * rgba[p]; a1 += kj * rgba[p + 1]; a2 += kj * rgba[p + 2];
+    }
+    mid[o] = clip8(a0); mid[o + 1] = clip8(a1); mid[o + 2] = clip8(a2);
+  }
+}
+
+/** One output row filtered down from mid (taps j0 to e, from index p0), turned grey into out from index o. */
+function down(mid, lw, p0, j0, e, wts, out, o) {
+  const row = lw * 3;
+  for (let x = 0; x < lw; x++, p0 += 3) {
+    let a0 = HALF, a1 = HALF, a2 = HALF;
+    for (let j = j0, p = p0; j < e; j++, p += row) {
+      const kj = wts[j];
+      a0 += kj * mid[p]; a1 += kj * mid[p + 1]; a2 += kj * mid[p + 2];
+    }
+    out[o + x] = f32(f32(f32(R * clip8(a0)) + f32(G * clip8(a1))) + f32(B * clip8(a2)));
+  }
 }
 
 // Longest stretch the strip loop runs before it lets the page respond.

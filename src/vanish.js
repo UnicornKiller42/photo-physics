@@ -63,19 +63,36 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
       while (lo < hi) { const m = (lo + hi) >> 1; if (cum[m] < r) lo = m + 1; else hi = m; }
       return lo;
     };
+    // The same values in flat arrays: the loop below reads them 600 times.
+    const n = pool.length;
+    const MX = new Float64Array(n), MY = new Float64Array(n), DX = new Float64Array(n), DY = new Float64Array(n);
+    const DD = new Float64Array(n), LEN = new Float64Array(n);
+    for (let q = 0; q < n; q++) {
+      const s = pool[q];
+      MX[q] = s.mx; MY[q] = s.my; DX[q] = s.dx; DY[q] = s.dy; DD[q] = s.dd; LEN[q] = s.length;
+    }
     let best = null;
     for (let it = 0; it < iterations; it++) {
       const i = pick();
       const j = pick();
       if (i === j) continue;
       const v = cross(pool[i].line, pool[j].line);
-      if (Math.hypot(...v) < 1e-12) continue;
+      if (Math.hypot(v[0], v[1], v[2]) < 1e-12) continue;
       const vp = N.from(v);
       let support = 0, count = 0;
-      for (const s of pool) {
-        const ux = vp.infinite ? vp.dx : vp.x - s.mx, uy = vp.infinite ? vp.dy : vp.y - s.my;
-        const dot = s.dx * ux + s.dy * uy;
-        if (dot * dot >= COS2 * s.dd * (ux * ux + uy * uy)) { support += s.length; count++; }
+      if (vp.infinite) {
+        const ux = vp.dx, uy = vp.dy, uu = ux * ux + uy * uy;
+        for (let q = 0; q < n; q++) {
+          const dot = DX[q] * ux + DY[q] * uy;
+          if (dot * dot >= COS2 * DD[q] * uu) { support += LEN[q]; count++; }
+        }
+      } else {
+        const x = vp.x, y = vp.y;
+        for (let q = 0; q < n; q++) {
+          const ux = x - MX[q], uy = y - MY[q];
+          const dot = DX[q] * ux + DY[q] * uy;
+          if (dot * dot >= COS2 * DD[q] * (ux * ux + uy * uy)) { support += LEN[q]; count++; }
+        }
       }
       // A point met by fewer than minCount edges cannot become a group, and
       // the search below stops at the first best point that fails. Without
@@ -118,7 +135,7 @@ export function groupByVanishingPoint(segs, w, h, opt = {}) {
 /** Angle in degrees between two vanishing points seen from the camera. */
 export function vpAngle(v1, v2) {
   const d = Math.abs(v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]);
-  const n = Math.hypot(...v1) * Math.hypot(...v2) || 1;
+  const n = Math.hypot(v1[0], v1[1], v1[2]) * Math.hypot(v2[0], v2[1], v2[2]) || 1;
   return (Math.acos(Math.min(1, d / n)) * 180) / Math.PI;
 }
 
@@ -575,6 +592,9 @@ export function findRegions(groups, line, hboot, w, h, opt = {}) {
   };
   const found = [];
   const step = R / 2;
+  // The window's edges in flat arrays (at most 30), for the pair loop.
+  const WX = new Float64Array(30), WY = new Float64Array(30), WDX = new Float64Array(30), WDY = new Float64Array(30);
+  const WL2 = new Float64Array(30), WLEN = new Float64Array(30);
   for (let cy = 0; cy <= h + 1e-9; cy += step) {
     for (let cx = 0; cx <= w + 1e-9; cx += step) {
       const win = pool.filter((s) => (s.mx - cx) ** 2 + (s.my - cy) ** 2 <= R * R)
@@ -583,21 +603,45 @@ export function findRegions(groups, line, hboot, w, h, opt = {}) {
       // Every pair of edges proposes a point; keep the best supported ones
       // that are not a global vanishing point.
       const cands = [];
-      for (let i = 0; i < win.length; i++) {
-        for (let j = i + 1; j < win.length; j++) {
-          const p = win[i], q = win[j];
-          if (distTo(p, q.a.x, q.a.y) < sepPx && distTo(p, q.b.x, q.b.y) < sepPx) continue; // same edge
-          const v = cross(p.line, q.line);
-          if (Math.hypot(...v) < 1e-12 || isGlobal(v)) continue;
-          // Inline angleToVP without the arccosine: this loop dominates the cost.
-          const vp = N.from(v);
+      const m = win.length;
+      for (let q = 0; q < m; q++) {
+        const s = win[q];
+        WX[q] = s.mx; WY[q] = s.my; WDX[q] = s.dx; WDY[q] = s.dy; WL2[q] = s.len2; WLEN[q] = s.length;
+      }
+      // This loop dominates the cost. It inlines distTo, cross, N.from and
+      // angleToVP (without the arccosine), each computed as there, and skips
+      // a global point only once it has the support to matter.
+      for (let i = 0; i < m; i++) {
+        const p = win[i], pl = p.line, l0 = pl[0], l1 = pl[1], l2 = pl[2];
+        const pax = p.a.x, pay = p.a.y, pdx = p.b.x - pax, pdy = p.b.y - pay;
+        const ph = Math.hypot(pdx, pdy) || 1;
+        for (let j = i + 1; j < m; j++) {
+          const q = win[j];
+          if (Math.abs(pdx * (q.a.y - pay) - pdy * (q.a.x - pax)) / ph < sepPx &&
+            Math.abs(pdx * (q.b.y - pay) - pdy * (q.b.x - pax)) / ph < sepPx) continue; // same edge
+          const ql = q.line;
+          const v0 = l1 * ql[2] - l2 * ql[1], v1 = l2 * ql[0] - l0 * ql[2], v2 = l0 * ql[1] - l1 * ql[0];
+          const len = Math.hypot(v0, v1, v2);
+          if (len < 1e-12) continue;
           let n = 0, sup = 0;
-          for (const s of win) {
-            const ux = vp.infinite ? vp.dx : vp.x - s.mx, uy = vp.infinite ? vp.dy : vp.y - s.my;
-            const cr = s.dx * uy - s.dy * ux;
-            if (cr * cr <= sin2 * (ux * ux + uy * uy) * s.len2) { n++; sup += s.length; }
+          if (Math.abs(v2) / (len || 1) < 1e-9) {
+            const d = Math.hypot(v0, v1) || 1;
+            const ux = v0 / d, uy = v1 / d, uu = ux * ux + uy * uy;
+            for (let r = 0; r < m; r++) {
+              const cr = WDX[r] * uy - WDY[r] * ux;
+              if (cr * cr <= sin2 * uu * WL2[r]) { n++; sup += WLEN[r]; }
+            }
+          } else {
+            const x = (v0 / v2) * N.s + N.cx, y = (v1 / v2) * N.s + N.cy;
+            for (let r = 0; r < m; r++) {
+              const ux = x - WX[r], uy = y - WY[r];
+              const cr = WDX[r] * uy - WDY[r] * ux;
+              if (cr * cr <= sin2 * (ux * ux + uy * uy) * WL2[r]) { n++; sup += WLEN[r]; }
+            }
           }
-          if (n >= minLines) cands.push({ v, sup });
+          if (n < minLines) continue;
+          const v = [v0, v1, v2];
+          if (!isGlobal(v)) cands.push({ v, sup });
         }
       }
       if (cands.length < 2) continue;
@@ -723,7 +767,12 @@ export function findFaces(groups, line, hboot, w, h, opt = {}) {
   const isGlobal = (vph) => globals.some((g) => vpAngle(g, vph) < 3);
   const rand = rng(4243);
   const sd = (xs) => { const m = xs.reduce((p, q) => p + q, 0) / xs.length; return Math.sqrt(xs.reduce((p, q) => p + (q - m) ** 2, 0) / xs.length); };
-  const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) <= cornerPx;
+  // Either difference alone over cornerPx puts the points too far apart
+  // (hypot is never below the larger one), so most pairs skip the hypot.
+  const near = (p, q) => {
+    const dx = p.x - q.x, dy = p.y - q.y;
+    return dx <= cornerPx && dx >= -cornerPx && dy <= cornerPx && dy >= -cornerPx && Math.hypot(dx, dy) <= cornerPx;
+  };
   // Edges with one end at pt, with their other end.
   const leaving = (pt) => {
     const out = [];
