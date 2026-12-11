@@ -24,7 +24,7 @@
 // newer copy from the network or a newer worker's cache. Its version comes
 // from the src/version.js it loaded (SHELL_VERSION).
 
-const VERSION = 'f32c30c4da2a6b42';
+const VERSION = '81881432884619b3';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -172,10 +172,15 @@ async function getMeta(key) {
   }
 }
 
+// writeMeta lets a failed write through, for a caller that tries again.
+async function writeMeta(key, value) {
+  const body = JSON.stringify(value);
+  await (await caches.open(META_CACHE)).put(metaUrl(key), new Response(body, { headers: { 'content-type': 'application/json' } }));
+}
+
 async function setMeta(key, value) {
   try {
-    const body = JSON.stringify(value);
-    await (await caches.open(META_CACHE)).put(metaUrl(key), new Response(body, { headers: { 'content-type': 'application/json' } }));
+    await writeMeta(key, value);
   } catch { /* a note lost costs only a little consistency */ }
 }
 
@@ -279,8 +284,19 @@ function pins() {
 async function pin(id, version) {
   const map = await pins();
   if (map.get(id) === version) return;
+  const had = map.has(id), before = map.get(id);
   map.set(id, version);
-  await setMeta('pins', Object.fromEntries(map));
+  try {
+    await writeMeta('pins', Object.fromEntries(map));
+  } catch (err) {
+    // Not written: the map goes back as it was, so a retry writes it again
+    // instead of finding the pin already there.
+    if (map.get(id) === version) {
+      if (had) map.set(id, before);
+      else map.delete(id);
+    }
+    throw err;
+  }
 }
 
 // The AI check's worker is a client of its own. Its script is fetched by the

@@ -172,8 +172,14 @@ function kit() {
     slice('function loadImage(url', '\n}\n'),
     slice('async function loadAnalysisFile(file)', '\n}\n'),
     slice('async function runAi()', '\n}\n'),
+    slice('async function openCase(c)', '\n}\n'),
+    slice('function dropNotes(', '\n}\n'),
+    // The real drop handler, caught by a fake window.
+    slice("window.addEventListener('drop', (e) => {", '\n});\n'),
   ].join('\n');
-  env.api = lift(code, 'renderSummary, loadImage, loadAnalysisFile, runAi', env);
+  env.window = { addEventListener: (t, f) => { env.on[t] = f; } };
+  env.on = {};
+  env.api = lift(code, 'renderSummary, loadImage, loadAnalysisFile, runAi, openCase', env);
   const title = () => summary.querySelector('.sum-title')?.textContent || '';
   // A photo of the user's own, with a saved analysis dropped beside it whose
   // text is read slowly.
@@ -191,7 +197,7 @@ function kit() {
   // An AI run that starts on its own, as resetAi starts it with the model cached.
   const startAi = async () => { env.ai.auto = true; env.api.runAi(); await tick(); };
   const finishAi = async () => { scores[scores.length - 1].resolve({ score: 0.1, timings: { load: 0, infer: 100 } }); await tick(); };
-  return { c, env, heard, hints, renders, title, drop, open, finishAuto, startAi, finishAi };
+  return { c, env, heard, hints, renders, title, drop, open, finishAuto, startAi, finishAi, images };
 }
 
 const said = (o) => `${o.title}. ${o.sub}`;
@@ -272,6 +278,58 @@ test('the newest analysis dropped before the photo opens is the one applied', as
   await k.open();
   read.resolve(SAVED('abc'));
   await p;
+  await tick();
+  assert.equal(k.env.state.constraints.length, 2);
+  assert.ok(k.hints.includes('Analysis loaded. The file matches.'), k.hints.join(' | '));
+});
+
+// An example that is still fetching is not the user's own photo, even when
+// the user's own photo failed to open just before: an analysis dropped on
+// the start page meanwhile is kept, and the user is asked for its photo.
+test('an analysis dropped while an example fetches, after an own photo failed, is kept and said', async () => {
+  const k = kit();
+  startPhoto(k);
+  await k.images[0].onerror();
+  await tick();
+  assert.equal(k.env.state.img, null, 'the own photo did not open');
+  assert.equal(k.env.state.loadingOwn, false, 'nothing of the user\'s is on its way');
+  // The example's files never arrive during the test.
+  k.env.fetch = () => new Promise(() => {});
+  k.env.api.openCase({ id: 'case', title: 'An example', note: {} });
+  const file = { size: 500, text: async () => SAVED('abc') };
+  await k.env.api.loadAnalysisFile(file);
+  await tick();
+  assert.equal(k.env.state.pendingAnalysis, file, 'kept for the next photo of the user');
+  assert.ok(k.hints.some((h) => String(h).startsWith('Analysis kept. Now open the photo')), k.hints.join(' | '));
+});
+
+// A photo dropped together with its analysis: an older analysis, dropped
+// alone and still being read, never takes the newer one's place.
+test('an older lone analysis read does not replace one dropped together with a photo', async () => {
+  const k = kit();
+  const oldRead = deferred();
+  const older = { name: 'old.json', type: 'application/json', size: 500, text: () => oldRead.p };
+  const p = k.env.api.loadAnalysisFile(older);
+  await tick();
+  k.env.dragsFiles = () => true;
+  k.env.endDrag = () => {};
+  k.env.mayReplace = () => true;
+  k.env.isJson = (f) => /\.json$/.test(f.name);
+  k.env.isPhoto = (f) => /\.jpg$/.test(f.name);
+  k.env.loadFile = (f) => k.env.api.loadImage('blob:photo', f.name, null, Promise.resolve(new ArrayBuffer(4)), null, { owned: true });
+  const newRead = deferred();
+  const newer = { name: 'new.json', type: 'application/json', size: 500, text: () => newRead.p };
+  const photo = { name: 'bollards.jpg', type: 'image/jpeg', size: 4 };
+  k.env.on.drop({ preventDefault() {}, target: null, dataTransfer: { types: ['Files'], files: [photo, newer] } });
+  assert.equal(k.env.state.pendingAnalysis, newer, 'queued with its photo');
+  // The older file's text comes in before the photo has opened.
+  oldRead.resolve(SAVED('old'));
+  await p;
+  await tick();
+  assert.equal(k.env.state.pendingAnalysis, newer, 'the older read did not take its place');
+  assert.ok(!k.hints.some((h) => String(h).startsWith('Analysis kept')), k.hints.join(' | '));
+  await k.open();
+  newRead.resolve(SAVED('abc'));
   await tick();
   assert.equal(k.env.state.constraints.length, 2);
   assert.ok(k.hints.includes('Analysis loaded. The file matches.'), k.hints.join(' | '));

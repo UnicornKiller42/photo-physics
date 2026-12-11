@@ -5973,9 +5973,12 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   img.src = url;
 }
 
-// A request that brought notes and failed puts the walkthrough back as the
-// notes on hand, so nothing of the sample or the case is left queued.
+// A request that failed (loadImage's failure branches call this) leaves no
+// photo of the user's on its way, so an analysis dropped next says so. One
+// that brought notes puts the walkthrough back as the notes on hand, so
+// nothing of the sample or the case is left queued.
 function dropNotes(tour) {
+  state.loadingOwn = false;
   if (!tour) return;
   steps = TOUR;
   stepsMeta = { label: 'Walkthrough', credit: null };
@@ -6038,6 +6041,8 @@ async function demo() {
   warmPhotoModules();
   // A newer request (an example, a file) wins over this one.
   const seq = ++loadSeq;
+  // Not the user's own: an analysis dropped meanwhile waits for one, and says so.
+  state.loadingOwn = false;
   let d;
   try {
     d = (await loadDemo()).renderDemo();
@@ -6192,6 +6197,8 @@ async function openCase(c) {
   setHint(`Loading ${c.title}…`);
   // A newer request (another example, a file) wins over this one.
   const seq = ++loadSeq;
+  // Not the user's own: an analysis dropped meanwhile waits for one, and says so.
+  state.loadingOwn = false;
   let preset, blob;
   const reportP = loadReport();
   reportP.catch(() => {});
@@ -6708,8 +6715,9 @@ window.addEventListener('drop', (e) => {
   if (photo) {
     if (!mayReplace('Drop it again')) return;
     loadFile(photo);
-    // Applied by loadImage once this photo has opened.
-    if (json && isPhoto(photo)) state.pendingAnalysis = json;
+    // Applied by loadImage once this photo has opened. A newer pick: an
+    // older analysis still being read no longer takes the photo's place.
+    if (json && isPhoto(photo)) { ++state.anaRun; state.pendingAnalysis = json; }
   } else if (json) {
     hideGallery();
     loadAnalysisFile(json);

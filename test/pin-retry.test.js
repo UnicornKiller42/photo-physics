@@ -16,15 +16,24 @@ const META = 'photo-physics-meta';
 const PINS = new URL('__meta/pins', SCOPE).href;
 const keyOf = (r) => (typeof r === 'string' ? r : r.url || String(r));
 
-/** Cache Storage whose meta cache fails to read for the next `failReads` matches. */
+/**
+ * Cache Storage whose meta cache fails to read for the next `failReads`
+ * matches, and to write for the next `failPuts` puts.
+ */
 function cacheStorage() {
   const stores = new Map();
-  const state = { failReads: 0, metaReads: 0 };
-  const store = () => {
+  const state = { failReads: 0, metaReads: 0, failPuts: 0 };
+  const store = (n) => {
     const m = new Map();
     return {
       m,
-      put: async (req, res) => { m.set(keyOf(req), await res.text()); },
+      put: async (req, res) => {
+        if (n === META && state.failPuts > 0) {
+          state.failPuts--;
+          throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+        }
+        m.set(keyOf(req), await res.text());
+      },
       match: async (req) => (m.has(keyOf(req)) ? new Response(m.get(keyOf(req))) : undefined),
     };
   };
@@ -32,7 +41,7 @@ function cacheStorage() {
     stores,
     state,
     open: async (n) => {
-      if (!stores.has(n)) stores.set(n, store());
+      if (!stores.has(n)) stores.set(n, store(n));
       return stores.get(n);
     },
     has: async (n) => stores.has(n),
@@ -123,4 +132,17 @@ test('a pin read that keeps failing is tried three times, never overwrites the n
   caches.state.failReads = 0;
   assert.deepEqual(await pinsNote(caches), { other: VERSION }, 'the note is untouched');
   assert.deepEqual(page.sent, [], 'its cache is still there: no pill');
+});
+
+test('a pin whose note write fails once is written on the retry', async () => {
+  const caches = await setup();
+  const sw = worker(caches, ['other', 'restored']);
+  caches.state.failPuts = 1;
+  const page = client('restored');
+  await sw.message({ type: 'pin', version: OLD }, page);
+
+  assert.equal(caches.state.failPuts, 0, 'the first write failed');
+  assert.deepEqual(sw.waits, [250], 'one short wait before the second try');
+  assert.deepEqual(await pinsNote(caches), { other: VERSION, restored: OLD }, 'the retry wrote the pin, and the other pin kept');
+  assert.deepEqual(page.sent, [], 'its cache is there: nothing lost');
 });
