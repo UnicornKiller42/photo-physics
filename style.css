@@ -845,7 +845,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .rows :focus-visible { outline-offset: -2px; }
 .d-details-body { padding: 2px 16px 16px; box-shadow: inset 0 0.5px 0 var(--sep); }
 .tech { list-style: none; margin: 0; padding: 0; }
-.tech li { padding: 12px 0; font-size: 14px; line-height: 1.5; color: var(--text); }
+/* Findings quote the file's own text, which can be one long word. */
+.tech li { padding: 12px 0; font-size: 14px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
 .tech li + li { box-shadow: inset 0 0.5px 0 var(--sep); }
 .tech p { margin: 0; }
 .tech li::before {
@@ -888,7 +889,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .ftext summary { cursor: pointer; color: var(--tint); font-size: 14px; min-height: 32px; display: flex; align-items: center; }
 .ftext ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; max-height: 260px; overflow: auto; }
 .ftext li { display: grid; gap: 2px; }
-.ftk { color: var(--text-2); font-size: 12px; }
+.ftk { color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
 .ftv { font: 12px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
 
 /* AI check */

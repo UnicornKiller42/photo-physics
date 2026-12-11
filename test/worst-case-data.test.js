@@ -1,0 +1,178 @@
+// Worst-case data: text a file can carry that shows nothing or draws a smear,
+// one-word findings on a phone, a long editing history, and a report full of
+// marks and very long findings. The app.js piece is lifted from its source
+// and run against stand-ins.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { cleanText, blankText, clipText, groupName } from '../src/plain.js';
+import { readFileInfo, fileRows, ROW_MAX } from '../src/metadata.js';
+import { renderReport, MAX_PAGE_PIXELS } from '../src/report.js';
+
+const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+const le16 = (n) => [n & 255, (n >> 8) & 255];
+const le32 = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
+const utf8z = (s) => [...Buffer.from(s, 'utf8'), 0];
+
+/** A JPEG whose EXIF IFD0 holds the given ASCII tags ([tag, bytes]). */
+function exifJpeg(tags) {
+  const t = [0x49, 0x49, ...le16(42), ...le32(8), ...le16(tags.length)];
+  let data = 8 + 2 + 12 * tags.length + 4;
+  const extra = [];
+  for (const [tag, bytes] of tags) {
+    t.push(...le16(tag), ...le16(2), ...le32(bytes.length), ...le32(data));
+    extra.push(...bytes);
+    data += bytes.length;
+  }
+  t.push(...le32(0), ...extra);
+  const app1 = [...Buffer.from('Exif\0\0'), ...t];
+  return new Uint8Array([0xff, 0xd8, 0xff, 0xe1, (app1.length + 2) >> 8, (app1.length + 2) & 255, ...app1, 0xff, 0xd9]);
+}
+const MAKE = 0x010f, MODEL = 0x0110, SOFTWARE = 0x0131;
+
+test('cleanText drops invisible characters and caps stacked marks, and leaves real text alone', () => {
+  assert.equal(cleanText('﻿Canon⁠'), 'Canon');
+  assert.equal(cleanText('a' + '́'.repeat(2000)), 'a' + '́'.repeat(4));
+  // Scripts and emoji that need joiners, marks or zero-width spaces.
+  for (const s of ['Việt Nam ở', 'Ти́хо', 'שָׁלוֹם', 'क्षत्रिय', '👨‍👩‍👧‍👦', 'می‌خواهم', 'ภาษา​ไทย', '写真 📷']) {
+    assert.equal(cleanText(s), s, s);
+    assert.equal(blankText(s), false, s);
+  }
+  for (const s of ['', '  ', '​​', '‌‍', '⁠﻿', '​ ‍\n']) assert.equal(blankText(s), true, JSON.stringify(s));
+});
+
+test('EXIF text of zero-width characters gives no empty rows', async () => {
+  const info = await readFileInfo(exifJpeg([[MAKE, utf8z('​​')], [MODEL, utf8z('​﻿⁠')], [SOFTWARE, utf8z('​‌‍')]]));
+  assert.equal(info.exif.make, null);
+  assert.equal(info.exif.model, null);
+  assert.equal(info.exif.software, null);
+  const rows = Object.fromEntries(fileRows(info));
+  assert.equal(rows.Camera, undefined);
+  assert.equal(rows.Software, undefined);
+  for (const [k, v] of fileRows(info)) assert.ok(!blankText(v), `${k} shows nothing`);
+});
+
+test('EXIF text of 2,000 characters, control characters or stacked marks gives short, clean rows', async () => {
+  const info = await readFileInfo(exifJpeg([
+    [MAKE, utf8z('Can\non\u0007\u001b[31m')],
+    [MODEL, utf8z('a' + '́'.repeat(2000))],
+    [SOFTWARE, utf8z('Adobe Photoshop ' + 'x'.repeat(2000))],
+  ]));
+  const rows = Object.fromEntries(fileRows(info));
+  assert.ok(!/[\u0000-\u001f\u007f]/.test(rows.Camera), JSON.stringify(rows.Camera));
+  // Before, the one letter kept all 2,000 marks: a 2,000-character row.
+  assert.ok(rows.Camera.length < 40, rows.Camera.length);
+  assert.ok([...rows.Software].length <= ROW_MAX);
+  assert.ok(rows.Software.endsWith('…'));
+});
+
+test('long one-word findings and text keys wrap instead of running off a phone', () => {
+  const rule = (sel) => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`))?.[1] || '';
+  assert.match(rule('.tech li'), /overflow-wrap: anywhere/);
+  assert.match(rule('.ftk'), /overflow-wrap: anywhere/);
+  assert.match(rule('.ftv'), /overflow-wrap: anywhere/);
+  assert.match(rule('.stats dd'), /overflow-wrap: anywhere/);
+});
+
+// A DOM stand-in good enough for renderFileCard.
+function el(tag) {
+  return {
+    tag, children: [], hidden: false, className: '', textContent: '', title: '',
+    append(...c) { this.children.push(...c); },
+    prepend(...c) { this.children.unshift(...c); },
+    querySelector: () => null,
+    classList: { toggle() {} },
+    setAttribute() {},
+    set textContent(v) { this._t = v; if (v === '') this.children = []; },
+    get textContent() { return this._t ?? ''; },
+  };
+}
+
+function fileCard(info) {
+  const a = src.indexOf('const FILE_TEXT_MAX');
+  const b = src.indexOf('\n}\n', src.indexOf('function renderFileCard() {'));
+  assert.ok(a >= 0 && b > a, 'src/app.js has renderFileCard and FILE_TEXT_MAX');
+  const nodes = { fileStats: el('dl'), fileThumbs: el('div'), fileText: el('div'), fileTextList: el('ul') };
+  new Function('nodes', 'info', 'clipText', `
+    const $ = (id) => nodes[id];
+    const document = { createElement: (t) => (${el.toString()})(t) };
+    const state = { file: info, img: {}, w: 10, h: 10, fileThumb: null };
+    const metaMod = { fileRows: () => [] };
+    ${src.slice(a, b + 3)}
+    renderFileCard();
+  `)(nodes, info, clipText);
+  return nodes;
+}
+
+test('a 50-step editing history lists 24 lines and says how many more there are', () => {
+  const history = Array.from({ length: 50 }, (_, i) => ({ action: 'saved', agent: `Adobe Photoshop ${i}`, when: `2024-01-${i}` }));
+  const n = fileCard({ generators: [], text: [], xmp: { history }, c2pa: null });
+  const items = n.fileTextList.children;
+  assert.equal(items.length, 25);
+  assert.equal(items[24].textContent, '…and 26 more not shown.');
+  assert.equal(n.fileText.hidden, false);
+  // Short lists end with their last line.
+  const few = fileCard({ generators: [], text: [], xmp: { history: history.slice(0, 3) }, c2pa: null });
+  assert.equal(few.fileTextList.children.length, 3);
+  assert.ok(few.fileTextList.children.every((li) => li.children.length === 2));
+});
+
+test('group names go on past Z as AA, AB, and line IDs stay chip-shaped', () => {
+  const names = Array.from({ length: 30 }, (_, i) => groupName(i));
+  assert.equal(names[20], 'Z');
+  assert.deepEqual(names.slice(21, 24), ['AA', 'AB', 'AC']);
+  for (const n of names) assert.match(`${n}12`, /^[A-Z]{1,2}\d+$/);
+});
+
+// A measuring canvas: about half an em per character, a full em for CJK and emoji.
+function fakeCanvas() {
+  const texts = [];
+  const size = (f) => Number(/(\d+)px/.exec(f)?.[1] || 10);
+  const width = (s, f) => [...String(s)].reduce((w, ch) => w + (ch.codePointAt(0) > 0x2e80 ? 1 : 0.56) * size(f), 0);
+  let n = 0;
+  globalThis.Path2D = class { arc() {} roundRect() {} };
+  globalThis.document = {
+    createElement() {
+      const cv = { width: 0, height: 0, real: n++ > 0 };
+      cv.getContext = () => new Proxy({ canvas: cv, font: '10px x' }, {
+        get(t, k) {
+          if (k in t) return t[k];
+          if (k === 'measureText') return (s) => ({ width: width(s, t.font) });
+          if (k === 'fillText') return (s, x, y) => { if (cv.real) texts.push({ s, x, y, w: width(s, t.font) }); };
+          return () => {};
+        },
+        set(t, k, v) { t[k] = v; return true; },
+      });
+      return cv;
+    },
+    createElementNS: () => ({ setAttribute() {}, children: [] }),
+  };
+  return texts;
+}
+
+test('a report with 60 reflections, 40 shadows, 30 groups and huge findings stays a bounded page', () => {
+  const texts = fakeCanvas();
+  const join = (a) => `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+  const R = Array.from({ length: 60 }, (_, i) => `R${i + 1}`);
+  const S = Array.from({ length: 40 }, (_, i) => `S${i + 1}`);
+  const huge = 'Lorem ipsum dolor sit amet '.repeat(400);
+  const cards = [
+    { id: 'reflections', status: 'bad', summary: 'x', items: [{ status: 'bad', text: `Reflections do not meet at one point: ${join(R.map((r) => `${r} (off by 2.0°)`))}.` }] },
+    { id: 'shadows', status: 'bad', summary: 'x', items: [{ status: 'bad', text: `Shadows ${join(S)} cannot all come from one light source.` }] },
+    { id: 'lines', status: 'bad', summary: 'x', items: Array.from({ length: 30 }, (_, i) => ({ status: 'bad', text: `Lines ${groupName(i)} do not meet. ${huge}` })) },
+    { id: 'file', status: 'lead', summary: 'x', items: [{ status: 'lead', text: 'W'.repeat(20000) }] },
+  ];
+  const name = `${'x'.repeat(200)}👨‍👩‍👧‍👦写真مرحبا.jpg`;
+  for (const figure of [null, { width: 1000, height: 1000 }, { width: 3, height: 16384 }]) {
+    texts.length = 0;
+    const page = renderReport(figure, { name, w: 1, h: 5000, ids: [...R, ...S], cards, date: '', summary: { status: 'bad', title: '3 things don’t add up', print: 'p' } });
+    assert.ok(page.width * page.height <= MAX_PAGE_PIXELS, `${page.height}`);
+    // Every line stays inside the page's margin, and the page ends with its footer.
+    for (const t of texts) assert.ok(t.x >= 0 && t.x + t.w <= page.width - 40 + 0.5, `${t.s.slice(0, 40)} ends at ${t.x + t.w}`);
+    assert.ok(texts.at(-1).y <= page.height, 'footer drawn on the page');
+    assert.match(texts.at(-1).s, /photo-physics/);
+    assert.ok(texts.some((t) => /more not shown|…$/.test(t.s)), 'cut rows say so');
+  }
+});

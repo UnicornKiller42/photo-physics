@@ -1441,6 +1441,9 @@ async function checkThumb(run) {
   analyze();
 }
 
+/** Most lines of the file's own text the File section lists. */
+const FILE_TEXT_MAX = 24;
+
 function renderFileCard() {
   const info = state.file;
   const el = $('fileStats');
@@ -1485,10 +1488,13 @@ function renderFileCard() {
   for (const h of info.xmp?.history || []) lines.push(['XMP history', [h.action, h.agent, h.when].filter(Boolean).join(' · ')]);
   if (info.c2pa?.generator) lines.push(['C2PA claim generator', `${info.c2pa.generator} (not verified)`]);
   const seen = new Set();
-  for (const [k, v] of lines) {
+  const unique = lines.filter(([k, v]) => {
     const key = `${k}|${v}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) return false;
     seen.add(key);
+    return true;
+  });
+  for (const [k, v] of unique.slice(0, FILE_TEXT_MAX)) {
     const li = document.createElement('li');
     const b = document.createElement('span');
     b.className = 'ftk';
@@ -1499,7 +1505,14 @@ function renderFileCard() {
     p.textContent = clipText(s, 400);
     li.append(b, p);
     ul.append(li);
-    if (ul.children.length >= 24) break;
+  }
+  // A long editing history is cut, and says so (as the report's lists do).
+  const more = unique.length - FILE_TEXT_MAX;
+  if (more > 0) {
+    const li = document.createElement('li');
+    li.className = 'ftk';
+    li.textContent = `…and ${more} more not shown.`;
+    ul.append(li);
   }
   text.hidden = !ul.children.length;
 }

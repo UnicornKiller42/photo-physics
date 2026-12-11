@@ -8,7 +8,7 @@
 // Metadata is easy to edit and is stripped by most platforms, so nothing
 // here is ever more than a lead, and missing metadata is only a note.
 
-import { cleanText, clipText, isolate } from './plain.js';
+import { cleanText, clipText, isolate, blankText } from './plain.js';
 
 // ---------- JPEG quantization ----------
 
@@ -1632,13 +1632,17 @@ export async function readFileInfo(input) {
 const clip = (s, n = 140) => clipText(String(s).replace(/\s+/g, ' ').trim(), n);
 
 /** Make every string the file supplied safe to show (see cleanText), in
- * place; bytes are left alone. Strings left empty become null. */
+ * place; bytes are left alone. Strings left empty, or showing nothing,
+ * become null. */
 function cleanStrings(o, depth = 0) {
   if (!o || typeof o !== 'object' || ArrayBuffer.isView(o) || depth > 6) return;
   for (const k of Object.keys(o)) {
     const v = o[k];
-    if (typeof v === 'string') o[k] = cleanText(v).trim() || (Array.isArray(o) ? '' : null);
-    else cleanStrings(v, depth + 1);
+    if (typeof v === 'string') {
+      const t = cleanText(v).trim();
+      // A value of zero-width characters alone would show as an empty row.
+      o[k] = !blankText(t) ? t : Array.isArray(o) ? '' : null;
+    } else cleanStrings(v, depth + 1);
   }
 }
 function dedupe(list) {

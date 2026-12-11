@@ -503,12 +503,26 @@ function fixSurrogates(t) {
   return out;
 }
 
-/** Text from a file, safe to show: no control or bidi characters, no broken
- * surrogates. Keeps tabs and line breaks. */
+// Characters that draw nothing and do nothing for the text around them: the
+// word joiner and invisible operators, the byte-order mark, the Mongolian
+// vowel separator. The zero-width space stays (Thai and Khmer break lines
+// at it), and so do the joiner and non-joiner (emoji and several scripts).
+const INVISIBLE_RE = /[\u2060-\u2064\ufeff\u180e]/g;
+// Combining marks beyond the fourth on one letter ("Zalgo" text): no script
+// stacks more, and a few hundred would draw a smear over the rows around it.
+const MARKS_RE = /(\p{M}{4})\p{M}+/gu;
+
+/** Text from a file, safe to show: no control, bidi or invisible
+ * characters (see INVISIBLE_RE), no broken surrogates, at most four marks on a letter. Keeps
+ * tabs and line breaks. */
 export function cleanText(s) {
   if (s == null) return '';
-  return fixSurrogates(String(s)).replace(CONTROL_RE, ' ').replace(BIDI_RE, '');
+  return fixSurrogates(String(s)).replace(CONTROL_RE, ' ').replace(BIDI_RE, '').replace(INVISIBLE_RE, '').replace(MARKS_RE, '$1');
 }
+
+/** True when text shows nothing: only spaces, zero-width spaces and
+ * joiners, so a row of it would look empty. */
+export const blankText = (s) => !/[^\s\u200b-\u200d\u2060-\u2064\ufeff\u180e]/.test(String(s ?? ''));
 
 /** User-perceived characters of a string (emoji with modifiers stay whole). */
 export const graphemes = (s) => (typeof Intl !== 'undefined' && Intl.Segmenter
