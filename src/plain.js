@@ -243,7 +243,7 @@ export function plainCard(check, items, ctx = {}) {
     // under σ 1 blue, the perfectly flat ones brightest.
     if (lvl?.key === 'level-none' && lvl.data?.squares) {
       p.body.push(lvl.data.why === 'flat'
-        ? 'Blue squares on the photo mark the smooth areas that were measured; the bright ones are perfectly flat.'
+        ? 'Blue squares on the photo mark the smooth areas with little or no grain; the bright ones have almost none.'
         : "Blue squares on the photo mark the few smooth areas that could be measured, where grain is low. There aren't enough of them to judge the photo by.");
     }
     return p;

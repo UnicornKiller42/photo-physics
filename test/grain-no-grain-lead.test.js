@@ -92,7 +92,7 @@ test('no measurable grain names no odd area, though the blocks alone would', () 
 
   const card = plainCard('grain', items);
   assert.equal(card.summary, 'No grain to measure: the smooth areas are perfectly flat.');
-  assert.match(card.body.join(' '), /Blue squares on the photo mark the smooth areas that were measured; the bright ones are perfectly flat\./);
+  assert.match(card.body.join(' '), /Blue squares on the photo mark the smooth areas with little or no grain; the bright ones have almost none\./);
   assert.doesNotMatch(card.body.join(' '), /outlined|much less grain/);
 
   // The report row says what the card says, with no lead under it.
