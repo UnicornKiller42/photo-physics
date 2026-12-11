@@ -156,6 +156,7 @@ const state = {
   imgRun: 0, // fileRun of the image now shown
   thumbBusy: 0,
   anaRun: 0, // the newest analysis file picked
+  pendingAnalysis: null, // an analysis File that waits for the next photo to open
 };
 
 // AI signal state (see the AI signal section below).
@@ -327,12 +328,19 @@ function fitView(animate = true) {
   animateViewTo(fitTarget(), animate);
 }
 
+// Zooming out stops at half the fit: further, the photo is a speck to find
+// again. A view already smaller (the window grew since) is left as it is.
+function zoomFloor() {
+  const t = state.img && fitTarget();
+  return t ? t.scale / 2 : 0.02;
+}
+
 function zoomAt(sx, sy, f) {
   // No factor to scale by (two fingers on one spot): the view stays as it is.
   if (!Number.isFinite(f) || f <= 0) return;
   stopViewAnim();
   const v = state.view;
-  const ns = Math.min(40, Math.max(0.02, v.scale * f));
+  const ns = Math.min(40, Math.max(0.02, Math.min(zoomFloor() || 0, v.scale), v.scale * f));
   const k = ns / v.scale;
   v.tx = sx - (sx - v.tx) * k;
   v.ty = sy - (sy - v.ty) * k;
@@ -349,7 +357,7 @@ function zoomStep(f) {
   const cx = vr.x + vr.w / 2;
   const cy = vr.y + vr.h / 2;
   const v = zoomGoal || state.view;
-  const ns = Math.min(40, Math.max(0.02, v.scale * f));
+  const ns = Math.min(40, Math.max(0.02, Math.min(zoomFloor() || 0, v.scale), v.scale * f));
   const k = ns / v.scale;
   const goal = { scale: ns, tx: cx - (cx - v.tx) * k, ty: cy - (cy - v.ty) * k };
   viewMoved();
@@ -3243,13 +3251,92 @@ canvas.addEventListener('pointerleave', () => {
   draw();
 });
 
+/** Whether a wheel event zooms rather than pans. A trackpad pinch arrives as
+ * a wheel event with ctrlKey, and ⌘ or Ctrl + scroll zooms on purpose. A
+ * two-finger scroll on a trackpad pans, as it scrolls a page. A mouse wheel
+ * zooms, as it always did here, but a browser does not say which device sent
+ * an event, so it is guessed, and only from what a trackpad rarely sends:
+ * lines or pages (Firefox's wheel), or one axis in a whole step of 50 px or
+ * more (Chrome and Safari send 100 or 120 per notch; a trackpad sends small
+ * steps, mostly fractional, often on both axes). In the middle of a trackpad
+ * scroll (`panning`: the last event panned, moments ago) even a fast flick
+ * keeps panning. A wheel guessed wrong pans, which ⌘ or Ctrl turns to zoom. */
+function wheelZooms(e, panning = false) {
+  if (e.ctrlKey || e.metaKey) return true;
+  if (panning) return false;
+  if (e.deltaMode !== 0) return true;
+  return e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50;
+}
+
+/** A wheel event's deltas in pixels: lines as 16 px, pages as `page` px. */
+function wheelPx(e, page) {
+  const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? page : 1;
+  return { x: e.deltaX * k, y: e.deltaY * k };
+}
+
+/** The view moved so at least `keep` px of the photo (or all of it, if it is
+ * smaller on screen) stays inside `vr` on each axis. A view `prev` already
+ * outside (a drag took it there) may stay where it was, but not go further. */
+function keepInView(view, w, h, vr, prev = null, keep = 80) {
+  const axis = (t, size, from, span, was) => {
+    const k = Math.min(keep, size, span);
+    const lo = Math.min(from + k - size, was ?? Infinity);
+    const hi = Math.max(from + span - k, was ?? -Infinity);
+    return Math.min(hi, Math.max(lo, t));
+  };
+  return {
+    scale: view.scale,
+    tx: axis(view.tx, w * view.scale, vr.x, vr.w, prev?.tx),
+    ty: axis(view.ty, h * view.scale, vr.y, vr.h, prev?.ty),
+  };
+}
+
+// The last wheel event that panned, for wheelZooms.
+let wheelPanAt = -Infinity;
 canvas.addEventListener('wheel', (e) => {
   if (!state.img) return;
   e.preventDefault();
-  const p = local(e);
-  // Pinch on a trackpad arrives as a wheel event with ctrlKey.
-  zoomAt(p.x, p.y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+  const now = performance.now();
+  const d = wheelPx(e, stageRect().height);
+  const v = state.view;
+  if (wheelZooms(e, now - wheelPanAt < 200)) {
+    wheelPanAt = -Infinity;
+    const p = local(e);
+    // A pinch sends small steps; a wheel notch about 100 px.
+    zoomAt(p.x, p.y, Math.exp(-d.y * (e.ctrlKey ? 0.01 : 0.0015)));
+    // Zoomed out around a point off the photo, it may drift out of sight.
+    const t = keepInView(v, state.w, state.h, visibleRect());
+    if (t.tx !== v.tx || t.ty !== v.ty) { Object.assign(v, t); draw(); }
+    return;
+  }
+  wheelPanAt = now;
+  stopViewAnim();
+  const prev = { ...v };
+  v.tx -= d.x;
+  v.ty -= d.y;
+  Object.assign(v, keepInView(v, state.w, state.h, visibleRect(), prev));
+  viewMoved();
+  draw();
 }, { passive: false });
+
+// Safari on a Mac sends a trackpad pinch as gesture events, not as a wheel
+// with ctrlKey. On iPhone and iPad a pinch comes as pointers too, which the
+// pinch above handles, so a gesture with fingers down is left alone.
+let gestureScale = 1;
+canvas.addEventListener('gesturestart', (e) => {
+  if (!state.img || pointers.size) return;
+  e.preventDefault();
+  gestureScale = 1;
+});
+canvas.addEventListener('gesturechange', (e) => {
+  if (!state.img || pointers.size || !(e.scale > 0)) return;
+  e.preventDefault();
+  const p = local(e);
+  zoomAt(p.x, p.y, e.scale / gestureScale);
+  gestureScale = e.scale;
+  const t = keepInView(state.view, state.w, state.h, visibleRect());
+  if (t.tx !== state.view.tx || t.ty !== state.view.ty) { Object.assign(state.view, t); draw(); }
+});
 
 // Marking from the keyboard. While marking, the photo is in the tab order;
 // with keyboard focus it shows a crosshair that the arrow keys move and
@@ -4349,16 +4436,17 @@ function scalePreset(preset, sx, sy) {
 }
 
 async function loadAnalysisFile(file) {
-  if (!state.img) {
-    setHint('Open the photo first, then load its analysis.');
-    return;
-  }
   // Only the newest pick counts, and only on the photo it was picked for.
   const pick = ++state.anaRun;
-  const run = state.fileRun;
+  let run = state.fileRun;
+  // With no photo open (an analysis dropped on the start page) the file is
+  // read now, to name its photo, and kept until a photo opens.
+  const held = !state.img;
+  if (!held) state.pendingAnalysis = null;
   let preset;
   try {
-    preset = reportMod.parseAnalysis(JSON.parse(await file.text()));
+    const report = held ? await loadReport() : reportMod;
+    preset = report.parseAnalysis(JSON.parse(await file.text()));
   } catch (err) {
     if (pick !== state.anaRun) return;
     // parseAnalysis throws plain Errors with readable messages; anything else
@@ -4367,6 +4455,20 @@ async function loadAnalysisFile(file) {
       : err?.constructor === Error && err.message ? err.message
         : 'That file could not be read as a Photo Physics analysis.');
     return;
+  }
+  if (pick !== state.anaRun) return;
+  if (held) {
+    // loadImage hands it back to this function once the next photo has opened.
+    if (!state.img || settledSeq !== loadSeq) {
+      state.pendingAnalysis = file;
+      // While the first photo is on its way, it is applied without a word.
+      if (settledSeq !== loadSeq) return;
+      const name = preset.image?.name ? clipText(cleanText(preset.image.name).trim(), 48) : '';
+      setHint(`Analysis kept. Now open the photo it was made on${name ? `: ${name}` : ''}.`);
+      return;
+    }
+    // A photo opened while the file was read: it goes on that one.
+    run = state.fileRun;
   }
   const hash = await state.hashPromise;
   if (pick !== state.anaRun) return;
@@ -4818,6 +4920,10 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       renderTour();
       offerTour(tourBack);
     } else closeTour(false);
+    // An analysis dropped with this photo, or before it, goes on it now.
+    const kept = state.pendingAnalysis;
+    state.pendingAnalysis = null;
+    if (kept) loadAnalysisFile(kept);
   };
   img.onerror = async () => {
     if (owned) URL.revokeObjectURL(url);
@@ -4867,6 +4973,9 @@ $('file').addEventListener('change', (e) => {
 });
 // Clicking Open (or its label) starts the photo modules while the picker is up.
 $('file').addEventListener('click', warmPhotoModules);
+// Changed marks are held before the picker opens, not after a file is chosen:
+// the label's click reaches the input, and cancelling it keeps the picker shut.
+$('file').addEventListener('click', (e) => { if (!mayReplace('Open it again')) e.preventDefault(); });
 $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnalysisFile(e.target.files[0]); e.target.value = ''; });
 $('expShare').addEventListener('click', shareReport);
 updateExportButtons();
@@ -4880,7 +4989,7 @@ $('tourNext').addEventListener('click', (e) => {
 });
 $('tourBack').addEventListener('click', (e) => { tourGo(tourStep - 1, e.detail !== 0); sayTourStep({ scroll: false }); });
 $('tourClose').addEventListener('click', (e) => closeTour(e.detail !== 0));
-for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', demo);
+for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', () => { if (mayReplace('Press it again')) demo(); });
 $('expJson').addEventListener('click', exportAnalysis);
 
 // The drawn sample is named as in the gallery, and so are its report and
@@ -4961,7 +5070,7 @@ function buildGallery() {
     b.setAttribute('aria-labelledby', `${title.id} ${verdict.id}`);
     b.setAttribute('aria-describedby', `${meta.id} ${credit.id}`);
     b.append(img, title, meta, verdict, credit);
-    b.addEventListener('click', () => openCase(c));
+    b.addEventListener('click', () => { if (mayReplace('Choose it again')) openCase(c); });
     li.append(b);
     grid.append(li);
   }
@@ -5119,6 +5228,40 @@ window.addEventListener('pwa-reload', (e) => {
     reloadUntil = Date.now() + 5000;
     setHint('Reloading drops the marks you changed. Save analysis keeps them. Press Updated again to reload.');
   }
+});
+
+// Opening another photo resets the history, so marks changed by hand are held
+// as the wordmark holds them: the first try says so and points to Save
+// analysis, and the same again within a few seconds goes ahead. `again` says
+// what to do again ("Drop it again"). The very first photo, and marks as the
+// photo, example or analysis file brought them, are never held.
+let replaceUntil = 0;
+let noteTimer = 0;
+function mayReplace(again) {
+  if (!marksChanged() || Date.now() <= replaceUntil) {
+    replaceUntil = 0;
+    return true;
+  }
+  replaceUntil = Date.now() + 5000;
+  const text = `Opening another photo drops the marks you changed. Save analysis keeps them. ${again} to go ahead.`;
+  // Over the examples the hint pill is out of sight: a note in the page says it.
+  if ($('gallery').hidden) {
+    setHint(text);
+    return false;
+  }
+  const note = Object.assign($('galNote'), { textContent: text, hidden: false });
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { note.hidden = true; }, 5000);
+  return false;
+}
+
+// Closing the tab or reloading it some other way: the browser asks. The
+// wordmark and the update pill have asked already when pressed twice.
+window.addEventListener('beforeunload', (e) => {
+  if (!marksChanged() || Date.now() <= Math.max(leaveUntil, reloadUntil)) return;
+  e.preventDefault();
+  // Safari before 17 and older Chrome ask only when returnValue is set.
+  e.returnValue = '';
 });
 
 $('demo').addEventListener('click', (e) => ($('gallery').hidden ? showGallery(e) : hideGallery(e)));
@@ -5438,7 +5581,14 @@ stage.addEventListener('dragenter', warmPhotoModules);
 let dragDepth = 0;
 const endDrag = () => { dragDepth = 0; stage.classList.remove('drag'); };
 stage.addEventListener('dragenter', () => { dragDepth += 1; });
-stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.classList.add('drag'); });
+// Every drag over the photo may drop, so text gets a reason it is refused,
+// but only files light up the stage, with a word on what a drop does.
+stage.addEventListener('dragover', (e) => {
+  e.preventDefault();
+  if (!dragsFiles(e)) return;
+  stage.classList.add('drag');
+  stage.classList.toggle('drag-replace', marksChanged());
+});
 stage.addEventListener('dragleave', () => {
   dragDepth = Math.max(0, dragDepth - 1);
   if (!dragDepth) stage.classList.remove('drag');
@@ -5448,17 +5598,34 @@ window.addEventListener('dragend', endDrag);
 // left to the browser, it would open in the tab and drop the marks.
 const dragsFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 window.addEventListener('dragover', (e) => { if (dragsFiles(e)) e.preventDefault(); });
+const isJson = (f) => f.type === 'application/json' || /\.json$/i.test(f.name);
+const isPhoto = (f) => f.type.startsWith('image/') || IMAGE_EXT.test(f.name);
 window.addEventListener('drop', (e) => {
   endDrag();
   if (!dragsFiles(e) && !stage.contains(e.target)) return;
   e.preventDefault();
-  const f = e.dataTransfer.files[0];
-  if (f && (f.type === 'application/json' || /\.json$/i.test(f.name))) loadAnalysisFile(f);
-  else loadFile(f);
+  const files = [...(e.dataTransfer.files || [])];
+  // A picture dragged out of a web page brings its address, not the file.
+  if (!files.length && [...(e.dataTransfer.types || [])].includes('text/uri-list')) {
+    setHint('That picture came from a web page. Save it to your computer first, then drop the file here.');
+    return;
+  }
+  // A photo and its analysis may come together, in either order.
+  const json = files.find(isJson);
+  const photo = files.find(isPhoto) || files.find((f) => !isJson(f));
+  if (photo) {
+    if (!mayReplace('Drop it again')) return;
+    loadFile(photo);
+    // Applied by loadImage once this photo has opened.
+    if (json && isPhoto(photo)) state.pendingAnalysis = json;
+  } else if (json) {
+    hideGallery();
+    loadAnalysisFile(json);
+  } else loadFile(files[0]);
 });
 window.addEventListener('paste', (e) => {
   const item = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));
-  if (item) loadFile(item.getAsFile());
+  if (item && mayReplace('Paste it again')) loadFile(item.getAsFile());
 });
 
 // ---------- layout: sidebar on wide screens, bottom sheet on phones ----------

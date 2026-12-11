@@ -119,8 +119,9 @@ test('zoomToBox frames through frameBox with the zoom box that may leave the pho
   assert.match(code, /frameBox\(padBox\(box, false\), full, pad, fitTarget\(\)\.scale, state\.w, state\.h, full,\s*framingContent\(box\), buttonRects\(r\), margin\)/);
   assert.match(code, /animateViewTo\(/);
   // No pan or zoom clamp elsewhere would spring the view back to the fit
-  // afterwards: pinch and the buttons share the wide 0.02–40 range.
-  assert.equal(src.match(/Math\.min\(40, Math\.max\(0\.02, v\.scale \* f\)\)/g).length, 2);
+  // afterwards: pinch, the wheel and the buttons share one range, 40 down to
+  // half the fit, and a view already below that is left where it is.
+  assert.equal(src.match(/Math\.min\(40, Math\.max\(0\.02, Math\.min\(zoomFloor\(\) \|\| 0, v\.scale\), v\.scale \* f\)\)/g).length, 2);
 });
 
 // The same phone with the full visible width, the strip under the button

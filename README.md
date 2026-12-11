@@ -34,13 +34,13 @@ Professional forensic suites can run this test, but they are expensive desktop s
 
 ## How to use it
 
-Open a photo: drop it anywhere on the page, paste it, or use **Open**. The same file can be picked again, for example to start over. The automatic checks run at once.
+Open a photo: drop it anywhere on the page, paste it, or use **Open**. The same file can be picked again, for example to start over. The automatic checks run at once. A photo and its saved analysis can be dropped together; an analysis dropped on its own waits for its photo.
 
 Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up** (with a count when there is more than one). While you have marked too little for a check to mean anything, it says **Not enough marks yet**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). When something doesn't add up, the summary names the findings to open to see the marks that disagree.
 
 Open a card and the photo zooms in to fill the screen around the area it is about, showing only that finding's marks and keeping them clear of the buttons. The plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back.
 
-**Photo Physics** in the top bar goes back to the start screen. If you have changed any marks since the photo opened or since you last used **Save analysis**, the first press only warns that starting over drops them (**Save analysis** keeps them); press it again within a few seconds to start over.
+**Photo Physics** in the top bar goes back to the start screen. If you have changed any marks since the photo opened or since you last used **Save analysis**, the first press only warns that starting over drops them (**Save analysis** keeps them); press it again within a few seconds to start over. Opening another photo by drop, paste, **Open** or an example warns the same way, and closing or reloading the tab asks first.
 
 ### On a phone
 
@@ -243,7 +243,7 @@ Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on.
 
 - **Move a point:** drag it; on a touch screen, touch and hold to aim with a magnifier. A point dropped onto the other end of its own mark goes back where it was, since a mark needs two separate ends.
 - **Snap to edges** (key `E`, on by default and remembered on this device) moves a placed or dragged point onto the centre of the strongest edge pixel within about 8 screen pixels, with nearer pixels favoured (never less than 3 photo pixels). Where there is no clear edge, the point stays where you put it.
-- **Pan and zoom:** drag empty space to pan; scroll or pinch to zoom.
+- **Pan and zoom:** drag empty space or scroll with two fingers to pan; pinch, or ⌘/Ctrl + scroll, to zoom. A mouse wheel zooms. Zooming out stops at half the fitted size.
 - **Labels:** near the buttons or the edge of the screen, a mark's label moves to the other side of its point.
 
 To remove one mark, select it by clicking or tapping one of its points, then press `Delete`, or use × in its row under **Your shadows** or **Your reflections**. Lines have no rows of their own, so a selected line gets a button such as **Remove A3** in its group's row; × beside a group removes the whole group. Each removal is one step that Undo brings back.

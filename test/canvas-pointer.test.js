@@ -59,6 +59,7 @@ function makeCanvas({ mark = true } = {}) {
     const $ = () => ({ textContent: '' });
     const draw = () => {}, markLists = () => {}, renderGroupList = () => {}, hideKeyCursor = () => {};
     const analyze = () => {}, reanalyze = () => {};
+    const zoomFloor = () => 0.02;
     const stopViewAnim = () => { env.stops++; };
     const viewMoved = () => { autoFit = false; framedBox = null; };
     const toImage = (x, y) => ({ x: (x - state.view.tx) / state.view.scale, y: (y - state.view.ty) / state.view.scale });
