@@ -394,9 +394,25 @@ function wrongSide(rev, directed) {
 // so the findings and the counts can leave them out too. Reflection pairs
 // are also oriented: each runs from object to reflection, and in one flat
 // surface they must all head the same way (see analyzeGroup). Lines are not.
+// Each re-check fits every group, and a drag changes only one: a group whose
+// marks are as before gets its last result back (a bad group of 30 lines
+// takes about 25 ms, so ten of them made each drag frame 0.2 s). The cache
+// keeps the most recently used fits, more than the 200 groups and the
+// reflections a photo can hold, and lives on the function itself.
 function fitGroup(segs) {
+  let key = `${state.w},${state.h},${segs === state.reflections}`;
+  for (const sg of segs) key += `;${sg.a.x},${sg.a.y},${sg.b.x},${sg.b.y},${sg.deg}`;
+  const cache = fitGroup.cache || (fitGroup.cache = new Map());
+  const hit = cache.get(key);
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
   const r = perspMod.analyzeGroup(segs, state.w, state.h, { oriented: segs === state.reflections });
   r.dead = segs.map((sg, i) => (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9 ? -1 : i)).filter((i) => i >= 0);
+  cache.set(key, r);
+  if (cache.size > 256) cache.delete(cache.keys().next().value);
   return r;
 }
 
