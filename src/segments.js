@@ -25,37 +25,52 @@ export function blur(src, w, h, sigma) {
   for (let i = 0; i < k.length; i++) k[i] /= sum;
   const tmp = new Float32Array(w * h);
   const out = new Float32Array(w * h);
-  // Edges are clamped (repeat the border pixel); the interior needs no clamp.
-  // Same products in the same order either way, so the output is identical.
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      let a = 0;
-      if (x >= r && x < w - r) {
-        for (let i = -r, p = row + x - r; i <= r; i++, p++) a += k[i + r] * src[p];
-      } else {
-        for (let i = -r; i <= r; i++) a += k[i + r] * src[row + Math.min(w - 1, Math.max(0, x + i))];
-      }
-      tmp[row + x] = a;
-    }
-  }
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    if (y >= r && y < h - r) {
-      for (let x = 0; x < w; x++) {
-        let a = 0;
-        for (let i = -r, p = row - r * w + x; i <= r; i++, p += w) a += k[i + r] * tmp[p];
-        out[row + x] = a;
-      }
-    } else {
-      for (let x = 0; x < w; x++) {
-        let a = 0;
-        for (let i = -r; i <= r; i++) a += k[i + r] * tmp[Math.min(h - 1, Math.max(0, y + i)) * w + x];
-        out[row + x] = a;
-      }
-    }
-  }
+  const acc = new Float64Array(w);
+  blurRows(src, tmp, w, h, k, r, acc);
+  blurCols(tmp, out, w, h, k, r, acc);
   return out;
+}
+
+// Both passes add the same products in the same order as the plain loop
+// (a = 0; a += k[i + r] * pixel, for i from -r to r), in doubles, so the
+// output is identical to the bit. Edges are clamped (repeat the border
+// pixel); the interior needs no clamp. The sums of one row are kept in
+// `acc` and built tap by tap, which walks memory in order.
+function blurRows(src, tmp, w, h, k, r, acc) {
+  const xa = Math.min(r, w), xb = Math.max(xa, w - r);
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < xa; x++) tmp[row + x] = clampTap(src, row, x, w, k, r);
+    if (xb > xa) {
+      const k0 = k[0];
+      for (let x = xa, p = row; x < xb; x++, p++) acc[x] = 0 + k0 * src[p];
+      for (let i = 1; i <= 2 * r; i++) {
+        const kv = k[i];
+        for (let x = xa, p = row + i; x < xb; x++, p++) acc[x] += kv * src[p];
+      }
+      for (let x = xa; x < xb; x++) tmp[row + x] = acc[x];
+    }
+    for (let x = xb; x < w; x++) tmp[row + x] = clampTap(src, row, x, w, k, r);
+  }
+}
+
+function clampTap(src, row, x, w, k, r) {
+  let a = 0;
+  for (let i = -r; i <= r; i++) a += k[i + r] * src[row + Math.min(w - 1, Math.max(0, x + i))];
+  return a;
+}
+
+function blurCols(tmp, out, w, h, k, r, acc) {
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let i = -r; i <= r; i++) {
+      const kv = k[i + r];
+      const src = Math.min(h - 1, Math.max(0, y + i)) * w;
+      if (i === -r) for (let x = 0; x < w; x++) acc[x] = 0 + kv * tmp[src + x];
+      else for (let x = 0; x < w; x++) acc[x] += kv * tmp[src + x];
+    }
+    for (let x = 0; x < w; x++) out[row + x] = acc[x];
+  }
 }
 
 /**
@@ -74,88 +89,144 @@ export function detectSegments(gray, w, h, opt = {}) {
   // 2x2 gradient, as in LSD; values sit at pixel corners.
   const mag = new Float32Array(w * h);
   const ang = new Float32Array(w * h);
-  for (let y = 0; y < h - 1; y++) {
-    for (let x = 0; x < w - 1; x++) {
-      const i = y * w + x;
-      const A = img[i], B = img[i + 1], C = img[i + w], D = img[i + w + 1];
-      const gx = (B + D - A - C) / 2;
-      const gy = (C + D - A - B) / 2;
-      mag[i] = Math.hypot(gx, gy);
-      ang[i] = Math.atan2(gx, -gy); // level-line angle
-    }
-  }
+  gradient(img, w, h, minMag, mag, ang);
 
-  // Seeds in order of decreasing gradient magnitude (coarse bucket sort).
+  // Seeds in order of decreasing gradient magnitude (coarse bucket sort,
+  // in increasing pixel order within a bucket).
   const BINS = 1024;
   let maxMag = 0;
   for (let i = 0; i < mag.length; i++) if (mag[i] > maxMag) maxMag = mag[i];
-  const buckets = Array.from({ length: BINS }, () => []);
-  for (let i = 0; i < mag.length; i++) {
-    if (mag[i] > minMag) buckets[Math.min(BINS - 1, Math.floor((mag[i] / maxMag) * BINS))].push(i);
-  }
+  const { order, start } = bucketSort(mag, minMag, maxMag, BINS);
 
   const used = new Uint8Array(w * h);
   const segs = [];
-  const stack = [];
-  const region = [];
+  const stack = new Int32Array(w * h); // each pixel enters a region once
+  const region = new Int32Array(w * h);
   for (let b = BINS - 1; b >= 0; b--) {
-    for (const seed of buckets[b]) {
+    for (let o = start[b]; o < start[b + 1]; o++) {
+      const seed = order[o];
       if (used[seed]) continue;
-      // Grow a region of neighbours with a similar level-line angle.
-      region.length = 0;
-      stack.length = 0;
-      stack.push(seed);
-      used[seed] = 1;
-      let sx = Math.cos(ang[seed]), sy = Math.sin(ang[seed]);
-      let theta = ang[seed];
-      while (stack.length) {
-        const p = stack.pop();
-        region.push(p);
-        const px = p % w, py = (p - px) / w;
-        for (let dy = -1; dy <= 1; dy++) {
-          const ny = py + dy;
-          if (ny < 0 || ny >= h - 1) continue;
-          for (let dx = -1; dx <= 1; dx++) {
-            const nx = px + dx;
-            if (nx < 0 || nx >= w - 1) continue;
-            const q = ny * w + nx;
-            if (used[q] || mag[q] <= minMag) continue;
-            let d = Math.abs(ang[q] - theta);
-            if (d > Math.PI) d = 2 * Math.PI - d;
-            if (d > TAU) continue;
-            used[q] = 1;
-            stack.push(q);
-            sx += Math.cos(ang[q]);
-            sy += Math.sin(ang[q]);
-            theta = Math.atan2(sy, sx);
-          }
-        }
-      }
-      if (region.length < minLength * 0.75) continue;
-      const seg = fitSegment(region, w, mag);
+      const n = grow(seed, w, h, mag, ang, minMag, used, stack, region);
+      if (n < minLength * 0.75) continue;
+      const seg = fitSegment(region, n, w, mag);
       if (seg && seg.length >= minLength && seg.length >= seg.width * 5) segs.push(seg);
     }
   }
   return segs;
 }
 
+/**
+ * Grows a region of neighbours with a similar level-line angle from `seed`,
+ * marking them in `used`. The region's pixels are region[0] to region[n - 1],
+ * in the order they were taken; returns n.
+ */
+function grow(seed, w, h, mag, ang, minMag, used, stack, region) {
+  let top = 0, n = 0;
+  stack[top++] = seed;
+  used[seed] = 1;
+  let sx = Math.cos(ang[seed]), sy = Math.sin(ang[seed]);
+  let theta = ang[seed];
+  while (top > 0) {
+    const p = stack[--top];
+    region[n++] = p;
+    const px = p % w, py = (p - px) / w;
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = py + dy;
+      if (ny < 0 || ny >= h - 1) continue;
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = px + dx;
+        if (nx < 0 || nx >= w - 1) continue;
+        const q = ny * w + nx;
+        if (used[q] || mag[q] <= minMag) continue;
+        let d = Math.abs(ang[q] - theta);
+        if (d > Math.PI) d = 2 * Math.PI - d;
+        if (d > TAU) continue;
+        used[q] = 1;
+        stack[top++] = q;
+        sx += Math.cos(ang[q]);
+        sy += Math.sin(ang[q]);
+        theta = Math.atan2(sy, sx);
+      }
+    }
+  }
+  return n;
+}
+
+/**
+ * Gradient magnitude and level-line angle at the pixel corners. The angle is
+ * only read where the magnitude is above minMag, so it is only computed
+ * there (elsewhere it stays 0).
+ */
+function gradient(img, w, h, minMag, mag, ang) {
+  for (let y = 0; y < h - 1; y++) {
+    for (let x = 0; x < w - 1; x++) {
+      const i = y * w + x;
+      const A = img[i], B = img[i + 1], C = img[i + w], D = img[i + w + 1];
+      const gx = (B + D - A - C) / 2;
+      const gy = (C + D - A - B) / 2;
+      const m = magnitude(gx, gy);
+      mag[i] = m;
+      if (m > minMag) ang[i] = Math.atan2(gx, -gy); // level-line angle
+    }
+  }
+}
+
+/**
+ * Math.fround(Math.hypot(gx, gy)), the value mag holds, but cheaper: the
+ * square root of the sum of squares is within a few double ulps of hypot,
+ * so when both ends of a 1e-12 band around it round to the same float the
+ * float is hypot's too. Otherwise (about 1 pixel in 20 000, and NaN) fall
+ * back to hypot itself.
+ */
+function magnitude(gx, gy) {
+  const s = Math.sqrt(gx * gx + gy * gy);
+  const f = Math.fround(s);
+  if (Math.fround(s * (1 - 1e-12)) === f && Math.fround(s * (1 + 1e-12)) === f) return f;
+  return Math.fround(Math.hypot(gx, gy));
+}
+
+/** Pixels with mag above minMag by bucket of mag / maxMag; bucket b is
+ *  order[start[b]] up to order[start[b + 1]], pixels in increasing order. */
+function bucketSort(mag, minMag, maxMag, bins) {
+  const n = mag.length;
+  const bin = new Int16Array(n).fill(-1);
+  const start = new Int32Array(bins + 1);
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    if (mag[i] > minMag) {
+      const b = Math.min(bins - 1, Math.floor((mag[i] / maxMag) * bins));
+      bin[i] = b;
+      start[b + 1]++;
+      count++;
+    }
+  }
+  for (let b = 0; b < bins; b++) start[b + 1] += start[b];
+  const order = new Int32Array(count);
+  const fill = start.slice(0, bins);
+  for (let i = 0; i < n; i++) if (bin[i] >= 0) order[fill[bin[i]]++] = i;
+  return { order, start };
+}
+
 /** Principal axis of a pixel region, weighted by gradient magnitude. */
-function fitSegment(region, w, mag) {
+function fitSegment(region, n, w, mag) {
   let sw = 0, mx = 0, my = 0;
-  for (const p of region) {
+  for (let j = 0; j < n; j++) {
+    const p = region[j];
     const x = (p % w) + 0.5, y = Math.floor(p / w) + 0.5, m = mag[p];
     sw += m; mx += m * x; my += m * y;
   }
   mx /= sw; my /= sw;
   let cxx = 0, cyy = 0, cxy = 0;
-  for (const p of region) {
+  for (let j = 0; j < n; j++) {
+    const p = region[j];
     const x = (p % w) + 0.5 - mx, y = Math.floor(p / w) + 0.5 - my, m = mag[p];
     cxx += m * x * x; cyy += m * y * y; cxy += m * x * y;
   }
   const t = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
   const ux = Math.cos(t), uy = Math.sin(t);
   let lo = Infinity, hi = -Infinity, wsum = 0;
-  for (const p of region) {
+  for (let j = 0; j < n; j++) {
+    const p = region[j];
     const x = (p % w) + 0.5 - mx, y = Math.floor(p / w) + 0.5 - my;
     const s = x * ux + y * uy;
     if (s < lo) lo = s;
@@ -163,9 +234,9 @@ function fitSegment(region, w, mag) {
     wsum += Math.abs(-x * uy + y * ux);
   }
   const length = hi - lo;
-  const width = Math.max(1, (2 * wsum) / region.length);
+  const width = Math.max(1, (2 * wsum) / n);
   // A region that is long but sparse (a curve or texture) is not a line.
-  if (region.length < length * 0.7) return null;
+  if (n < length * 0.7) return null;
   return {
     a: { x: mx + ux * lo, y: my + uy * lo },
     b: { x: mx + ux * hi, y: my + uy * hi },

@@ -78,19 +78,25 @@ export function grainRow(gray, w, top, by, cols, out, clip, skips) {
     let sum = 0, mean = 0, slope = 0, clipped = 0, dark = 0;
     for (let y = y0; y < y0 + BLOCK; y++) {
       const r = (y - top) * w;
-      for (let x = x0; x < x0 + BLOCK; x++) {
-        const i = r + x;
-        const v = gray[i];
+      // The 3x3 window slides along the row: each step reads one new
+      // column, the rest are the previous step's values.
+      let i = r + x0;
+      let a = gray[i - w - 1], b = gray[i - w];
+      let d = gray[i - 1], v = gray[i];
+      let f = gray[i + w - 1], g = gray[i + w];
+      for (let x = x0; x < x0 + BLOCK; x++, i++) {
+        const c = gray[i - w + 1], e = gray[i + 1], hh = gray[i + w + 1];
         mean += v;
         if (v < 1 || v > 254) { dark++; clipped++; } // black or blown grey
         else if (clip && clip[i]) clipped++; // a single channel at 0 or 255
         // 3x3 kernel [1 -2 1; -2 4 -2; 1 -2 1]
-        const k = gray[i - w - 1] - 2 * gray[i - w] + gray[i - w + 1]
-          - 2 * gray[i - 1] + 4 * v - 2 * gray[i + 1]
-          + gray[i + w - 1] - 2 * gray[i + w] + gray[i + w + 1];
+        const k = a - 2 * b + c
+          - 2 * d + 4 * v - 2 * e
+          + f - 2 * g + hh;
         sum += Math.abs(k);
         // Structure: slope over 4 pixels, which averages noise away.
         slope += (Math.abs(gray[i + 4] - v) + Math.abs(gray[i + 4 * w] - v)) / 8;
+        a = b; b = c; d = v; v = e; f = g; g = hh;
       }
     }
     mean /= n;
