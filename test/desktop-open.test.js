@@ -327,11 +327,32 @@ test('pinch and ⌘/Ctrl + scroll zoom; two-finger scroll pans; a mouse wheel zo
   assert.equal(api.wheelZooms(ev({ deltaY: 30 })), false, 'small whole steps could be either: pan');
   assert.equal(api.wheelZooms(ev({ deltaY: 100 })), true, 'a mouse notch in Chrome');
   assert.equal(api.wheelZooms(ev({ deltaY: -120 })), true);
+  // 133.33 at a whole devicePixelRatio: nothing scaled it, so not a notch.
   assert.equal(api.wheelZooms(ev({ deltaY: 133.33 })), false, 'not whole: a trackpad');
+  assert.equal(api.wheelZooms(ev({ deltaY: 133.33 }), false, 2), false, 'not whole on Retina either');
   assert.equal(api.wheelZooms(ev({ deltaMode: 1, deltaY: 3 })), true, 'lines: a mouse wheel in Firefox');
   // A fast flick in the middle of a trackpad scroll keeps panning.
   assert.equal(api.wheelZooms(ev({ deltaY: 100 }), true), false);
   assert.equal(api.wheelZooms(ev({ ctrlKey: true, deltaY: 100 }), true), true, 'a pinch still zooms');
+});
+
+test('a mouse notch still zooms with the browser zoomed or the display scaled', () => {
+  // Chrome divides the notch by the page zoom; devicePixelRatio carries it.
+  assert.equal(api.wheelZooms(ev({ deltaY: 100 / 1.1 }), false, 1.1), true, '110%: 90.91');
+  assert.equal(api.wheelZooms(ev({ deltaY: -100 / 0.9 }), false, 0.9), true, '90%: 111.11');
+  assert.equal(api.wheelZooms(ev({ deltaY: 100 / 1.1 }), false, 2.2), true, '110% on Retina');
+  assert.equal(api.wheelZooms(ev({ deltaY: 120 / 1.25 }), false, 1.25), true, 'whole already: 96');
+  assert.equal(api.wheelZooms(ev({ deltaY: 100 / 1.5 }), false, 1.5), true, 'Windows at 150%: 66.67');
+  assert.equal(api.wheelZooms(ev({ deltaY: 133.33 }), false, 0.75), true, '75%, rounded to 133.33');
+  // A trackpad stays a pan, scaled or not.
+  assert.equal(api.wheelZooms(ev({ deltaY: 73.4 }), false, 1.1), false, 'not whole once scaled');
+  assert.equal(api.wheelZooms(ev({ deltaY: 4.5 }), false, 1.1), false, 'a small step');
+  assert.equal(api.wheelZooms(ev({ deltaY: 10 }), false, 1.1), false, 'small whole steps pan');
+  assert.equal(api.wheelZooms(ev({ deltaX: 1, deltaY: 100 / 1.1 }), false, 1.1), false, 'two axes');
+  assert.equal(api.wheelZooms(ev({ deltaY: 100 / 1.1 }), true, 1.1), false, 'in the middle of a scroll');
+  assert.equal(api.wheelZooms(ev({ deltaY: 73.5 }), false, 2), false, 'Retina at 100%: only whole steps');
+  // Firefox counts lines at any zoom.
+  assert.equal(api.wheelZooms(ev({ deltaMode: 1, deltaY: 3 }), false, 1.1), true);
 });
 
 test('wheel deltas in lines and pages become pixels', () => {
@@ -372,6 +393,8 @@ test('the wheel pans or zooms, clamped, and a zoom out stops at half the fit', (
     stopViewAnim: () => { env.stops += 1; },
     moved: 0,
     viewMoved: () => { env.moved += 1; },
+    gestureOn: false, gestureAt: -Infinity,
+    window: { devicePixelRatio: 1 },
   };
   lift(code, '', env);
   const send = (o) => { env.t += 500; env.wheel({ clientX: 400, clientY: 300, preventDefault() {}, ...ev(o) }); };
@@ -386,6 +409,54 @@ test('the wheel pans or zooms, clamped, and a zoom out stops at half the fit', (
   env.state.view = { scale: 1, tx: 0, ty: 0 };
   send({ deltaY: 100 });
   assert.ok(env.state.view.scale < 1, 'a mouse wheel notch zooms out');
+});
+
+test('a pinch Safari sends as gesture events and a ctrl wheel zooms once', () => {
+  const code = [slice('function zoomFloor() {', '\n}\n'), slice('function zoomAt(sx, sy, f) {', '\n}\n'), wheel, wheelPx, keep,
+    slice("canvas.addEventListener('wheel'", '}, { passive: false });'),
+    slice('let gestureScale = 1;', "canvas.addEventListener('gestureend', () => { gestureOn = false; });")].join('\n');
+  const on = {};
+  const env = {
+    state: { img: {}, w: 1000, h: 600, view: { scale: 1, tx: 0, ty: 0 } },
+    canvas: { getBoundingClientRect: () => ({ left: 0, top: 0 }), addEventListener: (t, f) => { on[t] = f; } },
+    pointers: new Map(),
+    stageRect: () => ({ width: 800, height: 600 }),
+    visibleRect: () => ({ x: 0, y: 0, w: 800, h: 600 }),
+    fitTarget: () => ({ scale: 0.8, tx: 0, ty: 60 }),
+    local: (e) => ({ x: e.clientX, y: e.clientY }),
+    performance: { now: () => env.t },
+    window: { devicePixelRatio: 1 },
+    t: 0,
+  };
+  lift(code, '', env);
+  const at = { clientX: 400, clientY: 300, preventDefault() {} };
+  const pinch = () => { env.t += 16; on.wheel({ ...at, ...ev({ ctrlKey: true, deltaY: -10 }) }); };
+  const scale = () => env.state.view.scale;
+  on.gesturestart({ ...at, scale: 1 });
+  on.gesturechange({ ...at, scale: 1.2 });
+  assert.ok(Math.abs(scale() - 1.2) < 1e-9, 'the gesture zooms');
+  pinch();
+  assert.ok(Math.abs(scale() - 1.2) < 1e-9, 'its ctrl wheel twin does not');
+  on.wheel({ ...at, ...ev({ metaKey: true, deltaY: -10 }) });
+  assert.ok(Math.abs(scale() - 1.2) < 1e-9, '⌘ wheel waits too');
+  on.gestureend({ ...at, scale: 1.2 });
+  pinch();
+  assert.ok(scale() > 1.2, 'after gestureend a ctrl wheel zooms again');
+  // A gestureend that never came: a second later the wheel zooms again.
+  const s = scale();
+  on.gesturestart({ ...at, scale: 1 });
+  env.t += 1500;
+  pinch();
+  assert.ok(scale() > s, 'a stuck gesture lets go');
+  on.gestureend({ ...at, scale: 1 });
+  // On iPhone and iPad, a gesture with fingers down is left alone and holds nothing.
+  env.pointers.set(1, {});
+  on.gesturestart({ ...at, scale: 1 });
+  const t = scale();
+  pinch();
+  assert.ok(scale() > t, 'no gesture taken, so the wheel is not held');
+  on.gesturechange({ ...at, scale: 2 });
+  assert.ok(Math.abs(scale() - t * Math.exp(0.1)) < 1e-9, 'the gesture itself is left alone too');
 });
 
 test('the zoom buttons stop at half the fit too', () => {

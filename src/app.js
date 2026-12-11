@@ -3259,14 +3259,19 @@ canvas.addEventListener('pointerleave', () => {
  * an event, so it is guessed, and only from what a trackpad rarely sends:
  * lines or pages (Firefox's wheel), or one axis in a whole step of 50 px or
  * more (Chrome and Safari send 100 or 120 per notch; a trackpad sends small
- * steps, mostly fractional, often on both axes). In the middle of a trackpad
+ * steps, mostly fractional, often on both axes). Browser zoom or display
+ * scaling divides the notch, so 100 px at 110% comes as 90.91. When `dpr`
+ * (devicePixelRatio) is not whole, the page is scaled, and a step that is
+ * whole once multiplied by it counts as whole too. In the middle of a trackpad
  * scroll (`panning`: the last event panned, moments ago) even a fast flick
  * keeps panning. A wheel guessed wrong pans, which ⌘ or Ctrl turns to zoom. */
-function wheelZooms(e, panning = false) {
+function wheelZooms(e, panning = false, dpr = 1) {
   if (e.ctrlKey || e.metaKey) return true;
   if (panning) return false;
   if (e.deltaMode !== 0) return true;
-  return e.deltaX === 0 && Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50;
+  if (e.deltaX !== 0 || !(Math.abs(e.deltaY) >= 50)) return false;
+  const whole = (n) => Math.abs(n - Math.round(n)) < 0.01;
+  return Number.isInteger(e.deltaY) || (!Number.isInteger(dpr) && whole(e.deltaY * dpr));
 }
 
 /** A wheel event's deltas in pixels: lines as 16 px, pages as `page` px. */
@@ -3298,9 +3303,12 @@ canvas.addEventListener('wheel', (e) => {
   if (!state.img) return;
   e.preventDefault();
   const now = performance.now();
+  // A Safari that sends a pinch as gesture events and as a ctrl wheel too
+  // would zoom twice. The gesture handlers below zoom; this one waits.
+  if ((e.ctrlKey || e.metaKey) && gestureOn && now - gestureAt < 1000) return;
   const d = wheelPx(e, stageRect().height);
   const v = state.view;
-  if (wheelZooms(e, now - wheelPanAt < 200)) {
+  if (wheelZooms(e, now - wheelPanAt < 200, window.devicePixelRatio || 1)) {
     wheelPanAt = -Infinity;
     const p = local(e);
     // A pinch sends small steps; a wheel notch about 100 px.
@@ -3323,21 +3331,29 @@ canvas.addEventListener('wheel', (e) => {
 // Safari on a Mac sends a trackpad pinch as gesture events, not as a wheel
 // with ctrlKey. On iPhone and iPad a pinch comes as pointers too, which the
 // pinch above handles, so a gesture with fingers down is left alone.
+// While such a gesture runs, a ctrl wheel does not zoom (see the wheel above).
+// A gestureend that never comes stops counting a second after the last change.
 let gestureScale = 1;
+let gestureOn = false;
+let gestureAt = -Infinity;
 canvas.addEventListener('gesturestart', (e) => {
   if (!state.img || pointers.size) return;
   e.preventDefault();
   gestureScale = 1;
+  gestureOn = true;
+  gestureAt = performance.now();
 });
 canvas.addEventListener('gesturechange', (e) => {
   if (!state.img || pointers.size || !(e.scale > 0)) return;
   e.preventDefault();
+  gestureAt = performance.now();
   const p = local(e);
   zoomAt(p.x, p.y, e.scale / gestureScale);
   gestureScale = e.scale;
   const t = keepInView(state.view, state.w, state.h, visibleRect());
   if (t.tx !== state.view.tx || t.ty !== state.view.ty) { Object.assign(state.view, t); draw(); }
 });
+canvas.addEventListener('gestureend', () => { gestureOn = false; });
 
 // Marking from the keyboard. While marking, the photo is in the tab order;
 // with keyboard focus it shows a crosshair that the arrow keys move and
