@@ -2051,6 +2051,8 @@ function showCompareArea(i, animate = true) {
   c.sel = i;
   c.show = 'diff';
   for (const b of $('cmpSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === 'diff'));
+  // The photo's description follows: it may have shown the other copy.
+  labelCanvas();
   zoomToBox([a.x0 * state.w, a.y0 * state.h, a.x1 * state.w, a.y1 * state.h], animate);
   draw();
 }
