@@ -414,7 +414,15 @@ npm test
 
 There is no build step, so the browser runs the source as written. One test scans `src/` and `sw.js` for syntax and built-ins that Safari 16.0 lacks, such as regex lookbehind, and names the file and line of each.
 
-Only the modules the first screen needs load with the page; the analysis, report, metadata, sample and AI modules are loaded with `import()` when first wanted. The service worker still caches all of them, so the installed app works offline. A test checks that the `modulepreload` links in `index.html` list exactly what `src/app.js` imports statically, so a module meant to load later cannot slip back into the first load.
+Only the modules the first screen needs load with the page; the analysis, report, metadata, sample and AI modules are loaded with `import()` when first wanted. The service worker still caches all of them, so the installed app works offline.
+
+The service worker names its cache after a hash of every file it caches, so a change to any of them needs a new stamp, or the tests fail and say so:
+
+```bash
+node scripts/shell-version.js --write
+```
+
+A page keeps the version it started with: modules it loads later come from that version's cache, never a newer copy, so old and new code never mix. A new version installs only once every file it fetched matches its stamp, and the **Updated, reload** pill offers it. A test checks that the `modulepreload` links in `index.html` list exactly what `src/app.js` imports statically, so a module meant to load later cannot slip back into the first load.
 
 Two tests in `test/metadata.test.js` run over local photo sets that are not in the repository. They are skipped unless `PHOTO_SETS` points at a folder that holds `photos-raw/` and `texture-raw/`, or `research/evalset2/raw/`:
 

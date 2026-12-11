@@ -1,6 +1,16 @@
 // Installs the service worker (../sw.js) so the app opens offline, and shows
 // a small "Updated, reload" pill in the top bar when a newer version is ready.
 // Without a tap, the new version takes over the next time the app is opened.
+//
+// The pill only reloads when tapped, and the app may hold that once while
+// marks changed by hand are unsaved (src/app.js, 'pwa-reload'). A page that
+// already runs the version a new worker brings (it came from the network
+// after a push) wakes that worker by itself, with no pill and no reload. A
+// page left on an older version, because another tab or window woke a newer
+// one, gets the pill; until it reloads, sw.js keeps serving it the modules of
+// the version it started with.
+
+import { SHELL_VERSION } from './version.js';
 
 const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
 
@@ -32,9 +42,48 @@ async function register() {
   });
 }
 
+// The newest version a worker has installed, as sw.js notes it in Cache
+// Storage; null when that cannot be read.
+async function installedVersion() {
+  try {
+    const cache = await caches.open('photo-physics-meta');
+    const res = await cache.match(new URL('../__meta/latest', import.meta.url).href);
+    return res ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+const canAsk = () => typeof caches !== 'undefined' && !!caches;
+
 let reloading = false;
+let reloaded = false;
+let woke = false;
+// A page without a worker at first is taken over by the first install
+// (clients.claim()): that is not a new version.
+let controlled = !!sw?.controller;
 sw?.addEventListener('controllerchange', () => {
-  if (reloading) location.reload();
+  if (reloading) {
+    // Once: a second change before the page unloads must not reload again.
+    if (!reloaded) location.reload();
+    reloaded = true;
+    return;
+  }
+  if (!controlled) {
+    controlled = true;
+    return;
+  }
+  if (woke) {
+    woke = false; // this page woke it and already runs it
+    return;
+  }
+  // Another tab or window woke a new version: this page now runs an older one.
+  if (!canAsk()) {
+    show(null, null);
+    return;
+  }
+  installedVersion().then((v) => {
+    if (v !== SHELL_VERSION) show(null, null);
+  });
 });
 
 // One pill, however many versions install while the app stays open. It
@@ -44,8 +93,24 @@ let pill = null;
 let offered = null;
 let offeredReg = null;
 function offer(worker, reg) {
-  offered = worker;
-  offeredReg = reg;
+  if (!canAsk()) {
+    show(worker, reg);
+    return;
+  }
+  installedVersion().then((v) => {
+    if (v === SHELL_VERSION && reg.waiting === worker) {
+      // Nothing changes for this page: let the new worker take over quietly.
+      woke = true;
+      worker.postMessage({ type: 'skip-waiting' });
+    } else {
+      show(worker, reg);
+    }
+  });
+}
+
+function show(worker, reg) {
+  if (worker) offered = worker;
+  if (reg) offeredReg = reg;
   if (pill) {
     pill.disabled = false;
     return;
@@ -61,7 +126,7 @@ function offer(worker, reg) {
     if (!window.dispatchEvent(new CustomEvent('pwa-reload', { cancelable: true }))) return;
     reloading = true;
     pill.disabled = true;
-    const next = offeredReg?.waiting || (offered.state === 'installed' ? offered : null);
+    const next = offeredReg?.waiting || (offered?.state === 'installed' ? offered : null);
     // Nothing waits when another tab or window already woke this version: it
     // controls this page too by now, so no controllerchange will come and a
     // reload is all that is left.
