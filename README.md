@@ -6,7 +6,7 @@ Photo Physics is a free, open tool for fact-checkers, journalists and anyone han
 
 **Try it:** https://unicornkiller42.github.io/photo-physics/ · [open the sample case](https://unicornkiller42.github.io/photo-physics/?demo) · [browse the worked examples](https://unicornkiller42.github.io/photo-physics/?examples)
 
-Your photo never leaves your device. There is no upload, no account, no tracking, and nothing you have to install.
+Your photo never leaves your device. There is no upload, no account, no tracking, and nothing you have to install. The page loads nothing from other sites: even the AI check's model and runtime come from the app's own address.
 
 <p>
   <img src="images/desktop.jpg" width="620" alt="The crate example with its Perspective finding open: the photo is zoomed to the crate, its outline is marked, and the panel explains in plain words that the crate's edges do not line up with the rest of the street.">
@@ -191,11 +191,11 @@ A file that ends early, as when a download or copy stops halfway, gets a File fi
 
 ### AI generation (optional model)
 
-The findings always include an **AI check** card. The first time, it says the check has not run and offers **Check now**: a trained model, [Community Forensics](https://arxiv.org/abs/2411.04125) (ViT-S/384, Park and Owens, CVPR 2025, MIT licence), downloads once and then runs on this device.
+The findings always include an **AI check** card. The first time, it says the check has not run and offers **Check now**: a trained model, [Community Forensics](https://arxiv.org/abs/2411.04125) (ViT-S/384, Park and Owens, CVPR 2025, MIT licence), downloads once from the app's own site and then runs on this device.
 
 The download is about 100 MB: 87 MB for the model and 15 MB for the WebAssembly runtime that runs it. After that both sit in the browser's Cache API, and the check runs by itself on every image you open, once the automatic checks are done. When the browser will not keep them, as in some private browsing modes or when storage is full, the check still runs and adds a note that the model will download again on your next visit.
 
-Every file is checked against its known size, and the model against its SHA-256 hash; a damaged saved copy is thrown away and downloaded again. If the check cannot finish, its card says why in plain words, such as a download that stopped, a device that ran out of memory, or a model that would not start in this browser.
+Every file is checked against its known size, and both the model and the runtime's WebAssembly file against a SHA-256 hash pinned in the code; a damaged saved copy is thrown away and downloaded again, and a damaged download is refused. If the check cannot finish, its card says why in plain words, such as a download that stopped, a device that ran out of memory, or a model that would not start in this browser.
 
 - A score of 0.5 or more is a **lead**: the model takes the image for generated.
 - Below 0.5 it is only a note, and it says nothing about authenticity. The tool never says "looks real".
@@ -281,6 +281,7 @@ Limits: areas smaller than about 3% of the width are missed, and an edit made to
 - `Shift+Cmd+Z` (`Shift+Ctrl+Z` or `Ctrl+Y`) redoes it. The Undo and Redo buttons by the zoom buttons do the same.
 - `+`, `-` and `0` zoom in, out and fit.
 - `←` and `→` step through the sample case's walkthrough.
+- On the photo while marking, the arrow keys move a crosshair (`Shift` further, `Option` or `Alt` finer), and `Enter` or `Space` places a point or picks up the point under it to move it.
 - `?` lists every shortcut.
 
 Marking with the keyboard alone is described under [Accessibility](#accessibility).
