@@ -554,6 +554,36 @@ function tooLittle(items, { failed = false } = {}) {
   };
 }
 
+// The hand check to try first when the automatic checks said little.
+export const NEXT_STEPS = {
+  lines: {
+    mode: 'lines',
+    action: 'Check lines yourself',
+    text: 'Next step: under Lines, tick On ground for three detected groups that lie on level ground, such as paving or a floor, to test them strictly.',
+  },
+  shadows: {
+    mode: 'shadow',
+    action: 'Mark shadows',
+    text: 'Next step: if the photo has clear shadows, mark three pairs, each a sharp shadow tip and the exact point that casts it.',
+  },
+};
+
+/**
+ * The next step under a summary that says little: "Too little to check", or
+ * a clean answer with nothing marked by hand. Names the one hand check most
+ * likely to work on this photo, from what the automatic pass found, or null.
+ * Screen only: the report's reader cannot mark the photo.
+ * level: detected line groups that are not upright. ground: detected groups
+ * already ticked On ground. Reflections are never suggested: nothing the
+ * automatic pass measures says whether a photo has a mirror or still water.
+ */
+export function nextStep(summary, { manual = false, level = 0, ground = 0 } = {}) {
+  if (!summary || manual) return null;
+  if (summary.title !== 'Too little to check' && summary.status !== 'ok') return null;
+  // Three groups On ground in different directions test the horizon.
+  return level >= 3 && !ground ? NEXT_STEPS.lines : NEXT_STEPS.shadows;
+}
+
 // What a summary that does not add up names as its likeliest causes, by
 // check: the one scene the marks must all fit, and the ordinary reason they
 // may not, before the rare one (something altered).

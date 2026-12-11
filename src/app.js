@@ -4,7 +4,7 @@ import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
+import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, nextStep, statusOf, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
   cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
@@ -1212,6 +1212,14 @@ function summaryOf(items) {
   return overall(items, { manual, failed: !!(a?.failed || a?.linesFailed || a?.grainFailed) });
 }
 
+/** The next step under a summary that says little, from what the
+ * automatic pass found (see nextStep), or null. Screen only. */
+function summaryStep(o) {
+  const groups = state.auto?.groups || [];
+  const manual = !!(state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length);
+  return nextStep(o, { manual, level: groups.filter((g) => !g.vertical).length, ground: groups.filter((g) => g.flat).length });
+}
+
 function renderSummary(items) {
   const el = $('summary');
   const running = !!state.auto?.running;
@@ -1270,7 +1278,19 @@ function renderSummary(items) {
   sub.className = 'sum-sub';
   sub.textContent = o.sub;
   el.className = `summary ${o.status}`;
+  // A re-render keeps focus on the next step's button.
+  const onStep = !!document.activeElement?.dataset?.next && el.contains(document.activeElement);
   el.replaceChildren(tile, h, sub);
+  const step = summaryStep(o);
+  if (step) {
+    const p = Object.assign(document.createElement('p'), { className: 'sum-sub', textContent: step.text });
+    const acts = Object.assign(document.createElement('div'), { className: 'd-actions' });
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn tint', textContent: step.action });
+    b.dataset.next = step.mode;
+    acts.append(b);
+    el.append(p, acts);
+    if (onStep) b.focus({ preventScroll: true });
+  }
   sayResult(`${o.title}. ${o.sub}`);
 }
 
@@ -4143,6 +4163,15 @@ function refitForHint(wasHidden) {
 
 function defaultHint() {
   if (!state.img) return 'Open a photo to begin.';
+  // A half-made mark: say which point comes next, as placePoint does, so a
+  // message in between never brings back the first step. A second shadow
+  // tip clicked now would be taken as the object, a wrong pairing.
+  if (state.pending) {
+    if (state.mode === 'lines') return 'Now click the other end of the edge.';
+    if (state.mode === 'reflect') return 'Now click the same point in the reflection.';
+    if (state.shadowKind === 'attached') return 'Now click a short way from it, into the lit part.';
+    return 'Now click the exact point on the object that made that shadow tip.';
+  }
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
     return g ? `Click both ends of an edge to add it to group ${g.name}.` : 'Click both ends of an edge.';
@@ -5879,6 +5908,11 @@ $('demo').addEventListener('click', (e) => ($('gallery').hidden ? showGallery(e)
 $('demo2').addEventListener('click', showGallery);
 $('galClose').addEventListener('click', hideGallery);
 $('markBtn').addEventListener('click', (e) => openMark(state.mode === 'grain' ? 'shadow' : state.mode, { animate: e.detail !== 0 }));
+// The summary's next step opens the hand check it names.
+$('summary').addEventListener('click', (e) => {
+  const b = e.target.closest?.('button[data-next]');
+  if (b) openMark(b.dataset.next, { animate: e.detail !== 0 });
+});
 $('navBack').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
 
 // Disclosures announce their state. Browsers map <details> natively; the
