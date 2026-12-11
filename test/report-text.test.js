@@ -53,6 +53,14 @@ test('the report says the AI check was not run, without the app\'s download offe
   assert.match(plainCard('ai', [{ check: 'ai', key: 'off', status: 'info' }], {}).summary, /100 MB/);
 });
 
+test('the report says the AI check could not run, or was still running, without the app\'s buttons', () => {
+  assert.equal(reportFindings([aiCard('error')])[0].summary, 'Could not run.');
+  assert.doesNotMatch(reportFindings([aiCard('error')])[0].summary, /Try again/);
+  assert.equal(reportFindings([aiCard('running')])[0].summary, 'Still running.');
+  // The app keeps its own wording.
+  assert.equal(plainCard('ai', [{ check: 'ai', key: 'error', status: 'info' }], {}).summary, "Couldn't run. Try again.");
+});
+
 test('checks without a print line keep their summary in the report', () => {
   const items = [{ check: 'ai', key: 'clean', status: 'ok', text: 'AI generation: clean.' }];
   const card = { id: 'ai', ...CHECKS.ai, ...plainCard('ai', items, {}), items };

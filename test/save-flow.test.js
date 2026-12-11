@@ -176,6 +176,25 @@ test('a report that fails to build restores the row and says so', async () => {
   assert.deepEqual(k.env.downloads, []);
 });
 
+test('Save report and Share wait for the automatic checks instead of saving a half-made verdict', async () => {
+  const k = exportKit();
+  k.env.state.auto = { running: true };
+  let built = 0;
+  k.env.buildReport = async () => { built++; return { blob: 'png', filename: 'a.png' }; };
+  await k.api.exportReport();
+  assert.deepEqual(k.env.hints, ['Wait for the checks to finish, then save the report.']);
+  assert.equal(built, 0);
+  assert.deepEqual(k.env.downloads, []);
+  assert.equal(k.title.textContent, 'Save report');
+  // Share builds the same report, so it waits too.
+  const share = slice('async function shareReport() {', '\n}\n');
+  assert.match(share, /if \(state\.auto\?\.running\) \{ setHint\('Wait for the checks to finish, then share the report\.'\); return; \}/);
+  // Once the pass is done, saving works again.
+  k.env.state.auto = { running: false };
+  await k.api.exportReport();
+  assert.equal(built, 1);
+});
+
 // ---------- messages over a raised sheet ----------
 
 // The sheet marks its detent on the panel (data-detent, src/sheet.js), so

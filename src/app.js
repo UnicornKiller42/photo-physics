@@ -1090,6 +1090,17 @@ function sayResult(text) {
   }, 500);
 }
 
+/** The one answer at the top, for the screen and the saved report alike. */
+function summaryOf(items) {
+  const a = state.auto;
+  const manual = state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length;
+  if (a?.failed && !items.some((x) => x.status !== 'info')) {
+    return { status: 'info', title: "Couldn't analyse this photo", sub: 'The automatic checks could not run on this photo. You can still mark it yourself.', print: 'The automatic checks could not run on this photo.' };
+  }
+  // Part of the automatic pass failed: the summary must not blame the photo.
+  return overall(items, { manual, failed: !!(a?.failed || a?.linesFailed || a?.grainFailed) });
+}
+
 function renderSummary(items) {
   const el = $('summary');
   const running = !!state.auto?.running;
@@ -1138,10 +1149,7 @@ function renderSummary(items) {
     }
     return;
   }
-  const manual = state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length;
-  const o = state.auto?.failed && !items.some((x) => x.status !== 'info')
-    ? { status: 'info', title: "Couldn't analyse this photo", sub: 'The automatic checks could not run on this photo. You can still mark it yourself.' }
-    : overall(items, { manual });
+  const o = summaryOf(items);
   const tile = statusTile(o.status, o.status === 'ok' ? 'ok' : o.status, 'sum-glyph');
   const h = document.createElement('h2');
   h.className = 'sum-title';
@@ -4611,8 +4619,7 @@ async function buildReport() {
   const { renderReport, figureChecks, baseName } = reportMod;
   const hash = await state.hashPromise;
   const { items, cards } = cardsModel();
-  const manual = state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length;
-  const summary = overall(items, { manual });
+  const summary = summaryOf(items);
   const figure = renderFigure(figureChecks(cards));
   const page = renderReport(figure, {
     name: state.name,
@@ -4637,6 +4644,8 @@ async function buildReport() {
 let savingReport = false;
 async function exportReport() {
   if (!state.img || savingReport) return;
+  // Mid-pass the cards are half filled in, and the report would say so as a verdict.
+  if (state.auto?.running) { setHint('Wait for the checks to finish, then save the report.'); return; }
   savingReport = true;
   const row = $('expPng');
   const title = row.querySelector('.row-title');
@@ -4679,6 +4688,7 @@ let sharing = false;
 
 async function shareReport() {
   if (!state.img || sharing) return;
+  if (state.auto?.running) { setHint('Wait for the checks to finish, then share the report.'); return; }
   sharing = true;
   try {
     let r = readyShare && readyShare.img === state.img && Date.now() - readyShare.at < 30000 ? readyShare : null;

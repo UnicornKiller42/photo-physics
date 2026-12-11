@@ -372,7 +372,8 @@ export function plainCard(check, items, ctx = {}) {
 
   if (check === 'ai') {
     if (f('unsupported')) return { status: 'info', summary: AI_UNSUPPORTED.summary, body: [AI_UNSUPPORTED.body] };
-    if (f('running')) return { status: 'info', summary: `Checking… ${ctx.stage || ''}`.trim(), body: ['The model is running on this device.'] };
+    // The report is a picture: "Checking…" would never finish there.
+    if (f('running')) return { status: 'info', summary: `Checking… ${ctx.stage || ''}`.trim(), print: 'Still running.', body: ['The model is running on this device.'] };
     if (f('hit')) {
       p.summary = 'A trained model thinks this may be generated.';
       p.body.push('The model scored this image at or above its threshold. It has also flagged a heavily processed press photo, so this is a signal, not proof.');
@@ -381,6 +382,7 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('The model scored this image below its threshold. It misses many generated images, so this does not mean the photo is genuine.');
     } else if (f('error')) {
       p.summary = "Couldn't run. Try again.";
+      p.print = 'Could not run.';
       p.body.push(ctx.aiError || 'The check could not run in this browser.');
     } else if (f('wait')) {
       p.summary = 'Waiting for the other checks…';
@@ -419,8 +421,11 @@ function joinNames(a) {
   return `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
 }
 
-/** The one answer at the top. */
-export function overall(items, { manual = false } = {}) {
+/**
+ * The one answer at the top. manual: something was marked by hand.
+ * failed: part of the automatic pass (lines or grain) could not run.
+ */
+export function overall(items, { manual = false, failed = false } = {}) {
   // Count findings the way the cards show them: one per check, so thirty
   // marked line groups that disagree are one thing, not thirty.
   const count = (status) => new Set(items.filter((x) => x.status === status).map((x, i) => x.check ?? `#${i}`)).size;
@@ -431,7 +436,8 @@ export function overall(items, { manual = false } = {}) {
     // Say where the marks that disagree are: the overview shows none.
     const bad = ORDER.filter((id) => items.some((x) => x.check === id && x.status === 'bad'));
     const names = joinNames(bad.map((id) => CHECKS[id].title));
-    const why = badScene(bad);
+    const linesBad = items.filter((x) => x.check === 'lines' && x.status === 'bad');
+    const why = badScene(bad, { horizon: linesBad.length > 0 && linesBad.every((x) => x.key === 'hz-bad') });
     return {
       status: 'bad',
       title: `${things(nBad)} ${nBad === 1 ? "doesn't" : "don't"} add up`,
@@ -463,15 +469,7 @@ export function overall(items, { manual = false } = {}) {
   }
   // Nothing failed, but that means little when nothing was really tested:
   // no straight edges, too few smooth areas, no marks, no AI check.
-  if (!tested(items)) {
-    return {
-      status: 'info',
-      title: 'Too little to check',
-      sub: 'None of the automatic checks found enough in this photo to test. Shadows and reflections can still be checked by hand under Mark it yourself.',
-      // The report is read by someone who cannot mark the photo.
-      print: 'None of the automatic checks found enough in this photo to test, and nothing was marked by hand.',
-    };
-  }
+  if (!tested(items)) return tooLittle(items, { failed });
   const short = shortText(items);
   const skipped = uncheckedText(items);
   const base = "That doesn't prove the photo is genuine.";
@@ -486,24 +484,75 @@ export function overall(items, { manual = false } = {}) {
   };
 }
 
+/**
+ * The summary when nothing was really tested. Says why (too little in the
+ * photo, part of the automatic pass failed, or only the File card had
+ * anything) and what can still be done, in two sentences.
+ */
+function tooLittle(items, { failed = false } = {}) {
+  const ai = items.find((x) => x.check === 'ai');
+  const key = ai?.key || '';
+  // Only the File card has anything: it reads the file, not the picture.
+  const fileOnly = items.some((x) => x.check === 'file') && !items.some((x) => x.check === 'perspective' || x.check === 'grain');
+  if (key === 'running' || key === 'wait') {
+    const rest = failed ? "Some automatic checks couldn't run, and the rest found too little to test."
+      : fileOnly ? 'None of the other checks of the picture itself found enough to test.'
+        : 'The other automatic checks found too little in this photo to test.';
+    return {
+      status: 'info',
+      title: 'Still checking',
+      sub: `The AI check is still running. ${rest}`,
+      print: `The AI check was still running when this report was saved. ${rest}`,
+    };
+  }
+  const runnable = key === 'off' || key === 'error';
+  let first;
+  let aiSaid = false;
+  if (failed) first = "Some automatic checks couldn't run, and the rest found too little to test.";
+  else if (fileOnly) first = 'None of the checks of the picture itself found enough to test, and the File card only gives leads.';
+  else {
+    aiSaid = !!AI_STATE[key];
+    first = `The automatic checks found too little in this photo to test${aiSaid ? `, and ${AI_STATE[key]}` : ''}.`;
+  }
+  const hand = 'mark shadows and reflections under Mark it yourself.';
+  const next = !runnable ? 'Shadows and reflections can still be checked by hand under Mark it yourself.'
+    : key === 'error' ? `Try ${aiSaid ? 'it' : 'the AI check'} again below, or ${hand}`
+      : `Run ${aiSaid ? 'it' : 'the AI check'} below, or ${hand}`;
+  return {
+    status: 'info',
+    title: 'Too little to check',
+    sub: `${first} ${next}`,
+    // The report is read by someone who cannot mark the photo or run a check.
+    print: `${first} Nothing was marked by hand.`,
+  };
+}
+
 // What a summary that does not add up names as its likeliest causes, by
 // check: the one scene the marks must all fit, and the ordinary reason they
 // may not, before the rare one (something altered).
 const SCENE = {
   shadows: { one: 'one light', cause: 'there is a second light' },
   lines: { one: 'one camera', cause: 'an edge isn’t really parallel to the others' },
-  perspective: { one: 'one camera', cause: 'a group marked On ground isn’t really level' },
+  perspective: { one: 'one camera', cause: "a group marked On ground isn't really level" },
   reflections: { one: 'one flat mirror surface', cause: 'the surface is curved or rippled' },
 };
 
-/** The first sentences under "doesn't add up", for the checks that failed. */
-export function badScene(ids) {
+// Marked lines that fail only because the groups ticked On ground do not
+// share a horizon: the edges may be fine, the ground is what's in doubt.
+const HORIZON_CAUSE = SCENE.perspective.cause;
+
+/**
+ * The first sentences under "doesn't add up", for the checks that failed.
+ * horizon: the only failing lines items are the horizon test (hz-bad).
+ */
+export function badScene(ids, { horizon = false } = {}) {
   const known = (ids || []).filter((id) => SCENE[id]);
   const ones = [...new Set(known.map((id) => SCENE[id].one))];
   const one = ones.length ? joinNames(ones) : 'one light and one camera';
-  const cause = known.length === 1 ? SCENE[known[0]].cause
-    : !known.length || known.includes('shadows') ? 'there is a second light'
-      : 'the scene breaks one of the checks’ assumptions';
+  const causes = [...new Set(known.map((id) => (id === 'lines' && horizon ? HORIZON_CAUSE : SCENE[id].cause)))];
+  // One cause only when every failing check points at it: a second light
+  // says nothing about lines that also fail.
+  const cause = causes.length === 1 ? causes[0] : 'the scene breaks one of the checks’ assumptions';
   return `Your marks can't all be true with ${one}. Most often a point is misplaced or ${cause}. Less often, something was altered.`;
 }
 
@@ -521,24 +570,65 @@ export function tested(items) {
 
 // The marks a hand check still lacks, in the unit its list counts.
 const SHORT_UNIT = { shadows: 'mark', lines: 'line', reflections: 'pair' };
+const plural = (n, unit) => `${n} more ${unit}${n === 1 ? '' : 's'}`;
+
+/** One short check as a sentence of its own. */
+function shortSentence(e) {
+  const unit = SHORT_UNIT[e.check];
+  if (e.check === 'lines' && e.group) {
+    const who = `Group ${e.group}`;
+    if (e.together) return `${who} needs ${unit}s farther apart before it can be tested.`;
+    if (e.more > 0) return `${who} still needs ${plural(e.more, unit)} before it can be tested.`;
+    return `${who} needs more ${unit}s before it can be tested.`;
+  }
+  // Plural subjects: "Shadows need", "Reflections need", "Your lines need".
+  const who = e.check === 'lines' ? 'Your lines' : CHECKS[e.check].title;
+  const what = e.check === 'lines' ? 'marks' : `${unit}s`;
+  if (e.together) return `${who} need ${what} farther apart before they can be tested.`;
+  if (e.more > 0 && e.check !== 'lines') return `${who} still need ${plural(e.more, unit)} before they can be tested.`;
+  return `${who} need more ${what} before they can be tested.`;
+}
 
 /**
- * Marked checks still short of the marks they need, one sentence each, or ''.
+ * Marked checks still short of the marks they need, as one sentence, or ''.
  * Items carry data.more (how many more) or data.together (marks along one
- * line), and lines carry data.group, the group's letter.
+ * line), and lines carry data.group, the group's letter. Two or more short
+ * checks share one sentence, so the summary stays short on a phone.
  */
 export function shortText(items) {
-  const out = [];
+  const seen = new Map();
   for (const x of items || []) {
     if (!SHORT_UNIT[x.check] || !/^(need|one|two)$/.test(x.key || '')) continue;
-    const name = x.check === 'lines' ? `Lines${x.data?.group ? ` ${x.data.group}` : ''}` : CHECKS[x.check].title;
-    const more = x.data?.more;
-    if (x.data?.together) out.push(`${name} needs marks farther apart before it can be tested.`);
-    else if (more > 0) out.push(`${name} still needs ${more} more ${SHORT_UNIT[x.check]}${more === 1 ? '' : 's'} before it can be tested.`);
-    else out.push(`${name} needs more marks before it can be tested.`);
+    const group = x.check === 'lines' ? x.data?.group || '' : '';
+    const id = `${x.check}:${group}`;
+    if (!seen.has(id)) seen.set(id, { check: x.check, group, more: x.data?.more, together: !!x.data?.together });
   }
-  return [...new Set(out)].join(' ');
+  const list = [...seen.values()];
+  if (!list.length) return '';
+  if (list.length === 1) return shortSentence(list[0]);
+  // Lines first, then reflections and shadows, as the cards list them.
+  const lines = list.filter((e) => e.check === 'lines');
+  const groups = lines.filter((e) => e.group).map((e) => e.group);
+  const names = [];
+  if (groups.length) names.push(`${groups.length === 1 ? 'Group' : 'Groups'} ${joinNames(groups)}`);
+  if (lines.some((e) => !e.group)) names.push('your lines');
+  if (list.some((e) => e.check === 'reflections')) names.push('the reflections');
+  if (list.some((e) => e.check === 'shadows')) names.push('the shadows');
+  const who = joinNames(names);
+  const apart = list.filter((e) => e.together).length;
+  const need = !apart ? 'still need more marks'
+    : apart === list.length ? 'need marks farther apart' : 'still need more marks, or marks farther apart,';
+  return `${who[0].toUpperCase()}${who.slice(1)} ${need} before they can be tested.`;
 }
+
+// What the summary says about an AI check that gave no answer, by its key.
+const AI_STATE = {
+  running: 'the AI check is still running',
+  wait: 'the AI check is still running',
+  error: "the AI check couldn't run",
+  off: 'the AI check has not run',
+  unsupported: "the AI check can't run in this browser",
+};
 
 /**
  * What a clean summary did not check, as one sentence, or '': the hand
@@ -550,9 +640,7 @@ export function uncheckedText(items) {
   const list = items || [];
   const manual = ['shadows', 'reflections'].filter((id) => !list.some((x) => x.check === id));
   const ai = list.find((x) => x.check === 'ai');
-  const aiText = !ai || ai.key === 'clean' || ai.key === 'hit' ? ''
-    : ai.key === 'unsupported' ? "the AI check can't run in this browser"
-      : 'the AI check has not run';
+  const aiText = !ai || ai.key === 'clean' || ai.key === 'hit' ? '' : AI_STATE[ai.key] || AI_STATE.off;
   const names = manual.map((id, i) => (i ? id : id[0].toUpperCase() + id.slice(1)));
   // Both names are plural: "Shadows were", "Reflections were".
   const said = names.length ? `${joinNames(names)} were not checked` : '';

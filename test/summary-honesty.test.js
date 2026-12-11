@@ -41,12 +41,66 @@ test('nothing tested reads "Too little to check", not "Nothing stood out"', () =
   const o = overall([NO_EDGES, NO_GRAIN, NO_EXIF, AI_OFF]);
   assert.equal(o.status, 'info');
   assert.equal(o.title, 'Too little to check');
-  assert.equal(o.sub, 'None of the automatic checks found enough in this photo to test. Shadows and reflections can still be checked by hand under Mark it yourself.');
-  // The report's reader cannot mark the photo.
-  assert.doesNotMatch(o.print, /Mark it yourself/);
+  assert.equal(o.sub, 'The automatic checks found too little in this photo to test, and the AI check has not run. Run it below, or mark shadows and reflections under Mark it yourself.');
+  // The report's reader cannot mark the photo or run a check.
+  assert.doesNotMatch(o.print, /Mark it yourself|below/);
+  assert.equal(o.print, 'The automatic checks found too little in this photo to test, and the AI check has not run. Nothing was marked by hand.');
   assert.equal(overall([]).title, 'Too little to check');
   // A horizon that could not be fixed is no test either.
   assert.equal(overall([{ check: 'perspective', key: 'nohz', status: 'info' }, NO_GRAIN]).title, 'Too little to check');
+});
+
+// Phone length: the summary sub should fit about four lines at 375 px.
+const PHONE = 200;
+
+test('too little to check: the AI check that failed or cannot run is named as such', () => {
+  const err = overall([NO_EDGES, NO_GRAIN, NO_EXIF, { check: 'ai', key: 'error', status: 'info' }]);
+  assert.equal(err.title, 'Too little to check');
+  assert.equal(err.sub, "The automatic checks found too little in this photo to test, and the AI check couldn't run. Try it again below, or mark shadows and reflections under Mark it yourself.");
+  const no = overall([NO_EDGES, NO_GRAIN, NO_EXIF, { check: 'ai', key: 'unsupported', status: 'info' }]);
+  assert.equal(no.sub, "The automatic checks found too little in this photo to test, and the AI check can't run in this browser. Shadows and reflections can still be checked by hand under Mark it yourself.");
+  for (const o of [err, no]) assert.ok(o.sub.length <= PHONE, o.sub);
+});
+
+test('too little to check while the AI check runs says it is still checking', () => {
+  for (const key of ['running', 'wait']) {
+    const o = overall([NO_EDGES, NO_GRAIN, NO_EXIF, { check: 'ai', key, status: 'info' }]);
+    assert.equal(o.status, 'info', key);
+    assert.equal(o.title, 'Still checking', key);
+    assert.equal(o.sub, 'The AI check is still running. The other automatic checks found too little in this photo to test.', key);
+    assert.equal(o.print, 'The AI check was still running when this report was saved. The other automatic checks found too little in this photo to test.', key);
+  }
+  // Once the AI check has an answer, the usual summaries return.
+  assert.equal(overall([NO_EDGES, NO_GRAIN, { check: 'ai', key: 'clean', status: 'info' }]).title, 'Nothing stood out');
+  // A failed part of the pass is named, not blamed on the photo.
+  const f = overall([NO_GRAIN, NO_EXIF, { check: 'ai', key: 'running', status: 'info' }], { failed: true });
+  assert.equal(f.sub, "The AI check is still running. Some automatic checks couldn't run, and the rest found too little to test.");
+});
+
+test('too little to check after part of the automatic pass failed says so', () => {
+  const o = overall([NO_GRAIN, NO_EXIF, AI_OFF], { failed: true });
+  assert.equal(o.title, 'Too little to check');
+  assert.equal(o.sub, "Some automatic checks couldn't run, and the rest found too little to test. Run the AI check below, or mark shadows and reflections under Mark it yourself.");
+  assert.equal(o.print, "Some automatic checks couldn't run, and the rest found too little to test. Nothing was marked by hand.");
+  const err = overall([NO_GRAIN, { check: 'ai', key: 'error', status: 'info' }], { failed: true });
+  assert.match(err.sub, /\. Try the AI check again below, or mark shadows/);
+  // The app passes lines or grain failures through.
+  assert.match(src, /return overall\(items, \{ manual, failed: !!\(a\?\.failed \|\| a\?\.linesFailed \|\| a\?\.grainFailed\) \}\);/);
+  // The saved report uses the same summary as the screen.
+  assert.match(slice('async function buildReport() {', '\n}\n'), /const summary = summaryOf\(items\);/);
+  assert.match(slice('function renderSummary(items) {', '\n}\n'), /const o = summaryOf\(items\);/);
+});
+
+test('too little to check with only the File card: the picture itself had too little', () => {
+  const o = overall([NO_EXIF, AI_OFF]);
+  assert.equal(o.title, 'Too little to check');
+  assert.equal(o.sub, 'None of the checks of the picture itself found enough to test, and the File card only gives leads. Run the AI check below, or mark shadows and reflections under Mark it yourself.');
+  assert.ok(o.sub.length <= PHONE, o.sub);
+  assert.equal(o.sub.split('. ').length, 2, 'two sentences');
+  assert.equal(overall([NO_EXIF]).sub, 'None of the checks of the picture itself found enough to test, and the File card only gives leads. Shadows and reflections can still be checked by hand under Mark it yourself.');
+  assert.equal(overall([NO_EXIF, { check: 'ai', key: 'running', status: 'info' }]).sub, 'The AI check is still running. None of the other checks of the picture itself found enough to test.');
+  // Perspective or grain had a go: that is the automatic wording again.
+  assert.match(overall([NO_EDGES, NO_EXIF, AI_OFF]).sub, /^The automatic checks found too little/);
 });
 
 test('a measured grain level or an AI check that ran counts as tested', () => {
@@ -73,6 +127,17 @@ test('"Nothing stood out" names what was not checked', () => {
   assert.equal(uncheckedText([PERSP_OK, { check: 'ai', key: 'unsupported', status: 'info' }]), "Shadows and reflections were not checked, and the AI check can't run in this browser.");
 });
 
+test('"Nothing stood out" says what the AI check is doing, not just that it has not run', () => {
+  const ai = (key) => uncheckedText([PERSP_OK, { check: 'ai', key, status: 'info' }]);
+  assert.equal(ai('running'), 'Shadows and reflections were not checked, and the AI check is still running.');
+  assert.equal(ai('wait'), 'Shadows and reflections were not checked, and the AI check is still running.');
+  assert.equal(ai('error'), "Shadows and reflections were not checked, and the AI check couldn't run.");
+  assert.equal(ai('off'), 'Shadows and reflections were not checked, and the AI check has not run.');
+  assert.equal(ai('unsupported'), "Shadows and reflections were not checked, and the AI check can't run in this browser.");
+  const all = [{ check: 'shadows', key: 'ok', status: 'ok' }, { check: 'reflections', key: 'ok', status: 'ok' }];
+  assert.equal(overall([...all, { check: 'ai', key: 'error', status: 'info' }]).sub, "That doesn't prove the photo is genuine. The AI check couldn't run.");
+});
+
 test('with everything checked the short form stays', () => {
   const all = [PERSP_OK, { check: 'shadows', key: 'ok', status: 'ok' }, { check: 'reflections', key: 'ok', status: 'ok' }, { check: 'ai', key: 'clean', status: 'info' }];
   const o = overall(all);
@@ -86,18 +151,54 @@ test('a marked check short of marks is said first, before "nothing else"', () =>
   const two = { check: 'shadows', key: 'two', status: 'info', data: { behind: false, more: 1 } };
   const o = overall([PERSP_OK, two, AI_OFF], { manual: true });
   assert.equal(o.title, 'Nothing stood out');
-  assert.equal(o.sub, "Shadows still needs 1 more mark before it can be tested. Nothing else stood out, which doesn't prove the photo is genuine. Reflections were not checked, and the AI check has not run.");
-  assert.match(o.print, /^Shadows still needs 1 more mark before it can be tested\. Nothing else stood out/);
+  assert.equal(o.sub, "Shadows still need 1 more mark before they can be tested. Nothing else stood out, which doesn't prove the photo is genuine. Reflections were not checked, and the AI check has not run.");
+  assert.match(o.print, /^Shadows still need 1 more mark before they can be tested\. Nothing else stood out/);
   const one = { check: 'shadows', key: 'one', status: 'info', data: { more: 2 } };
-  assert.match(overall([PERSP_OK, one], { manual: true }).sub, /^Shadows still needs 2 more marks /);
+  assert.match(overall([PERSP_OK, one], { manual: true }).sub, /^Shadows still need 2 more marks before they can be tested\./);
   const lines = { check: 'lines', key: 'need', status: 'info', data: { group: 'B', more: 1 } };
-  assert.match(overall([PERSP_OK, lines], { manual: true }).sub, /^Lines B still needs 1 more line before it can be tested\./);
+  assert.match(overall([PERSP_OK, lines], { manual: true }).sub, /^Group B still needs 1 more line before it can be tested\./);
   const refl = { check: 'reflections', key: 'need', status: 'info', data: { more: 2 } };
-  assert.match(overall([PERSP_OK, refl], { manual: true }).sub, /^Reflections still needs 2 more pairs before it can be tested\./);
-  const along = { check: 'lines', key: 'need', status: 'info', data: { together: true, group: 'A' } };
-  assert.equal(shortText([along]), 'Lines A needs marks farther apart before it can be tested.');
+  assert.match(overall([PERSP_OK, refl], { manual: true }).sub, /^Reflections still need 2 more pairs before they can be tested\./);
   // The horizon is not a count of marks, and nothing short leaves the plain form.
   assert.equal(shortText([{ check: 'lines', key: 'hz-need', status: 'info' }]), '');
+});
+
+test('each short check reads with its own unit and verb', () => {
+  const sh = (data) => ({ check: 'shadows', key: 'one', status: 'info', data });
+  const ln = (data) => ({ check: 'lines', key: 'need', status: 'info', data });
+  const rf = (data) => ({ check: 'reflections', key: 'need', status: 'info', data });
+  assert.equal(shortText([sh({ more: 1 })]), 'Shadows still need 1 more mark before they can be tested.');
+  assert.equal(shortText([sh({})]), 'Shadows need more marks before they can be tested.');
+  assert.equal(shortText([sh({ together: true })]), 'Shadows need marks farther apart before they can be tested.');
+  assert.equal(shortText([rf({ more: 1 })]), 'Reflections still need 1 more pair before they can be tested.');
+  assert.equal(shortText([rf({ together: true })]), 'Reflections need pairs farther apart before they can be tested.');
+  assert.equal(shortText([ln({ group: 'A', more: 2 })]), 'Group A still needs 2 more lines before it can be tested.');
+  assert.equal(shortText([ln({ together: true, group: 'A' })]), 'Group A needs lines farther apart before it can be tested.');
+  assert.equal(shortText([ln({ group: 'A' })]), 'Group A needs more lines before it can be tested.');
+  assert.equal(shortText([ln({ more: 2 })]), 'Your lines need more marks before they can be tested.');
+  // One group said twice is one sentence.
+  assert.equal(shortText([ln({ group: 'A', more: 2 }), ln({ group: 'A', more: 2 })]), 'Group A still needs 2 more lines before it can be tested.');
+});
+
+test('two or more short checks share one sentence', () => {
+  const items = [
+    PERSP_OK,
+    { check: 'lines', key: 'need', status: 'info', data: { group: 'A', more: 2 } },
+    { check: 'lines', key: 'need', status: 'info', data: { group: 'B', more: 1 } },
+    { check: 'reflections', key: 'need', status: 'info', data: { more: 1 } },
+    { check: 'shadows', key: 'one', status: 'info', data: { more: 2 } },
+    { check: 'ai', key: 'clean', status: 'info' },
+  ];
+  const o = overall(items, { manual: true });
+  assert.equal(o.sub, "Groups A and B, the reflections and the shadows still need more marks before they can be tested. Nothing else stood out, which doesn't prove the photo is genuine.");
+  assert.ok(o.sub.length <= PHONE, o.sub);
+  const apart = [
+    { check: 'lines', key: 'need', status: 'info', data: { together: true, group: 'B' } },
+    { check: 'reflections', key: 'need', status: 'info', data: { together: true } },
+  ];
+  assert.equal(shortText(apart), 'Group B and the reflections need marks farther apart before they can be tested.');
+  assert.equal(shortText([apart[0], items[4]]), 'Group B and the shadows still need more marks, or marks farther apart, before they can be tested.');
+  assert.equal(shortText([items[3], { check: 'shadows', key: 'two', status: 'info', data: { more: 1 } }]), 'The reflections and the shadows still need more marks before they can be tested.');
 });
 
 test('with nothing passed, short marks still read "Not enough marks yet"', () => {
@@ -122,6 +223,29 @@ test('"doesn\'t add up" puts the ordinary causes first, per check', () => {
   assert.match(badScene(['lines']), /one camera\. Most often a point is misplaced or an edge isn’t really parallel/);
   assert.match(badScene(['reflections']), /one flat mirror surface\. Most often a point is misplaced or the surface is curved/);
   assert.match(badScene(['shadows', 'lines']), /with one light and one camera\./);
+});
+
+test('a second light is named only when shadows alone fail', () => {
+  const generic = /Most often a point is misplaced or the scene breaks one of the checks’ assumptions\./;
+  for (const ids of [['shadows', 'lines'], ['shadows', 'reflections'], ['shadows', 'perspective'], ['lines', 'reflections'], []]) {
+    assert.match(badScene(ids), generic, ids.join('+'));
+    assert.doesNotMatch(badScene(ids), /second light/, ids.join('+'));
+  }
+  assert.match(badScene(['shadows']), /or there is a second light\./);
+  const both = overall([{ check: 'shadows', status: 'bad' }, { check: 'lines', key: 'bad', status: 'bad' }]);
+  assert.match(both.sub, generic);
+});
+
+test('lines that fail only on the horizon name the ground, not the edges', () => {
+  const hz = { check: 'lines', key: 'hz-bad', status: 'bad' };
+  const o = overall([hz, PERSP_OK]);
+  assert.equal(o.sub, "Your marks can't all be true with one camera. Most often a point is misplaced or a group marked On ground isn't really level. Less often, something was altered. Open Your lines below to see which marks disagree.");
+  // A group whose own lines miss still points at the edges.
+  const mixed = overall([hz, { check: 'lines', key: 'bad', status: 'bad' }]);
+  assert.match(mixed.sub, /an edge isn’t really parallel to the others\./);
+  assert.match(badScene(['lines'], { horizon: true }), /a group marked On ground isn't really level\./);
+  // With perspective failing too, both point at the ground.
+  assert.match(badScene(['perspective', 'lines'], { horizon: true }), /On ground isn.t really level\./);
 });
 
 // ---------- item 5: grain words ----------

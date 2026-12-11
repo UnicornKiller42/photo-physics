@@ -86,6 +86,21 @@ test('only the AI check unrun: the line names just it', () => {
   assert.doesNotMatch(all, /marked by hand\)/);
 });
 
+test('an AI check that failed or was still running is named in the not-checked line', async () => {
+  const { notChecked } = await import('../src/report.js');
+  const ai = (key) => card('ai', [{ check: 'ai', key, status: 'info', text: 'AI generation.' }]);
+  const all = [linesCard(), shadowsCard(), reflCard()];
+  assert.equal(notChecked([...all, ai('error')]), 'Not checked: AI check (could not run).');
+  assert.equal(notChecked([...all, ai('running')]), 'Not checked: AI check (still running).');
+  assert.equal(notChecked([...all, ai('wait')]), 'Not checked: AI check (not run).');
+  assert.equal(notChecked([...all, ai('unsupported')]), '');
+  // The card's item decides, not its wording: a reworded print line still counts.
+  assert.equal(notChecked([...all, { ...ai('off'), print: 'Not checked.' }]), 'Not checked: AI check (not run).');
+  assert.equal(notChecked([...all, ai('clean')]), '');
+  const { all: text } = page(null, meta({ cards: [...all, ai('error')] }));
+  assert.match(text, /Not checked: AI check \(could not run\)\./);
+});
+
 test('hand marks in the report are attributed under the photo caption', () => {
   const NOTE = 'Shadows were marked by hand by whoever made this report. A misplaced mark can make a genuine photo fail.';
   const canvases = fakeDom();

@@ -259,7 +259,7 @@ function printTitle(c) {
 
 /**
  * What the report did not check: the manual checks nobody marked (the app
- * leaves their cards out), and the AI check when it was not run.
+ * leaves their cards out), and the AI check when it gave no answer.
  * @returns {string} one sentence, or '' when everything was checked
  */
 export function notChecked(cards) {
@@ -270,7 +270,11 @@ export function notChecked(cards) {
   const ai = list.find((c) => c.id === 'ai');
   const parts = [];
   if (manual.length) parts.push(`${manual.join(', ')} (nothing was marked)`);
-  if (ai && ai.print === 'Not run.') parts.push(`${printTitle(ai)} (not run)`);
+  // Read the AI card's own item, not its wording: off and wait never ran,
+  // error tried and failed, running had not finished when the report was made.
+  const key = ai && ((ai.items || []).find((x) => x.check === 'ai')?.key ?? (ai.print === 'Not run.' ? 'off' : ''));
+  const why = { off: 'not run', wait: 'not run', error: 'could not run', running: 'still running' }[key];
+  if (why) parts.push(`${printTitle(ai)} (${why})`);
   return parts.length ? `Not checked: ${parts.join('; ')}.` : '';
 }
 
