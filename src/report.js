@@ -233,7 +233,8 @@ function printTitle(c) {
 export function notChecked(cards) {
   const list = cards || [];
   const marked = (id) => list.some((c) => c.id === id && (c.items || []).length);
-  const manual = MANUAL.filter((id) => !marked(id)).map((id) => printTitle({ id }));
+  // Plain names: "Marked lines (nothing was marked)" would contradict itself.
+  const manual = MANUAL.filter((id) => !marked(id)).map((id) => id[0].toUpperCase() + id.slice(1));
   const ai = list.find((c) => c.id === 'ai');
   const parts = [];
   if (manual.length) parts.push(`${manual.join(', ')} (nothing was marked)`);
@@ -433,7 +434,7 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
 
   // The photo, with only the marks that matter. Marks placed by hand are
   // only as good as the hand, and the reader should know whose it was.
-  const hand = (meta.cards || []).some((c) => MANUAL.includes(c.id));
+  const hand = (meta.cards || []).some((c) => MANUAL.includes(c.id) && (c.items || []).length);
   if (figure) {
     const shown = [...new Set([...figureChecks(meta.cards)].map((id) => printTitle({ id: id === 'regions' ? 'perspective' : id })))].filter(Boolean);
     y = header(g, 'Photo', y);

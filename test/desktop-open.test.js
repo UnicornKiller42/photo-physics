@@ -482,7 +482,7 @@ test('the zoom buttons stop at half the fit too', () => {
 });
 
 test('the shortcuts list says how to move and zoom with a trackpad', () => {
-  assert.match(html, /<dd>Drag or two-finger scroll: move the photo\. Pinch, or ⌘\/Ctrl \+ scroll: zoom\.<\/dd>/);
+  assert.match(html, /<dd>Drag or two-finger scroll: move the photo\. Mouse wheel, pinch, or ⌘\/Ctrl \+ scroll: zoom\.<\/dd>/);
 });
 
 // ---------- the drop label ----------

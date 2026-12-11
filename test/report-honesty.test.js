@@ -162,3 +162,10 @@ test('a worst-case page with all the new lines stays bounded and ends with its f
   }
   assert.match(pg.texts.at(-1).text, /genuine\.$/);
 });
+
+test('unmarked lines are named plainly, and an empty hand card is not called marked', async () => {
+  const { notChecked, handNote } = await import('../src/report.js');
+  const card = (id, n) => ({ id, items: Array.from({ length: n }, () => ({})) });
+  assert.equal(notChecked([card('shadows', 1), card('reflections', 1)]), 'Not checked: Lines (nothing was marked).');
+  assert.match(handNote([card('shadows', 1), card('lines', 0)]), /^Shadows were marked by hand/);
+});

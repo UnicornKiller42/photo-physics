@@ -34,13 +34,13 @@ Professional forensic suites can run this test, but they are expensive desktop s
 
 ## How to use it
 
-Open a photo: drop it anywhere on the page, paste it, or use **Open**. The same file can be picked again, for example to start over. The automatic checks run at once. A photo and its saved analysis can be dropped together; an analysis dropped on its own waits for its photo.
+Open a photo: drop it anywhere on the page, paste it, or use **Open**. The same file can be picked again, for example to start over. The automatic checks run at once. A photo and its saved analysis can be dropped together; an analysis dropped on its own, with no photo open, waits for the next photo of your own that you open. The sample case and the examples never take it, and opening one of them drops it.
 
 Beside the photo, one summary card gives the answer first: **Nothing stood out**, **One thing worth a closer look**, or **One thing doesn't add up** (with a count when there is more than one). While you have marked too little for a check to mean anything, it says **Not enough marks yet**. Below it is one card per check (Perspective, Grain, File, AI check, and Shadows, Your lines or Reflections once you mark any). When something doesn't add up, the summary names the findings to open to see the marks that disagree.
 
 Open a card and the photo zooms in to fill the screen around the area it is about, showing only that finding's marks and keeping them clear of the buttons. The plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back.
 
-**Photo Physics** in the top bar goes back to the start screen. If you have changed any marks since the photo opened or since you last used **Save analysis**, the first press only warns that starting over drops them (**Save analysis** keeps them); press it again within a few seconds to start over. Opening another photo by drop, paste, **Open** or an example warns the same way, and closing or reloading the tab asks first.
+**Photo Physics** in the top bar goes back to the start screen. If you have changed any marks since the photo or an analysis opened, or since you last used **Save analysis**, the first press only warns that starting over drops them (**Save analysis** keeps them); press it again within a few seconds to start over. An **On ground** tick on a detected group counts as a change too. Opening another photo by drop, paste, **Open**, an example or the sample case warns the same way: do the same again within a few seconds to go ahead. Closing or reloading the tab asks first.
 
 ### On a phone
 
@@ -241,16 +241,17 @@ Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on.
 
 ### Adjusting and removing marks
 
-- **Move a point:** drag it; on a touch screen, touch and hold to aim with a magnifier. Sliding the finger off the photo, onto the sheet or a bar, before lifting it cancels a held aim. A point dropped onto the other end of its own mark goes back where it was, since a mark needs two separate ends.
+- **Select or move a point:** a click or tap on a point selects it without moving it; the point only moves once you drag it a few pixels (about 10 for a finger, 4 for a mouse). A finger may land a little farther from a point than a mouse and still take it. On a touch screen, touch and hold empty space to aim a new point with a magnifier.
+- **Cancel by letting go off the photo:** letting go over a bar, the sheet or a button cancels a held aim, so no point is placed, and puts a dragged point back where it was. A drag that is interrupted, for example by a context menu or the window losing focus, also puts the point back. A point dropped onto the other end of its own mark goes back where it was, since a mark needs two separate ends.
 - **Snap to edges** (key `E`, on by default and remembered on this device) moves a placed or dragged point onto the centre of the strongest edge pixel within about 8 screen pixels, with nearer pixels favoured (never less than 3 photo pixels). Where there is no clear edge, the point stays where you put it.
-- **Pan and zoom:** drag empty space or scroll with two fingers to pan; pinch, or ⌘/Ctrl + scroll, to zoom. A mouse wheel zooms. Zooming out stops at half the fitted size.
+- **Pan and zoom:** drag empty space or scroll with two fingers on a trackpad to pan; pinch, or ⌘/Ctrl + scroll, to zoom. A mouse wheel zooms. The browser does not say which device scrolls, so a wheel is told by its whole steps, at any browser zoom; if a wheel pans instead, hold ⌘ or Ctrl. Panning always leaves some of the photo in sight, and zooming out stops at half the fitted size.
 - **Labels:** near the buttons or the edge of the screen, a mark's label moves to the other side of its point.
 
 To remove one mark, select it by clicking or tapping one of its points, then press `Delete`, or use × in its row under **Your shadows** or **Your reflections**. Lines have no rows of their own, so a selected line gets a button such as **Remove A3** in its group's row; × beside a group removes the whole group. Each removal is one step that Undo brings back.
 
-Under **Detected lines**, × leaves a detected group out of the test (Undo brings it back with its **On ground** tick), and **Detect again** finds the groups afresh.
+Under **Detected lines**, × leaves a detected group out of the test (Undo brings it back with its **On ground** tick), and **Detect again** finds the groups afresh. Its **On ground** ticks go back on the new groups that point the same way, and a tick that matches no group is named in a message.
 
-**Clear all marks** removes every mark at once. A pill then says what went, such as "4 shadows, 6 lines cleared", and offers **Undo** for a few seconds. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
+**Clear all marks** removes every mark at once; **On ground** ticks on detected groups stay. A pill then says what went, such as "4 shadows, 6 lines cleared", and offers **Undo** for a few seconds. That button, or `Cmd+Z` (`Ctrl+Z`) while the pill shows or while you are marking, brings the marks back with their groups, tolerances and **On ground** ticks.
 
 ## Keyboard shortcuts
 
@@ -260,7 +261,7 @@ Under **Detected lines**, × leaves a detected group out of the test (Undo bring
 - `E` turns **Snap to edges** on or off.
 - `Esc` cancels a half-made mark, or puts back a point being dragged. Otherwise it goes back, closes the examples or the walkthrough, or lowers a full-height sheet to half.
 - `Delete` (or `Backspace`), while marking, removes the selected mark, or, on a tolerance slider, that slider's mark.
-- `Cmd+Z` (`Ctrl+Z`), while marking, undoes the last change to the marks: a placed, moved or removed mark, a new group, a removed detected group, an **On ground** tick, a tolerance, **Clear all marks** or a loaded analysis. With a match or line half made, it first drops that first point.
+- `Cmd+Z` (`Ctrl+Z`), while marking, undoes the last change to the marks: a placed, moved or removed mark, a new group, a removed detected group, an **On ground** tick, a tolerance, **Clear all marks** or a loaded analysis. With a match or line half made, it first drops that first point. A step that would change nothing now, such as a tick on a detected group that **Detect again** has since replaced, is skipped, so every press does something.
 - `Shift+Cmd+Z` (`Shift+Ctrl+Z` or `Ctrl+Y`) redoes it. The Undo and Redo buttons by the zoom buttons do the same.
 - `+`, `-` and `0` zoom in, out and fit.
 - `←` and `→` step through the sample case's walkthrough.
