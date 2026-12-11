@@ -1,0 +1,113 @@
+// Download budgets for a first visit, which may well be on mobile data.
+//
+// Two sets of files are weighed, raw and gzipped (GitHub Pages serves text
+// gzipped; JPEG and PNG barely shrink):
+//   - the critical path: what index.html needs before its first paint, i.e.
+//     its stylesheets, its module scripts and everything they import
+//     statically (the same walk as the modulepreload test in pwa.test.js);
+//   - the offline shell: every file sw.js precaches once the page has loaded.
+// Modules loaded with import() are in the shell but not on the critical path.
+//
+// Measured on 11 Dec 2026: critical path 476,774 bytes raw, about 149,000
+// gzipped (src/app.js is 85,000 of that); shell 1,128,928 raw, about 580,000
+// gzipped, half of it the seven example thumbnails. The budgets leave about
+// 10% headroom. If one trips, first look for what grew; raise a budget only
+// on purpose, and note the new measurement here.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+
+const root = new URL('../', import.meta.url);
+const bytes = (p) => readFileSync(new URL(p, root));
+const read = (p) => bytes(p).toString('utf8');
+const gz = (b) => gzipSync(b, { level: 9 }).length;
+
+const BUDGET = {
+  critical: { raw: 525_000, gzip: 165_000 },
+  shell: { raw: 1_250_000, gzip: 640_000 },
+  thumb: 60_000,
+  icon: 16_000,
+};
+
+function shellList() {
+  const block = read('sw.js').match(/const SHELL = \[([\s\S]*?)\];/);
+  assert.ok(block, 'sw.js has a SHELL list');
+  return [...block[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+}
+
+function staticImports(path) {
+  const src = read(path);
+  const dir = path.slice(0, path.lastIndexOf('/') + 1);
+  return [...src.matchAll(/^(?:import|export)\s[^;]*?\sfrom\s+'(\.[^']+)'/gm)].map((m) => new URL(m[1], new URL(dir, 'file:///')).pathname.slice(1));
+}
+
+/** index.html, its stylesheets, its module scripts and their static imports. */
+function criticalPath() {
+  const html = read('index.html');
+  const files = new Set(['index.html']);
+  for (const [, href] of html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) files.add(href);
+  const walk = (p) => {
+    if (files.has(p)) return;
+    files.add(p);
+    for (const q of staticImports(p)) walk(q);
+  };
+  for (const [, src] of html.matchAll(/<script type="module" src="([^"]+)"/g)) walk(src);
+  return [...files];
+}
+
+function weigh(files) {
+  let raw = 0;
+  let zipped = 0;
+  for (const p of files) {
+    const b = bytes(p);
+    raw += b.length;
+    zipped += gz(b);
+  }
+  return { raw, gzip: zipped };
+}
+
+/** Width and height from a JPEG's first SOF marker. */
+function jpegSize(b) {
+  let i = 2;
+  while (i < b.length) {
+    if (b[i] !== 0xff) { i++; continue; }
+    const m = b[i + 1];
+    if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) {
+      return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5) };
+    }
+    i += 2 + b.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
+test('the critical path stays within its budget', () => {
+  const files = criticalPath();
+  assert.ok(files.includes('style.css') && files.includes('src/app.js') && files.includes('src/pwa.js'), `critical path: ${files.join(', ')}`);
+  const w = weigh(files);
+  assert.ok(w.raw <= BUDGET.critical.raw, `critical path is ${w.raw} bytes raw, budget ${BUDGET.critical.raw}`);
+  assert.ok(w.gzip <= BUDGET.critical.gzip, `critical path is ${w.gzip} bytes gzipped, budget ${BUDGET.critical.gzip}`);
+});
+
+test('the precached shell stays within its budget', () => {
+  const w = weigh(shellList());
+  assert.ok(w.raw <= BUDGET.shell.raw, `shell is ${w.raw} bytes raw, budget ${BUDGET.shell.raw}`);
+  assert.ok(w.gzip <= BUDGET.shell.gzip, `shell is ${w.gzip} bytes gzipped, budget ${BUDGET.shell.gzip}`);
+});
+
+test('example thumbnails stay small and 640 x 400', () => {
+  const thumbs = shellList().filter((p) => p.startsWith('examples/thumbs/'));
+  assert.ok(thumbs.length > 0);
+  for (const p of thumbs) {
+    const b = bytes(p);
+    assert.ok(b.length <= BUDGET.thumb, `${p} is ${b.length} bytes, budget ${BUDGET.thumb}`);
+    assert.deepEqual(jpegSize(b), { width: 640, height: 400 }, `${p} is 640 x 400 (the gallery shows it at 16:10, about 2x its CSS size)`);
+  }
+});
+
+test('precached PNG icons stay small', () => {
+  for (const p of shellList().filter((f) => f.endsWith('.png'))) {
+    const n = bytes(p).length;
+    assert.ok(n <= BUDGET.icon, `${p} is ${n} bytes, budget ${BUDGET.icon}`);
+  }
+});
