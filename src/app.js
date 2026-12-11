@@ -80,12 +80,15 @@ const $ = (id) => document.getElementById(id);
 
 // One polite live region speaks results and short messages to screen
 // readers. Messages within a moment of each other are read as one. `first`
-// puts an action ("S3 removed.") ahead of the result it caused.
+// puts an action ("S3 removed.") ahead of the result it caused, but not
+// ahead of what an earlier action said: each task starts its own part.
 let sayQueue = [];
-let sayLead = 0; // how many actions lead the queue, in the order they came
+let sayLead = 0; // where the next action goes: after earlier tasks' messages
 let sayTimer = 0;
+let sayTask = false;
 function announce(text, first = false) {
   if (!text) return;
+  if (!sayTask) { sayTask = true; sayLead = sayQueue.length; queueMicrotask(() => { sayTask = false; }); }
   if (first) sayQueue.splice(sayLead++, 0, text);
   else sayQueue.push(text);
   clearTimeout(sayTimer);

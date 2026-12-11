@@ -343,6 +343,30 @@ test('× says the removal first, then the result it caused', () => {
   assert.match(slice('function stepHistory(dir) {', '\n}\n'), /First point dropped\.' : ''\}`, true\);/);
 });
 
+test('an action leads only what it caused, not what earlier key presses said', async () => {
+  const k = speech();
+  const api = lift(ANNOUNCE, 'announce', k.env);
+  const tick = () => new Promise((r) => setImmediate(r));
+  // Keys pressed quickly while marking, each its own task, all within 150 ms.
+  api.announce('First end placed.');
+  api.announce('Snapped to an edge.');
+  await tick();
+  api.announce('Now the other end.');
+  await tick();
+  api.announce('A1 added.');
+  api.announce('A1 moved.', true);
+  await tick();
+  k.c.advance(200);
+  assert.deepEqual(k.heard.map((h) => h[1]),
+    ['First end placed. Snapped to an edge. Now the other end. A1 moved. A1 added.']);
+  // Within one task an action still leads its result, in the order they came.
+  api.announce('Result.');
+  api.announce('S3 removed.', true);
+  api.announce('S2 removed.', true);
+  k.c.advance(200);
+  assert.equal(k.heard.at(-1)[1], 'S3 removed. S2 removed. Result.');
+});
+
 test('Esc on a half-made mark says so from anywhere; on a point pressed but not moved, nothing', () => {
   // The window's handler cancels and says it; the photo's own handler is quiet.
   assert.match(src, /\} else if \(state\.pending\) \{\s*state\.pending = null;\s*setHint\(null\);\s*renderLists\(\);\s*draw\(\);\s*announce\('Mark cancelled\.'\);/);
