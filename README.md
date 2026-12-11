@@ -24,6 +24,8 @@ Open a photo and the automatic checks run on their own:
 
 For the rest, you [mark the photo by hand](#mark-it-yourself): match a few shadows to the objects that cast them, trace a few edges that are parallel in the real world, or link objects to their reflections.
 
+If you have another copy of the photo, for example one found with a reverse image search, you can [compare the two](#compare-with-another-copy): the areas that differ are outlined, and the files' metadata is set side by side.
+
 **Contents:** [Why](#why) · [How to use it](#how-to-use-it) · [What a result means](#what-a-result-means) · [Worked examples](#sample-case-and-worked-examples) · [Automatic checks](#automatic-checks) · [Mark it yourself](#mark-it-yourself) · [Compare with another copy](#compare-with-another-copy) · [Keyboard shortcuts](#keyboard-shortcuts) · [Sharing a result](#sharing-a-result) · [Accessibility](#accessibility) · [Install and browsers](#install-offline-use-and-browsers) · [Large photos](#large-photos) · [When the check can mislead](#when-the-check-can-mislead) · [How it works](#how-it-works) · [Run it locally](#run-it-locally) · [References](#references)
 
 ## Why
