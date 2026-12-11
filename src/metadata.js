@@ -766,7 +766,7 @@ export function parseJpeg(u8, { nested = false } = {}) {
       if (u8[s] === 0x4a && u8[s + 1] === 0x50) out.jumbf.push(u8.subarray(s, e));
     } else if (m === 0xee && ascii(u8, s, s + 5) === 'Adobe') {
       out.adobe = true;
-    } else if (m === 0xfe && !nested) {
+    } else if (m === 0xfe && !nested && out.comments.length < TEXT_ITEMS) {
       const c = clean(utf8(u8, s, e));
       if (c) out.comments.push(c);
     }
@@ -779,6 +779,13 @@ export function parseJpeg(u8, { nested = false } = {}) {
 // ---------- PNG ----------
 
 const TEXT_LIMIT = 200_000;
+/** Most text pieces (PNG text chunks, JPEG comments) read from one file:
+ * real files have a few. Each costs a decode (zTXt and iTXt an inflate), and
+ * the File section compares every text line with every generator found. */
+const TEXT_ITEMS = 500;
+/** Most bytes a PNG without IEND may decompress to and still be checked
+ * whole: larger pictures stay cut off rather than inflate a bomb in full. */
+const PNG_WHOLE_LIMIT = 256 * 1024 * 1024;
 
 /** Compressed bytes fed to the decompressor per step. Deflate expands at most
  * about 1032:1, so one step yields at most about 1 MB. */
@@ -952,6 +959,7 @@ async function parsePng(u8) {
   let animFrames = -1;
   let fctls = 0;
   let last = null;
+  let texts = 0; // text chunks seen
   while (p + 12 <= u8.length) {
     const len = u32be(u8, p);
     const type = ascii(u8, p + 4, p + 8);
@@ -962,6 +970,8 @@ async function parsePng(u8) {
       out.width = u32be(u8, s);
       out.height = u32be(u8, s + 4);
       if (len >= 13) ihdr = { depth: u8[s + 8], colour: u8[s + 9], interlace: u8[s + 12] };
+    } else if ((type === 'tEXt' || type === 'zTXt' || type === 'iTXt') && ++texts > TEXT_ITEMS) {
+      // Past the cap: skipped.
     } else if (type === 'tEXt') {
       const z = u8.subarray(s, e).indexOf(0) + s;
       if (z > s && budget > 0) addText(latin1(u8, s, z), u8.subarray(z + 1, e), latin1);
@@ -1020,7 +1030,7 @@ async function parsePng(u8) {
   // counts, and the last frame's data whole for that frame's size.
   if (out.truncated && p === u8.length && idat.length && ihdr) {
     const need = pngDataSize(out.width, out.height, ihdr.depth, ihdr.colour, ihdr.interlace);
-    let whole = need != null && (await inflatedSize(idat, need)) === need;
+    let whole = need != null && need <= PNG_WHOLE_LIMIT && (await inflatedSize(idat, need)) === need;
     if (whole && animFrames >= 0) {
       whole = animFrames > 0 && fctls === animFrames && last !== null && last.data.length > 0;
       if (whole && last.data[0] !== idat[0]) {
@@ -1630,7 +1640,8 @@ export async function readFileInfo(input) {
   }
   for (const t of info.text) {
     const k = t.key.toLowerCase();
-    if (PNG_GEN_KEYS[k] && info.format === 'png') addGen(`PNG text “${t.key}”`, t.value, PNG_GEN_KEYS[k]);
+    // An own key only: "constructor" or "__proto__" would find Object's.
+    if (Object.prototype.hasOwnProperty.call(PNG_GEN_KEYS, k) && info.format === 'png') addGen(`PNG text “${t.key}”`, t.value, PNG_GEN_KEYS[k]);
     else {
       // Captions and comments are prose; a PNG Software chunk names a tool.
       addGen(`${info.format === 'png' ? 'PNG text' : ''} “${t.key}”`.trim(), t.value, generatorIn(t.value, { prose: k !== 'software' }));
