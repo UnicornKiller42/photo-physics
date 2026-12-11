@@ -495,7 +495,7 @@ function startAuto() {
       document.body.classList.remove('analysing');
       // Mid point drag, nothing is said and the snapshot from before the
       // drag stays, so the drop says the whole change.
-      if (drag?.kind === 'point') {
+      if (drag?.kind === 'point' && drag.moved) {
         const seen = markSeen;
         markQuiet = true;
         try { analyze(); } finally { markQuiet = false; markSeen = seen; }
@@ -3026,11 +3026,12 @@ const HOLD_MS = 350;
 // a few pixels, a mouse hardly moves.
 const slopFor = (e) => (e.pointerType === 'mouse' ? 4 : 10);
 
-// Whether a screen point is over the visible part of the photo, not under
-// the bars or the sheet.
+// Whether a screen point is over the photo's canvas, not under a bar, the
+// sheet or a button. What is on top there decides, not the framing area.
 function inView(p) {
-  const r = visibleRect();
-  return p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
+  const r = canvas.getBoundingClientRect();
+  if (typeof document === 'undefined' || !document.elementFromPoint) return true;
+  return document.elementFromPoint(r.left + p.x, r.top + p.y) === canvas;
 }
 let holdTimer = 0;
 
@@ -3269,7 +3270,8 @@ function endPointer(e) {
   }
   if (d.kind === 'point') {
     // Anything but a release on the photo (a cancel, a lost capture) puts it back.
-    if (d.moved && (e.type !== 'pointerup' || !inView(local(e)))) cancelPointDrag(d);
+    const q = local(e);
+    if (d.moved && (e.type !== 'pointerup' || !inView({ x: q.x + d.off.x, y: q.y + d.off.y }))) cancelPointDrag(d);
     else finishPointDrag(d);
     return;
   }

@@ -76,6 +76,11 @@ function makeCanvas({ rect = { x: 0, y: 0, w: 1000, h: 600 } } = {}) {
     const stopViewAnim = () => {};
     const viewMoved = () => { autoFit = false; framedBox = null; };
     const visibleRect = () => env.rect;
+    // What is on top at a page point: the canvas inside env.rect, else the sheet or a bar.
+    const document = { elementFromPoint: (x, y) => {
+      const r = env.rect;
+      return x >= r.x && y >= r.y && x <= r.x + r.w && y <= r.y + r.h ? canvas : {};
+    } };
     const toImage = (x, y) => ({ x: (x - state.view.tx) / state.view.scale, y: (y - state.view.ty) / state.view.scale });
     const toScreen = (p) => ({ x: p.x * state.view.scale + state.view.tx, y: p.y * state.view.scale + state.view.ty });
     const pointRef = (hit) => state.constraints[hit.i];
@@ -223,6 +228,18 @@ test('an aim lifted off the photo (over the sheet) places nothing', () => {
   assert.deepEqual(m.env.added, [{ x: 500, y: 550 }]);
 });
 
+test('a point dropped where a button or bar is on top goes back; one on the canvas stays', () => {
+  // What is on top decides, not the framing area: a drop beside the hint or
+  // the zoom buttons, over plain photo, is kept.
+  const src2 = slice('function inView(p) {', '\n}\n');
+  const inView = (top) => new Function('canvas', 'document', `${src2}; return inView;`)(
+    { getBoundingClientRect: () => ({ left: 10, top: 20 }) }, { elementFromPoint: () => top });
+  const canvas = { getBoundingClientRect: () => ({ left: 10, top: 20 }) };
+  const on = new Function('canvas', 'document', `${src2}; return inView;`)(canvas, { elementFromPoint: () => canvas });
+  assert.equal(on({ x: 5, y: 5 }), true);
+  assert.equal(inView({})({ x: 5, y: 5 }), false);
+});
+
 test('a point dragged off the photo and let go there goes back, with no step', () => {
   const k = makeCanvas();
   k.down(1, 102, 102);
@@ -316,7 +333,7 @@ test('a two-finger pan or pinch keeps some of the photo in sight', () => {
 // ---------- 7. detection ending mid drag ----------
 
 test('a detection run that ends mid point drag keeps the snapshot from before the drag', () => {
-  const block = slice("if (drag?.kind === 'point') {\n        const seen = markSeen;", '} else analyze();');
+  const block = slice("if (drag?.kind === 'point' && drag.moved) {\n        const seen = markSeen;", '} else analyze();');
   const run = (drag) => new Function('drag', `
     let markSeen = 'before drag', markQuiet = false;
     const calls = [];
@@ -324,9 +341,11 @@ test('a detection run that ends mid point drag keeps the snapshot from before th
     ${block}
     return { markSeen, markQuiet, calls };
   `)(drag);
-  assert.deepEqual(run({ kind: 'point' }), { markSeen: 'before drag', markQuiet: false, calls: [true] });
+  assert.deepEqual(run({ kind: 'point', moved: true }), { markSeen: 'before drag', markQuiet: false, calls: [true] });
+  // A press that has not moved the point yet changes nothing: the snapshot is current.
+  assert.deepEqual(run({ kind: 'point', moved: false }), { markSeen: 'mid drag', markQuiet: false, calls: [false] });
   assert.deepEqual(run({ kind: 'pan' }), { markSeen: 'mid drag', markQuiet: false, calls: [false] });
   assert.deepEqual(run(null), { markSeen: 'mid drag', markQuiet: false, calls: [false] });
   // It is the detection run's last analysis that does this.
-  assert.match(slice('function startAuto() {', '\n}\n'), /\.finally\(\(\) => \{[\s\S]*if \(drag\?\.kind === 'point'\) \{\s*const seen = markSeen;/);
+  assert.match(slice('function startAuto() {', '\n}\n'), /\.finally\(\(\) => \{[\s\S]*if \(drag\?\.kind === 'point' && drag\.moved\) \{\s*const seen = markSeen;/);
 });
