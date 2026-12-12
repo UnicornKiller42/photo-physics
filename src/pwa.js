@@ -133,6 +133,11 @@ sw?.addEventListener('controllerchange', () => {
   noteCache();
   if (!controlled) {
     controlled = true;
+    // Its startup modules came from the network, past sw.js, so sw.js has
+    // no pin for it: name its version, or a later tidy-up drops its cache.
+    try {
+      sw.controller?.postMessage({ type: 'pin', version: SHELL_VERSION });
+    } catch { /* the worker is going away */ }
     return;
   }
   if (woke) {
