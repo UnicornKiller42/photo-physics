@@ -474,6 +474,18 @@ export function* horizonSteps(groups, w, h, opt = {}) {
   };
 }
 
+/** The box around segments' ends, in a loop: spreading many segments into
+ *  Math.min overflows the call stack. Empty gives +-Infinity, as before;
+ *  callers always pass some. */
+export function segBox(segs) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const s of segs) {
+    x0 = Math.min(x0, s.a.x, s.b.x); y0 = Math.min(y0, s.a.y, s.b.y);
+    x1 = Math.max(x1, s.a.x, s.b.x); y1 = Math.max(y1, s.a.y, s.b.y);
+  }
+  return { x0, y0, x1, y1 };
+}
+
 /**
  * A small object drawn with another camera (a pasted box, building or car)
  * has its own vanishing points, but its few short edges are too few to form
@@ -493,12 +505,8 @@ export function* horizonSteps(groups, w, h, opt = {}) {
  *   errors: number[], sigmas: number[], shift: number, shiftSigma: number}>}
  *   errors are each direction's angle off the horizon; shift is the angle
  *   between the object's horizon plane and the scene's (degrees).
+ * Yields between windows.
  */
-export function findRegions(groups, line, hboot, w, h, opt = {}) {
-  return drain(regionSteps(groups, line, hboot, w, h, opt));
-}
-
-/** findRegions as a generator that yields between windows. */
 function* regionSteps(groups, line, hboot, w, h, opt) {
   const N = normalizer(w, h);
   const diag = Math.hypot(w, h);
@@ -577,12 +585,6 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
   };
 
   const debug = opt.regionDebug; // array to collect every pair considered, for tuning
-  const boxOf = (segs) => ({
-    x0: Math.min(...segs.map((s) => Math.min(s.a.x, s.b.x))),
-    y0: Math.min(...segs.map((s) => Math.min(s.a.y, s.b.y))),
-    x1: Math.max(...segs.map((s) => Math.max(s.a.x, s.b.x))),
-    y1: Math.max(...segs.map((s) => Math.max(s.a.y, s.b.y))),
-  });
   const overlap = (p, q) => {
     const ix = Math.max(0, Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0));
     const iy = Math.max(0, Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0));
@@ -592,7 +594,7 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
   // How far the point is from its edges, in units of the edges' extent:
   // converging texture or curved edges meet close by; parallel edges far off.
   const farness = (d) => {
-    const b = boxOf(d.segments);
+    const b = segBox(d.segments);
     const size = Math.hypot(b.x1 - b.x0, b.y1 - b.y0) || 1;
     if (d.vp.infinite) return Infinity;
     return Math.hypot(d.vp.x - (b.x0 + b.x1) / 2, d.vp.y - (b.y0 + b.y1) / 2) / size;
@@ -624,7 +626,7 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
       tilt: tiltBetween(cross(A.vph, B.vph), line),
       far: Math.min(farness(A), farness(B)),
       corners: corners(A.segments, B.segments),
-      overlap: overlap(boxOf(A.segments), boxOf(B.segments)),
+      overlap: overlap(segBox(A.segments), segBox(B.segments)),
       same: Math.sign(sideOf(A.vph)) === Math.sign(sideOf(B.vph)),
       // Angle between the object's horizon plane and the scene's: for an
       // object from another camera, the difference in camera pitch.
@@ -726,7 +728,7 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
         if (B) break;
       }
       if (!A || !B) continue;
-      found.push({ ...boxOf([...A.segments, ...B.segments]), A, B, shift: A.shift, shiftSigma: A.shiftSigma, score: A.support + B.support });
+      found.push({ ...segBox([...A.segments, ...B.segments]), A, B, shift: A.shift, shiftSigma: A.shiftSigma, score: A.support + B.support });
     }
     yield;
   }
@@ -746,7 +748,7 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
 
 /**
  * The local check for one face. A near face-on box shows only one of its
- * level edge directions far from the horizon, which findRegions cannot use.
+ * level edge directions far from the horizon, which regionSteps cannot use.
  * An upright face of a real object (a box side, a panel, a door) has level
  * top and bottom edges, so they meet on the horizon. Look for an upright
  * edge (on the scene's vertical point) whose top and bottom ends both start
@@ -772,18 +774,13 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
  * Ramps and roofs do not raise it: their sloped edges end on level ones.
  * Upright panels that really slope (stair railings) would; none of the
  * genuine photos we tried has one.
- * @returns {Array} regions in the format of findRegions, with kind 'face'
+ * @returns {Array} regions in the format of regionSteps, with kind 'face'
  *   and one group; shift and shiftSigma are null; sceneMiss is the median
  *   angle (degrees) by which the face's edges miss the nearest of the
  *   scene's own level vanishing points.
+ * Yields before each upright edge, each candidate pair of edges at its
+ * ends, and each edge of the search for the object's other direction.
  */
-export function findFaces(groups, line, hboot, w, h, opt = {}) {
-  return drain(faceSteps(groups, line, hboot, w, h, opt));
-}
-
-/** findFaces as a generator that yields before each upright edge, each
- *  candidate pair of edges at its ends, and each edge of the search for the
- *  object's other direction. */
 function* faceSteps(groups, line, hboot, w, h, opt) {
   const N = normalizer(w, h);
   const diag = Math.hypot(w, h);
@@ -888,7 +885,7 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
       if (e <= leadDeg || isGlobal(vph)) continue;
       // The scene's own point for this direction: if most of the face's
       // edges point at one of the scene's level vanishing points (within
-      // explainDeg, as edges the scene explains in findRegions), the face's
+      // explainDeg, as edges the scene explains in regionSteps), the face's
       // point is that scene direction fitted badly from a few short edges.
       rec.explained = Math.min(Infinity, ...onHorizon.map((g) => median(inl.map((s) => angleToVP(s, g.vp)))));
       if (rec.explained <= explainDeg) { rec.why = 'scene direction'; continue; }
@@ -937,8 +934,7 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
       rec.ok = true;
       const segs = [...inl, u];
       found.push({
-        x0: Math.min(...segs.map((s) => Math.min(s.a.x, s.b.x))), y0: Math.min(...segs.map((s) => Math.min(s.a.y, s.b.y))),
-        x1: Math.max(...segs.map((s) => Math.max(s.a.x, s.b.x))), y1: Math.max(...segs.map((s) => Math.max(s.a.y, s.b.y))),
+        ...segBox(segs),
         inl, vph, e, sigma, explained: rec.explained, score: inl.reduce((a, s) => a + s.length, 0),
       });
     }

@@ -28,7 +28,10 @@ const gz = (b) => gzipSync(b, { level: 9 }).length;
 
 const BUDGET = {
   critical: { raw: 525_000, gzip: 165_000 },
-  shell: { raw: 1_250_000, gzip: 640_000 },
+  // The offline shell was 1,249,498 bytes raw on 2026-12-12 with about 20 KB
+  // of gzip headroom. Raw got room so comments that explain reasons can stay;
+  // the gzip limit, which is what goes over the wire, and the critical path stay.
+  shell: { raw: 1_300_000, gzip: 640_000 },
   thumb: 60_000,
   icon: 16_000,
 };

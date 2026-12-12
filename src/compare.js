@@ -563,9 +563,6 @@ export function* diffSteps(A, B, w, h, { block = DIFF.block } = {}) {
   return { res, T, flagged, bw, bh };
 }
 
-/** diffSteps at once. */
-export const diffBlocks = (A, B, w, h, opts) => runNow(diffSteps(A, B, w, h, opts));
-
 /**
  * Flagged blocks as 4-connected areas, largest summed excess first, at most
  * DIFF.maxAreas. A lone block counts only when it passes 2T.
