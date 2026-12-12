@@ -575,7 +575,9 @@ body.no-img .panel { display: none; }
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) 16px;
-  touch-action: pan-y;
+  /* pan-y alone also forbids pinch-zoom, and an installed app has no other
+     way to enlarge the page: the browser's own zoom menu is not there. */
+  touch-action: pan-y pinch-zoom;
 }
 
 .view { display: flex; flex-direction: column; }
@@ -1144,7 +1146,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   background: var(--bg);
   overflow-y: auto;
   overscroll-behavior: contain;
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom; /* as .panel-scroll: the page can still be zoomed */
 }
 .gal-bar {
   position: sticky;
