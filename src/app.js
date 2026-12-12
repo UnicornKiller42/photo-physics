@@ -181,7 +181,7 @@ const state = {
 };
 
 // AI signal state (see the AI signal section below).
-const ai = { running: false, img: null, status: 'idle', score: null, error: '', cached: false, stage: '', note: '' };
+const ai = { running: false, img: null, status: 'idle', score: null, error: '', cached: false, stage: '', note: '', ask: 0 };
 // Checked once, before anything downloads: old browsers (iOS before 16.4)
 // get a plain "can't run here" instead of a 100 MB download that then fails.
 const aiOk = aiSupport().ok;
@@ -5708,6 +5708,9 @@ function applyAutoTicks() {
 
 
 function resetAi(img) {
+  // Only the latest reset's answer counts: a slow one for an earlier photo
+  // must not change the button for this one.
+  const ask = ++ai.ask;
   ai.img = img;
   ai.status = 'idle';
   ai.score = null;
@@ -5719,6 +5722,7 @@ function resetAi(img) {
   // Asked only where the check can run, so other browsers never load the detector.
   const cached = aiOk ? loadDetector().then((d) => d.modelCached(), () => false) : Promise.resolve(false);
   cached.then((c) => {
+    if (ask !== ai.ask) return;
     ai.cached = c;
     if (ai.img !== img) return;
     if (c) maybeAutoAi();

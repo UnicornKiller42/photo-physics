@@ -252,8 +252,35 @@ export function aiError(code) {
   return err;
 }
 
+// A worker can stop without an error event: iOS may end it under memory
+// pressure, or a step may hang. Seconds without any message before the check
+// is given up, by the last stage heard. Downloads report every chunk, so only
+// a stalled one trips this. Counted only while the page is visible, so a tab
+// frozen in the background never does.
+export const QUIET_LIMIT = { start: 120, runtime: 120, model: 120, prepare: 180, infer: 180 };
+const TICK = 5000;
+let watch = null;
+
+function startWatch(w) {
+  if (watch) return;
+  const wd = { quiet: 0, stage: 'start' };
+  wd.timer = setInterval(() => {
+    if (worker !== w || !pending.size) { stopWatch(); return; }
+    if (globalThis.document?.hidden) return;
+    wd.quiet += TICK / 1000;
+    if (wd.quiet >= (QUIET_LIMIT[wd.stage] || 180)) dropWorker(aiError('failed'));
+  }, TICK);
+  watch = wd;
+}
+
+function stopWatch() {
+  if (watch) clearInterval(watch.timer);
+  watch = null;
+}
+
 /** Ends the worker, which frees the runtime and the model with it. */
 function dropWorker(err) {
+  stopWatch();
   if (worker) worker.terminate();
   worker = null;
   ready = false;
@@ -268,6 +295,10 @@ function getWorker() {
   w.onmessage = (e) => {
     if (worker !== w) return;
     const d = e.data;
+    if (watch) {
+      watch.quiet = 0;
+      if (d.type === 'progress' && QUIET_LIMIT[d.stage]) watch.stage = d.stage;
+    }
     // A failed load can leave the runtime half set up: start over next time.
     if (d.type === 'error' && d.fatal) { dropWorker(aiError(d.code)); return; }
     const p = pending.get(d.id);
@@ -277,6 +308,7 @@ function getWorker() {
       pending.delete(d.id);
       if (d.type === 'result') { ready = true; p.resolve(d); }
       else p.reject(aiError(d.code));
+      if (!pending.size) stopWatch();
     }
   };
   // The worker itself crashed (on iPhone often for lack of memory).
@@ -299,7 +331,9 @@ export function runAiSignal(blob, onProgress) {
     // The Worker constructor can throw (a blocked or missing worker); the
     // request must not stay pending then, and the reason stays plain.
     try {
-      getWorker().postMessage({ id, blob, base: new URL('../', import.meta.url).href });
+      const w = getWorker();
+      w.postMessage({ id, blob, base: new URL('../', import.meta.url).href });
+      startWatch(w);
     } catch {
       pending.delete(id);
       reject(aiError('failed'));
@@ -457,7 +491,9 @@ export async function loadSession(base, progress, deps = {}) {
     progress({ stage: 'runtime', loaded: 0, total: 0 });
     ort = await env.importRuntime(url(R.module));
     wasm = new Uint8Array(R.bytes);
-    let wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, true, () => {});
+    // Its bytes are reported too, so the page knows a slow download still moves.
+    const wasmBytes = (k) => progress({ stage: 'runtime', loaded: k, total: R.bytes });
+    let wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, true, wasmBytes);
     // The binary is checked like the model: a damaged copy on this device is
     // dropped and fetched again once; a damaged download is refused.
     if (R.sha256) {
@@ -466,7 +502,7 @@ export async function loadSession(base, progress, deps = {}) {
         if (sum === null || sum === R.sha256) break;
         await forget(store, url(R.wasm));
         if (!wasmCached || attempt > 0) throw new AiError('incomplete');
-        wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, false, () => {});
+        wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, false, wasmBytes);
       }
     }
     // The parts stream straight into one buffer of the model's size: no part
