@@ -326,6 +326,11 @@ export function* horizonSteps(groups, w, h, opt = {}) {
   const flagged = [];
   const upright = uprightOf(groups, opt);
   let notSquare = 0; // groups whose reference horizon was not square to the upright
+  // Large groups that were not checked, or that point off the horizon but
+  // were not counted as a lead, and why; the status does not change.
+  const excused = [];
+  const strongest = Math.max(...flat.map((i) => groups[i].support));
+  const isSolid = (i) => groups[i].segments.length >= (opt.minLeadLines ?? 20) && groups[i].support >= 0.3 * strongest;
   if (opt.horizonDebug) opt.horizonDebug.upright = upright;
   const judgeGroup = (gi, a) => {
     // The horizon this group is judged against comes from the strongest other
@@ -333,13 +338,21 @@ export function* horizonSteps(groups, w, h, opt = {}) {
     // from the camera, to fix the horizon's direction, plus any further strong
     // groups that agree with that pair.
     const rest = consensus(flat.filter((_, b) => b !== a), groups);
-    if (!rest) { errors.push(0); sigmas.push(Infinity); return; }
+    if (!rest) {
+      errors.push(0); sigmas.push(Infinity);
+      if (isSolid(gi)) excused.push({ group: gi, deg: null, why: 'no-horizon' });
+      return;
+    }
     const line = fitHorizon(rest.map((i) => groups[i].vph));
     const e = offHorizon(groups[gi].vph, line);
     if (opt.horizonDebug) (opt.horizonDebug.roll ||= []).push({ gi, rest, roll: rollOff(line, upright), tol: upright?.tol });
     // A horizon that does not run square to the upright direction comes from
     // edges that are not level (roofs, ramps, rolling ground, patterns).
-    if (!level(line, upright)) { errors.push(e); sigmas.push(Infinity); notSquare++; return; }
+    if (!level(line, upright)) {
+      errors.push(e); sigmas.push(Infinity); notSquare++;
+      if (isSolid(gi)) excused.push({ group: gi, deg: e, why: 'not-square' });
+      return;
+    }
     // Spread of this group's point, and of the others' horizon, relative to each other.
     const own = samples[a].map((v) => offHorizon(v, line));
     const rs = [];
@@ -353,10 +366,11 @@ export function* horizonSteps(groups, w, h, opt = {}) {
     sigmas.push(sigma);
     // Only a substantial group may raise a lead: a handful of short edges
     // from differently turned objects can meet near one point by chance.
-    const strongest = Math.max(...flat.map((i) => groups[i].support));
-    const isSolid = (i) => groups[i].segments.length >= (opt.minLeadLines ?? 20) && groups[i].support >= 0.3 * strongest;
     if (!isSolid(gi) || e <= minDeg || e <= k * sigma) return;
-    const why = (r, x = {}) => { if (opt.horizonDebug) (opt.horizonDebug.why ||= []).push({ gi, why: r, ...x }); };
+    const why = (r, x = {}) => {
+      excused.push({ group: gi, deg: e, why: r });
+      if (opt.horizonDebug) (opt.horizonDebug.why ||= []).push({ gi, why: r, ...x });
+    };
     // The pair of groups that fixes the horizon must be as substantial as a
     // group has to be to raise a lead: a strong group is not outvoted by a
     // few short edges (light flares, a handful of logs) that happen to meet.
@@ -401,9 +415,8 @@ export function* horizonSteps(groups, w, h, opt = {}) {
   };
   // Each group's test (its own and the other groups' bootstraps) in a step.
   for (let a = 0; a < flat.length; a++) { judgeGroup(flat[a], a); yield; }
-  // If every group "misses" the others, there is no common horizon to speak
-  // of (for example, no level structure at all); report only the worst one
-  // when it clearly stands out, otherwise nothing.
+  // When several groups are flagged, report only the one that misses the
+  // others' horizon by the most sigmas; the rest are not reported.
   let fl = flagged;
   if (fl.length > 1) {
     const ranked = fl.map((gi) => ({ gi, z: errors[flat.indexOf(gi)] / Math.max(0.1, sigmas[flat.indexOf(gi)]) })).sort((p, q) => q.z - p.z);
@@ -446,6 +459,7 @@ export function* horizonSteps(groups, w, h, opt = {}) {
     errors,
     sigmas,
     regions,
+    excused,
   };
 }
 

@@ -652,7 +652,7 @@ function syncAutoHorizon() {
     const work = a.groups.map((g) => ({ ...g, segments: L?.corrected ? lensMod.undistortSegments(g.segments, L.k1, state.w, state.h) : g.segments }));
     const hz = vanishMod.autoHorizon(work, state.w, state.h, { regions: false });
     const ix = (i) => a.found.indexOf(a.groups[i]);
-    a.horizon = { ...hz, flat: hz.flat.map(ix), flagged: hz.flagged.map(ix), regions: a.foundHorizon.regions || [] };
+    a.horizon = { ...hz, flat: hz.flat.map(ix), flagged: hz.flagged.map(ix), excused: (hz.excused || []).map((x) => ({ ...x, group: ix(x.group) })), regions: a.foundHorizon.regions || [] };
   }
   a.found.forEach((g, i) => { g.flagged = a.horizon.flagged.includes(i); });
 }
@@ -693,7 +693,24 @@ function autoItems() {
           text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${joinList(others.map((i) => found[i].name))} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick On ground for the groups on the ground to test this strictly.`,
         });
       } else if (hz.status === 'ok') {
-        items.push({ check: 'perspective', key: 'ok', status: 'ok', text: `Perspective (automatic): no large line group points far off the horizon the main directions share. Small groups of a few edges are not judged; they can meet by chance.` });
+        // A large group left out of the test is named, with the reason, so
+        // the pass does not claim that no large group misses the horizon.
+        const ex = (hz.excused || []).filter((x) => shown(x.group)).sort((p, q) => (p.deg == null) - (q.deg == null) || (p.why === 'not-square') - (q.why === 'not-square') || q.deg - p.deg);
+        const x = ex[0];
+        const small = 'Small groups of a few edges are not judged; they can meet by chance.';
+        let t = 'no large line group points far off the horizon the main directions share.';
+        if (x) {
+          const n = found[x.group].name;
+          t = x.why === 'not-square' || x.why === 'no-horizon'
+            ? `${n} could not be checked, because ${x.why === 'no-horizon' ? 'the other groups\' vanishing points are too close together to fix a horizon.' : 'the horizon the other groups give does not sit square to the upright edges.'}`
+            : `lines in ${n} point ${x.deg.toFixed(1)}° off the horizon the main directions share, but that is not counted as a lead: ${x.why === 'same heading'
+              ? 'they run the same way as another group, so one of the two may simply lie on a slope (a ramp, a roof), and the lines cannot tell which.'
+              : x.why === 'others miss too'
+                ? 'other large groups miss that horizon too, so the level structure is not reliable enough to single one out.'
+                : 'the groups that set that horizon are too small to set it firmly.'}`;
+          t += ex.length > 1 ? ` ${ex.length - 1} other large group${ex.length > 2 ? 's were' : ' was'} left out too.` : ' No other large group points far off it.';
+        }
+        items.push({ check: 'perspective', key: 'ok', status: 'ok', text: `Perspective (automatic): ${t} ${small}` });
       } else {
         const why = hz.reason === 'no-vertical'
           ? 'there is no upright structure (buildings, posts, frames), so the tool cannot tell which lines are level.'
