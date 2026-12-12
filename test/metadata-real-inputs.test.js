@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
 import { readFileInfo, fileFindings, fileRows, compareThumb, ijgTable, IJG_LUMA, IJG_CHROMA, ZIGZAG } from '../src/metadata.js';
-import { plainCard, fileKey } from '../src/plain.js';
+import { fileKey } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 // ---------- building files ----------
 

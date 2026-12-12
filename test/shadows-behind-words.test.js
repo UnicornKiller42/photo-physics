@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { plainCard, shadowArrowText } from '../src/plain.js';
+import { shadowArrowText } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { reportFindings, parseAnalysis } from '../src/report.js';
 import { analyzeShadows } from '../src/solver.js';
 import { EXAMPLES } from '../src/examples.js';

@@ -3,7 +3,7 @@
 // drawing, which are still said as a further line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plainCard } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const f = (status, text) => ({ check: 'file', status, text });
 const thumb = f('lead', 'Lead: the embedded EXIF thumbnail shows a different picture from the image (difference 0.40; a matching thumbnail scores under 0.2).');

@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderReport, reportFindings, MAX_PAGE_PIXELS } from '../src/report.js';
-import { CHECKS, plainCard, graphemes } from '../src/plain.js';
+import { CHECKS, graphemes } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const CH = 18;
 const width = (s) => graphemes(String(s)).length * CH;

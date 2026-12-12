@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { analyzeGrain, grainGrid, grainRow, grainResult, sigmaText } from '../src/grain.js';
-import { plainCard, overall, CHECKS } from '../src/plain.js';
+import { overall, CHECKS } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { reportFindings } from '../src/report.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');

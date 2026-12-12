@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileInfo, fileFindings, fileRows } from '../src/metadata.js';
-import { plainCard, fileKey } from '../src/plain.js';
+import { fileKey } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const enc = (s) => [...Buffer.from(s, 'latin1')];
 const le16 = (n) => [n & 255, (n >> 8) & 255];

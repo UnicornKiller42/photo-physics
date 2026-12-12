@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { overall, tested, shortText, uncheckedText, badScene, plainCard } from '../src/plain.js';
+import { overall, tested, shortText, uncheckedText, badScene } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { parseAnalysis } from '../src/report.js';
 import * as solverMod from '../src/solver.js';
 import * as perspMod from '../src/perspective.js';

@@ -7,7 +7,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CHECKS, ORDER, RANK, plainCard, overall, uncheckedText, graphemes } from '../src/plain.js';
+import { CHECKS, ORDER, RANK, overall, uncheckedText, graphemes } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { renderReport, notChecked, reportFindings } from '../src/report.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -43,7 +44,7 @@ function app(items) {
   };
   return lift(CODE, 'cardsModel, summaryOf', {
     state, ai: { stage: '', error: '', note: '' }, verdictItems: () => items,
-    ORDER, CHECKS, CHECK_RANK: RANK, plainCard, overall,
+    ORDER, CHECKS, CHECK_RANK: RANK, cardsMod: { plainCard }, overall,
   });
 }
 

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overall, plainCard, splitName, groupName, autoGroupName, RESERVED_LETTERS, cleanText, clipText, isolate, AI_ERRORS, MODULE_ERROR } from '../src/plain.js';
+import { overall, splitName, groupName, autoGroupName, RESERVED_LETTERS, cleanText, clipText, isolate, AI_ERRORS, MODULE_ERROR } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { AI_NOTES } from '../src/detector.js';
 
 test('overall counts disagreeing checks, not findings', () => {

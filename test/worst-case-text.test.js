@@ -6,10 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import {
-  plainCard, overall, shortText, uncheckedText, clearedText, splitName, clipText,
-  openError, groupName, graphemes, ORDER,
-} from '../src/plain.js';
+import { overall, shortText, uncheckedText, clearedText, splitName, clipText, openError, groupName, graphemes, ORDER } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { baseName, notChecked, handNote, reportFindings, renderReport, LIMITS, parseAnalysis, reportText, FORMAT } from '../src/report.js';
 import { cleanText, isolate } from '../src/plain.js';
 import { readFileInfo, fileRows } from '../src/metadata.js';

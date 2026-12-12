@@ -2,7 +2,8 @@
 // that made it, not "this browser", since its reader may use another one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overall, plainCard } from '../src/plain.js';
+import { overall } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { notChecked } from '../src/report.js';
 import { analyzeGrain, toGrayClip, grainResult } from '../src/grain.js';
 

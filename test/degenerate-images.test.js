@@ -12,7 +12,8 @@ import { groupByVanishingPoint, autoHorizon } from '../src/vanish.js';
 import { analyzeGroup, analyzeHorizon } from '../src/perspective.js';
 import { analyzeGrain, toGrayClip, sigmaText } from '../src/grain.js';
 import { measureDistortion } from '../src/lens.js';
-import { plainCard, overall, tested } from '../src/plain.js';
+import { overall, tested } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from '../src/canvas.js';
 
 const HORIZON = ['none', 'need-more', 'no-test', 'ok', 'bad'];

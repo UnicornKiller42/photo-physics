@@ -6,7 +6,8 @@ import {
   readFileInfo, fileFindings, fileRows, estimateQuality, ijgTable, IJG_LUMA, IJG_CHROMA, ZIGZAG,
   compareThumb, trimBars, generatorIn, editorIn, ROW_MAX, sniffFormat,
 } from '../src/metadata.js';
-import { openError, OPEN_ERRORS, plainCard, fileKey } from '../src/plain.js';
+import { openError, OPEN_ERRORS, fileKey } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 // ---------- building files in code ----------
 

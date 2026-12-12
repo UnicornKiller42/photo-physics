@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS } from '../src/canvas.js';
 import { snapToEdge } from '../src/snap.js';
 import { aiSupport } from '../src/detector.js';
-import { plainCard, AI_UNSUPPORTED } from '../src/plain.js';
+import { AI_UNSUPPORTED } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { REVOKE_DELAY } from '../src/report.js';
 
 const SAFARI_LIMIT = 4096 * 4096;

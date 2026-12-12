@@ -1,0 +1,303 @@
+// The plain card for each check: what a normal person reads on it first.
+// Split out of src/plain.js because cards only exist once a photo is open,
+// so src/app.js loads this with the photo modules rather than at startup.
+// Leads are never verdicts.
+import { statusOf, fileKey, AI_UNSUPPORTED } from './plain.js';
+
+const has = (items, key) => items.find((x) => x.key === key);
+
+/**
+ * The plain card for one check.
+ * @returns {{status:string, summary:string, body:string[]}}
+ */
+export function plainCard(check, items, ctx = {}) {
+  const status = statusOf(items);
+  const p = { status, summary: '', body: [] };
+  const f = (key) => has(items, key);
+
+  if (check === 'perspective') {
+    // The report is a picture: "Checking…" would never finish there.
+    if (ctx.running) return { status: 'info', summary: 'Checking…', print: 'Still running.', body: [] };
+    if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: ['The automatic analysis could not run on this photo.'] };
+    const region = f('region');
+    const flag = f('flag');
+    if (f('strict-bad')) {
+      p.summary = "The groups marked On ground can't share one horizon.";
+      p.body.push('Lines on the ground must all meet on one horizon, and these can’t. One of the groups is tilted, or comes from another photo.');
+    } else if (region) {
+      p.summary = "One object's edges don't line up with the rest of the scene.";
+      p.body.push('The edges of one object meet at a different horizon from everything else in the photo. Often the cause is honest: its edges aren’t really straight or level, the lens bends them, an edge was picked up wrongly, or the surface curves or slopes. It also happens when something is pasted in from another photo or drawn for another camera angle.');
+      p.body.push('A box lying on a slope does this honestly. The area is outlined on the photo.');
+    } else if (flag) {
+      p.summary = "One group of lines doesn't point at the scene's horizon.";
+      // An unknown angle is left out rather than shown as 0° or NaN°.
+      const err = Math.abs(flag.data?.err);
+      const off = Number.isFinite(err) && err >= 0.5 ? `about ${Math.round(err)}° away from it` : 'away from it';
+      p.body.push(`Lines that are level in the real world should all point at one horizon. One group points ${off}.`);
+      p.body.push('Roofs, ramps, awnings and leaning things do this honestly. A box or building standing on level ground should not.');
+    } else if (f('strict-ok')) {
+      p.summary = 'The groups marked On ground share one horizon.';
+      p.body.push('Every group marked On ground points at the same horizon, as it should in one photo.');
+    } else if (f('ok')?.data?.excused > 0) {
+      // A large group left out of the test: the pass doesn't claim more.
+      const x = f('ok').data;
+      const why = { 'same heading': 'it runs the same way as another group, so one of the two may simply lie on a slope', 'others miss too': 'other large groups miss that horizon too', 'weak horizon': 'the groups that set the horizon are too small to set it firmly' }[x.why];
+      p.summary = 'No line group was counted as off the horizon.';
+      p.body.push(`${why ? `A large group of lines points away from the horizon but was not counted, because ${why}.` : 'A large group of lines could not be checked, because the other groups don’t fix a horizon well enough.'} Details ${x.excused > 1 ? 'names it and the others left out' : 'names it'}.`);
+      p.body.push('Small groups of a few edges are not judged, because they can meet by chance.');
+    } else if (f('ok')) {
+      p.summary = 'Straight edges agree on one horizon.';
+      p.body.push('The straight edges in the photo meet where one camera would put them. Small groups of a few edges are not judged, because they can meet by chance.');
+    } else if (f('nohz')) {
+      p.summary = 'Not enough level lines to judge.';
+      p.body.push('The photo has straight edges, but not enough level ones in different directions to test a horizon.');
+    } else {
+      p.summary = 'No straight edges to check.';
+      p.body.push('This check needs buildings, roads, furniture or other straight edges.');
+    }
+    if (f('strict-close')) {
+      p.body.push(f('strict-close').data?.line
+        ? 'Some of the groups marked On ground point nearly the same way, so they give only two directions. Tick On ground for a group that runs in a third direction to test the horizon.'
+        : 'The groups marked On ground point the same way, so they can’t fix a horizon. Tick On ground for a group that runs in another direction.');
+    }
+    const lens = f('lens');
+    if (lens?.data?.corrected) p.body.push('The lens bends straight lines, as wide-angle and zoom lenses often do. The edges were straightened before checking, so this result is a little less exact.');
+    else if (lens && !lens.data?.measured) p.body.push('The lens could not be measured. If this was taken with a wide-angle lens, bent edges near the frame can cause leads.');
+    return p;
+  }
+
+  if (check === 'grain') {
+    if (ctx.running) return { status: 'info', summary: 'Checking…', print: 'Still running.', body: [] };
+    if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: [] };
+    const lvl = items.find((x) => x.key?.startsWith('level-'));
+    // What the overlay on the photo shows (drawGrain): smooth areas with
+    // little grain in blue, brighter where there is hardly any.
+    const SQUARES = 'Blue squares on the photo mark smooth areas with little grain; the brighter ones have hardly any.';
+    // The grain pass shrinks photos over 16 MP, which lowers the grain it sees.
+    const shrunk = lvl?.data?.shrunk;
+    const SHRUNK = `This photo is large, so it was measured at ${shrunk}% size, and shrinking smooths some grain away.`;
+    // Each odd area is its own item, and each is outlined on the photo.
+    const patches = items.filter((x) => x.key === 'patch').length;
+    if (patches > 1) {
+      p.summary = `${patches} smooth areas have much less grain than similar areas.`;
+      p.body.push(`Most smooth areas show fine pixel-to-pixel variation, the grain a camera leaves, but ${patches} have far less than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. They may also have been retouched, pasted or generated. The areas are outlined on the photo.`, SQUARES);
+    } else if (f('patch')) {
+      p.summary = 'One smooth area has much less grain than similar areas.';
+      p.body.push('Most smooth areas show fine pixel-to-pixel variation, the grain a camera leaves, but one has far less than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. It may also have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
+    } else if (lvl?.key === 'level-clean') {
+      p.summary = 'Very clean. Phones, editors and generators all do this.';
+      p.body.push('Smooth areas show almost no camera grain. Phone processing, denoising, resizing and compression all remove it, and generated images often lack it too. On its own this says nothing either way.');
+      if (shrunk) p.body.push(SHRUNK);
+      p.body.push(SQUARES);
+    } else if (lvl?.key === 'level-fairly') {
+      p.summary = 'Fairly clean. Phones, editors and generators all do this.';
+      p.body.push('Smooth areas show less camera grain than usual. Phone processing, denoising, resizing and compression all remove some of it, and generated images often lack it too. On its own this says nothing either way.');
+      if (shrunk) p.body.push(SHRUNK);
+      p.body.push(SQUARES);
+    } else if (lvl?.key === 'level-grainy') {
+      p.summary = "Grain like a camera's. Generators and editors can add it too.";
+      p.body.push('Smooth areas show the fine grain a camera sensor would leave, and no area stands out.');
+      // drawGrain still marks the blocks below 1, so say what they are.
+      if (lvl.data?.squares) p.body.push("Blue squares on the photo mark smooth areas with less grain than the rest. A few are normal in any photo, and here they don't gather into an odd area.");
+    } else if (lvl?.data?.why === 'small') {
+      p.summary = 'Too small to measure.';
+      p.body.push('Grain is measured in squares of 32 pixels in smooth areas. This photo is too small to hold enough of them.');
+    } else if (lvl?.data?.why === 'clipped') {
+      p.summary = 'Too dark or too bright to measure.';
+      p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. It doesn't survive in black shadows or blown highlights, and most of this photo is like that.");
+    } else if (lvl?.data?.why === 'colour') {
+      p.summary = 'Colours too strong to measure.';
+      p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. Most of this photo has colours too strong to keep grain: one colour is at its very limit, as on a bright red sign, and grain doesn't survive there.");
+    } else if (lvl?.data?.why === 'flat') {
+      p.summary = 'No grain to measure: the smooth areas are perfectly flat.';
+      p.body.push('Grain is measured in smooth areas such as sky, walls and plain surfaces. Here they are perfectly flat, with no change at all from one pixel to the next. Camera photos are almost never like that; drawings, screenshots and graphics are.');
+    } else if (lvl?.data?.why === 'pattern') {
+      p.summary = 'No grain to measure: the smooth areas hold a pixel pattern.';
+      p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. Here the areas that look plain hold a fine pixel pattern, such as dithering or a checkerboard, whose steps are far bigger than camera grain, so it isn't measured.");
+    } else if (lvl?.data?.why === 'mixed') {
+      p.summary = 'Too dark, too bright or too strongly coloured to measure.';
+      p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. It doesn't survive in black shadows, blown highlights or colours at their very limit, as on a bright red sign, and most of this photo is like that.");
+    } else {
+      p.summary = 'Too few smooth areas to measure.';
+      p.body.push('Grain is measured in smooth areas such as sky, walls and plain surfaces. This photo has too few of them.');
+    }
+    // No measurable grain, but drawGrain still paints the measured blocks
+    // under σ 1 blue, the perfectly flat ones brightest.
+    if (lvl?.key === 'level-none' && lvl.data?.squares) {
+      p.body.push(lvl.data.why === 'flat'
+        ? 'Blue squares on the photo mark the smooth areas with little or no grain; the bright ones have almost none.'
+        : "Blue squares on the photo mark the few smooth areas that could be measured, where grain is low. There aren't enough of them to judge the photo by.");
+    }
+    return p;
+  }
+
+  if (check === 'shadows') {
+    const n = ctx.count || 0;
+    if (f('bad')) {
+      p.summary = "The shadows can't all come from one light.";
+      p.body.push('No single light can cast every marked shadow. One of the objects may have been lit differently, which happens when something is pasted in. The shadows that disagree are drawn in red.');
+    } else if (f('ok')) {
+      p.summary = 'All shadows fit one light.';
+      // A pass needs three or more; without a real count, no number.
+      const all = `All ${n >= 3 ? n : 'the'} marked shadows can come from one light.`;
+      // With the light behind the camera the shadows point away from it, so
+      // the green area is where they meet, opposite the light (Kee, O'Brien
+      // and Farid): it must not be called the light.
+      if (f('ok').data?.behind) {
+        p.body.push(`${all} It is behind the photographer, so the shadows point away from it. The green area marks the point they all point towards, which lies opposite the light; when it is off screen, an arrow points to it, and the light is the other way.`);
+      } else {
+        p.body.push(`${all} The green area shows where the light can be; when it is off screen, an arrow points to it.`);
+      }
+    } else {
+      p.summary = n < 3 ? `Mark ${3 - n} more to test.` : 'Not enough to test yet.';
+      p.body.push('Two shadows seldom disagree, so this check needs at least three.');
+    }
+    return p;
+  }
+
+  if (check === 'lines') {
+    const hz = f('hz-bad');
+    // Groups whose lines lie along one edge, or a few pixels apart: enough
+    // lines, but they cannot show where they meet.
+    const needs = items.filter((x) => x.key === 'need');
+    const together = needs.some((x) => x.data?.together);
+    if (hz) {
+      const alsoBad = f('bad');
+      p.summary = alsoBad
+        ? "The groups marked On ground can't share one horizon, and some lines don't meet at one point."
+        : "The groups marked On ground can't share one horizon.";
+      p.body.push('Groups marked On ground point at different horizons. One of them is tilted, or belongs to another photo.');
+      // The analysis names the odd group only when leaving it out settles it
+      // (it then frames that group); otherwise no single group is to blame.
+      p.body.push(hz.box
+        ? 'The likeliest odd one out is named under Details, and its name is red in Your groups.'
+        : 'The marks don’t show which group is off. Another group marked On ground can tell.');
+      if (alsoBad) p.body.push('Separately, the edges in at least one group don’t meet at one point. Those lines are drawn in red.');
+    } else if (f('bad')) {
+      p.summary = "Some marked lines don't meet at one point.";
+      p.body.push('Edges in one group should meet at one point, and some don’t. They may not be parallel in the real world, or one part of the photo may come from somewhere else.');
+    } else if (f('ok') || f('hz-ok')) {
+      p.summary = 'Your lines agree.';
+      // The report's reader did not draw them.
+      p.print = 'The marked lines agree.';
+      if (!f('need')) {
+        p.body.push('Each group meets at one point, and the groups marked On ground share one horizon where enough of them are marked.');
+      } else if (f('ok')) {
+        p.body.push(together
+          ? 'The groups that can be tested meet at one point. A group with too few lines, or with lines too close together, still needs more.'
+          : 'The groups with three or more lines meet at one point. A group with fewer still needs more lines to be tested.');
+      } else {
+        // Only the horizon passed: no group has enough lines of its own yet.
+        p.body.push('The groups marked On ground share one horizon. Each group still needs at least three lines to be tested on its own.');
+      }
+    } else if (together && needs.every((x) => x.data?.together)) {
+      p.summary = 'Spread the lines in a group farther apart.';
+      p.body.push('Lines along one edge, or only a few pixels apart, fit any point along that edge, so they can’t show where they meet. Mark parallel edges spread across the scene.');
+    } else {
+      p.summary = 'Mark at least three lines per group.';
+      p.body.push('Two lines always meet somewhere, so each group needs at least three.');
+    }
+    return p;
+  }
+
+  if (check === 'reflections') {
+    if (f('bad')?.data?.reversed) {
+      // The lines meet, but some pairs head the other way round.
+      // Half against half: neither half is the wrong one.
+      p.summary = f('bad').data.tie
+        ? 'The reflections run opposite ways.'
+        : f('bad').data.reversed === 1
+        ? 'One reflection lies on the wrong side of its object.'
+        : 'Some reflections lie on the wrong side of their objects.';
+      p.body.push('In a flat mirror or still water, every reflection lies beyond its object, on the same side, so every line from an object to its reflection heads the same way. Not all of these do. A pair may have been marked reflection first, or a reflection may come from another surface or another photo.');
+    } else if (f('bad')) {
+      // Only name a single odd one out when the analysis found exactly one.
+      p.summary = f('bad').data?.outliers === 1
+        ? "One reflection doesn't match the others."
+        : "The reflections don't meet at one point.";
+      p.body.push('In a flat mirror or still water, every line from an object to its reflection meets at one point. These don’t. A reflection may have been moved, or the surface is curved or rippled.');
+    } else if (f('ok')) {
+      p.summary = 'Reflections fit one flat surface.';
+      p.body.push(f('ok').data?.parallel
+        ? 'Every marked object-to-reflection line runs parallel to the others. One flat surface gives exactly this when the camera looks along it, as across still water.'
+        : 'Every marked object-to-reflection line meets at one point, as one flat surface requires.');
+    } else if (f('need')?.data?.together) {
+      p.summary = 'Spread the pairs farther apart.';
+      p.body.push('Lines from objects to their reflections that run along one line, or only a few pixels apart, fit any point along it, so they can’t show where they meet. Mark pairs spread across the surface.');
+    } else {
+      p.summary = 'Mark at least three pairs.';
+      p.body.push('Two lines always meet somewhere, so this check needs at least three pairs.');
+    }
+    return p;
+  }
+
+  if (check === 'file') {
+    if (ctx.reading) return { status: 'info', summary: 'Reading the file…', print: 'Still being read.', body: [] };
+    const keys = items.map((x) => fileKey(x.text));
+    if (keys.includes('generator')) {
+      p.summary = 'The file says an image generator made it.';
+      p.body.push('The metadata names an image generator. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint, not proof.');
+    } else if (keys.includes('thumb')) {
+      p.summary = "The built-in preview doesn't match the photo.";
+      p.body.push('Many cameras store a small preview inside the file. Here it shows a different picture or shape, so the photo may have been edited or cropped after it was taken. Both are shown under Details.');
+    } else if (keys.includes('editor')) {
+      p.summary = 'The file names an editing app.';
+      p.body.push('The metadata says the photo passed through editing software. That is normal for many photos and says nothing about what was changed.');
+    } else if (keys.includes('truncated')) {
+      p.summary = 'The file is cut off. Part of the picture is missing.';
+      p.body.push('The file ends early, as when a download or copy stops halfway. The browser fills the missing part with grey or leaves it blank. The checks only see what is there; the original file may be complete.');
+    } else if (keys.includes('svg')) {
+      p.summary = 'A drawing, not a photo.';
+      p.body.push('SVG files hold shapes and text, not camera pixels. The checks look at the picture as the browser draws it, but grain and camera data say nothing here.');
+    } else if (keys.includes('unread')) {
+      p.summary = "This file type's metadata isn't read here.";
+      p.body.push('The File check reads camera data from JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF and GIF files. This file may hold camera data too, but the tool cannot read it, so the check has nothing to say either way.');
+    } else if (keys.includes('nometa')) {
+      p.summary = 'No camera data. Common, and harmless on its own.';
+      // A GIF has no place for camera data, so its absence says nothing.
+      p.body.push(items.some((x) => /^File: GIF with no camera metadata/.test(x.text || ''))
+        ? 'GIF files have no place for camera data, so none is expected.'
+        : 'Most platforms and messaging apps strip camera data on upload, and so do many editors.');
+    } else if (keys.includes('resaved') || keys.includes('resized')) {
+      p.summary = 'Saved again after it was taken. That is routine.';
+      p.body.push('The file was resized or saved again by other software. Phones, editors and platforms do this all the time.');
+    } else {
+      p.summary = 'Nothing unusual in the file. Metadata is easy to fake.';
+      p.body.push('The camera data fits a camera photo, but metadata is easy to fake or copy, so this proves nothing.');
+    }
+    // A lead comes first; a cut-off file or a drawing is still said.
+    if (keys.includes('truncated') && !/cut off/.test(p.summary)) p.body.push('The file is also cut off, so part of the picture is missing and the checks only see what is there.');
+    if (keys.includes('svg') && !/drawing/.test(p.summary)) p.body.push('It is also an SVG drawing, not a photo, so grain and camera data say nothing here.');
+    return p;
+  }
+
+  if (check === 'ai') {
+    // The report's reader may use another browser: name the one used, as
+    // the report's not-checked line does.
+    if (f('unsupported')) return { status: 'info', summary: AI_UNSUPPORTED.summary, print: "The browser used can't run it.", body: [AI_UNSUPPORTED.body] };
+    // The report is a picture: "Checking…" would never finish there.
+    if (f('running')) return { status: 'info', summary: `Checking… ${ctx.stage || ''}`.trim(), print: 'Still running.', body: ['The model is running on this device.'] };
+    if (f('hit')) {
+      p.summary = 'A trained model thinks this may be generated.';
+      p.body.push('The model scored this image at or above its threshold. It has also flagged a heavily processed press photo, so this is a signal, not proof.');
+    } else if (f('clean')) {
+      p.summary = "The model found no signs. That isn't proof.";
+      p.body.push('The model scored this image below its threshold. It misses many generated images, so this does not mean the photo is genuine.');
+    } else if (f('error')) {
+      p.summary = "Couldn't run. Try again.";
+      p.print = 'Could not run.';
+      p.body.push(ctx.aiError || 'The check could not run in this browser.');
+    } else if (f('wait')) {
+      p.summary = 'Waiting for the other checks…';
+      // Queued, not skipped: the report's not-checked line says still running too.
+      p.print = 'Still running.';
+    } else {
+      p.summary = 'Not checked. Needs a one‑time 100 MB download.';
+      p.print = 'Not run.';
+      p.body.push('The model is downloaded once and then runs on this device for every photo. Nothing is uploaded.');
+    }
+    if (ctx.aiNote && (f('hit') || f('clean'))) p.body.push(ctx.aiNote);
+    return p;
+  }
+  return p;
+}

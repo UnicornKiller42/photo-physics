@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileInfo, fileFindings, fileRows, sniffFormat } from '../src/metadata.js';
-import { plainCard, fileKey } from '../src/plain.js';
+import { fileKey } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const enc = (s) => [...Buffer.from(s, 'latin1')];
 const keyed = (items) => items.map((x) => ({ ...x, key: fileKey(x.text) }));

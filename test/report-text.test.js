@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseName, reportFindings, renderReport, wrapRich } from '../src/report.js';
-import { plainCard, CHECKS } from '../src/plain.js';
+import { CHECKS } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 test('file names keep letters and digits from any script', () => {
   assert.equal(baseName('café-menü.png'), 'café-menü');

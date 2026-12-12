@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { analyzeShadows, feasibleRegions } from '../src/solver.js';
-import { plainCard } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 

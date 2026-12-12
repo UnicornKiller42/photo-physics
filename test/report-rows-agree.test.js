@@ -6,7 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { CHECKS, STATUS_WORD, plainCard, fileKey } from '../src/plain.js';
+import { CHECKS, STATUS_WORD, fileKey } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 import { reportFindings, notChecked } from '../src/report.js';
 
 const it = (check, key, status = 'info', data = undefined, text = `${check} ${key}`) => ({ check, key, status, data, text });

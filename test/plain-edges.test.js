@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { overall, plainCard } from '../src/plain.js';
+import { overall } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 test('fairly clean grain is not called very clean', () => {
   const fairly = plainCard('grain', [{ check: 'grain', key: 'level-fairly', status: 'info' }]);

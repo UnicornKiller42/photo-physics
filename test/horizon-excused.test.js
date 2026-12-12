@@ -139,7 +139,7 @@ test('others miss too and a weak horizon are recorded with the group and its ang
 // The plain card follows the item: a hedged pass when a group was left out,
 // the old wording word for word when nothing was.
 test('the plain Perspective card hedges when a large group was left out', async () => {
-  const { plainCard } = await import('../src/plain.js');
+  const { plainCard } = await import('../src/cards.js');
   const none = okText(scene([])).ok;
   assert.deepEqual(none.data, { excused: 0, why: undefined });
   const c0 = plainCard('perspective', [none]);

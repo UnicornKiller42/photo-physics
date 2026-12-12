@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileInfo, fileFindings, ijgTable, IJG_LUMA, IJG_CHROMA, ZIGZAG, ijgPhone } from '../src/metadata.js';
-import { plainCard, fileKey } from '../src/plain.js';
+import { fileKey } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 // ---------- building files in code ----------
 

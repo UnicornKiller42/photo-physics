@@ -4,7 +4,7 @@ import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { BLOCK, sigmaText } from './grain.js';
 import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, plainCard, overall, nextStep, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
+import { CHECKS, ORDER, RANK as CHECK_RANK, overall, nextStep, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
   cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, COMPARE_ROW, COMPARE_LIMITS } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
@@ -43,6 +43,9 @@ const loadVanish = once(() => import('./vanish.js'));
 // photo modules too. auto.js and vanish.js import them anyway.
 const loadSolver = once(() => import('./solver.js'));
 const loadPerspective = once(() => import('./perspective.js'));
+// src/cards.js (the plain wording on each check's card) only has cards to
+// word once a photo is open, so it comes with the photo modules too.
+const loadCards = once(() => import('./cards.js'));
 // src/compare.js only when another copy is first compared with the photo.
 const loadCompare = once(() => import('./compare.js'));
 // Set once the photo modules are in; every photo waits for them before it shows,
@@ -55,7 +58,8 @@ let lensMod = null;
 let vanishMod = null;
 let solverMod = null;
 let perspMod = null;
-const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadMetadata(), loadLens(), loadVanish(), loadSolver(), loadPerspective()]).then(([a, r, m, l, v, s, p]) => {
+let cardsMod = null;
+const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadMetadata(), loadLens(), loadVanish(), loadSolver(), loadPerspective(), loadCards()]).then(([a, r, m, l, v, s, p, c]) => {
   autoMod = a;
   reportMod = r;
   metaMod = m;
@@ -63,6 +67,7 @@ const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadM
   vanishMod = v;
   solverMod = s;
   perspMod = p;
+  cardsMod = c;
 }));
 // Starts the photo modules early, for example while the file picker is open.
 const warmPhotoModules = () => { loadPhotoModules().catch(() => {}); };
@@ -1102,7 +1107,9 @@ function cardsModel() {
     if ((id === 'perspective' || id === 'grain') && !a) continue;
     if (id === 'file' && !state.img) continue;
     if (['shadows', 'lines', 'reflections', 'ai'].includes(id) && !its.length) continue;
-    const pc = plainCard(id, its, {
+    // Every card here needs an open photo (or its automatic pass), and a
+    // photo only shows once the photo modules, src/cards.js among them, are in.
+    const pc = cardsMod.plainCard(id, its, {
       running: !!a?.running,
       failed: !!a?.failed || (id === 'perspective' && !!a?.linesFailed) || (id === 'grain' && !!a?.grainFailed),
       count: state.constraints.length - (state.shadowResult?.dead?.length || 0),

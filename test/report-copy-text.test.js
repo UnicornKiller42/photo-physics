@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { renderReport, reportText, CAVEAT, SITE, NEXT_STEP } from '../src/report.js';
-import { CHECKS, plainCard, graphemes } from '../src/plain.js';
+import { CHECKS, graphemes } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const CH = 18;
 const width = (s) => graphemes(String(s)).length * CH;

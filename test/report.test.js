@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { serialize, parseAnalysis, baseName, sha256, FORMAT, idRuns, wrapRich, figureChecks, reportFindings, SITE, chipIds, lines as wrapLines, breakWord, fitLines } from '../src/report.js';
-import { plainCard, CHECKS, STATUS_WORD, groupName, autoGroupName } from '../src/plain.js';
+import { CHECKS, STATUS_WORD, groupName, autoGroupName } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const sample = {
   name: 'street.jpg',

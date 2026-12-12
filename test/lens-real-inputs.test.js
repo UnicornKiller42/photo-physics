@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { undistort, distort, measureDistortion, bowFraction } from '../src/lens.js';
-import { plainCard } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const W = 1200, H = 800;
 

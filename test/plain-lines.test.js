@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { plainCard, badCaveat, CHECKS } from '../src/plain.js';
+import { badCaveat, CHECKS } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const text = (c) => [c.summary, ...c.body].join(' ');

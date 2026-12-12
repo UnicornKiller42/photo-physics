@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import * as perspMod from '../src/perspective.js';
 
 const { analyzeGroup, analyzeHorizon, horizonSegment } = perspMod;
-import { plainCard } from '../src/plain.js';
+import { plainCard } from '../src/cards.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
 

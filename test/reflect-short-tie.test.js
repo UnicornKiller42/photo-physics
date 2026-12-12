@@ -88,7 +88,7 @@ test('one long pair against three, with short ones about, is still the odd one o
 });
 
 test('a tie between directed pairs gets a neutral card summary', async () => {
-  const { plainCard } = await import('../src/plain.js');
+  const { plainCard } = await import('../src/cards.js');
   const item = (data) => [{ check: 'reflections', key: 'bad', status: 'bad', text: 't', data }];
   const keyed = (items) => items;
   const tie = plainCard('reflections', keyed(item({ outliers: 0, reversed: 1, tie: true })));
