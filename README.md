@@ -418,7 +418,7 @@ On a flat reflecting surface, each point and its reflection are joined by a line
 
 Photo Physics fits that point and flags reflections that miss it, using the same robust fit as the perspective check, so a pair with both points on one spot does not count, and pairs whose lines lie too close to one line wait for pairs farther apart. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives.
 
-The lines also have a direction: every reflection lies beyond its object, on the same side of the surface, so every line from an object to its reflection heads the same way, all towards the meeting point or all away from it. A pair that heads the other way fails even when its line meets the point. It was marked reflection first, or the reflection belongs to another surface; one such pair among four or more is named as the likeliest odd one out.
+The lines also have a direction: every reflection lies beyond its object, on the same side of the surface, so every line from an object to its reflection heads the same way, all towards the meeting point or all away from it. A pair that heads the other way fails even when its line meets the point. It was marked reflection first, or the reflection belongs to another surface; one such pair among four or more is named as the likeliest odd one out. Because objects and reflections are both in front of the camera, the meeting point lies beyond every reflection or behind every object, so a pair whose line meets it between its two points is flagged as well.
 
 ## Run it locally
 
