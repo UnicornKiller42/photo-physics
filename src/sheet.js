@@ -215,7 +215,13 @@ export function createSheet(el, o) {
 
   el.addEventListener('touchmove', (e) => {
     if (!t0) return;
-    if (e.touches.length !== 1) return;
+    // A second finger that landed outside the sheet (on the photo) sends no
+    // touchstart here, but `touches` counts it: end the gesture as above.
+    if (e.touches.length !== 1) {
+      if (drag && !p0) end();
+      t0 = null;
+      return;
+    }
     const t = e.touches[0];
     const dx = t.clientX - t0.x;
     const dy = t.clientY - t0.y;
