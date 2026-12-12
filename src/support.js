@@ -41,10 +41,11 @@ export function aiSupport(env = globalThis) {
   return { ok: missing.length === 0, missing };
 }
 
-// Measured in research/ai-detector.md (fair test: 80 Wikimedia Commons images,
-// all re-saved as JPEG q90, threshold 0.5). Shown with every result.
+// Measured in research/ai-detect-light.md ("Measured 2026-12-12"): 338
+// Wikimedia Commons images, all re-saved as JPEG q90, the shipped reading at
+// threshold 0.5. Shown with every result.
 export const ACCURACY = {
-  aiCaught: 24, aiTotal: 40, // AI-generated images flagged
-  realFlagged: 0, realTotal: 40, // genuine photos flagged
-  gptCaught: 2, gptTotal: 6, // GPT Image 1 files flagged
+  aiCaught: 57, aiTotal: 99, // AI-generated images flagged
+  realFlagged: 2, realTotal: 239, // genuine photos flagged
+  gptCaught: 2, gptTotal: 8, // GPT Image files flagged (GPT Image 1, 1.5 and 2)
 };

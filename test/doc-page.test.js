@@ -265,9 +265,8 @@ test('file and AI numbers match src/metadata.js, src/detector.js and src/support
   assert.equal(runtime, Math.round(Number(/bytes: (\d+), \/\/ of the wasm file/.exec(det)[1]) / 1e6));
   const sup = read('src/support.js');
   const acc = (k) => Number(new RegExp(`${k}: (\\d+)`).exec(sup)[1]);
-  const [caught, total, real] = said(/caught (\d+) of (\d+) AI images and flagged none of (\d+) genuine/, 'the AI test');
-  assert.deepEqual([caught, total, real], [acc('aiCaught'), acc('aiTotal'), acc('realTotal')]);
-  assert.equal(acc('realFlagged'), 0);
+  const [caught, total, flagged, real] = said(/caught (\d+) of (\d+) AI images and flagged (\d+) of (\d+) genuine/, 'the AI test');
+  assert.deepEqual([caught, total, flagged, real], [acc('aiCaught'), acc('aiTotal'), acc('realFlagged'), acc('realTotal')]);
   assert.deepEqual(said(/caught only (\d+) of (\d+) GPT Image/, 'the GPT Image result'), [acc('gptCaught'), acc('gptTotal')]);
 });
 

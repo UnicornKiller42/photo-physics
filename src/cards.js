@@ -267,7 +267,15 @@ export function plainCard(check, items, ctx = {}) {
     if (ctx.reading) return { status: 'info', summary: 'Reading the file…', print: 'Still being read.', body: [] };
     if (ctx.unreadable) return { status: 'info', summary: 'Couldn\u2019t read this file\u2019s details.', print: 'Could not be read.', body: ['The photo opened, but its file details could not be read, so this check has nothing to say about it.'] };
     const keys = items.map((x) => fileKey(x.text));
-    if (keys.includes('generator')) {
+    const aigc = items.find((x) => fileKey(x.text) === 'generator' && /China's label for AI-generated content/.test(x.text));
+    if (aigc && /may point/.test(aigc.text)) {
+      // Label 2 or 3: the platform that wrote it was not sure.
+      p.summary = 'The file carries a label saying it may be AI-generated.';
+      p.body.push("The metadata holds China's label for AI-generated content, set to possibly or suspected AI-generated rather than a plain AI-generated. It is easy to add, copy or remove, so it is only a hint, not proof.");
+    } else if (aigc) {
+      p.summary = 'The file is labelled as AI-generated.';
+      p.body.push("The metadata holds China's label for AI-generated content, which platforms there must add to generated images. It is easy to add, copy or remove, so it is a strong hint, not proof.");
+    } else if (keys.includes('generator')) {
       p.summary = 'The file says an image generator made it.';
       p.body.push('The metadata names an image generator. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint, not proof.');
     } else if (keys.includes('thumb')) {
@@ -314,7 +322,7 @@ export function plainCard(check, items, ctx = {}) {
     if (f('running')) return { status: 'info', summary: `Checking… ${ctx.stage || ''}`.trim(), print: 'Still running.', body: ['The model is running on this device.'] };
     if (f('hit')) {
       p.summary = 'A trained model thinks this may be generated.';
-      p.body.push('The model scored this image at or above its threshold. It has also flagged a heavily processed press photo, so this is a signal, not proof.');
+      p.body.push('The model scored this image at or above its threshold. It has also flagged a few genuine photos, among them a heavily processed press photo, so this is a signal, not proof.');
     } else if (f('clean')) {
       p.summary = "The model found no signs. That isn't proof.";
       p.body.push('The model scored this image below its threshold. It misses many generated images, so this does not mean the photo is genuine.');

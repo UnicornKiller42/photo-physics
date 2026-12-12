@@ -5903,7 +5903,7 @@ const fmtScore = (s) => (s < 0.01 ? 'below 0.01' : s < AI_THRESHOLD ? (Math.floo
 function aiItem() {
   if (!state.img || ai.img !== state.img) return null;
   if (!aiOk) return { check: 'ai', key: 'unsupported', status: 'info', text: `AI generation: not checked. ${AI_UNSUPPORTED.short}`, print: "AI generation: not checked. The browser used can't run the AI check; it needs iOS 16.4 or newer, or a current Chrome, Edge, Firefox or Safari." };
-  const tested = `In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`;
+  const tested = `In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images and flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos, but caught only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`;
   if (ai.status === 'running') {
     return { check: 'ai', key: 'running', status: 'info', text: 'AI generation: checking with a trained model: ', progress: ai.stage || 'starting…' };
   }
@@ -7202,7 +7202,7 @@ window.addEventListener('paste', (e) => {
   loadCompareFile(item.getAsFile());
 }, true);
 
-$('aiIntro').textContent = `A trained model (Community Forensics, CVPR 2025) looks for traces of image generators. It downloads about 100 MB once, then runs on this device, on every photo you open. In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images with ${ACC.realFlagged} false alarms on ${ACC.realTotal} genuine photos, but only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files. Below its threshold it says nothing about authenticity.`;
+$('aiIntro').textContent = `A trained model (Community Forensics, CVPR 2025) looks for traces of image generators. It downloads about 100 MB once, then runs on this device, on every photo you open. In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images and flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos, but caught only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files. Below its threshold it says nothing about authenticity.`;
 
 new ResizeObserver(() => { resize(); sheet.refresh(); }).observe(stage);
 layout();

@@ -454,7 +454,45 @@ function stepsText(xmp) {
   return xmp.historyMore ? `more than ${n} steps` : `${n} step${n === 1 ? '' : 's'}`;
 }
 
-/** Minimal XMP reader: CreatorTool, dates, history, IPTC digital source type. */
+// China's mandatory label for AI-generated content (GB 45438-2025): the
+// TC260 guide puts it in an XMP namespace with Label (1 AI-generated, 2
+// possibly, 3 suspected) and ContentProducer. Any prefix may be bound to the
+// namespace, so it is found by its URI. Each field is read as an attribute
+// or an element, and some writers put the fields in one JSON value instead.
+/** What each AIGC Label value says, in the guide's own cautious steps. */
+const AIGC_MEANING = { 1: 'AI-generated', 2: 'possibly AI-generated', 3: 'suspected to be AI-generated' };
+const AIGC_NS = 'www.tc260.org.cn/ns/AIGC/1.0';
+const AIGC_DECL_RE = /xmlns(?::([A-Za-z_][\w.-]{0,40}))?\s*=\s*["']https?:\/\/$/;
+
+/** The AIGC label in an XMP packet, or null: {label: '1'|'2'|'3'|null, producer}. */
+function xmpAigc(xml) {
+  let label = null;
+  let producer = null;
+  let n = 0;
+  for (let i = xml.indexOf(AIGC_NS); i >= 0 && n < 8; i = xml.indexOf(AIGC_NS, i + 1), n++) {
+    const decl = AIGC_DECL_RE.exec(xml.slice(Math.max(0, i - 80), i));
+    if (!decl) continue;
+    const p = decl[1];
+    // A default namespace applies to unprefixed elements after it.
+    const read = (k) => {
+      if (p) return xmpProp(xml, `${p}:${k}`);
+      const inner = xmpElement(xml.slice(i), k);
+      return inner == null ? null : clean(xmlDecode(stripTags(inner)));
+    };
+    let l = read('Label');
+    let c = read('ContentProducer');
+    const json = l == null ? read('AIGC') : null;
+    if (json) {
+      l = /"Label"\s*:\s*"?\s*(\d)/.exec(json)?.[1] ?? null;
+      c = c ?? /"ContentProducer"\s*:\s*"([^"]{0,200})"/.exec(json)?.[1] ?? null;
+    }
+    if (label == null && l != null && /^[123]$/.test(l.trim())) label = l.trim();
+    if (producer == null && c) producer = clean(c);
+  }
+  return label || producer ? { label, producer } : null;
+}
+
+/** Minimal XMP reader: CreatorTool, dates, history, IPTC digital source type, AIGC label. */
 export function parseXmp(xml) {
   if (!xml) return null;
   if (xml.length > XMP_LIMIT) xml = xml.slice(0, XMP_LIMIT);
@@ -465,6 +503,7 @@ export function parseXmp(xml) {
     modifyDate: xmpProp(xml, 'xmp:ModifyDate'),
     dateCreated: xmpProp(xml, 'photoshop:DateCreated'),
     digitalSourceType: xmpProp(xml, 'Iptc4xmpExt:DigitalSourceType'),
+    aigc: xmpAigc(xml),
     history: [],
     historyMore: false, // the history has more than the steps kept
     documentAncestors: 0,
@@ -597,6 +636,12 @@ export function generatorIn(text, { prose = false } = {}) {
   if (hasStepsThenSampler(text) || /\bCFG scale:\s*[\d.]+/i.test(text)) return 'Stable Diffusion settings';
   if (/"class_type"\s*:\s*"(KSampler|CheckpointLoaderSimple|CLIPTextEncode)/.test(text)) return 'ComfyUI workflow';
   return null;
+}
+
+const BFL_MAKE_RE = /^\s*black forest labs\b/i;
+/** FLUX by Black Forest Labs, when a Software field says "AI generated" and "flux". */
+function bflSoftware(text) {
+  return /\bAI[\s-]generated\b/i.test(text) && /flux/i.test(text) ? 'FLUX (Black Forest Labs)' : null;
 }
 
 /** Characters of a metadata text that generatorIn reads. */
@@ -1682,11 +1727,26 @@ export async function readFileInfo(input) {
   const addGen = (where, text, name = generatorIn(text)) => { if (name) generators.push({ where, name: clip(name, 60), text: clip(text) }); };
   const addEd = (where, text) => { const n = editorIn(text); if (n && !generatorIn(text)) editors.push({ where, name: n, text: clip(text) }); };
   const ex = info.exif;
-  if (ex?.software) { addGen('EXIF Software', ex.software); addEd('EXIF Software', ex.software); }
+  // Black Forest Labs' FLUX code writes Make "Black Forest Labs" and Software
+  // "AI generated;txt2img;flux" or "AI generated;flux2" (no word break, so
+  // GENERATOR_RE misses it).
+  if (ex?.make && BFL_MAKE_RE.test(ex.make)) addGen('EXIF Make', ex.make, 'Black Forest Labs');
+  if (ex?.software) {
+    addGen('EXIF Software', ex.software, bflSoftware(ex.software) || generatorIn(ex.software));
+    if (!bflSoftware(ex.software)) addEd('EXIF Software', ex.software);
+  }
   if (info.xmp?.creatorTool) { addGen('XMP CreatorTool', info.xmp.creatorTool); addEd('XMP CreatorTool', info.xmp.creatorTool); }
   for (const h of info.xmp?.history || []) if (h.agent) { addGen('XMP history', h.agent); addEd('XMP history', h.agent); }
   if (info.xmp?.digitalSourceType && AI_SOURCE_RE.test(info.xmp.digitalSourceType.split('/').pop())) {
     addGen('XMP DigitalSourceType', info.xmp.digitalSourceType, info.xmp.digitalSourceType.split('/').pop());
+  }
+  const aigc = info.xmp?.aigc;
+  if (aigc?.label) {
+    const producer = aigc.producer ? clip(aigc.producer, 90) : null;
+    generators.push({
+      where: 'XMP AIGC label', name: `AIGC label ${aigc.label}`, aigc: aigc.label, producer,
+      text: clip(`Label ${aigc.label}${producer ? `, ContentProducer ${producer}` : ''}`),
+    });
   }
   for (const t of info.text) {
     const k = t.key.toLowerCase();
@@ -1927,18 +1987,30 @@ export function fileFindings(info, ctx = {}) {
   const ex = info.exif;
   const fmt = formatName(info);
 
-  // Generators: strongest metadata lead.
+  // Generators: strongest metadata lead. An AIGC label of 2 or 3 is the
+  // weakest kind, so any other generator hint is told first.
   if (info.generators.length) {
-    const g = info.generators[0];
+    const g = info.generators.find((x) => !x.aigc || x.aigc === '1') || info.generators[0];
     // Count places, not mentions: one history can name many generators.
     const others = new Set(info.generators.map((x) => x.where));
     others.delete(g.where);
     const more = others.size ? ` (and ${others.size} more place${others.size > 1 ? 's' : ''})` : '';
     const what = g.text && g.text !== g.name ? `: ${q(g.text)}` : '';
-    items.push({
-      status: 'lead',
-      text: `Lead: the file's metadata points to an image generator (${isolate(g.name)}), in ${isolate(g.where)}${what}${more}. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint but not proof, and its absence proves nothing.`,
-    });
+    if (g.aigc) {
+      const by = g.producer ? `, and it names ${q(g.producer)} as the producer` : '';
+      const label = `Its XMP holds China's label for AI-generated content (GB 45438-2025), set to ${g.aigc}, ${AIGC_MEANING[g.aigc]}${by}${more}.`;
+      items.push({
+        status: 'lead',
+        text: g.aigc === '1'
+          ? `Lead: the file's metadata points to an image generator. ${label} Platforms that serve generated images in China must add this label. It is easy to add, copy or remove, so it is a strong hint but not proof, and its absence proves nothing.`
+          : `Lead: the file's metadata may point to an image generator. ${label} That value means the platform that wrote it was not sure, so this is a weaker hint than a plain AI-generated label. It is easy to add, copy or remove, and its absence proves nothing.`,
+      });
+    } else {
+      items.push({
+        status: 'lead',
+        text: `Lead: the file's metadata points to an image generator (${isolate(g.name)}), in ${isolate(g.where)}${what}${more}. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint but not proof, and its absence proves nothing.`,
+      });
+    }
   }
 
   // Editors.
@@ -2176,6 +2248,8 @@ export function fileRows(info, ctx = {}) {
   if (info.xmp?.creatorTool) rows.push(['Creator tool', info.xmp.creatorTool]);
   if (info.xmp?.history?.length) rows.push(['XMP history', stepsText(info.xmp)]);
   if (info.xmp?.digitalSourceType) rows.push(['Source type', info.xmp.digitalSourceType.split('/').pop()]);
+  const aigc = info.xmp?.aigc;
+  if (aigc) rows.push(['AIGC label', [aigc.label ? `${aigc.label} (${AIGC_MEANING[aigc.label]})` : 'no valid label', aigc.producer && `producer ${aigc.producer}`].filter(Boolean).join(' · ')]);
   if (info.format === 'png' && info.text.length) rows.push(['Text chunks', info.text.map((t) => t.key).slice(0, 4).join(', ') + (info.text.length > 4 ? ' …' : '')]);
   rows.push(['Credentials', info.c2pa ? `${info.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, not verified` : 'none']);
   // A GIF cannot hold EXIF, so "none" would read as taken out.
