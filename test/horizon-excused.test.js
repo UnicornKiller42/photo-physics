@@ -135,3 +135,27 @@ test('others miss too and a weak horizon are recorded with the group and its ang
   assert.equal(weak.status, 'ok');
   assert.deepEqual(weak.excused.map((x) => [x.group, x.why]), [[1, 'weak horizon']]);
 });
+
+// The plain card follows the item: a hedged pass when a group was left out,
+// the old wording word for word when nothing was.
+test('the plain Perspective card hedges when a large group was left out', async () => {
+  const { plainCard } = await import('../src/plain.js');
+  const none = okText(scene([])).ok;
+  assert.deepEqual(none.data, { excused: 0, why: undefined });
+  const c0 = plainCard('perspective', [none]);
+  assert.equal(c0.summary, 'Straight edges agree on one horizon.');
+  assert.deepEqual(c0.body, ['The straight edges in the photo meet where one camera would put them. Small groups of a few edges are not judged, because they can meet by chance.']);
+  const ramp = okText(scene([{ x: 1250, y: 100 }])).ok;
+  assert.deepEqual(ramp.data, { excused: 1, why: 'same heading' });
+  const c1 = plainCard('perspective', [ramp]);
+  assert.equal(c1.status, 'ok');
+  assert.equal(c1.summary, 'No line group was counted as off the horizon.');
+  assert.match(c1.body[0], /^A large group of lines points away from the horizon but was not counted, because it runs the same way as another group, so one of the two may simply lie on a slope\. Details names it\.$/);
+  assert.doesNotMatch(c1.body.join(' '), /agree on one horizon|meet where one camera/);
+  const card = (data) => plainCard('perspective', [{ check: 'perspective', key: 'ok', status: 'ok', data }]);
+  assert.match(card({ excused: 1, why: 'others miss too' }).body[0], /other large groups miss that horizon too\./);
+  assert.match(card({ excused: 1, why: 'weak horizon' }).body[0], /too small to set it firmly\./);
+  assert.match(card({ excused: 2, why: 'not-square' }).body[0], /^A large group of lines could not be checked, .* Details names it and the others left out\.$/);
+  assert.match(card({ excused: 1, why: 'no-horizon' }).body[0], /could not be checked/);
+  assert.equal(card({ excused: 0 }).summary, 'Straight edges agree on one horizon.');
+});

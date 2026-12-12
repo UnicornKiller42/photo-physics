@@ -710,7 +710,7 @@ function autoItems() {
                 : 'the groups that set that horizon are too small to set it firmly.'}`;
           t += ex.length > 1 ? ` ${ex.length - 1} other large group${ex.length > 2 ? 's were' : ' was'} left out too.` : ' No other large group points far off it.';
         }
-        items.push({ check: 'perspective', key: 'ok', status: 'ok', text: `Perspective (automatic): ${t} ${small}` });
+        items.push({ check: 'perspective', key: 'ok', status: 'ok', data: { excused: ex.length, why: x && x.why }, text: `Perspective (automatic): ${t} ${small}` });
       } else {
         const why = hz.reason === 'no-vertical'
           ? 'there is no upright structure (buildings, posts, frames), so the tool cannot tell which lines are level.'

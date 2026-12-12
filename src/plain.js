@@ -157,6 +157,13 @@ export function plainCard(check, items, ctx = {}) {
     } else if (f('strict-ok')) {
       p.summary = 'The groups marked On ground share one horizon.';
       p.body.push('Every group marked On ground points at the same horizon, as it should in one photo.');
+    } else if (f('ok')?.data?.excused > 0) {
+      // A large group left out of the test: the pass doesn't claim more.
+      const x = f('ok').data;
+      const why = { 'same heading': 'it runs the same way as another group, so one of the two may simply lie on a slope', 'others miss too': 'other large groups miss that horizon too', 'weak horizon': 'the groups that set the horizon are too small to set it firmly' }[x.why];
+      p.summary = 'No line group was counted as off the horizon.';
+      p.body.push(`${why ? `A large group of lines points away from the horizon but was not counted, because ${why}.` : 'A large group of lines could not be checked, because the other groups don’t fix a horizon well enough.'} Details ${x.excused > 1 ? 'names it and the others left out' : 'names it'}.`);
+      p.body.push('Small groups of a few edges are not judged, because they can meet by chance.');
     } else if (f('ok')) {
       p.summary = 'Straight edges agree on one horizon.';
       p.body.push('The straight edges in the photo meet where one camera would put them. Small groups of a few edges are not judged, because they can meet by chance.');
@@ -349,18 +356,18 @@ export function plainCard(check, items, ctx = {}) {
     if (keys.includes('generator')) {
       p.summary = 'The file says an image generator made it.';
       p.body.push('The metadata names an image generator. Generators and the apps around them write this. It is easy to add, copy or remove, so it is a strong hint, not proof.');
-    } else if (keys.includes('truncated')) {
-      p.summary = 'The file is cut off. Part of the picture is missing.';
-      p.body.push('The file ends early, as when a download or copy stops halfway. The browser fills the missing part with grey or leaves it blank. The checks only see what is there; the original file may be complete.');
     } else if (keys.includes('thumb')) {
       p.summary = "The built-in preview doesn't match the photo.";
       p.body.push('Many cameras store a small preview inside the file. Here it shows a different picture or shape, so the photo may have been edited or cropped after it was taken. Both are shown under Details.');
-    } else if (keys.includes('svg')) {
-      p.summary = 'A drawing, not a photo.';
-      p.body.push('SVG files hold shapes and text, not camera pixels. The checks look at the picture as the browser draws it, but grain and camera data say nothing here.');
     } else if (keys.includes('editor')) {
       p.summary = 'The file names an editing app.';
       p.body.push('The metadata says the photo passed through editing software. That is normal for many photos and says nothing about what was changed.');
+    } else if (keys.includes('truncated')) {
+      p.summary = 'The file is cut off. Part of the picture is missing.';
+      p.body.push('The file ends early, as when a download or copy stops halfway. The browser fills the missing part with grey or leaves it blank. The checks only see what is there; the original file may be complete.');
+    } else if (keys.includes('svg')) {
+      p.summary = 'A drawing, not a photo.';
+      p.body.push('SVG files hold shapes and text, not camera pixels. The checks look at the picture as the browser draws it, but grain and camera data say nothing here.');
     } else if (keys.includes('unread')) {
       p.summary = "This file type's metadata isn't read here.";
       p.body.push('The File check reads camera data from JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF and GIF files. This file may hold camera data too, but the tool cannot read it, so the check has nothing to say either way.');
@@ -377,6 +384,9 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'Nothing unusual in the file. Metadata is easy to fake.';
       p.body.push('The camera data fits a camera photo, but metadata is easy to fake or copy, so this proves nothing.');
     }
+    // A lead comes first; a cut-off file or a drawing is still said.
+    if (keys.includes('truncated') && !/cut off/.test(p.summary)) p.body.push('The file is also cut off, so part of the picture is missing and the checks only see what is there.');
+    if (keys.includes('svg') && !/drawing/.test(p.summary)) p.body.push('It is also an SVG drawing, not a photo, so grain and camera data say nothing here.');
     return p;
   }
 
