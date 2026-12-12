@@ -4462,6 +4462,9 @@ function refine(p) {
 
 // A keyboard placement says its own, shorter text instead of the hint.
 let hintQuiet = false;
+// Why a finished mark left the check waiting (same line, too close to one
+// line), as the hint shows it, so the keyboard can say the same words.
+let markNote = '';
 
 /** Place a point where a click or Enter landed; from the keyboard, say what happened. */
 function addPoint(p, { keys = false } = {}) {
@@ -4470,6 +4473,7 @@ function addPoint(p, { keys = false } = {}) {
   p = refine(p);
   const snapped = p.x !== at.x || p.y !== at.y;
   hintQuiet = keys;
+  markNote = '';
   const hr = state.horizonResult;
   let done;
   try { done = placePoint(p); } finally { hintQuiet = false; }
@@ -4479,7 +4483,7 @@ function addPoint(p, { keys = false } = {}) {
   const horizonSaid = state.horizonResult !== hr && !done.result && hzNews ? ` ${horizonHint()}` : '';
   if (done.full) announce(done.full);
   else if (done.tooClose) announce('Too close to the first point. Move the cursor a little further.');
-  else announce(touchWords(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : '') + horizonSaid + oddMarkText(done)));
+  else announce(touchWords(keyPointText({ mode: state.mode, shadowKind: state.shadowKind, snapped, ...done }) + (done.result ? ` ${done.result}` : '') + (done.id && markNote ? ` ${markNote}` : '') + horizonSaid + oddMarkText(done)));
 }
 
 // A finished mark that the check flags, when the result has not said so already.
@@ -4702,11 +4706,11 @@ function placePoint(p) {
   if (result) {
     setHint(result);
     summaryHeard();
-  } else if (fit?.together) setHint('These lie too close to one line to show where they meet. Mark the next one farther from the others.');
+  } else if (fit?.together) setHint(markNote = 'These lie too close to one line to show where they meet. Mark the next one farther from the others.');
   else if (fit?.why === 'same-line') {
     // Exactly two on one line only with three live marks one short.
     const live = (state.mode === 'reflect' ? state.reflections : state.mode === 'lines' ? state.groups[state.activeGroup]?.segments || [] : state.constraints).length - (fit.dead?.length || 0);
-    setHint(live === 3 && fit.more === 1 ? 'Two of these run along the same line, so they count once. Mark the next one away from it.'
+    setHint(markNote = live === 3 && fit.more === 1 ? 'Two of these run along the same line, so they count once. Mark the next one away from it.'
       : 'Some of these run along the same line, so they count once. Mark the next one on a line of its own.');
   }
   else if (hzNews) setHint(horizonHint());
