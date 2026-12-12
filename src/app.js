@@ -1,4 +1,4 @@
-import { toGray, snapToEdge } from './snap.js';
+import { toGray, snapToEdge, snapRadius } from './snap.js';
 import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, fitMargin, buttonEdges, fitPhoto } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { BLOCK, sigmaText } from './grain.js';
@@ -4375,9 +4375,9 @@ canvas.addEventListener('keydown', (e) => {
 // canvas the size of the photo fails in Safari above about 16.7 MP.
 let snapCanvas = null;
 function refine(p) {
-  if (!state.snap || !state.img) return p;
+  const r = snapRadius(state.view.scale);
+  if (!state.snap || !state.img || !r) return p;
   try {
-    const r = Math.max(3, Math.round(8 / state.view.scale));
     const win = snapWindow(p, r, state.w, state.h);
     snapCanvas ||= document.createElement('canvas');
     snapCanvas.width = win.w; snapCanvas.height = win.h;

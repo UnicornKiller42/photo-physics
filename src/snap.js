@@ -39,3 +39,15 @@ export function snapToEdge(gray, w, h, p, radius = 6, minContrast = 60) {
   }
   return best ? { x: best.x + 0.5, y: best.y + 0.5 } : { x: p.x, y: p.y };
 }
+
+// Largest search radius in photo pixels: the search costs radius squared,
+// and 3200 px (a panorama zoomed far out) took seconds and a 41 MP canvas.
+export const MAX_SNAP_RADIUS = 96;
+
+/** How far, in photo pixels, a point may snap at view scale `scale`
+ *  (screen px per photo px): about 8 screen px. 0 means no snapping, as
+ *  when zoomed in far enough to see single pixels. */
+export function snapRadius(scale) {
+  const r = Math.round(8 / scale);
+  return r >= 1 ? Math.min(MAX_SNAP_RADIUS, r) : 0;
+}
