@@ -176,14 +176,17 @@ export function overall(items, { manual = false, failed = false } = {}) {
     };
   }
   if (nLead) {
+    // Only the picture checks point at a place; a File or AI lead has none.
+    const placed = items.every((x) => x.status !== 'lead' || x.check === 'perspective' || x.check === 'grain');
+    const says = `These are leads, not proof. Each finding below says ${placed ? 'where' : 'what it is based on'}.`;
     return {
       status: 'lead',
       title: `${things(nLead)} worth a closer look`,
       // Say where the findings are, not "open one": on a phone the sheet may
       // sit at its peek height, where no finding card is in view yet.
-      sub: 'These are leads, not proof. Each finding below says where.',
+      sub: says,
       // The saved report is a picture: nothing to tap there.
-      print: 'These are leads, not proof. Each finding below says where.',
+      print: says,
     };
   }
   if (manual && !items.some((x) => x.status === 'ok') && items.some((x) => /^(need|one|two|hz-need)$/.test(x.key || ''))) {

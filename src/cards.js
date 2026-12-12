@@ -21,19 +21,29 @@ export function plainCard(check, items, ctx = {}) {
     if (ctx.failed) return { status: 'info', summary: "Couldn't run on this photo.", body: ['The automatic analysis could not run on this photo.'] };
     const region = f('region');
     const flag = f('flag');
+    // Each outlined area is its own item, as the grain areas are.
+    const areas = items.filter((x) => x.key === 'region').length;
+    // An unknown angle is left out rather than shown as 0° or NaN°.
+    const err = Math.abs(flag?.data?.err);
+    const off = Number.isFinite(err) && err >= 0.5 ? `about ${Math.round(err)}° away from` : 'away from';
     if (f('strict-bad')) {
       p.summary = "The groups marked On ground can't share one horizon.";
       p.body.push('Lines on the ground must all meet on one horizon, and these can’t. One of the groups is tilted, or comes from another photo.');
     } else if (region) {
-      p.summary = "One object's edges don't line up with the rest of the scene.";
-      p.body.push('The edges of one object meet at a different horizon from everything else in the photo. Often the cause is honest: its edges aren’t really straight or level, the lens bends them, an edge was picked up wrongly, or the surface curves or slopes. It also happens when something is pasted in from another photo or drawn for another camera angle.');
-      p.body.push('A box lying on a slope does this honestly. The area is outlined on the photo.');
+      if (areas > 1) {
+        p.summary = `${areas} objects' edges don't line up with the rest of the scene.`;
+        p.body.push(`In ${areas} places, the edges of an object meet at a different horizon from everything else in the photo. Often the cause is honest: their edges aren’t really straight or level, the lens bends them, an edge was picked up wrongly, or the surface curves or slopes. It also happens when something is pasted in from another photo or drawn for another camera angle.`);
+        p.body.push('A box lying on a slope does this honestly. The areas are outlined on the photo.');
+      } else {
+        p.summary = "One object's edges don't line up with the rest of the scene.";
+        p.body.push('The edges of one object meet at a different horizon from everything else in the photo. Often the cause is honest: its edges aren’t really straight or level, the lens bends them, an edge was picked up wrongly, or the surface curves or slopes. It also happens when something is pasted in from another photo or drawn for another camera angle.');
+        p.body.push('A box lying on a slope does this honestly. The area is outlined on the photo.');
+      }
+      // The group off the horizon is a lead of its own, so it is still said.
+      if (flag) p.body.push(`Separately, one group of lines points ${off} the horizon the others share. Roofs, ramps and awnings do this honestly.`);
     } else if (flag) {
       p.summary = "One group of lines doesn't point at the scene's horizon.";
-      // An unknown angle is left out rather than shown as 0° or NaN°.
-      const err = Math.abs(flag.data?.err);
-      const off = Number.isFinite(err) && err >= 0.5 ? `about ${Math.round(err)}° away from it` : 'away from it';
-      p.body.push(`Lines that are level in the real world should all point at one horizon. One group points ${off}.`);
+      p.body.push(`Lines that are level in the real world should all point at one horizon. One group points ${off} it.`);
       p.body.push('Roofs, ramps, awnings and leaning things do this honestly. A box or building standing on level ground should not.');
     } else if (f('strict-ok')) {
       p.summary = 'The groups marked On ground share one horizon.';
@@ -264,7 +274,9 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('The file was resized or saved again by other software. Phones, editors and platforms do this all the time.');
     } else {
       p.summary = 'Nothing unusual in the file. Metadata is easy to fake.';
-      p.body.push('The camera data fits a camera photo, but metadata is easy to fake or copy, so this proves nothing.');
+      // Not "the camera data fits": a PNG with only a text chunk, or content
+      // credentials alone, lands here with no camera data at all.
+      p.body.push('Nothing in the metadata stands out, but metadata is easy to fake or copy, so this proves nothing.');
     }
     // A lead comes first; a cut-off file or a drawing is still said.
     if (keys.includes('truncated') && !/cut off/.test(p.summary)) p.body.push('The file is also cut off, so part of the picture is missing and the checks only see what is there.');
