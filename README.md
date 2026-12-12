@@ -195,7 +195,7 @@ The findings always include an **AI check** card. The first time, it says the ch
 
 The download is about 100 MB: 87 MB for the model and 15 MB for the WebAssembly runtime that runs it. After that both sit in the browser's Cache API, and the check runs by itself on every image you open, once the automatic checks are done. When the browser will not keep them, as in some private browsing modes or when storage is full, the check still runs and adds a note that the model will download again on your next visit.
 
-The model and the runtime's WebAssembly file are both checked against their known size and a SHA-256 hash pinned in the code; a damaged saved copy is thrown away and downloaded again, and a damaged download is refused. If the check cannot finish, its card says why in plain words, such as a download that stopped, a device that ran out of memory, or a model that would not start in this browser.
+The model, the runtime's WebAssembly file and its JavaScript module are all checked against their known size and a SHA-256 hash pinned in the code; a damaged saved copy is thrown away and downloaded again, and a damaged download is refused. If the check cannot finish, its card says why in plain words, such as a download that stopped, a device that ran out of memory, or a model that would not start in this browser.
 
 - A score of 0.5 or more is a **lead**: the model takes the image for generated.
 - Below 0.5 it is only a note, and it says nothing about authenticity. The tool never says "looks real".

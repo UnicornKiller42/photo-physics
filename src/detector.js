@@ -48,6 +48,9 @@ export const RUNTIME = {
   wasm: 'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm',
   bytes: 14848852, // of the wasm file
   sha256: '4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d', // of the wasm file
+  // The module's own size and hash. Update all four with any onnxruntime upgrade.
+  moduleBytes: 76975,
+  moduleSha256: '559822fa5b39375700ecf8014314c9d7cee64380a35b9ee80384a51a6f870ae0',
 };
 const CACHE_NAME = 'photo-physics-ai-v1';
 // A note kept with the files once they passed their checks, naming the release
@@ -447,6 +450,30 @@ async function loadFile(env, store, url, dest, offset, size, useCache, onBytes) 
   return false;
 }
 
+/**
+ * Imports the runtime module from exactly the bytes that passed the size and
+ * hash check, through a blob: URL that is revoked once imported. A module of
+ * the wrong size or hash is refused and never run. The service worker answers
+ * network first, so a second fetch would only get the same copy.
+ */
+async function importChecked(env, url, R) {
+  if (!R.moduleBytes) return env.importRuntime(url);
+  const res = await env.fetch(url);
+  if (!res.ok) throw new AiError('http');
+  let bytes = new Uint8Array(R.moduleBytes);
+  const n = await readInto(res, bytes, 0, R.moduleBytes, () => {});
+  if (n !== R.moduleBytes) throw new AiError('incomplete');
+  const sum = await env.digest(bytes);
+  if (sum !== null && sum !== R.moduleSha256) throw new AiError('incomplete');
+  const src = env.URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));
+  bytes = null;
+  try {
+    return await env.importRuntime(src);
+  } finally {
+    env.URL.revokeObjectURL(src);
+  }
+}
+
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
 async function sha256Hex(bytes) {
@@ -458,7 +485,7 @@ async function sha256Hex(bytes) {
 
 /**
  * Loads the runtime and the model and starts a session. `deps` swaps the
- * browser pieces (fetch, caches, importRuntime, digest, model, runtime,
+ * browser pieces (fetch, caches, importRuntime, URL, digest, model, runtime,
  * threads) for stubs in tests. Resolves to {ort, session, cached, saved, note};
  * rejects with an error whose `code` is a key of AI_ERRORS.
  */
@@ -469,6 +496,7 @@ export async function loadSession(base, progress, deps = {}) {
     fetch: (u) => fetch(u, { cache: 'no-cache' }),
     caches: globalThis.caches,
     importRuntime: (u) => import(u),
+    URL: globalThis.URL,
     digest: sha256Hex,
     model: MODEL,
     runtime: RUNTIME,
@@ -489,7 +517,7 @@ export async function loadSession(base, progress, deps = {}) {
   let model = null;
   try {
     progress({ stage: 'runtime', loaded: 0, total: 0 });
-    ort = await env.importRuntime(url(R.module));
+    ort = await importChecked(env, url(R.module), R);
     wasm = new Uint8Array(R.bytes);
     // Its bytes are reported too, so the page knows a slow download still moves.
     const wasmBytes = (k) => progress({ stage: 'runtime', loaded: k, total: R.bytes });
