@@ -15,7 +15,7 @@ test('the report gives up when another photo opened while its hash was awaited',
   const b = body('async function buildReport() {');
   const run = b.indexOf('const run = state.fileRun;');
   const wait = b.indexOf('await state.hashPromise');
-  const guard = b.indexOf('if (run !== state.fileRun || img !== state.img || state.auto?.running) return null;');
+  const guard = b.indexOf('if (run !== state.fileRun || img !== state.img || checking()) return null;');
   assert.ok(run >= 0 && run < wait && wait < guard, 'fileRun taken before the await and checked after it');
   assert.ok(guard < b.indexOf('cardsModel()'), 'checked before the findings are read');
 });

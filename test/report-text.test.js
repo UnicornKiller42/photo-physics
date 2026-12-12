@@ -105,15 +105,15 @@ test('commas sit right after an ID chip, and words keep their space', () => {
   const pillAfter = (i) => calls.slice(i + 1).find((c) => c.kind === 'pill');
 
   const s3 = at('S3');
-  const comma = calls.findIndex((c, i) => i > s3 && c.kind === 'text' && c.s === ',');
+  const comma = calls.findIndex((c, i) => i > s3 && c.kind === 'text' && c.s.startsWith(','));
   const p3 = pillBefore(s3);
   assert.equal(calls[comma].x, p3.x + p3.w, 'comma starts where the S3 pill ends');
 
-  const open = calls.findIndex((c) => c.kind === 'text' && c.s === '(');
+  const open = calls.findIndex((c) => c.kind === 'text' && c.s.endsWith('('));
   const p5 = pillAfter(open);
   assert.equal(p5.x, calls[open].x + 10 * [...calls[open].s].length, 'the S5 pill starts right after "("');
   const s5 = at('S5');
-  const close = calls.findIndex((c, i) => i > s5 && c.kind === 'text' && c.s === ')');
+  const close = calls.findIndex((c, i) => i > s5 && c.kind === 'text' && c.s.startsWith(')'));
   assert.equal(calls[close].x, pillBefore(s5).x + pillBefore(s5).w, '")" starts where the S5 pill ends');
 
   // Before a word, the pill keeps a margin on its right.

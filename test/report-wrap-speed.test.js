@@ -40,8 +40,8 @@ test('60 rows of 1000 characters give a capped page quickly, with few measuremen
   const ms = performance.now() - t0;
   const page = canvases.at(-1);
   assert.ok(page.width * page.height <= MAX_PAGE_PIXELS);
-  assert.ok(page.texts.some((t) => t === ' …'), 'cut rows end in an ellipsis');
-  // Runs are drawn word by word.
+  assert.ok(page.texts.some((t) => t.endsWith(' …')), 'cut rows end in an ellipsis');
+  // A line's words are drawn as one run between chips.
   assert.match(page.texts.join(''), /…and 48 more not shown\./);
   assert.ok(page.texts.some((t) => t.startsWith('https://')), 'footer kept');
   // Wrapping everything on every layout took about 370,000 measurements.

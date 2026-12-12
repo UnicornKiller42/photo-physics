@@ -45,6 +45,7 @@ function kit() {
       reflections: [],
       groups: [{ name: 'A', color: '#f00', flat: false, segments: [] }],
     },
+    summaryHold: null, // as app.js: set while a just-opened analysis is applied
     ai: { status: 'idle', score: null },
     cards: [card('ok', 'The shadows agree.')],
     summary: { status: 'ok', title: 'Nothing found', sub: '', print: '' },
@@ -66,6 +67,7 @@ function kit() {
     },
   };
   const code = [
+    slice('const checking = () => ', '\n'),
     slice('function marksKey() {', '\n}\n'),
     slice('/** What a built report shows', '\nasync function buildReport() {').replace(/\nasync function buildReport\(\) \{$/, ''),
     slice('// A report built for a share the browser', '\nasync function shareReport() {').replace(/\nasync function shareReport\(\) \{$/, ''),

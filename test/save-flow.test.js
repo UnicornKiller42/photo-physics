@@ -134,7 +134,8 @@ function exportKit() {
     buildReport: () => new Promise((r) => { finish = () => r({ blob: 'png', filename: 'a-photo-physics-report.png' }); }),
     reportMod: { download: (b, name) => env.downloads.push(name) },
   };
-  const code = slice('let savingReport = false;', '\n}\n');
+  env.summaryHold = null; // as app.js: set while a just-opened analysis is applied
+  const code = slice('const checking = () => ', '\n') + slice('let savingReport = false;', '\n}\n');
   const api = lift(code, 'exportReport', env);
   return { env, api, title, attrs, finish: () => finish() };
 }
@@ -188,11 +189,43 @@ test('Save report and Share wait for the automatic checks instead of saving a ha
   assert.equal(k.title.textContent, 'Save report');
   // Share builds the same report, so it waits too.
   const share = slice('async function shareReport() {', '\n}\n');
-  assert.match(share, /if \(state\.auto\?\.running\) \{ setHint\('Wait for the checks to finish, then share the report\.'\); return; \}/);
+  assert.match(share, /if \(checking\(\)\) \{ setHint\('Wait for the checks to finish, then share the report\.'\); return; \}/);
   // Once the pass is done, saving works again.
   k.env.state.auto = { running: false };
   await k.api.exportReport();
   assert.equal(built, 1);
+});
+
+test('while a just-opened analysis is applied, Save, Share, Copy as text and buildReport all refuse, though no pass runs', async () => {
+  const env = {
+    state: { img: {}, fileRun: 1, hashDone: true, hash: null, hashPromise: Promise.resolve(null), auto: { running: false } },
+    summaryHold: { analysis: 1 },
+    hints: [],
+    made: [],
+    setHint: (t) => env.hints.push(t),
+    cardsModel: () => { env.made.push('cards'); return { items: [], cards: [] }; },
+    reportTextFor: () => { env.made.push('text'); return 'text'; },
+    navigator: { clipboard: { writeText: async () => { env.made.push('clip'); } }, canShare: () => true, share: async () => { env.made.push('share'); } },
+  };
+  const code = [
+    slice('const checking = () => ', '\n'),
+    slice('async function buildReport() {', '\n}\n'),
+    slice('let savingReport = false;', '\n}\n'),
+    slice('let readyShare = null;', '\n}\n'),
+    slice('let copyingText = false;', '\n}\n'),
+  ].join('\n');
+  const api = lift(code, 'buildReport, exportReport, shareReport, copyReportText', env);
+  assert.equal(await api.buildReport(), null);
+  await api.exportReport();
+  await api.shareReport();
+  await api.copyReportText();
+  assert.deepEqual(env.hints, ['save', 'share', 'copy'].map((v) => `Wait for the checks to finish, then ${v} the report.`));
+  assert.deepEqual(env.made, []);
+  // Once the analysis is applied, the report is built from its findings.
+  env.summaryHold = null;
+  env.reportMod = { renderReport: () => ({ toBlob: (cb) => cb(null) }), figureChecks: () => [], baseName: () => 'a' };
+  assert.equal(await api.buildReport(), null); // no blob from the stand-in canvas, but it got that far
+  assert.deepEqual(env.made, ['cards']);
 });
 
 // ---------- messages over a raised sheet ----------

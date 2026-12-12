@@ -72,7 +72,7 @@ test('a row cut short for a crowded page ends in an ellipsis that stays in the t
   const page = canvases.at(-1);
   assert.ok(page.width * page.height <= MAX_PAGE_PIXELS);
   const detail = page.texts.filter((t) => /\b34px\b/.test(t.font || ''));
-  assert.ok(detail.some((t) => t.text === ' …'), 'a cut row ends in an ellipsis');
+  assert.ok(detail.some((t) => t.text.endsWith(' …')), 'a cut row ends in an ellipsis');
   // Runs of a line are drawn left to right; the line's right end is the
   // furthest any of its runs reaches.
   for (const t of detail) assert.ok(t.x + width(t.text) <= RIGHT, `"${t.text.slice(0, 12)}" at ${t.x} ends past ${RIGHT}`);

@@ -994,7 +994,15 @@ function drawRich(g, lines, x0, y0, f) {
   lines.forEach((line, li) => {
     let x = x0;
     const y = y0 + li * lh;
+    // Neighbouring words go out in one call: a canvas orders right-to-left
+    // text only within one fillText, so word by word it would read backwards.
+    const runs = [];
     for (const tk of line) {
+      const last = runs[runs.length - 1];
+      if (!tk.id && last && !last.id) last.text += tk.text;
+      else runs.push({ ...tk });
+    }
+    for (const tk of runs) {
       const w = tokenWidth(g, tk, f);
       if (tk.id) {
         g.font = `500 ${f.chip}px ${MONO}`;

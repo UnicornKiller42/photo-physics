@@ -168,10 +168,15 @@ function copyKit({ clipboard, hash = HASH, known = true, done = known } = {}) {
   const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   const a = app.indexOf('let copyingText = false;');
   const code = app.slice(a, app.indexOf('\n}\n', a) + 3);
+  const c = app.indexOf('const checking = () => ');
+  const checkingCode = app.slice(c, app.indexOf('\n', c) + 1);
   const env = { hints: [], downloads: [], writes: [] };
   const navigator = { clipboard };
   const run = new Function('env', 'navigator', `
-    const state = { img: {}, fileRun: 1, name: 'cat.jpg', hash: ${known ? 'env.hash' : 'null'}, hashDone: ${done}, hashPromise: Promise.resolve(env.hash) };
+    const state = env.state = { img: {}, fileRun: 1, name: 'cat.jpg', hash: ${known ? 'env.hash' : 'null'}, hashDone: ${done}, hashPromise: Promise.resolve(env.hash), auto: null };
+    let summaryHold = null;
+    env.hold = (h) => { summaryHold = h; };
+    ${checkingCode}
     const setHint = (t) => env.hints.push(t);
     const reportTextFor = (h) => 'text for ' + h;
     const reportMod = { download: (blob, name) => env.downloads.push({ blob, name }), baseName: () => 'cat' };
@@ -225,4 +230,23 @@ test('hashDone is set where the hash settles for this photo and reset where a ne
   const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   assert.match(app, /state\.hash = null;\n {4}state\.hashDone = false;\n {4}state\.hashPromise = hashP\.then\(\(h\) => \{\n {6}if \(fileRun === state\.fileRun\) \{ state\.hash = h; state\.hashDone = true; \}/);
   assert.match(app, /const hash = state\.hashDone \? state\.hash : await state\.hashPromise;/);
+});
+
+test('checks that start while the hash is awaited stop the copy, as a pass started before the tap does', async () => {
+  const writes = [];
+  const k = copyKit({ clipboard: { writeText: async (t) => { writes.push(t); } }, known: false, done: false });
+  const p = k.copy();
+  // The handler is parked on the hash: a pass begins meanwhile.
+  k.env.state.auto = { running: true };
+  await p;
+  assert.deepEqual(writes, []);
+  assert.equal(k.env.downloads.length, 0);
+  assert.deepEqual(k.env.hints, ['Wait for the checks to finish, then copy the report.']);
+  // The same holds for a saved analysis that starts being applied meanwhile.
+  const k2 = copyKit({ clipboard: { writeText: async (t) => { writes.push(t); } }, known: false, done: false });
+  const p2 = k2.copy();
+  k2.env.hold({ analysis: 1 });
+  await p2;
+  assert.deepEqual(writes, []);
+  assert.deepEqual(k2.env.hints, ['Wait for the checks to finish, then copy the report.']);
 });

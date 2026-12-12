@@ -5350,7 +5350,7 @@ async function buildReport() {
   const run = state.fileRun;
   const hash = await state.hashPromise;
   // Another photo opened meanwhile: its findings must not go under this hash.
-  if (run !== state.fileRun || img !== state.img || state.auto?.running) return null;
+  if (run !== state.fileRun || img !== state.img || checking()) return null;
   const { items, cards } = cardsModel();
   const summary = summaryOf(items);
   const key = reportKey(cards, summary);
@@ -5379,7 +5379,7 @@ let savingReport = false;
 async function exportReport() {
   if (!state.img || savingReport) return;
   // Mid-pass the cards are half filled in, and the report would say so as a verdict.
-  if (state.auto?.running) { setHint('Wait for the checks to finish, then save the report.'); return; }
+  if (checking()) { setHint('Wait for the checks to finish, then save the report.'); return; }
   savingReport = true;
   const row = $('expPng');
   const title = row.querySelector('.row-title');
@@ -5424,7 +5424,7 @@ let sharing = false;
 
 async function shareReport() {
   if (!state.img || sharing) return;
-  if (state.auto?.running) { setHint('Wait for the checks to finish, then share the report.'); return; }
+  if (checking()) { setHint('Wait for the checks to finish, then share the report.'); return; }
   sharing = true;
   try {
     let r = readyShare && readyShare.img === state.img && Date.now() - readyShare.at < 30000 && sameReport(readyShare.key) ? readyShare : null;
@@ -5480,7 +5480,7 @@ function reportTextFor(hash) {
 let copyingText = false;
 async function copyReportText() {
   if (!state.img || copyingText) return;
-  if (state.auto?.running) { setHint('Wait for the checks to finish, then copy the report.'); return; }
+  if (checking()) { setHint('Wait for the checks to finish, then copy the report.'); return; }
   copyingText = true;
   try {
     const run = state.fileRun;
@@ -5490,6 +5490,7 @@ async function copyReportText() {
     // then would end the tap's turn for nothing.
     const hash = state.hashDone ? state.hash : await state.hashPromise;
     if (run !== state.fileRun) { setHint('The photo changed before the report was copied. Copy it again.'); return; }
+    if (checking()) { setHint('Wait for the checks to finish, then copy the report.'); return; }
     const text = reportTextFor(hash);
     try {
       if (typeof navigator.clipboard?.writeText !== 'function') throw new Error('no clipboard');
