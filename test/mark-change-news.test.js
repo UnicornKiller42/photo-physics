@@ -171,3 +171,39 @@ test('a group On ground whose lines stop meeting is named as waiting, not asked 
   drag(api, state, { kind: 'line', g: 2, i: 2, which: 'a' }, { x: 20, y: 0 });
   assert.equal(env.hints.at(-1), 'Lines C: all 3 meet at one point. The groups On ground share one horizon. Add more, or click Done.');
 });
+
+test('a shadow move that changes which shadows conflict names the new ones; the same set stays silent', () => {
+  const sh = (x) => ({ s: { x, y: 0 }, o: { x, y: 10 } });
+  const state = {
+    img: {}, mode: 'shadow', shadowKind: 'cast', pending: null, selected: null, view: { scale: 1 }, groups: [], reflections: [], activeGroup: 0,
+    constraints: [sh(0), sh(10), sh(20), sh(30)],
+  };
+  // Shadows whose foot sits at y 5 conflict; a quick result names all of them.
+  let quick = false;
+  const results = (s) => {
+    const conflict = s.constraints.map((c, i) => (c.s.y === 5 ? i : -1)).filter((i) => i >= 0);
+    s.shadowResult = { consistent: false, dead: [], outliers: [], conflict: quick ? [0, 1, 2, 3] : conflict, ...(quick ? { quick } : {}) };
+    s.groupResults = [];
+    s.horizonResult = null;
+  };
+  state.constraints[1].s.y = 5;
+  state.constraints[3].s.y = 5;
+  const { env, api } = kit(state, results);
+  const move = (i, y) => drag(api, state, { kind: 'shadow', i, which: 's' }, { x: state.constraints[i].s.x, y });
+  // S2 and S4 conflict; S1 and S3 take their place, one move at a time.
+  move(0, 5);
+  move(1, 0);
+  move(2, 5);
+  move(3, 0);
+  assert.equal(env.hints.at(-1), 'S1 and S3 can’t share one light. One misplaced point does this too, so check each pair before reading anything into it.');
+  // Still S1 and S3: nothing new to say.
+  const n = env.hints.length;
+  drag(api, state, { kind: 'shadow', i: 1, which: 's' }, { x: 12, y: 0 });
+  assert.equal(env.hints.length, n);
+  // A quick result names every shadow, which is not news.
+  quick = true;
+  api.analyze();
+  quick = false;
+  api.analyze();
+  assert.equal(env.hints.length, n);
+});

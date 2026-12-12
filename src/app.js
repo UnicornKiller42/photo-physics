@@ -4532,7 +4532,10 @@ function markNow() {
   const hr = state.horizonResult;
   let hz = 'none';
   if (hr) hz = hr.status === 'ok' ? 'ok' : hr.status === 'bad' ? `bad${hr.outliers.length ? hr.groups[hr.outliers[0]] : ''}` : hr.close ? (hr.line ? 'close-line' : 'close') : 'need';
-  return { mode: state.mode, g: state.activeGroup, status: markStatus(), hz };
+  // Which shadows conflict, as named when bad; a quick result keeps the last full set.
+  const sr = state.shadowResult;
+  const cf = sr?.quick ? markSeen?.cf : [...(sr?.conflict || [])].sort((a, b) => a - b).join();
+  return { mode: state.mode, g: state.activeGroup, status: markStatus(), hz, cf };
 }
 
 // The horizon result once three groups On ground test it, and whenever it
@@ -4576,7 +4579,8 @@ function horizonWaitText(hr) {
 // it changed, or the usual instruction once there is none to give.
 function sayMarkChange(was, now) {
   if (!ui.mark || !state.img || !was || was.mode !== now.mode) return;
-  const moved = was.g === now.g && was.status !== now.status;
+  const shadowNews = now.mode !== 'reflect' && now.mode !== 'lines' && now.status === 'bad' && was.cf !== now.cf;
+  const moved = was.g === now.g && (was.status !== now.status || shadowNews);
   if (!moved && was.hz === now.hz) return;
   const why = moved ? waitNote() : '';
   if (moved && now.status !== 'need') {
