@@ -6927,11 +6927,13 @@ window.addEventListener('drop', (e) => {
 window.addEventListener('paste', (e) => {
   const item = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));
   if (!item || !mayReplace('Paste it again')) return;
-  loadFile(item.getAsFile());
-  // Two copied files (not one picture in two formats): the second is compared.
+  // Two copied files (not one picture in two formats): the first opens and
+  // the second is compared. The first image item may be the second file.
   const pics = [...(e.clipboardData.files || [])].filter(isPhoto);
   const stem = (f) => f.name.replace(/\.[^.]*$/, '');
-  if (pics.length === 2 && stem(pics[0]) !== stem(pics[1])) state.pendingCompare = { file: pics[1], seq: loadSeq };
+  const two = pics.length === 2 && stem(pics[0]) !== stem(pics[1]);
+  loadFile(two ? pics[0] : item.getAsFile());
+  if (two) state.pendingCompare = { file: pics[1], seq: loadSeq };
 });
 
 // iOS Safari applies :active on touch only below a touchstart listener, and

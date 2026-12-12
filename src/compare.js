@@ -641,10 +641,8 @@ function* differences(a, b, ra, rb) {
 const FORMAT = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF', tiff: 'TIFF', gif: 'GIF' };
 const fileSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 // Shown after "This photo: ": cleaned, one line, cut, and isolated when right to left.
-const text = (v) => {
-  const t = v == null ? '' : cleanText(v).replace(/\s+/g, ' ').trim();
-  return t ? isolate(clipText(t, 60)) : null;
-};
+const oneLine = (v) => (v == null ? '' : cleanText(v).replace(/\s+/g, ' ').trim()) || null;
+const text = (t) => (t ? isolate(clipText(t, 60)) : null);
 
 /** The fields compared, in order: [label, (info, size) => text or null]. */
 export const META_FIELDS = [
@@ -678,11 +676,12 @@ export function metaDiff(infoA, infoB, { a = null, b = null } = {}) {
   for (const [label, get] of META_FIELDS) {
     // An unread file still has its pixel size.
     if (unread && label !== 'Pixel size') continue;
-    const va = text(get(infoA || {}, a));
-    const vb = text(get(infoB || {}, b));
-    if (va == null && vb == null) continue;
-    if (va === vb) same++;
-    else rows.push([label, va ?? 'none', vb ?? 'none']);
+    // Compared whole: text that differs past the cut still differs.
+    const ta = oneLine(get(infoA || {}, a));
+    const tb = oneLine(get(infoB || {}, b));
+    if (ta == null && tb == null) continue;
+    if (ta === tb) same++;
+    else rows.push([label, text(ta) ?? 'none', text(tb) ?? 'none']);
   }
   return { rows, same, unread };
 }
