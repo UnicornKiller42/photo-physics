@@ -391,6 +391,10 @@ function zoomStep(f) {
 // ---------- analysis ----------
 
 const REFL_SIDE = 'in one flat surface every reflection lies beyond its object, on the same side.';
+// A pair the meeting point lies between (see beyond in perspective.js).
+const REFL_BETWEEN = 'in one flat surface that point lies beyond every reflection or behind every object, never in between.';
+const betweenOf = (bw) => (bw.length === 1 ? `between R${bw[0] + 1}\u2019s object and its reflection`
+  : `between the objects and reflections of ${joinList(bw.map((i) => `R${i + 1}`))}`);
 
 /** Reflection pairs that head the other way (rev, by index) among the
  * `directed` pairs long enough to show which way they run (see orient in
@@ -987,7 +991,8 @@ function verdictItems() {
       // Every pair meets the point as a line, but some head the other way:
       // their error is near 180\u00b0, which says nothing useful as a number.
       const rev = rr.reversed;
-      const off = rr.bad.filter((i) => !rev.includes(i));
+      const bw = rr.between || [];
+      const off = rr.bad.filter((i) => !rev.includes(i) && !bw.includes(i));
       // Only pairs long enough to show their direction count here.
       const directed = rr.directed ?? k - dead.length;
       let t = `${wrongSide(rev, directed)}: ${REFL_SIDE}`;
@@ -998,10 +1003,19 @@ function verdictItems() {
         : rev.length !== 1 ? ' They may have been marked reflection first, or they belong to another surface.'
           : ' It may have been marked reflection first, or it belongs to another surface.';
       if (off.length) t += ` Separately, ${joinList(off.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.`;
+      if (bw.length) t += ` Separately, the lines meet ${betweenOf(bw)}, which one flat surface can\u2019t do.`;
       // The pairs that miss, counted for the card as well as named in text.
       const data = { outliers: rr.outliers.length, reversed: rev.length, tie };
       if (off.length) data.misses = off.length;
+      if (bw.length) data.between = bw.length;
       items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox((tie ? state.reflections.filter((_, i) => !dead.includes(i)) : rr.bad.map((i) => state.reflections[i]))), data });
+    } else if (rr.between?.length) {
+      // Every pair meets the point and heads one way, but a pair straddles it.
+      const bw = rr.between;
+      const off = rr.bad.filter((i) => !bw.includes(i));
+      let t = `The lines meet ${betweenOf(bw)}: ${REFL_BETWEEN} ${bw.length === 1 ? 'A point of that pair may be misplaced, or it' : 'A point may be misplaced, or they'} may belong to another surface.`;
+      if (off.length) t += ` Separately, ${joinList(off.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.`;
+      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: 0, between: bw.length, misses: off.length } });
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. One flat surface cannot produce this.`;
@@ -4568,7 +4582,9 @@ function markResultText(status) {
     const live = state.reflections.length - (state.reflResult?.dead?.length || 0);
     const rev = state.reflResult?.reversed;
     if (status === 'ok') return `All ${live} reflections fit one flat surface.${end}`;
+    const bw = state.reflResult?.between;
     return rev?.length ? `${wrongSide(rev, state.reflResult.directed ?? live)}.${end}`
+      : bw?.length ? `The lines meet ${betweenOf(bw)}, which one flat surface can\u2019t do. Check ${bw.length === 1 ? 'that pair' : 'those pairs'} before reading anything into it.`
       : 'The reflections don\u2019t meet at one point. One misplaced point or a curved surface does this too, so check each pair before reading anything into it.';
   }
   if (state.mode === 'lines') {

@@ -332,14 +332,17 @@ function orient(r, segments, N) {
     const p = N.from(v);
     return segments.map((sg) => (directed(sg) ? orientedAngle(sg, v, N) : angleToVP(sg, p)));
   };
-  const fwd = (v) => idx.filter((i) => dot(sides(segments[i], N).e, v) >= 0);
+  const fwd = (v) => idx.filter((i) => beyond(segments[i], v, N));
   let v = r.vph;
-  if (2 * fwd(v).length < idx.length) v = v.map((c) => -c);
+  if (fwd(v.map((c) => -c)).length > fwd(v).length) v = v.map((c) => -c);
   const ahead = new Set(fwd(v));
-  const reversed = idx.filter((i) => !ahead.has(i));
+  const behind = new Set(fwd(v.map((c) => -c)));
+  // A pair the point lies between fits neither way round (see beyond).
+  const reversed = idx.filter((i) => !ahead.has(i) && behind.has(i));
+  const between = idx.filter((i) => !ahead.has(i) && !behind.has(i));
   // How many pairs had a say, for the wording (see wrongSide in app.js).
   const directedN = idx.length;
-  if (!reversed.length) return { ...r, vph: v, directed: directedN };
+  if (!reversed.length && !between.length) return { ...r, vph: v, directed: directedN };
   // Another point may fit every pair with all heading the same way. The
   // short pairs take part in the search as lines, so a point they all fit
   // is not missed; zero-length ones say nothing and stay out.
@@ -347,20 +350,34 @@ function orient(r, segments, N) {
   const mm = minimaxPoint(use.map((i) => segments[i]), N, v, use.map((i) => directed(segments[i])));
   if (mm) {
     const errors = angles(mm.vph);
-    if (errors.every((e, i) => e <= tol(segments[i]))) {
+    if (errors.every((e, i) => e <= tol(segments[i])) && idx.every((i) => beyond(segments[i], mm.vph, N))) {
       return { status: 'ok', vph: mm.vph, vp: N.from(mm.vph), errors, bad: [], outliers: [], looErrors: segments.map(() => 0), minimax: true, directed: directedN };
     }
   }
   const errors = angles(v);
-  const bad = errors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
+  const bad = errors.map((e, i) => (e > tol(segments[i]) || between.includes(i) ? i : -1)).filter((i) => i >= 0);
   // The others all fit the point and head one way, so a single reversed
   // pair among four or more is the odd one out (with three, two against one
   // is not a test, as for lines).
-  const outliers = idx.length >= 4 && reversed.length === 1 ? reversed : [];
-  return { status: 'bad', vph: v, vp: N.from(v), errors, bad, outliers, reversed, looErrors: segments.map(() => 0), directed: directedN };
+  const outliers = idx.length >= 4 && reversed.length === 1 && !between.length ? reversed : [];
+  return { status: 'bad', vph: v, vp: N.from(v), errors, bad, outliers, reversed, between, looErrors: segments.map(() => 0), directed: directedN };
 }
 
 const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
+
+/**
+ * Does the homogeneous point v lie ahead of both ends of a directed pair,
+ * as seen along it from object to reflection? Both points lie in front of
+ * the camera, so the meeting point never falls between them in the image:
+ * a pair that straddles it fits it as a line, yet no flat surface made it.
+ * Each end may be PLACE_PX off, so v may lie that far inside the pair. At
+ * infinity this is just the pair's direction; the half length (from the
+ * midpoint, as e measures) only counts for a finite point.
+ */
+function beyond(sg, v, N) {
+  const reach = (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) / 2 - PLACE_PX) / N.s;
+  return dot(sides(sg, N).e, v) >= Math.abs(v[2]) * reach;
+}
 
 /** How far a marked point can sit from the spot it was meant for, in image
  *  pixels: a tap or click a pixel or two off, or a snap to a nearby edge. */
@@ -436,6 +453,15 @@ function minimaxPoint(segments, N, vph, oriented = false) {
           const c = [0, 1, 2].map((q) => t * ln.e[q] + sgn * ln.n[q]);
           poly = clip(poly, dot(c, v0), dot(c, b1), dot(c, b2));
           if (!poly.length) break;
+        }
+        // An oriented pair must also have the point beyond both its ends
+        // (see beyond): e . v >= |v[2]| * reach, as two half-planes.
+        if (ori[i]) {
+          const reach = (Math.hypot(segments[i].b.x - segments[i].a.x, segments[i].b.y - segments[i].a.y) / 2 - PLACE_PX) / N.s;
+          for (const sgn of [-1, 1]) {
+            const c = [ln.e[0], ln.e[1], ln.e[2] + sgn * reach];
+            if (poly.length) poly = clip(poly, dot(c, v0), dot(c, b1), dot(c, b2));
+          }
         }
       }
       return poly.length ? poly : null;

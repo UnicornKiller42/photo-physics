@@ -217,6 +217,8 @@ export function plainCard(check, items, ctx = {}) {
     return p;
   }
 
+  // Why a pair may not straddle the meeting point (see beyond in perspective.js).
+  const BETWEEN_BODY = 'In a flat mirror or still water, the lines from objects to their reflections meet at a point beyond every reflection, or behind every object. Here that point lies between an object and its reflection, which one flat surface can’t do. A point may be misplaced, or the reflection may come from another surface.';
   if (check === 'reflections') {
     if (f('bad')?.data?.reversed) {
       // The lines meet, but some pairs head the other way round.
@@ -228,6 +230,13 @@ export function plainCard(check, items, ctx = {}) {
         : 'Some reflections lie on the wrong side of their objects.';
       p.body.push('In a flat mirror or still water, every reflection lies beyond its object, on the same side, so every line from an object to its reflection heads the same way. Not all of these do. A pair may have been marked reflection first, or a reflection may come from another surface or another photo.');
       // A pair that misses the meeting point is a second failure of its own.
+      const misses = f('bad').data.misses;
+      if (misses > 0) p.body.push(`Separately, ${misses === 1 ? 'one pair misses' : `${misses} pairs miss`} the point the others meet at. A misplaced point does this, and so does a reflection in a tilted or curved surface.`);
+      if (f('bad').data.between > 0) p.body.push(BETWEEN_BODY);
+    } else if (f('bad')?.data?.between) {
+      // The lines meet, but the point lies between a pair's two points.
+      p.summary = f('bad').data.between === 1 ? 'One pair crosses the point where the lines meet.' : 'Some pairs cross the point where the lines meet.';
+      p.body.push(BETWEEN_BODY);
       const misses = f('bad').data.misses;
       if (misses > 0) p.body.push(`Separately, ${misses === 1 ? 'one pair misses' : `${misses} pairs miss`} the point the others meet at. A misplaced point does this, and so does a reflection in a tilted or curved surface.`);
     } else if (f('bad')) {
