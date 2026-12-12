@@ -24,7 +24,7 @@
 // newer copy from the network or a newer worker's cache. Its version comes
 // from the src/version.js it loaded (SHELL_VERSION).
 
-const VERSION = 'a65454630727e75f';
+const VERSION = 'c8b5ad5d9ef02f19';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.

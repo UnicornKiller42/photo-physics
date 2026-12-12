@@ -3339,14 +3339,22 @@ function drawLines() {
       const text = trusted ? 'horizon' : 'best-fit horizon (groups disagree)';
       ctx.font = MONO;
       const tw = ctx.measureText(text).width;
-      const lx = Math.max(vb.x + 4, vb.x + vb.w - 56 - tw);
-      const t = (lx + tw / 2 - a.x) / ((b.x - a.x) || 1e-9);
-      const ly = a.y + (b.y - a.y) * t;
-      if (ly > vb.y + 18 && ly < vb.y + vb.h - 4) {
+      const label = (lx, ly) => {
+        if (!(ly > vb.y + 18 && ly < vb.y + vb.h - 4)) return false;
         ctx.fillStyle = trusted ? COLORS.horizon : COLORS.bad;
         ctx.fillText(text, lx, ly - 6);
         // Tags and arrow labels placed later keep clear of this text.
         if (ctx.globalAlpha >= 1) blockAt(lx - 2, ly - 18, tw + 4, 16);
+        return true;
+      };
+      const lx = Math.max(vb.x + 4, vb.x + vb.w - 56 - tw);
+      const t = (lx + tw / 2 - a.x) / ((b.x - a.x) || 1e-9);
+      if (!label(lx, a.y + (b.y - a.y) * t) && Math.abs(b.y - a.y) > 1) {
+        // An upright or steep horizon never crosses that spot, so the label
+        // goes beside the line near the top, on whichever side has room.
+        const y = Math.max(Math.min(a.y, b.y), vb.y) + 40;
+        const x = a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y);
+        label(x + 8 + tw < vb.x + vb.w ? x + 8 : x - 8 - tw, y);
       }
     }
   }
