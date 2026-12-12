@@ -208,7 +208,13 @@ function kit({ unfixed = false } = {}) {
   return { c, env, heard, hints, renders, title, drop, open, finishAuto, startAi, finishAi };
 }
 
-const said = (o) => `${o.title}. ${o.sub}`;
+// A clean answer is said with its limit line in place of "doesn't prove".
+const LIMIT = "That doesn't make it real: these checks miss many AI images.";
+const said = (o) => {
+  if (o.status !== 'ok') return `${o.title}. ${o.sub}`;
+  const rest = o.sub.replace("That doesn't prove the photo is genuine.", '').replace(/\s{2,}/g, ' ').trim();
+  return `${o.title}. ${LIMIT}${rest ? ` ${rest}` : ''}`;
+};
 
 // A fast automatic pass, then the file's text: the window the fix closes.
 // The photo's onload draws once before startAuto, in the same task as the

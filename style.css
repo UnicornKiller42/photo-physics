@@ -616,11 +616,16 @@ body.no-img .panel { display: none; }
   background: var(--gray);
 }
 .sum-glyph .gl { width: 26px; height: 26px; stroke-width: 2.4; }
-.sum-glyph.ok { background: var(--green); }
+/* Nothing stood out is not a pass: no green, no tick. A level dash in ink
+   on the quiet grey fill, the same pair the plain tiles use. */
+.sum-glyph.ok { color: var(--text-2); background: var(--gray-fill); }
 .sum-glyph.lead { background: var(--orange); }
 .sum-glyph.bad { background: var(--red); }
-@media (prefers-color-scheme: dark) { .sum-glyph.lead, .sum-glyph.ok, .sum-glyph.bad { color: #000; } }
+@media (prefers-color-scheme: dark) { .sum-glyph.lead, .sum-glyph.bad { color: #000; } }
 .sum-title { overflow-wrap: anywhere; margin: 0 0 6px; font: 700 24px/1.15 var(--display); letter-spacing: -0.025em; text-wrap: balance; }
+/* The clean answer's limit, in ink right under it: part of the answer, not a footnote. */
+.sum-limit { margin: 0; color: var(--text); font-size: 15px; font-weight: 600; line-height: 1.4; text-wrap: pretty; }
+.sum-limit + .sum-sub { margin-top: 8px; }
 .sum-sub { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.4; text-wrap: pretty; }
 .sum-sub + .sum-sub { margin-top: 8px; }
 
@@ -649,7 +654,7 @@ body.no-img .panel { display: none; }
   transform: scale(0.6);
   transition: opacity 200ms var(--ease-out), transform 240ms var(--ease-out);
 }
-.checklist li.done .step-mark { background: var(--green); box-shadow: none; }
+.checklist li.done .step-mark { background: var(--text-2); box-shadow: none; }
 @media (prefers-color-scheme: dark) { .checklist li.done .step-mark .tick { color: #000; } }
 .checklist li.done .tick { opacity: 1; transform: none; }
 .checklist li.active .step-mark::after {
@@ -702,12 +707,12 @@ body.no-img .panel { display: none; }
 .card-act { margin: -4px 14px 14px 64px; }
 .badge { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
 .badge .gl { width: 14px; height: 14px; stroke-width: 2.6; }
-.badge.ok { background: var(--green); }
+.badge.ok { background: none; color: var(--text-2); box-shadow: inset 0 0 0 1.5px var(--fill-2); }
 .badge.lead { background: var(--orange); }
 .badge.bad { background: var(--red); }
 .badge.info { background: none; color: var(--text-3); box-shadow: inset 0 0 0 1.5px var(--fill-2); }
 .badge.info .gl { width: 13px; height: 13px; }
-@media (prefers-color-scheme: dark) { .badge.ok, .badge.lead, .badge.bad { color: #000; } }
+@media (prefers-color-scheme: dark) { .badge.lead, .badge.bad { color: #000; } }
 
 .tile {
   width: 38px;
@@ -720,7 +725,7 @@ body.no-img .panel { display: none; }
   background: var(--gray-fill);
 }
 .tile .gl { width: 22px; height: 22px; }
-.tile.ok { color: var(--green); background: var(--green-fill); }
+.tile.ok { color: var(--text-2); background: var(--gray-fill); }
 .tile.lead { color: var(--orange); background: var(--orange-fill); }
 .tile.bad { color: var(--red); background: var(--red-fill); }
 
@@ -841,7 +846,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .d-head-text { min-width: 0; }
 .d-title { margin: 0; font: 700 28px/1.1 var(--display); letter-spacing: -0.03em; outline: none; overflow-wrap: anywhere; -webkit-hyphens: auto; hyphens: auto; }
 .d-status { margin: 4px 0 0; font-size: 14px; font-weight: 600; color: var(--text-2); }
-.d-status.ok { color: var(--green-text); }
+.d-status.ok { color: var(--text); }
 .d-status.lead { color: var(--orange-text); }
 .d-status.bad { color: var(--red-text); }
 .d-summary { margin: 0 4px 12px; font: 600 19px/1.3 var(--display); letter-spacing: -0.02em; text-wrap: pretty; }
@@ -898,7 +903,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 }
 .tech li.bad::before { background: var(--red); }
 .tech li.lead::before { background: var(--orange); }
-.tech li.ok::before { background: var(--green); }
+.tech li.ok::before { background: var(--text-2); }
 .tech li p { margin-left: 15px; }
 .ai-find-prog { color: var(--text-2); font-variant-numeric: tabular-nums; }
 
@@ -941,6 +946,13 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 }
 .ai-box .btn { align-self: stretch; }
 .ai-cost { margin: 0; font-size: 13px; color: var(--text-2); align-self: center; }
+/* Check the watermark: plain links out, set off by a hairline. Nothing loads until one is followed. */
+.ai-mark { align-self: stretch; margin-top: 4px; padding-top: 14px; box-shadow: inset 0 0.5px 0 var(--sep); }
+.ai-mark-title { margin: 0 0 4px; font: 600 15px/1.3 var(--sans); color: var(--text); }
+.ai-mark-text { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.45; text-wrap: pretty; }
+.ai-mark-links { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 4px 20px; font-size: 15px; }
+.ai-mark-links a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
 .ai-result:empty { display: none; }
 .ai-res { margin: 0; font-size: 15px; }
 .ai-res strong { font-weight: 600; }
@@ -1194,7 +1206,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .case-title { padding: 0 14px; font-weight: 600; font-size: 16px; letter-spacing: -0.015em; min-width: 0; }
 .case-verdict { padding: 8px 14px 0; font-size: 13px; font-weight: 500; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .case-verdict::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--gray); }
-.case-verdict.ok::before { background: var(--green); }
+.case-verdict.ok::before { background: var(--text-2); }
 .case-verdict.bad::before { background: var(--red); }
 .case-verdict.lead::before { background: var(--orange); }
 .case-meta { grid-column: 1 / -1; padding: 3px 14px 0; font-size: 13px; color: var(--text-2); }

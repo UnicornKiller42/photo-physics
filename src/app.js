@@ -1371,7 +1371,8 @@ function renderSummary(items) {
     return;
   }
   const o = summaryOf(items);
-  const tile = statusTile(o.status, o.status === 'ok' ? 'ok' : o.status, 'sum-glyph');
+  // A clean answer is not a pass: a level dash, not a tick.
+  const tile = statusTile(o.status, o.status === 'ok' ? 'minus' : o.status, 'sum-glyph');
   const h = document.createElement('h2');
   h.className = 'sum-title';
   h.id = 'sumTitle';
@@ -1379,12 +1380,25 @@ function renderSummary(items) {
   const sub = document.createElement('p');
   sub.className = 'sum-sub';
   sub.textContent = o.sub;
+  // Right under a clean answer, its limit in plain words. It takes the place
+  // of the summary's own "doesn't prove" sentence, so that is not said twice.
+  let limit = null;
+  if (o.status === 'ok') {
+    const aiClean = items.some((x) => x.check === 'ai' && x.key === 'clean');
+    limit = Object.assign(document.createElement('p'), {
+      className: 'sum-limit',
+      textContent: aiClean
+        ? "That doesn't make it real: these checks, the AI check too, miss many AI images."
+        : "That doesn't make it real: these checks miss many AI images.",
+    });
+    sub.textContent = String(o.sub || '').replace("That doesn't prove the photo is genuine.", '').replace(/\s{2,}/g, ' ').trim();
+  }
   // Leaving "Checking the photo" for the answer settles it in, once; later re-renders do not move.
   const arrived = String(el.className).split(' ').includes('running');
   el.className = `summary ${o.status}`;
   // A re-render keeps focus on the next step's button.
   const onStep = !!document.activeElement?.dataset?.next && el.contains(document.activeElement);
-  el.replaceChildren(tile, h, sub);
+  el.replaceChildren(tile, h, ...(limit ? [limit] : []), ...(sub.textContent ? [sub] : []));
   const step = summaryStep(o);
   if (step) {
     // sum-step: the peek ends above it (see peekEnd).
@@ -1401,7 +1415,7 @@ function renderSummary(items) {
     const k = reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }];
     el.animate(k, { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
   }
-  sayResult(`${o.title}. ${o.sub}`);
+  sayResult(limit ? `${o.title}. ${limit.textContent}${sub.textContent ? ` ${sub.textContent}` : ''}` : `${o.title}. ${o.sub}`);
 }
 
 function focusTitle(h) {
@@ -1442,7 +1456,8 @@ function renderCards(cards) {
     text.append(t, s);
     const badge = document.createElement('span');
     badge.className = `badge ${c.status}`;
-    badge.append(glyph(c.status));
+    // Looks consistent is a dash, not a tick: one check passing proves nothing.
+    badge.append(glyph(c.status === 'ok' ? 'minus' : c.status));
     badge.setAttribute('role', 'img');
     badge.setAttribute('aria-label', STATUS_WORD[c.status]);
     b.append(statusTile(c.status, c.glyph), text, badge, glyph('chevron', 'chev'));

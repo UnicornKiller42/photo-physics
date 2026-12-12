@@ -199,7 +199,8 @@ test('white button labels sit on a fill with 4.5:1 in both schemes', () => {
 
 test('status words use the text shades, not the dot colours', () => {
   assert.match(rule(css, '.d-status'), /color:\s*var\(--text-2\)/);
-  assert.match(rule(css, '.d-status.ok'), /var\(--green-text\)/);
+  // Looks consistent is ink, not green: a pass is not a verdict.
+  assert.match(rule(css, '.d-status.ok'), /var\(--text\)/);
   assert.match(rule(css, '.d-status.lead'), /var\(--orange-text\)/);
   assert.match(rule(css, '.d-status.bad'), /var\(--red-text\)/);
   assert.match(rule(css, '.ai-res.hit strong'), /var\(--orange-text\)/);

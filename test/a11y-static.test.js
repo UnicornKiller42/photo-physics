@@ -163,7 +163,7 @@ const pairs = [
   ['links and text buttons', 'var(--tint-text)', [...textSurfaces, 'bar over black', 'bar over white', 'selected row'], NORMAL],
   ['"doesn’t add up"', 'var(--red-text)', textSurfaces, NORMAL],
   ['"worth a look"', 'var(--orange-text)', textSurfaces, NORMAL],
-  ['"nothing stood out"', 'var(--green-text)', textSurfaces, NORMAL],
+  ['"looks consistent" and the clean answer\'s limit line', 'var(--text)', textSurfaces, NORMAL],
   ['large titles', 'var(--text)', ['page', 'card', 'raised card'], LARGE],
   ['focus ring', 'var(--tint)', ['page', 'stage', 'card', 'sheet over black', 'sheet over white', 'bar over black', 'bar over white', 'raised card'], UI],
   ['glyphs (chevrons, ×, info badge)', 'var(--text-3)', ['card', 'card hover', 'selected row', 'raised card', 'raised hover', 'raised selected row'], UI],
@@ -212,6 +212,13 @@ for (const [name, t, s] of schemes) {
       need(`${k} badge against the card`, ratio(c(`var(--${k})`), s.card));
       need(`glyph on the ${k} badge`, ratio(glyphOnBadge, c(`var(--${k})`)));
     }
+    // A clean result is neutral: an ink dash on the grey fill (summary and
+    // card tile), on the card (badge), and the done tick while checking.
+    for (const where of cards) {
+      need(`clean dash on the grey fill, ${where}`, ratio(c('var(--text-2)'), over(c('var(--gray-fill)'), s[where])));
+      need(`clean badge dash, ${where}`, ratio(c('var(--text-2)'), s[where]));
+    }
+    need('tick on a done step', ratio(glyphOnBadge, c('var(--text-2)')));
     for (const where of ['card', 'raised card'].filter((k) => s[k])) {
       need(`switch off against ${where}`, ratio(c('var(--switch-off)'), s[where]));
       need(`switch on against ${where}`, ratio(c('var(--switch-on)'), s[where]));
@@ -233,7 +240,7 @@ test('the colours tested above are the ones the rules use', () => {
     ['.row.destructive', 'color', 'var(--red-text)'],
     ['.d-status.bad', 'color', 'var(--red-text)'],
     ['.d-status.lead', 'color', 'var(--orange-text)'],
-    ['.d-status.ok', 'color', 'var(--green-text)'],
+    ['.d-status.ok', 'color', 'var(--text)'],
     ['.switch', 'background', 'var(--switch-off)'],
     ['.switch:checked', 'background', 'var(--switch-on)'],
     ['.pwa-pill span', 'color', 'var(--tint-text)'],

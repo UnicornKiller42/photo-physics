@@ -188,7 +188,8 @@ test('switching to a doctored example never shows or says an all-clear before it
   await k.finishAuto();
   assert.equal(k.title(), 'Nothing stood out');
   k.c.advance(1000);
-  assert.deepEqual(k.heard, ['Nothing stood out. ' + OK.sub]);
+  // The summary's "doesn't prove" sentence gives way to the limit line.
+  assert.deepEqual(k.heard, ["Nothing stood out. That doesn't make it real: these checks miss many AI images."]);
 
   // Pick the doctored bollards. While its photo and analysis are fetched, the
   // previous photo and its own summary stay on screen, untouched and unsaid.

@@ -138,8 +138,10 @@ test('the summary shows the step as a real button that opens the check, wired ou
   assert.doesNotMatch(body, /dataset\.mode/);
   // One listener at the top level opens the named check, as Mark it yourself does.
   assert.match(src, /\n\$\('summary'\)\.addEventListener\('click', \(e\) => \{\n {2}const b = e\.target\.closest\?\.\('button\[data-next\]'\);\n {2}if \(b\) openMark\(b\.dataset\.next, \{ animate: e\.detail !== 0 \}\);\n\}\);/);
-  // The answer read out is unchanged.
-  assert.match(body, /sayResult\(`\$\{o\.title\}\. \$\{o\.sub\}`\);/);
+  // The answer read out leaves the step out: a clean one is said with its
+  // limit line, any other as its title and sub.
+  assert.match(body, /sayResult\(limit \? `\$\{o\.title\}\. \$\{limit\.textContent\}\$\{sub\.textContent \? ` \$\{sub\.textContent\}` : ''\}` : `\$\{o\.title\}\. \$\{o\.sub\}`\);/);
+  assert.doesNotMatch(body, /sayResult\([^\n]*step/);
 });
 
 test('the step stays off the report and Copy as text', () => {

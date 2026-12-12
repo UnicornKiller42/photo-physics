@@ -315,9 +315,12 @@ export function plainCard(check, items, ctx = {}) {
   }
 
   if (check === 'ai') {
+    // No signs, or not run: the watermark part of the card (Check the
+    // watermark, in index.html) is the next place to look. Screen only.
+    const mark = "Images from Google or OpenAI also carry a watermark this check can't see. Check the watermark, below, links to the sites that can read it.";
     // The report's reader may use another browser: name the one used, as
     // the report's not-checked line does.
-    if (f('unsupported')) return { status: 'info', summary: AI_UNSUPPORTED.summary, print: "The browser used can't run it.", body: [AI_UNSUPPORTED.body] };
+    if (f('unsupported')) return { status: 'info', summary: AI_UNSUPPORTED.summary, print: "The browser used can't run it.", body: [AI_UNSUPPORTED.body, mark] };
     // The report is a picture: "Checking…" would never finish there.
     if (f('running')) return { status: 'info', summary: `Checking… ${ctx.stage || ''}`.trim(), print: 'Still running.', body: ['The model is running on this device.'] };
     if (f('hit')) {
@@ -326,6 +329,7 @@ export function plainCard(check, items, ctx = {}) {
     } else if (f('clean')) {
       p.summary = "The model found no signs. That isn't proof.";
       p.body.push('The model scored this image below its threshold. It misses many generated images, so this does not mean the photo is genuine.');
+      p.body.push(mark);
     } else if (f('error')) {
       p.summary = "Couldn't run. Try again.";
       p.print = 'Could not run.';
@@ -338,6 +342,7 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'Not checked. Needs a one‑time 100 MB download.';
       p.print = 'Not run.';
       p.body.push('The model is downloaded once and then runs on this device for every photo. Nothing is uploaded.');
+      p.body.push(mark);
     }
     if (ctx.aiNote && (f('hit') || f('clean'))) p.body.push(ctx.aiNote);
     return p;

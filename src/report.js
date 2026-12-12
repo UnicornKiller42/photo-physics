@@ -407,8 +407,8 @@ const LIGHT = {
   sep: 'rgba(60, 60, 67, 0.18)',
   chip: 'rgba(120, 120, 128, 0.12)',
   tint: '#0a66e0',
-  tone: { bad: '#d92d20', lead: '#c26a00', ok: '#1d8a4a', info: '#8a8a91' },
-  fill: { bad: 'rgba(217, 45, 32, 0.1)', lead: 'rgba(214, 125, 0, 0.13)', ok: 'rgba(29, 138, 74, 0.11)', info: 'rgba(120, 120, 128, 0.13)' },
+  tone: { bad: '#d92d20', lead: '#c26a00', ok: '#5f5f66', info: '#8a8a91' },
+  fill: { bad: 'rgba(217, 45, 32, 0.1)', lead: 'rgba(214, 125, 0, 0.13)', ok: 'rgba(120, 120, 128, 0.13)', info: 'rgba(120, 120, 128, 0.13)' },
 };
 const DISPLAY = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 const TEXT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
