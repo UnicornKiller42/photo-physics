@@ -158,6 +158,9 @@ export function plainCard(check, items, ctx = {}) {
       } else {
         p.body.push(`${all} The green area shows where the light can be; when it is off screen, an arrow points to it.`);
       }
+    } else if (f('two')?.data?.same) {
+      p.summary = 'Mark a pair away from the others.';
+      p.body.push('Pairs along one line count as one, since they always agree, so this check needs three pairs on different lines.');
     } else {
       p.summary = n < 3 ? `Mark ${3 - n} more to test.` : 'Not enough to test yet.';
       p.body.push('Two shadows seldom disagree, so this check needs at least three.');

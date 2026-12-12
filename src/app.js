@@ -926,7 +926,12 @@ function verdictItems() {
       ? `Shadows: all ${n} can come from one light source behind the camera. The green area marks where the shadows point, opposite the light.`
       : `Shadows: all ${n} can come from one light source in front of the camera.`;
     if (n === 2) t += `${why} Two seldom disagree, so add a third for a real test.`;
-    items.push({ check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: n >= 3 ? { behind } : { behind, more: 1 }, box: shadowLightBox(sr) });
+    // Pairs along one line count once (see sameLine in src/solver.js).
+    const same = sr.why === 'same-line';
+    if (same) t += `${why} ${sr.more === 1 ? 'Two' : 'Some'} of these pairs lie along the same line, so they count once. Mark ${sr.more === 1 ? 'one more pair' : 'two more pairs'} away from that line for a real test.`;
+    const it = { check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: n >= 3 ? { behind } : { behind, more: 1 }, box: shadowLightBox(sr) };
+    if (same) Object.assign(it, { key: 'two', status: 'info', data: { behind, more: sr.more, same } });
+    items.push(it);
   } else if (n >= 2) {
     let t = `Shadows ${joinList(sr.conflict.map(label))} cannot all come from one light source.`;
     if (sr.outliers.length === 1) t += ` Without ${label(sr.outliers[0])}, all the others agree, so it is the likeliest odd one out.`;
@@ -4541,7 +4546,7 @@ function markStatus() {
   const n = state.constraints.length - (sr?.dead?.length || 0);
   if (!sr || n < 2) return 'need';
   if (!sr.consistent) return 'bad';
-  return n >= 3 ? 'ok' : 'need';
+  return n >= 3 && sr.why !== 'same-line' ? 'ok' : 'need';
 }
 
 // The result in a few words, for the hint once a mark makes the check
@@ -4627,6 +4632,8 @@ function placePoint(p) {
   } else if (state.mode === 'shadow' && state.shadowKind === 'attached') {
     state.constraints.push({ type: 'attached', p: state.pending, n: p, deg: 5 });
     state.selected = { kind: 'shadow', i: state.constraints.length - 1 };
+    // Counted as a cast pair is, so the keyboard note says what comes next.
+    more = state.constraints.length - (state.shadowResult?.dead?.length || 0) < 3;
     setHint(null);
   } else if (state.mode === 'shadow') {
     state.constraints.push({ s: state.pending, o: p, deg: 3 });
@@ -4651,7 +4658,7 @@ function placePoint(p) {
   markQuiet = true;
   try { analyze(); } finally { markQuiet = false; }
   // Enough marks, but along one line: they can't be tested until spread out.
-  const fit = state.mode === 'reflect' ? state.reflResult : state.mode === 'lines' ? state.groupResults?.[state.activeGroup] : null;
+  const fit = state.mode === 'reflect' ? state.reflResult : state.mode === 'lines' ? state.groupResults?.[state.activeGroup] : state.shadowResult;
   // Say how the check came out as soon as it can be tested, and whenever
   // its answer changes, with the horizon's when that changed too; otherwise
   // the next instruction stays.

@@ -208,6 +208,8 @@ function isDead(k) {
  *   behind the camera (frontAll / behindAll: every piece). conflict: indices
  *   of a smallest set of constraints that cannot all hold together. dead:
  *   indices of marks with both points on one spot, which are left out.
+ *   distinct: live marks on different lines, counted up to 3; below 3 with
+ *   three or more live marks, why is 'same-line' and more how many lack.
  *   With `quick`, a conflict is not searched for (conflict null, outliers
  *   empty): the search tests the marks one at a time, too slow for a drag.
  */
@@ -226,8 +228,12 @@ export function analyzeShadows(constraints, center = { x: 0, y: 0 }, { quick = f
   const pick = (all) => (all.length ? all.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a)) : []);
   const consistent = live.length === 0 || frontAll.length > 0 || behindAll.length > 0;
   const search = !consistent && !quick;
+  const distinct = distinctMarks(live);
   return {
     consistent,
+    distinct,
+    // Enough marks, but some along one line: agreement proves too little yet.
+    ...(consistent && live.length >= 3 && distinct < 3 ? { why: 'same-line', more: 3 - distinct } : {}),
     front: pick(frontAll),
     behind: pick(behindAll),
     frontAll,
@@ -236,6 +242,43 @@ export function analyzeShadows(constraints, center = { x: 0, y: 0 }, { quick = f
     outliers: search ? outliers(live, center).map((j) => ix[j]) : [],
     dead,
   };
+}
+
+/** Angle (degrees) at a between the line a-b and the point p, folded to 0..90. */
+function offLine(a, b, p) {
+  const ux = b.x - a.x, uy = b.y - a.y, vx = p.x - a.x, vy = p.y - a.y;
+  if (Math.hypot(vx, vy) < 1e-6) return 0;
+  const t = Math.abs(Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy)) * 180 / Math.PI;
+  return Math.min(t, 180 - t);
+}
+
+/** True when two marks say the same thing about the light. Two cast pairs
+ *  along one line never contradict each other, whichever way they point:
+ *  their wedges always share that line, in front of or behind the camera.
+ *  Attached marks are the same when they share the boundary and lit side. */
+function sameLine(j, k) {
+  if (isAttached(j) !== isAttached(k)) return false;
+  // Judged at a cast pair's usual uncertainty or tighter, so two distinct
+  // pairs aimed at a nearby light are not taken for one.
+  const tol = Math.min(clampDeg(j.deg), clampDeg(k.deg), 1);
+  if (isAttached(j)) {
+    const d = (m) => Math.atan2(m.n.y - m.p.y, m.n.x - m.p.x);
+    const turn = Math.abs(((d(j) - d(k)) * 180 / Math.PI + 540) % 360 - 180);
+    const edge = { x: j.p.x - (j.n.y - j.p.y), y: j.p.y + (j.n.x - j.p.x) };
+    return turn <= tol && offLine(j.p, edge, k.p) <= tol;
+  }
+  return [k.s, k.o].every((p) => offLine(j.s, j.o, p) <= tol) &&
+    [j.s, j.o].every((p) => offLine(k.s, k.o, p) <= tol);
+}
+
+/** How many marks lie on different lines, counted up to three: all a test needs. */
+function distinctMarks(marks) {
+  const kept = [];
+  for (const k of marks) {
+    if (!kept.some((j) => sameLine(j, k))) kept.push(k);
+    if (kept.length === 3) break;
+  }
+  return kept.length;
 }
 
 /** Marks spanning less than this many pixels are scaled up to it. */
