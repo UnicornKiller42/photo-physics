@@ -3210,7 +3210,9 @@ function drawAuto() {
   if (!a?.groups) return;
   const rr = stageRect();
   // Horizon from the detected level groups, unless the user's own groups draw one.
-  const line = state.autoStrict?.line || a.horizon.line;
+  // Not when their points sit too close together: the card says no horizon
+  // can be fixed, so a drawn one would contradict it.
+  const line = state.autoStrict?.line || (a.horizon.detail === 'too-close' ? null : a.horizon.line);
   if (line && !state.horizonResult?.drawLine) {
     // After a lens correction the horizon is straight in the corrected
     // scene, so in the photo it is drawn as the curve it maps to.
