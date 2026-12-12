@@ -220,6 +220,9 @@ export function plainCard(check, items, ctx = {}) {
         ? 'One reflection lies on the wrong side of its object.'
         : 'Some reflections lie on the wrong side of their objects.';
       p.body.push('In a flat mirror or still water, every reflection lies beyond its object, on the same side, so every line from an object to its reflection heads the same way. Not all of these do. A pair may have been marked reflection first, or a reflection may come from another surface or another photo.');
+      // A pair that misses the meeting point is a second failure of its own.
+      const misses = f('bad').data.misses;
+      if (misses > 0) p.body.push(`Separately, ${misses === 1 ? 'one pair misses' : `${misses} pairs miss`} the point the others meet at. A misplaced point does this, and so does a reflection in a tilted or curved surface.`);
     } else if (f('bad')) {
       // Only name a single odd one out when the analysis found exactly one.
       p.summary = f('bad').data?.outliers === 1

@@ -988,7 +988,10 @@ function verdictItems() {
         : rev.length !== 1 ? ' They may have been marked reflection first, or they belong to another surface.'
           : ' It may have been marked reflection first, or it belongs to another surface.';
       if (off.length) t += ` Separately, ${joinList(off.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.`;
-      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox((tie ? state.reflections.filter((_, i) => !dead.includes(i)) : rr.bad.map((i) => state.reflections[i]))), data: { outliers: rr.outliers.length, reversed: rev.length, tie } });
+      // The pairs that miss, counted for the card as well as named in text.
+      const data = { outliers: rr.outliers.length, reversed: rev.length, tie };
+      if (off.length) data.misses = off.length;
+      items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox((tie ? state.reflections.filter((_, i) => !dead.includes(i)) : rr.bad.map((i) => state.reflections[i]))), data });
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. One flat surface cannot produce this.`;
