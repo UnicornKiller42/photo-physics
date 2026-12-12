@@ -392,7 +392,7 @@ Because no one can click two points perfectly, each match becomes a **wedge**: t
 - **Light behind the camera.** Its projection lands on the opposite side, which flips every wedge. The photo is consistent if either the normal or the flipped wedges share a point. The green area then marks where the shadows point, which is opposite the light, and the arrow is labelled that way.
 - **Smallest conflict.** When there is no common point, a deletion filter removes matches one at a time while the rest still conflict. What remains is a set in which every match is needed for the contradiction. If it has more than two matches, and there are no more than 20 in all, every pair and then every triple is tried in case a smaller set also conflicts. These are drawn in red.
 - **Attached shadows.** Where light turns to shade on an object's own surface, the surface faces at right angles to the light, so the light must lie on the lit side of that boundary: a half-plane. With a tolerance, the boundary may turn by a few degrees either way; the union of those half-planes is exactly the union of the two extreme ones, so each attached shadow splits the search in two and the solver checks every combination.
-- **Odd one out.** With four or more matches, the tool also tries leaving out each match alone. If exactly one removal makes everything agree, that match is named as the likeliest culprit.
+- **Odd one out.** With four or more matches on different lines, the tool also tries leaving out each match alone. If exactly one removal makes everything agree, that match is named as the likeliest culprit.
 
 The solver is plain JavaScript with no dependencies ([`src/solver.js`](src/solver.js)) and has unit tests.
 
@@ -404,7 +404,7 @@ A line that misses by more than its tolerance (1 degree for every line you draw;
 
 A group is tested once it has three lines; a line whose two ends are the same point has no direction, fits any point, and does not count. Lines that lie too close to one line, such as pieces of one edge or edges a few pixels apart, fit any point along it, so they cannot fix a vanishing point either: such a group is not tested, and is left out of the horizon test, until edges farther apart are added.
 
-With four or more lines, it refits without each line in turn; a line whose removal makes the rest agree is named as the likeliest odd one out, ranked by how badly it misses the others' vanishing point. When one line is named as the odd one out, every line is judged again against the point the others agree on, so a single bad line cannot make good ones look wrong. If the odd one out then fits that point too, the group passes.
+With four or more distinct edges, it refits without each line in turn; a line whose removal makes the rest agree is named as the likeliest odd one out, ranked by how badly it misses the others' vanishing point. When one line is named as the odd one out, every line is judged again against the point the others agree on, so a single bad line cannot make good ones look wrong. If the odd one out then fits that point too, the group passes.
 
 Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked **On ground**, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre.
 

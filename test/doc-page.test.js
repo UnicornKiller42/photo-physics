@@ -238,7 +238,9 @@ test('shadow solver numbers match src/solver.js', () => {
   const big = Number(/export const BIG = ([\d.e]+);/.exec(solver)[1]);
   assert.equal(said(/(\d+) million pixels across/, 'the search square')[0] * 1e6, 2 * big);
   assert.equal(said(/no more than (\d+) in all/, 'the pair and triple search')[0], Number(/const SMALL_SEARCH = (\d+);/.exec(solver)[1]));
-  assert.equal(said(/With (\w+) or more matches, the tool also leaves out/, 'odd one out')[0], Number(/if \(constraints\.length < (\d+)\) return \[\];/.exec(solver)[1]));
+  const odd = said(/With (\w+) or more matches on different lines, the tool also leaves out/, 'odd one out')[0];
+  assert.equal(odd, Number(/if \(constraints\.length < (\d+)\) return \[\];/.exec(solver)[1]));
+  assert.equal(odd, Number(/if \(distinctMarks\(constraints, \d+\) < (\d+)\) return \[\];/.exec(solver)[1]));
 });
 
 test('perspective and lens numbers match src/vanish.js and src/lens.js', () => {
