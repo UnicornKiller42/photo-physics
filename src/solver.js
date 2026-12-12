@@ -271,12 +271,13 @@ function sameLine(j, k) {
     [j.s, j.o].every((p) => offLine(k.s, k.o, p) <= tol);
 }
 
-/** How many marks lie on different lines, counted up to three: all a test needs. */
-function distinctMarks(marks) {
+/** How many marks lie on different lines, counted up to `cap` (three is all
+ *  an agreement test needs). */
+function distinctMarks(marks, cap = 3) {
   const kept = [];
   for (const k of marks) {
     if (!kept.some((j) => sameLine(j, k))) kept.push(k);
-    if (kept.length === 3) break;
+    if (kept.length === cap) break;
   }
   return kept.length;
 }
@@ -317,6 +318,9 @@ function feasibleEither(list, center) {
  */
 export function outliers(constraints, center = { x: 0, y: 0 }) {
   if (constraints.length < 4) return [];
+  // Pairs along one line count once. With only three real pairs, leaving one
+  // out is two against one, and a pair drawn twice must not tip that.
+  if (distinctMarks(constraints, 4) < 4) return [];
   const out = [];
   for (let i = 0; i < constraints.length; i++) {
     const rest = constraints.filter((_, j) => j !== i);
