@@ -257,17 +257,19 @@ function* bucketSortSteps(mag, minMag, maxMag, bins) {
 
 /** Principal axis of a pixel region, weighted by gradient magnitude. */
 function fitSegment(region, n, w, mag) {
+  // mag[p] belongs to the corner shared by pixels p, p + 1, p + w and
+  // p + w + 1, which is (x + 1, y + 1) when pixel x covers x to x + 1.
   let sw = 0, mx = 0, my = 0;
   for (let j = 0; j < n; j++) {
     const p = region[j];
-    const x = (p % w) + 0.5, y = Math.floor(p / w) + 0.5, m = mag[p];
+    const x = (p % w) + 1, y = Math.floor(p / w) + 1, m = mag[p];
     sw += m; mx += m * x; my += m * y;
   }
   mx /= sw; my /= sw;
   let cxx = 0, cyy = 0, cxy = 0;
   for (let j = 0; j < n; j++) {
     const p = region[j];
-    const x = (p % w) + 0.5 - mx, y = Math.floor(p / w) + 0.5 - my, m = mag[p];
+    const x = (p % w) + 1 - mx, y = Math.floor(p / w) + 1 - my, m = mag[p];
     cxx += m * x * x; cyy += m * y * y; cxy += m * x * y;
   }
   const t = 0.5 * Math.atan2(2 * cxy, cxx - cyy);
@@ -275,7 +277,7 @@ function fitSegment(region, n, w, mag) {
   let lo = Infinity, hi = -Infinity, wsum = 0;
   for (let j = 0; j < n; j++) {
     const p = region[j];
-    const x = (p % w) + 0.5 - mx, y = Math.floor(p / w) + 0.5 - my;
+    const x = (p % w) + 1 - mx, y = Math.floor(p / w) + 1 - my;
     const s = x * ux + y * uy;
     if (s < lo) lo = s;
     if (s > hi) hi = s;

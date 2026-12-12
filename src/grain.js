@@ -162,10 +162,13 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) 
   // single drawn edge): no camera leaves that, and there is no grain to
   // judge, rather than very clean grain.
   const enough = Math.max(8, total * 0.03);
-  if (median !== 0 && measured >= enough) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
+  // Float32 grey levels of a diagonal colour gradient miss a true plane by
+  // about 1e-6; one pixel a single level off in a block already gives 0.003.
+  const flat = median !== null && median < 1e-3;
+  if (!flat && measured >= enough) level = median >= 1 ? 'grainy' : median >= 0.5 ? 'low' : 'clean';
   // Flat and pattern blocks both: the larger kind gives the reason.
   const why = level !== 'none' ? null
-    : median === 0 && measured >= enough && measured >= pattern ? 'flat'
+    : flat && measured >= enough && measured >= pattern ? 'flat'
       : pattern > 0 && measured + pattern >= enough ? 'pattern' : 'few';
   const patches = level === 'none' ? [] : findPatches(blocks);
   return { blocks, cols, rows, measured, total, colour, median, level, patches, why };

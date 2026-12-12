@@ -188,8 +188,8 @@ export function edgePoints(at, seg, opt = {}) {
   const d = dirOf(seg);
   const nx = -d.y, ny = d.x;
   const L = Math.hypot(seg.b.x - seg.a.x, seg.b.y - seg.a.y);
-  // Segment ends sit on pixel corners (+0.5 offsets in the detector); the
-  // sampler works on pixel centres.
+  // Segment ends use edge coordinates, where pixel x covers x to x + 1; the
+  // sampler indexes pixel centres, which sit half a pixel further in.
   const ax = seg.a.x - 0.5, ay = seg.a.y - 0.5;
   const prof = (px, py) => {
     const v = [];
