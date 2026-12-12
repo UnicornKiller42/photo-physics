@@ -178,6 +178,19 @@ export function createSheet(el, o) {
     (detent === 'half' && o.scroller.scrollHeight > o.scroller.clientHeight + 1);
   const sheetTakes = (dy, inHeader) => inHeader || !listScrolls() || (o.scroller.scrollTop <= 0 && dy > 0);
 
+  // A box inside the list that scrolls on its own (the File card's details):
+  // the nearest one above the finger, if any.
+  function innerScroller(n) {
+    if (typeof getComputedStyle !== 'function') return null;
+    for (; n && n !== o.scroller && n !== el; n = n.parentElement) {
+      if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
+    }
+    return null;
+  }
+  // Whether that box can still scroll the way the finger goes (dy > 0: down,
+  // so its content moves back towards its top).
+  const canScroll = (n, dy) => (dy > 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1);
+
   // Touch: the gesture is decided once, after 6px of movement (see sheetTakes).
   // A second finger ends the gesture: a drag under way settles at the nearest
   // detent instead of freezing between two. A pencil on an iPad also sends
@@ -196,6 +209,7 @@ export function createSheet(el, o) {
       return;
     }
     t0 = { x: t.clientX, y: t.clientY, t: performance.now(), lastY: t.clientY, decided: false, dragging: false, scrolling: false, inHeader: o.header.contains(e.target) || o.grip.contains(e.target) };
+    t0.inner = t0.inHeader || detent === 'peek' ? null : innerScroller(e.target);
     if (anim) { begin(t.clientY); t0.decided = true; t0.dragging = true; } // catch it mid-flight
   }, { passive: true });
 
@@ -209,13 +223,16 @@ export function createSheet(el, o) {
       if (Math.hypot(dx, dy) < 6) return;
       t0.decided = true;
       const vertical = Math.abs(dy) > Math.abs(dx);
-      t0.dragging = vertical && sheetTakes(dy, t0.inHeader);
+      // An inner box that can still scroll this way keeps the gesture.
+      const inner = vertical && t0.inner && canScroll(t0.inner, dy);
+      t0.dragging = vertical && !inner && sheetTakes(dy, t0.inHeader);
       t0.scrolling = !t0.dragging && vertical;
       if (t0.dragging) begin(t0.y, t0.t);
-    } else if (t0.scrolling && detent !== 'peek' && o.scroller.scrollTop <= 0 && t.clientY > t0.lastY) {
+    } else if (t0.scrolling && detent !== 'peek' && o.scroller.scrollTop <= 0 && t.clientY > t0.lastY &&
+        !(t0.inner && t0.inner.scrollTop > 0)) {
       // The list was scrolled back to its top and the finger keeps pulling
-      // down: the same gesture hands over to the sheet, from where the
-      // finger is now, so nothing jumps.
+      // down (an inner box too, if the finger is in one): the same gesture
+      // hands over to the sheet, from where the finger is now, so nothing jumps.
       t0.scrolling = false;
       t0.dragging = true;
       begin(t.clientY);
