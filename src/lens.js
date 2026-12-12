@@ -377,9 +377,16 @@ export function* distortionSteps(segs, w, h, opt = {}) {
   const chains = [];
   const linked = yield* linkChainSteps(segs, w, h, opt);
   yield;
+  // Keys to put the chains in a fixed order, so the result does not depend
+  // on the order or drawing direction of the segments (the bootstrap draws
+  // chains by their place in the list).
+  const keys = [];
   let seen = 0;
-  for (const ch of linked) {
+  for (let ch of linked) {
     if (++seen % CHAIN_STEP === 0) yield;
+    // Run each chain the same way whichever way its segments were drawn.
+    const e0 = ch[0].a, e1 = ch[ch.length - 1].b;
+    if (e0.x > e1.x || (e0.x === e1.x && e0.y > e1.y)) ch = ch.slice().reverse().map((s) => ({ ...s, a: s.b, b: s.a }));
     const a = ch[0].a, b = ch[ch.length - 1].b;
     const span = Math.hypot(b.x - a.x, b.y - a.y);
     if (span < minSpan) continue;
@@ -402,7 +409,13 @@ export function* distortionSteps(segs, w, h, opt = {}) {
     if (pts.length < 12) continue;
     if (pts.length > 160) { const st = pts.length / 160; pts = Array.from({ length: 160 }, (_, i) => pts[Math.floor(i * st)]); }
     chains.push(pts);
+    keys.push([a.x + b.x, a.y + b.y, a.x, a.y]);
   }
+  const order = chains.map((_, i) => i).sort((i, j) => {
+    for (let q = 0; q < 4; q++) if (keys[i][q] !== keys[j][q]) return keys[i][q] - keys[j][q];
+    return 0;
+  });
+  chains.splice(0, chains.length, ...order.map((i) => chains[i]));
   const base = { chains: chains.length, bow: 0 };
   if (chains.length < minLines) {
     return { ...base, status: 'info', measured: false, significant: false, k1: null, sigma: null, lines: chains.length, reason: 'too-few-lines' };
