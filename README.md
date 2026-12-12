@@ -154,7 +154,7 @@ We tested it on a street photo (Rue Monge, Beaune) warped with known barrel and 
 
 Camera sensors leave fine grain everywhere, most visible in smooth areas. The tool finds smooth areas and measures their grain with Immerkær's noise estimator. Opening the **Grain** finding (key `G`) dims the photo and shows clean areas in blue. Areas with far less grain than similar areas in the same photo are outlined as leads. JPEG compression can cause this, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, local denoising or smoothing by a phone or editor, or skin smoothing. They may also have been retouched, pasted or generated.
 
-Black shadows, blown highlights and colours so strong that one channel sits at 0 or 255 keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark, too bright or too strongly coloured, or a photo too small. When the smooth areas are perfectly flat, as in a drawing or screenshot, or hold a fine pixel pattern such as dithering, it says there is no grain to measure. With no grain to measure, there is nothing to compare an area with, so no area is outlined as a lead. Blue squares still mark the smooth areas that were measured, and the card says what they are.
+Black shadows, blown highlights and colours so strong that one channel sits at 0 or 255 keep no grain, so they are left out. When too little is left to measure, the card says why: too few smooth areas, most of the photo too dark, too bright or too strongly coloured, or a photo too small. When the smooth areas are perfectly flat or smooth gradients, as in a drawing or screenshot, or hold a fine pixel pattern such as dithering, it says there is no grain to measure. With no grain to measure, there is nothing to compare an area with, so no area is outlined as a lead. Blue squares still mark the smooth areas that were measured, and the card says what they are.
 
 Very clean smooth areas alone prove nothing. We tested this on public-domain images: three AI-generated images measured σ ≈ 0.4 in smooth areas, but so did a genuine F-35 photo, and a genuine F-16 photo that had been processed measured almost zero. Phone processing, denoising, resizing and compression remove grain from real photos, and some generators add it.
 
@@ -231,7 +231,7 @@ A match whose two points sit on one spot has no direction, so it does not count.
 The automatic groups do not stop you from checking edges by hand:
 
 1. Find edges that are parallel in the real world: the two sides of a road, rows of tiles, window ledges, the top and bottom edges of a box.
-2. Click both ends of each edge. Edges that run the same way go in one **group** (**New group** starts another); use at least three per group.
+2. Click both ends of each edge. Edges that run the same way go in one **group** (**New group** starts another); use at least three per group, along different edges, since pieces of one edge count as one line.
 3. Tick **On ground** for groups that lie on the floor or ground. Each group's edges run towards one point, its vanishing point; for groups on the ground, these points must all sit on one horizon.
 
 Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on. The letters G, P, R, S and V are skipped, because grain areas (G1), perspective areas (P1), reflections (R1), shadows (S1) and automatic groups (V1) use them. Each group gets its own colour; past six groups the colours come round again with dotted lines.
@@ -240,7 +240,7 @@ Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on.
 
 1. Pick one flat reflecting surface: a mirror, a shop window, or still water.
 2. Click a sharp point on an object, then the same point in its reflection.
-3. Repeat for at least three objects reflected in that surface.
+3. Repeat for at least three objects reflected in that surface. Pairs that lie along one line count as one.
 
 ### Adjusting and removing marks
 
