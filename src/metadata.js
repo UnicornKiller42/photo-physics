@@ -375,9 +375,27 @@ function xmpElement(xml, name) {
     if (xml[j] !== '>' && !isSpace(xml[j])) continue;
     const gt = xml.indexOf('>', j);
     if (gt < 0) return null;
+    if (xml[gt - 1] === '/') { i = gt; continue; } // self-closing: no inner text
     const end = xml.indexOf(close, gt + 1);
     // No close after this open: none after any later open either.
     return end < 0 ? null : xml.slice(gt + 1, end);
+  }
+  return null;
+}
+
+/** rdf:resource of the first self-closing <name rdf:resource="..."/>, as
+ * IPTC writes a URI value; null if there is none. */
+function xmpResource(xml, name) {
+  const open = `<${name}`;
+  for (let i = xml.indexOf(open); i >= 0; i = xml.indexOf(open, i + 1)) {
+    const j = i + open.length;
+    if (!isSpace(xml[j])) continue;
+    const gt = xml.indexOf('>', j);
+    if (gt < 0) return null;
+    if (xml[gt - 1] !== '/') { i = gt; continue; }
+    const m = /\srdf:resource\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(xml.slice(j, gt));
+    if (m) return clean(xmlDecode(m[1] ?? m[2]));
+    i = gt;
   }
   return null;
 }
@@ -411,7 +429,7 @@ function xmpProp(xml, name) {
   const a = xmpAttr(xml, name);
   if (a != null) return clean(xmlDecode(a));
   const inner = xmpElement(xml, name);
-  if (inner == null) return null;
+  if (inner == null) return xmpResource(xml, name);
   const li = firstLi(inner);
   return clean(xmlDecode(stripTags(li != null ? li : inner)));
 }
@@ -516,12 +534,17 @@ function c2paHints(u8) {
       }
     }
   }
-  const src = /(compositeWithTrainedAlgorithmicMedia|trainedAlgorithmicMedia|algorithmicMedia|compositeSynthetic)/.exec(latin1(u8, 0, Math.min(u8.length, 2_000_000)));
+  const src = new RegExp(AI_SOURCES).exec(latin1(u8, 0, Math.min(u8.length, 2_000_000)));
   if (src) out.aiSource = src[1];
   return out;
 }
 
 // ---------- generators and editors ----------
+
+// IPTC digital source types for generated media (algorithmicallyEnhanced,
+// a minor correction, is not one of them).
+const AI_SOURCES = '(compositeWithTrainedAlgorithmicMedia|trainedAlgorithmicMedia|algorithmicMedia|compositeSynthetic)';
+const AI_SOURCE_RE = new RegExp(`^${AI_SOURCES}$`);
 
 const GENERATOR_RE = /\b(stable[\s-]?diffusion|sdxl|midjourney|dall[\s·-]?e|openai|chatgpt|gpt-4o|sora|adobe firefly|firefly|imagen|gemini|nano[\s-]?banana|flux(?:\.1)?(?:[\s-](?:dev|schnell|pro))?|black forest labs|comfyui|automatic1111|stable diffusion web ?ui|novelai|invokeai|fooocus|dreamstudio|stability ai|leonardo\.ai|ideogram|runway|bing image creator|image creator from microsoft|craiyon|nightcafe|playground ?ai|trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia)\b/i;
 
@@ -532,9 +555,19 @@ const EDITOR_RE = /\b(photoshop|lightroom|camera raw|gimp|affinity|pixelmator|sn
 // nothing; in a Software or CreatorTool field they name the tool.
 const EVERYDAY_RE = /^(runway|imagen|gemini|sora|firefly|flux)$/i;
 
+// In prose a name counts only as the tool that made the image: "made with
+// Midjourney", "Midjourney v6", "FLUX.1 dev, seed 42". News captions name
+// the companies too ("OpenAI CEO Sam Altman", "a student uses ChatGPT").
+const GEN_BEFORE_RE = /\b(?:made|generated|created|rendered|drawn|painted|produced|imagined|upscaled)\s+(?:with|by|using|in|on|via)\s+(?:the\s+)?$/i;
+const GEN_AFTER_RE = /^[\s,:;(-]*(?:v\s?\d|\d|version|seed|steps|render|prompt|model|gen-?\d|xl\b|turbo|ultra|dev\b|schnell)/i;
+const proseGen = (text, m) => /^(?:composite)?with|^trained/i.test(m[1])
+  || !EVERYDAY_RE.test(m[1]) && (/\d/.test(m[1]) || GEN_BEFORE_RE.test(text.slice(Math.max(0, m.index - 40), m.index)) || GEN_AFTER_RE.test(text.slice(m.index + m[1].length, m.index + m[1].length + 24)));
+
 /**
  * A generator name or AI-settings signature in a piece of metadata text.
- * With prose set (captions, comments), names that are everyday words do not count.
+ * With prose set (captions, comments), a name counts only with a generation
+ * phrase before it or a version or settings token after it, and names that
+ * are everyday words not even then.
  */
 export function generatorIn(text, { prose = false } = {}) {
   if (!text) return null;
@@ -542,7 +575,7 @@ export function generatorIn(text, { prose = false } = {}) {
   // below then costs a bounded time whatever the file holds.
   if (text.length > GEN_SCAN) text = text.slice(0, GEN_SCAN);
   const re = new RegExp(GENERATOR_RE.source, 'gi');
-  for (let m = re.exec(text); m; m = re.exec(text)) if (!prose || !EVERYDAY_RE.test(m[1])) return m[1];
+  for (let m = re.exec(text); m; m = re.exec(text)) if (!prose || proseGen(text, m)) return m[1];
   // Stable Diffusion WebUI / Forge settings line: "Steps: N" and, later,
   // "Sampler:". Two linear searches, not /Steps:\s*\d+.*Sampler:/s, which
   // rescans the rest of the text for every "Steps:".
@@ -1636,7 +1669,7 @@ export async function readFileInfo(input) {
   if (ex?.software) { addGen('EXIF Software', ex.software); addEd('EXIF Software', ex.software); }
   if (info.xmp?.creatorTool) { addGen('XMP CreatorTool', info.xmp.creatorTool); addEd('XMP CreatorTool', info.xmp.creatorTool); }
   for (const h of info.xmp?.history || []) if (h.agent) { addGen('XMP history', h.agent); addEd('XMP history', h.agent); }
-  if (info.xmp?.digitalSourceType && /algorithmic|synthetic/i.test(info.xmp.digitalSourceType)) {
+  if (info.xmp?.digitalSourceType && AI_SOURCE_RE.test(info.xmp.digitalSourceType.split('/').pop())) {
     addGen('XMP DigitalSourceType', info.xmp.digitalSourceType, info.xmp.digitalSourceType.split('/').pop());
   }
   for (const t of info.text) {

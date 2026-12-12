@@ -236,7 +236,7 @@ test('two odd grain areas, both outlined on the photo, are two leads named as on
   const pc = plainCard('grain', [{ check: 'grain', key: 'level-clean', status: 'info' }, ...items]);
   assert.equal(pc.status, 'lead');
   assert.equal(pc.summary, '2 smooth areas have much less grain than similar areas.');
-  assert.match(pc.body[0], /but 2 have far less\. They may/);
+  assert.match(pc.body[0], /but 2 have far less than other smooth areas of the same brightness\. JPEG compression can do that/);
   assert.doesNotMatch(pc.body.join(' '), /\bone\b/);
   assert.equal(overall(items).title, 'One thing worth a closer look');
   assert.equal(statusOf(items), 'lead');

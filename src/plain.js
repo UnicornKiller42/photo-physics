@@ -192,10 +192,10 @@ export function plainCard(check, items, ctx = {}) {
     const patches = items.filter((x) => x.key === 'patch').length;
     if (patches > 1) {
       p.summary = `${patches} smooth areas have much less grain than similar areas.`;
-      p.body.push(`Most of the smooth areas carry the fine grain a camera leaves, but ${patches} have far less. They may be portrait-mode background blur, local denoising or smoothing by a phone or editor, or skin smoothing, or they may have been retouched, pasted or generated. The areas are outlined on the photo.`, SQUARES);
+      p.body.push(`Most smooth areas show fine pixel-to-pixel variation, the grain a camera leaves, but ${patches} have far less than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. They may also have been retouched, pasted or generated. The areas are outlined on the photo.`, SQUARES);
     } else if (f('patch')) {
       p.summary = 'One smooth area has much less grain than similar areas.';
-      p.body.push('Most of the smooth areas carry the fine grain a camera leaves, but one has far less. It may be portrait-mode background blur, local denoising or smoothing by a phone or editor, or skin smoothing, or it may have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
+      p.body.push('Most smooth areas show fine pixel-to-pixel variation, the grain a camera leaves, but one has far less than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. It may also have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
     } else if (lvl?.key === 'level-clean') {
       p.summary = 'Very clean. Phones, editors and generators all do this.';
       p.body.push('Smooth areas show almost no camera grain. Phone processing, denoising, resizing and compression all remove it, and generated images often lack it too. On its own this says nothing either way.');

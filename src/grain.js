@@ -10,8 +10,10 @@
 // What it can and cannot tell:
 // - Very low grain is common in AI-generated images, but also in photos that
 //   were denoised, resized or strongly compressed. On its own it proves nothing.
-// - A smooth area with much less grain than similar areas in the same image
-//   is a stronger lead: it may have been pasted, generated or retouched.
+// - A smooth area with much less grain than other smooth areas of the same
+//   brightness and texture is a stronger lead, though JPEG compression
+//   flattens plain areas first: it may also have been pasted, generated or
+//   retouched.
 
 export const BLOCK = 32;
 const STRUCTURE_MAX = 2.0; // mean 4-pixel slope (levels per pixel) for "smooth"
@@ -120,7 +122,7 @@ export function grainRow(gray, w, top, by, cols, out, clip, skips) {
     if (slope >= STRUCTURE_MAX) continue;
     const sigma = (C * sum) / n;
     if (sigma > SIGMA_MAX) { if (skips) skips.pattern = (skips.pattern || 0) + 1; continue; }
-    out.push({ x: bx, y: by, sigma, mean });
+    out.push({ x: bx, y: by, sigma, mean, slope });
   }
   return total;
 }
@@ -175,7 +177,7 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) 
  * @param {number} h
  * @param {Uint8Array} [clip] channel clipping from toGrayClip; pass it when
  *   the image is in colour, or a blown single channel goes unnoticed
- * @returns {{blocks: Array<{x,y,sigma,mean}>, cols:number, rows:number, measured:number,
+ * @returns {{blocks: Array<{x,y,sigma,mean,slope}>, cols:number, rows:number, measured:number,
  *   total:number, colour:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array,
  *   why:'flat'|'pattern'|'few'|null}}
  */
@@ -190,15 +192,21 @@ export function analyzeGrain(gray, w, h, clip) {
 
 /**
  * Smooth areas whose grain is far below that of smooth areas of similar
- * brightness elsewhere in the image. Returns connected patches of at least
+ * brightness and texture elsewhere in the image. Returns connected patches of at least
  * six such blocks, largest first.
  */
 export function findPatches(blocks) {
   if (blocks.length < 24) return [];
-  // Reference grain per brightness band (10 levels wide), from all smooth blocks.
+  // Reference grain per brightness band (10 levels wide) and texture class,
+  // from all smooth blocks. Fine texture (plaster, fabric) keeps more
+  // variation through JPEG than a plain sky of the same brightness, so the
+  // two are not compared. Grain itself gives a slope of about 0.28 sigma,
+  // and only the slope beyond that is texture: a clean patch in a grainy
+  // sky stays in the sky's class.
+  const band = (b) => Math.floor(b.mean / 10) * 2 + (b.slope - 0.28 * b.sigma < 0.6 ? 0 : 1);
   const bands = new Map();
   for (const b of blocks) {
-    const k = Math.floor(b.mean / 10);
+    const k = band(b);
     if (!bands.has(k)) bands.set(k, []);
     bands.get(k).push(b.sigma);
   }
@@ -210,7 +218,7 @@ export function findPatches(blocks) {
   }
   const odd = new Set();
   for (const b of blocks) {
-    const r = ref.get(Math.floor(b.mean / 10));
+    const r = ref.get(band(b));
     if (r !== undefined && r >= 0.6 && b.sigma < r * 0.4) odd.add(`${b.x},${b.y}`);
   }
   // Connected components (4-neighbourhood).

@@ -272,7 +272,7 @@ test('the report wording of the automatic leads names the labels on its photo', 
   assert.match(region.text, /outlined in the Perspective view/);
   assert.match(region.print, /^Lead: in area P1 \(outlined on the photo\), /);
   assert.match(patch.text, /outlined in the Grain view/);
-  assert.match(patch.print, /^Lead: one smooth area \(6 blocks, outlined as G1 on the photo\) has far less grain/);
+  assert.match(patch.print, /^Lead: one smooth area \(6 blocks, outlined as G1 on the photo\) has far less fine variation \(grain\) than other smooth areas of the same brightness\. JPEG compression can do that/);
   for (const it of [region, patch]) {
     assert.doesNotMatch(it.print, /view/);
     // Apart from where it is outlined, the two say the same.

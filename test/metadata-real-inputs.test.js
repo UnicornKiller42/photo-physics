@@ -220,3 +220,34 @@ test('a caption with an everyday word that is also a generator name is not a lea
   const sw = fileFindings(await readFileInfo(jpegWithExif(tiffLE([[0x0131, 2, 'Runway Gen-3']]), 640, 480)), { w: 640, h: 480 });
   assert.ok(sw.some((x) => /image generator \(Runway\)/.test(x.text)));
 });
+
+test('a news caption that names an AI company or product is not a lead', async () => {
+  const caps = ['OpenAI CEO Sam Altman speaks at a tech conference. (AP Photo)', 'A student uses ChatGPT on a laptop', 'Midjourney founder David Holz'];
+  const exif = async (text) => fileFindings(await readFileInfo(jpegWithExif(tiffLE([[0x010e, 2, text], [0x010f, 2, 'Canon']]), 640, 480)), { w: 640, h: 480 });
+  const com = async (text) => fileFindings(await readFileInfo(Uint8Array.from([0xff, 0xd8, ...seg(0xfe, enc(text)), ...dqt(85), ...sof(100, 100), ...sos(), 0, 0, 0xff, 0xd9])), { w: 100, h: 100 });
+  for (const text of caps) {
+    assert.ok(!(await exif(text)).some((x) => /image generator/.test(x.text)), `ImageDescription: ${text}`);
+    assert.ok(!(await com(text)).some((x) => /image generator/.test(x.text)), `COM: ${text}`);
+  }
+  // A generation phrase or a settings token still makes it one.
+  assert.ok((await com('Generated with ChatGPT')).some((x) => /image generator/.test(x.text)));
+  assert.ok((await com('Steps: 30, Sampler: Euler a, CFG scale: 7')).some((x) => /image generator/.test(x.text)));
+});
+
+// ---------- IPTC digital source type in XMP ----------
+
+const xmpJpeg = (xmp) => Uint8Array.from([0xff, 0xd8, ...seg(0xe1, [...enc('http://ns.adobe.com/xap/1.0/\0'), ...Buffer.from(xmp, 'utf8')]), ...dqt(85), ...sof(100, 100), ...sos(), 0, 0, 0xff, 0xd9]);
+const xmpDoc = (inner) => `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/">${inner}</rdf:Description></rdf:RDF></x:xmpmeta>`;
+const IPTC = 'http://cv.iptc.org/newscodes/digitalsourcetype/';
+
+test('a DigitalSourceType given as rdf:resource on a self-closing element is read', async () => {
+  const info = await readFileInfo(xmpJpeg(xmpDoc(`<Iptc4xmpExt:DigitalSourceType rdf:resource="${IPTC}trainedAlgorithmicMedia"/>`)));
+  assert.equal(info.xmp.digitalSourceType, `${IPTC}trainedAlgorithmicMedia`);
+  assert.ok(info.generators.some((g) => g.name === 'trainedAlgorithmicMedia'));
+});
+
+test('only generated-media source types are a lead, not algorithmicallyEnhanced', async () => {
+  const gen = async (v) => (await readFileInfo(xmpJpeg(xmpDoc(`<Iptc4xmpExt:DigitalSourceType>${IPTC}${v}</Iptc4xmpExt:DigitalSourceType>`)))).generators;
+  for (const v of ['trainedAlgorithmicMedia', 'compositeWithTrainedAlgorithmicMedia', 'algorithmicMedia', 'compositeSynthetic']) assert.equal((await gen(v)).length, 1, v);
+  for (const v of ['algorithmicallyEnhanced', 'digitalCapture', 'minorHumanEdits']) assert.equal((await gen(v)).length, 0, v);
+});

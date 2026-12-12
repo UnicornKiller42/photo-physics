@@ -628,7 +628,7 @@ function startAuto() {
 // The automatic leads name the view that outlines their area on screen. The
 // report has no views, so its copy (`print`) names the label on its photo.
 const REGION_WHY = 'Often its edges are not really straight or level, the lens bends them, or the surface curves or slopes, like a box lying on a slope. Less often, an object there comes from another photo or another camera angle.';
-const PATCH_WHY = 'has far less grain than similar areas in the same photo. It may be portrait-mode background blur, local denoising or smoothing by a phone or editor, or skin smoothing, or it may have been retouched, pasted or generated.';
+const PATCH_WHY = 'has far less fine variation (grain) than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. The area may also have been retouched, pasted or generated.';
 
 /** A detected group removed with × is left out of the test: the automatic
  * horizon (status, flagged group, line) is worked out again from the groups
