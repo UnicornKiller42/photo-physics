@@ -50,22 +50,27 @@ export const RUNTIME = {
   sha256: '4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d', // of the wasm file
 };
 const CACHE_NAME = 'photo-physics-ai-v1';
+// A note kept with the files once they passed their checks, naming the release
+// they belong to: files from an older release or an unchecked download don't count.
+const CHECKED = 'models/checked';
+const stamp = (M, R) => `${M.sha256} ${M.bytes} ${R.sha256 || ''} ${R.bytes}`;
 
 /**
  * True when running the model costs no download: the worker already holds it,
  * or the runtime and both model parts are in the Cache API. Never throws.
  * `env` defaults to the global scope and can be swapped for a stub in tests.
  */
-export async function modelCached(base = new URL('../', import.meta.url).href, env = globalThis) {
+export async function modelCached(base = new URL('../', import.meta.url).href, env = globalThis, files = { model: MODEL, runtime: RUNTIME }) {
   if (ready) return true;
   try {
     if (!env.caches) return false;
     if (!(await env.caches.has(CACHE_NAME))) return false;
     const cache = await env.caches.open(CACHE_NAME);
-    for (const p of [RUNTIME.wasm, ...MODEL.parts]) {
+    for (const p of [files.runtime.wasm, ...files.model.parts]) {
       if (!(await cache.match(new URL(p, base).href))) return false;
     }
-    return true;
+    const note = await cache.match(new URL(CHECKED, base).href);
+    return !!note && (await note.text()) === stamp(files.model, files.runtime);
   } catch {
     return false;
   }
@@ -398,6 +403,8 @@ async function loadFile(env, store, url, dest, offset, size, useCache, onBytes) 
       await forget(store, url);
     }
   }
+  // Whatever gets stored now is unchecked until the run checks it.
+  await forget(store, store.checked);
   const res = await env.fetch(url);
   if (!res.ok) throw new AiError('http');
   const n = await readInto(res, dest, offset, offset + size, (k) => onBytes(k, false));
@@ -423,7 +430,9 @@ async function sha256Hex(bytes) {
  */
 export async function loadSession(base, progress, deps = {}) {
   const env = {
-    fetch: (u) => fetch(u),
+    // no-cache: ask the server (a cheap 304 when unchanged) rather than reuse
+    // the browser's own copy, which GitHub Pages keeps for ten minutes.
+    fetch: (u) => fetch(u, { cache: 'no-cache' }),
     caches: globalThis.caches,
     importRuntime: (u) => import(u),
     digest: sha256Hex,
@@ -439,6 +448,7 @@ export async function loadSession(base, progress, deps = {}) {
   const R = env.runtime;
   const url = (p) => new URL(p, base).href;
   const store = await openStore(env);
+  store.checked = url(CHECKED);
   let stage = 'download';
   let ort = null;
   let wasm = null;
@@ -483,6 +493,7 @@ export async function loadSession(base, progress, deps = {}) {
       // A damaged copy on this device is fetched again once; a damaged download is not.
       if (!some || attempt > 0) throw new AiError('incomplete');
     }
+    await keep(store, store.checked, stamp(M, R));
     stage = 'start';
     progress({ stage: 'prepare', loaded: M.bytes, total: M.bytes });
     ort.env.wasm.wasmBinary = wasm;

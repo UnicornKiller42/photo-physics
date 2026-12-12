@@ -163,7 +163,8 @@ test('a full run assembles the model, stores all three files and says nothing ex
   assert.deepEqual(d.ort.seen, { model: [...WHOLE], wasm: [...WASM] });
   assert.equal(d.ort.env.wasm.wasmBinary, undefined, 'runtime binary released after start');
   assert.deepEqual({ cached: r.cached, saved: r.saved, note: r.note }, { cached: false, saved: true, note: '' });
-  assert.deepEqual([...d.caches.store.keys()].sort(), Object.keys(FILES).sort());
+  // The three files, and the note that they passed their checks.
+  assert.deepEqual([...d.caches.store.keys()].sort(), [...Object.keys(FILES), u('models/checked')].sort());
   const again = await load({ ...d, fetch: fakeFetch() });
   assert.equal(again.cached, true);
 });
@@ -250,7 +251,7 @@ test('the runtime failing to start or running out of memory gives a plain messag
     const d = deps({ ort, importRuntime: async () => ort });
     await rejectsWith(load(d), code);
     assert.equal(ort.env.wasm.wasmBinary, undefined);
-    assert.equal(d.caches.store.size, 3, 'the good downloads stay stored for the next try');
+    assert.equal(d.caches.store.size, 4, 'the good downloads and their check stay stored for the next try');
   }
   await rejectsWith(load(deps({ importRuntime: async () => { throw new TypeError('Importing a module script failed.'); } })), 'network');
 });
