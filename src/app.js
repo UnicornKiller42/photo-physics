@@ -2782,13 +2782,24 @@ function resize() {
   canvas.width = Math.round(r.width * dpr);
   canvas.height = Math.round(r.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // A finding the view is framed on is framed again in the new stage, as the
+  // fit is: kept at the old offsets, a rotate can push its marks off screen.
+  const box = state.img && !autoFit && framedBox && reframeBox();
   if (state.img && autoFit) fit();
+  else if (box) zoomToBox(box, false);
   else {
     // A view the user moved stays in reach of the smaller stage.
     if (state.img) Object.assign(state.view, keepInView(state.view, state.w, state.h, visibleRect()));
     draw();
   }
 }
+// Moving the window to a screen with another pixel ratio leaves the stage the
+// same size in CSS pixels, so the stage observer never fires and the canvas
+// stays blurry. The ratio is watched on its own, re-armed for each new value.
+function watchDpr() {
+  window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener('change', () => { resize(); watchDpr(); }, { once: true });
+}
+watchDpr();
 
 function viewPolygon(margin = 200) {
   const r = stageRect();
