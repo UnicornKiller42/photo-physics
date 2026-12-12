@@ -147,3 +147,15 @@ test('a keyboard drop shows a held detection note, and leaving marking lets go o
   const esc = slice("  if (e.key === 'Escape') {\n    if (drag?.kind === 'point') {", '\n    }');
   assert.match(esc, /cancelPointDrag\(\);\n\s+sayHeldTick\(\);/);
 });
+
+test('a point carried away and back to its start saves no step and says it was put down where it was', () => {
+  const { env, key } = kit();
+  key('Enter');
+  key('ArrowRight');
+  key('ArrowLeft');
+  key('Enter');
+  assert.equal(env.drag, null);
+  assert.deepEqual(env.commits, [], 'no undo step, so redo survives');
+  assert.deepEqual(env.state.constraints[0].s, { x: 100, y: 100 });
+  assert.equal(env.said.at(-1), 'S1 put down where it was.');
+});

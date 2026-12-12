@@ -4040,6 +4040,13 @@ function finishPointDrag(d) {
     ref[d.hit.which] = d.from;
     announce(`Too close to the other end of ${markId(d.hit)}. The point is back where it was.`);
     analyze();
+    return true; // said so
+  }
+  // Back on its start point: no step, and the group it made active goes back.
+  if (d.from && p.x === d.from.x && p.y === d.from.y) {
+    ref[d.hit.which] = d.from;
+    if (d.took) state.activeGroup = d.before.activeGroup;
+    analyze();
     return;
   }
   ref[d.hit.which] = p;
@@ -4301,11 +4308,10 @@ function dropKeyPoint() {
   drag = null;
   if (!d.moved) { draw(); announce(`${markId(d.hit)} put down where it was.`); }
   else {
-    finishPointDrag(d);
+    const said = finishPointDrag(d);
     const now = pointRef(d.hit)[d.hit.which];
     if (now && (now.x !== d.from.x || now.y !== d.from.y)) announce(`${markId(d.hit)} moved.`, true);
-    else if (now !== d.from) announce(`${markId(d.hit)} put down where it was.`, true);
-    // else finishPointDrag said so
+    else if (!said) announce(`${markId(d.hit)} put down where it was.`, true);
   }
   // A detection note held back while the point was carried: no pointerup
   // comes after a keyboard move to show it.
