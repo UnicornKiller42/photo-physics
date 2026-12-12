@@ -4549,7 +4549,7 @@ function horizonNews(was, now) {
       : 'The groups On ground don\u2019t share one horizon.';
   }
   if (hr.close) return horizonCloseText(hr);
-  return 'Mark a third group On ground to test the horizon.';
+  return horizonWaitText(hr) || 'Mark a third group On ground to test the horizon.';
 }
 
 /** What a horizon of groups On ground that point (nearly) the same way
@@ -4558,9 +4558,18 @@ function horizonNews(was, now) {
  * are, and a test needs three. */
 function horizonCloseText(hr) {
   const names = joinList(hr.groups.map((i) => state.groups[i].name));
+  const wait = horizonWaitText(hr);
   return hr.line
-    ? `Some groups On ground point nearly the same way, so they give only two directions. Tick On ground for a group that runs in a third direction to test the horizon.`
-    : `${names} point the same way, so they can\u2019t fix a horizon. Tick On ground for a group that runs in another direction.`;
+    ? `Some groups On ground point nearly the same way, so they give only two directions. ${wait || 'Tick On ground for a group that runs in a third direction to test the horizon.'}`
+    : `${names} point the same way, so they can\u2019t fix a horizon. ${wait || 'Tick On ground for a group that runs in another direction.'}`;
+}
+
+// Groups On ground whose lines fix no point yet, in the Horizon finding's
+// words, or ''. They are On ground already, so they are not asked for.
+function horizonWaitText(hr) {
+  const w = (hr.waiting || []).map((i) => state.groups[i].name);
+  if (!w.length) return '';
+  return `${joinList(w)} ${w.length === 1 ? 'is' : 'are'} On ground but ${w.length === 1 ? 'doesn\u2019t' : 'don\u2019t'} fix a vanishing point yet.`;
 }
 
 // After a mark is moved or removed, or a group put On ground: the result when
@@ -4569,10 +4578,12 @@ function sayMarkChange(was, now) {
   if (!ui.mark || !state.img || !was || was.mode !== now.mode) return;
   const moved = was.g === now.g && was.status !== now.status;
   if (!moved && was.hz === now.hz) return;
+  const why = moved ? waitNote() : '';
   if (moved && now.status !== 'need') {
     setHint(markResultText(now.status));
     summaryHeard();
-  } else if (hzNews) setHint(horizonHint());
+  } else if (why) setHint(hzNews ? `${why} ${hzNews}` : why);
+  else if (hzNews) setHint(horizonHint());
   else setHint(null);
 }
 
@@ -4587,6 +4598,7 @@ function markStatus() {
     const r = state.mode === 'reflect' ? state.reflResult : state.groupResults[state.activeGroup];
     // Pairs heading the wrong way are named, so a change in which ones is news.
     if (r?.reversed?.length) return `bad-rev${r.reversed.join()}`;
+    if (r?.between?.length) return `bad-bw${r.between.join()}`;
     return !r || r.status === 'need-more' ? 'need' : r.status === 'ok' ? 'ok' : 'bad';
   }
   const sr = state.shadowResult;
@@ -4621,6 +4633,17 @@ function markResultText(status) {
   return status === 'ok'
     ? `All ${state.constraints.length - (sr?.dead?.length || 0)} shadows fit one light.${end}`
     : `${joinList(sr.conflict.map(label))} can\u2019t share one light. One misplaced point does this too, so check each pair before reading anything into it.`;
+}
+
+// Why the check waits though it has marks enough, in the words placePoint
+// uses after a new mark, or ''.
+function waitNote() {
+  const fit = state.mode === 'reflect' ? state.reflResult : state.mode === 'lines' ? state.groupResults?.[state.activeGroup] : state.shadowResult;
+  if (fit?.together) return 'These lie too close to one line to show where they meet. Mark the next one farther from the others.';
+  if (fit?.why !== 'same-line') return '';
+  const live = (state.mode === 'reflect' ? state.reflections : state.mode === 'lines' ? state.groups[state.activeGroup]?.segments || [] : state.constraints).length - (fit.dead?.length || 0);
+  return live === 3 && fit.more === 1 ? 'Two of these run along the same line, so they count once. Mark the next one away from it.'
+    : 'Some of these run along the same line, so they count once. Mark the next one on a line of its own.';
 }
 
 // The most marks of each kind, as an opened analysis may hold. They must
