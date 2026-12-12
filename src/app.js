@@ -4776,6 +4776,9 @@ window.addEventListener('keydown', (e) => {
   const redoY = e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && k === 'y';
   // Not behind an open dialog: the shortcuts or the examples.
   if ((undoKey || redoY) && !textEntry && !e.defaultPrevented && !keysDialog.open && $('gallery').hidden) {
+    // A slider still held saves its step first, so Undo takes back the
+    // slide and not the change before it too.
+    endSlide?.();
     if (stepHistory(redoY || e.shiftKey ? 1 : -1)) e.preventDefault();
     return;
   }
@@ -6763,7 +6766,9 @@ function updateHistoryButtons() {
   if (focused === u && u.disabled && !r.disabled) r.focus({ preventScroll: true });
   else if (focused === r && r.disabled && !u.disabled) u.focus({ preventScroll: true });
 }
-for (const [id, dir] of [['undo', -1], ['redo', 1]]) $(id).addEventListener('click', () => stepHistory(dir));
+// A slider still held saves its step first (as in the keys' handler), so
+// Undo takes back the slide and not the change before it too.
+for (const [id, dir] of [['undo', -1], ['redo', 1]]) $(id).addEventListener('click', () => { endSlide?.(); stepHistory(dir); });
 
 // Clearing is immediate, with no confirm dialog. It is one step in the
 // history like any other, and a pill offers Undo for a few seconds too.
@@ -6787,9 +6792,11 @@ function clearMarks() {
   // Not while a point is being dragged: the drag holds the mark's index.
   if (drag?.kind === 'point') return;
   // Empty groups count too; commit leaves out a clear that changed nothing.
+  // Outside Lines they are not on screen, so clearing only those would save
+  // a step whose Undo shows no change.
   const before = takeMarks();
   state.constraints = [];
-  state.groups = [];
+  if (state.mode === 'lines' || state.groups.some((g) => g.segments.length)) state.groups = [];
   state.reflections = [];
   if (state.mode === 'lines') addGroup();
   state.pending = null;
