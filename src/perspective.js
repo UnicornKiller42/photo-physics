@@ -159,13 +159,17 @@ function analyzeLines(segments, w, h) {
   // lines meet, so their agreement proves nothing. Count each edge once.
   // Judged at a drawn line's tolerance: at a wider one, as reflection pairs
   // carry, two distinct pairs heading to a nearby point would pass as one.
+  // Distinct edges, counted up to four: the odd-one-out search below needs
+  // four, or leaving one out can leave two edges, which always meet.
+  let distinct = real;
   if (real >= 3) {
     const one = (sg) => ({ a: sg.a, b: sg.b, deg: Math.min(tol(sg), LINE_DEG) });
     const kept = [];
     for (const sg of realSegs) {
       if (!kept.some((k) => together([one(k), one(sg)], N))) kept.push(sg);
-      if (kept.length === 3) break;
+      if (kept.length === 4) break;
     }
+    distinct = kept.length;
     if (kept.length < 3) {
       const vph = kept.length === 2 ? vanishingPointH(kept, N) : null;
       return { status: 'need-more', why: 'same-line', more: 3 - kept.length, vph, vp: vph ? N.from(vph) : null, errors: segments.map(() => 0), bad: [], outliers: [] };
@@ -210,7 +214,7 @@ function analyzeLines(segments, w, h) {
   let outliers = [];
   const looErrors = segments.map(() => 0);
   const looVph = segments.map(() => null);
-  if (bad.length && real >= 4) {
+  if (bad.length && distinct >= 4) {
     const cand = [];
     for (let i = 0; i < segments.length; i++) {
       const rest = segments.filter((_, j) => j !== i);

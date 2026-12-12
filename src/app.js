@@ -519,9 +519,12 @@ function compute() {
   if (!quick) fullShadowKey = key;
   state.reflResult = state.reflections.length ? fitGroup(state.reflections) : null;
   state.groupResults = state.groups.map((g) => (g.segments.length ? fitGroup(g.segments) : null));
+  // A bad group's point counts only when the lines that agree set it (refit);
+  // otherwise it is a least-squares guess between lines that don't meet.
+  const vphOf = (r) => (r?.vph && (r.status !== 'bad' || r.refit) ? r.vph : null);
   const flat = state.groups
     .map((g, i) => ({ g, i, r: state.groupResults[i] }))
-    .filter((x) => x.g.flat && x.r && x.r.vph);
+    .filter((x) => x.g.flat && vphOf(x.r));
   state.horizonResult = null;
   if (flat.length >= 2) {
     const vphs = flat.map((x) => x.r.vph);
@@ -532,8 +535,8 @@ function compute() {
       hr.drawLine = perspMod.analyzeHorizon(vphs.filter((_, j) => j !== hr.outliers[0]), state.w, state.h).line;
     }
     // Groups ticked On ground whose lines don't fix a vanishing point yet
-    // (too few, or along one line): named, so the card doesn't ask for them.
-    const waiting = state.groups.map((g, i) => (g.flat && !state.groupResults[i]?.vph ? i : -1)).filter((i) => i >= 0);
+    // (too few, along one line, or not meeting): named, so the card doesn't ask for them.
+    const waiting = state.groups.map((g, i) => (g.flat && !vphOf(state.groupResults[i]) ? i : -1)).filter((i) => i >= 0);
     state.horizonResult = { ...hr, groups: flat.map((x) => x.i), waiting };
   }
   state.autoStrict = null;
