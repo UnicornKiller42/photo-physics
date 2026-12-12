@@ -385,20 +385,38 @@ function* lineSteps(found, small, lw, lh, w, h, opt = {}) {
   return { segs, lens, groups, horizon };
 }
 
+const grow = (b, p) => {
+  b.x0 = Math.min(b.x0, p.x); b.y0 = Math.min(b.y0, p.y);
+  b.x1 = Math.max(b.x1, p.x); b.y1 = Math.max(b.y1, p.y);
+};
+
+// Points on a box's outline, with where it crosses the centre lines.
+function boxEdge(r, w, h) {
+  const out = [], c = [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1], [r.x0, r.y0]];
+  for (let k = 0; k < 4; k++) {
+    const [ax, ay] = c[k], [bx, by] = c[k + 1];
+    for (let i = 0; i <= 16; i++) out.push({ x: ax + ((bx - ax) * i) / 16, y: ay + ((by - ay) * i) / 16 });
+  }
+  if (w / 2 > r.x0 && w / 2 < r.x1) out.push({ x: w / 2, y: r.y0 }, { x: w / 2, y: r.y1 });
+  if (h / 2 > r.y0 && h / 2 < r.y1) out.push({ x: r.x0, y: h / 2 }, { x: r.x1, y: h / 2 });
+  return out;
+}
+
 /** Results computed on undistorted edges, moved back into the photo for
  *  drawing. Vanishing points keep `vph` in corrected coordinates for the
  *  analysis; `vp` becomes where that point appears in the photo. */
-function toPhoto(groups, horizon, k1, w, h) {
+export function toPhoto(groups, horizon, k1, w, h) {
   const back = (s) => s.orig || s;
   const where = (vp) => (vp.infinite ? vp : distort(vp, k1, w, h) || { infinite: true, dx: vp.x - w / 2, dy: vp.y - h / 2 });
   for (const g of groups) { g.segments = g.segments.map(back); g.vp = where(g.vp); }
   for (const r of horizon.regions || []) {
     for (const g of r.groups) { g.segments = g.segments.map(back); g.vp = where(g.vp); }
-    const all = r.groups.flatMap((g) => g.segments);
-    r.x0 = Math.min(...all.map((s) => Math.min(s.a.x, s.b.x)));
-    r.y0 = Math.min(...all.map((s) => Math.min(s.a.y, s.b.y)));
-    r.x1 = Math.max(...all.map((s) => Math.max(s.a.x, s.b.x)));
-    r.y1 = Math.max(...all.map((s) => Math.max(s.a.y, s.b.y)));
+    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (const g of r.groups) for (const s of g.segments) { grow(box, s.a); grow(box, s.b); }
+    // A face's box also holds its upright edge, in no group.
+    if (r.kind === 'face') for (const p of boxEdge(r, w, h)) { const d = distort(p, k1, w, h); if (d) grow(box, d); }
+    // No edges: keep the box.
+    if (box.x0 <= box.x1 && box.y0 <= box.y1) Object.assign(r, box);
   }
   const un = groups.unassigned || [];
   for (let i = 0; i < un.length; i++) un[i] = back(un[i]);
