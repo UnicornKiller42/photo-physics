@@ -197,7 +197,7 @@ export function overall(items, { manual = false, failed = false } = {}) {
     const hzNext = hzNeed?.data?.close
       ? `Tick On ground for a group that runs in ${hzNeed.data.line ? 'a third' : 'another'} direction to test the horizon.`
       : 'Mark a third group On ground to test the horizon.';
-    return { status: 'info', title: 'Not enough marks yet', sub: onlyHorizon ? hzNext : 'Each check needs at least three marks to mean anything.' };
+    return { status: 'info', title: 'Not enough marks yet', sub: onlyHorizon ? hzNext : 'The checks you mark by hand need at least three marks each to mean anything.' };
   }
   // Nothing failed, but that means little when nothing was really tested:
   // no straight edges, too few smooth areas, no marks.

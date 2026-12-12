@@ -29,8 +29,9 @@ const CASES = {
   global: { ...base, global: true },
   none: { ...base, kind: 'none', frame: null },
   unsure: { ...base, kind: 'unsure' },
-  small: { ...base, kind: 'small', small: 'both', frame: null },
-  smallOther: { ...base, kind: 'small', small: 'other', frame: null },
+  // A copy is small with under 16 pixels on its short side (MIN_SIDE).
+  small: { ...base, kind: 'small', small: 'both', frame: null, sizeA: { w: 12, h: 9 }, sizeB: { w: 12, h: 9 } },
+  smallOther: { ...base, kind: 'small', small: 'other', frame: null, sizeB: { w: 12, h: 9 } },
   flat: { ...base, kind: 'unsure', flat: 'both', frame: null },
   flatThis: { ...base, kind: 'unsure', flat: 'this', frame: null },
   earlierOther: { ...base, kind: 'scaled', sizeB: { w: 1080, h: 810 }, earlier: { which: 'other', reasons: ['larger', 'camera', 'quality'] } },

@@ -769,6 +769,7 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
   // up wins, and the rest of the comparison works on the turned copy.
   let turn = 0;
   if (!out.small && !out.flat && (al.kind === 'none' || al.kind === 'unsure')) {
+    let weak = null;
     for (const q of [1, 3, 2]) {
       const t = yield* turnSteps(b, q);
       const tal = yield* alignSteps(a, t);
@@ -776,9 +777,14 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
         al = tal;
         b = t;
         turn = q;
+        weak = null;
         break;
       }
+      if (tal.kind === 'unsure' && !weak) weak = tal;
     }
+    // A weak match seen only turned is unsure, as it would be upright. Its
+    // place belongs to the turned copy, so none is kept.
+    if (weak && al.kind === 'none') al = { ...weak, ra: null, rb: null, frame: null };
   }
   // Pixel sizes as lined up: a quarter turn swaps the other copy's sides.
   const upB = turn % 2 ? { w: sizeB.h, h: sizeB.w } : sizeB;
@@ -884,7 +890,16 @@ export function compareCard(r) {
   const aligned = ['same', 'scaled', 'mirror', 'crop'].includes(r.kind);
   const out = { status: 'info', title: '', sub: '', notes: [], earlier: earlierText(r.earlier), caveat: COMPARE_CAVEAT };
   if (r.kind === 'small') {
-    const who = r.small === 'both' ? 'Both copies have' : r.small === 'other' ? 'The other copy has' : 'This photo has';
+    // Enough pixels across at full size, too few once shrunk: the copy is thin.
+    const thin = (s) => !!s && Math.min(s.w, s.h) >= MIN_SIDE;
+    const both = r.small === 'both';
+    if (both ? thin(r.sizeA) && thin(r.sizeB) : thin(r.small === 'other' ? r.sizeB : r.sizeA)) {
+      const who = both ? 'Both copies are' : r.small === 'other' ? 'The other copy is' : 'This photo is';
+      out.title = 'Too thin to compare.';
+      out.sub = `${who} too thin to compare. This check works on a smaller copy of each photo, which leaves ${both ? 'their short sides' : 'its short side'} with too few pixels to line the copies up, and ${both ? 'larger copies' : 'a larger copy'} would be shrunk the same way.`;
+      return out;
+    }
+    const who = both ? 'Both copies have' : r.small === 'other' ? 'The other copy has' : 'This photo has';
     out.title = 'Too small to compare.';
     out.sub = `${who} too few pixels to line the copies up or see what differs. A larger copy may work.`;
     return out;
