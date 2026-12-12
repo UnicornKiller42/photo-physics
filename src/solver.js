@@ -215,9 +215,14 @@ export function analyzeShadows(constraints, center = { x: 0, y: 0 }, { quick = f
   const dead = [];
   const ix = [];
   constraints.forEach((k, i) => (isDead(k) ? dead : ix).push(i));
-  const live = ix.map((i) => constraints[i]);
-  const frontAll = feasibleRegions(live, false, center);
-  const behindAll = feasibleRegions(live, true, center);
+  // The search box and the empty-area cut are in pixels, so marks only a few
+  // pixels across (a tiny image) are blown up around the centre first: the
+  // geometry does not change with scale, the verdict must not either.
+  const f = upscale(ix.map((i) => constraints[i]), center);
+  const live = ix.map((i) => scaleMark(constraints[i], center, f));
+  const back = (all) => all.map((pg) => pg.map((p) => ({ x: center.x + (p.x - center.x) / f, y: center.y + (p.y - center.y) / f })));
+  const frontAll = back(feasibleRegions(live, false, center));
+  const behindAll = back(feasibleRegions(live, true, center));
   const pick = (all) => (all.length ? all.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a)) : []);
   const consistent = live.length === 0 || frontAll.length > 0 || behindAll.length > 0;
   const search = !consistent && !quick;
@@ -231,6 +236,31 @@ export function analyzeShadows(constraints, center = { x: 0, y: 0 }, { quick = f
     outliers: search ? outliers(live, center).map((j) => ix[j]) : [],
     dead,
   };
+}
+
+/** Marks spanning less than this many pixels are scaled up to it. */
+const MIN_SPAN = 100;
+
+/** Scale factor (at least 1) that makes the marks span MIN_SPAN pixels,
+ *  kept small enough that they stay well inside the search box. */
+function upscale(marks, center) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, far = 0;
+  for (const k of marks) {
+    for (const p of isAttached(k) ? [k.p, k.n] : [k.s, k.o]) {
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x);
+      y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+      far = Math.max(far, Math.abs(p.x - center.x), Math.abs(p.y - center.y));
+    }
+  }
+  const span = Math.max(x1 - x0, y1 - y0);
+  if (!(span > 0) || span >= MIN_SPAN) return 1;
+  return Math.max(1, Math.min(MIN_SPAN / span, BIG / 2 / (far || 1)));
+}
+
+function scaleMark(k, center, f) {
+  if (f === 1) return k;
+  const sc = (p) => ({ x: center.x + (p.x - center.x) * f, y: center.y + (p.y - center.y) * f });
+  return isAttached(k) ? { ...k, p: sc(k.p), n: sc(k.n) } : { ...k, s: sc(k.s), o: sc(k.o) };
 }
 
 function feasibleEither(list, center) {
