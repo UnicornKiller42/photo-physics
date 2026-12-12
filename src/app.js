@@ -1286,6 +1286,9 @@ function renderSummary(items) {
   el.dataset.peek = '';
   el.setAttribute('aria-busy', String(running));
   if (!state.img) { el.replaceChildren(); clearTimeout(summaryTimer); summarySaid = ''; return; }
+  // Focus in the summary would drop to the page as it is rebuilt: it goes
+  // to the new title instead, unless the next step's button takes it.
+  const held = el.contains(document.activeElement);
   if (running) {
     sayResult('Checking the photo.');
     // A short, honest progress moment: each check ticks off as it finishes.
@@ -1319,6 +1322,7 @@ function renderSummary(items) {
       }
       el.className = 'summary running';
       el.replaceChildren(h, sub, list);
+      if (held) focusTitle(h);
     }
     for (const li of list.children) {
       const st = stepState(li.dataset.step);
@@ -1354,6 +1358,7 @@ function renderSummary(items) {
     el.append(p, acts);
     if (onStep) b.focus({ preventScroll: true });
   }
+  if (held && !(onStep && step)) focusTitle(h);
   if (arrived && typeof el.animate === 'function') {
     const k = reducedMotion.matches ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }];
     el.animate(k, { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
@@ -1361,19 +1366,25 @@ function renderSummary(items) {
   sayResult(`${o.title}. ${o.sub}`);
 }
 
+function focusTitle(h) {
+  h.tabIndex = -1;
+  h.focus({ preventScroll: true });
+}
+
 function renderCards(cards) {
   const ul = $('cards');
   const running = checking();
-  ul.hidden = running || !cards.length;
-  $('h-cards').hidden = ul.hidden;
   // Focus on a row, or on the AI row's Check now (which goes once the check
   // starts), comes back to the same row: its button if it is still there,
   // else the card. A row that went keeps focus at its place in the list.
+  // Read before the list hides, which can drop focus to the page.
   const a = document.activeElement;
   const row = a?.closest?.('#cards li');
   const focused = row?.querySelector('[data-check]')?.dataset.check;
   const onAct = !!a?.classList?.contains('card-act');
   const at = row ? [...ul.children].indexOf(row) : -1;
+  ul.hidden = running || !cards.length;
+  $('h-cards').hidden = ul.hidden;
   ul.replaceChildren();
   for (const c of cards) {
     const li = document.createElement('li');
@@ -1415,6 +1426,8 @@ function renderCards(cards) {
     ul.append(li);
   }
   if (!focused) return;
+  // The list hides while the checks run: focus waits on the summary.
+  if (ul.hidden) { if ($('sumTitle')) focusTitle($('sumTitle')); return; }
   const li = ul.querySelector(`[data-check="${focused}"]`)?.closest('li');
   const el = li ? (onAct && li.querySelector('.card-act')) || li.querySelector('[data-check]')
     : ul.children[Math.min(at, ul.children.length - 1)]?.querySelector('[data-check]');
@@ -5878,7 +5891,11 @@ async function runAi() {
   $('aiCard').setAttribute('aria-busy', 'true');
   $('aiProg').hidden = false;
   aiProgress({ stage: 'runtime' });
+  // The button is disabled while the check runs and hidden once it is done,
+  // so focus on it goes to the finding's title, not to the page.
+  const onRun = document.activeElement === $('aiRun');
   renderAiCard();
+  if (onRun) moveFocus($('dTitle'));
   renderVerdict();
   try {
     const blob = await (await fetch(state.src)).blob();
