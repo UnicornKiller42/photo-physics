@@ -6014,6 +6014,42 @@ function fileFail(run, info) {
   back();
 }
 
+// Start reading a photo's bytes: its hash, and its file info (null without bytes).
+function readPhotoBytes(bytes) {
+  if (!bytes) return [Promise.resolve(null), null];
+  return [
+    Promise.all([bytes, loadReport()]).then(([b, r]) => r.sha256(b)).catch(() => null),
+    Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.readFileInfo(b)).catch(() => null),
+  ];
+}
+
+// A load request that did not open: its object URL goes. If it is still the
+// latest request, it settles, drops its notes and says why (when given).
+// True when it was the latest.
+function failLoad(seq, url, owned, tour = false, why = null) {
+  if (owned) URL.revokeObjectURL(url);
+  if (seq !== loadSeq) return false;
+  settledSeq = seq;
+  dropNotes(tour);
+  if (why) setHint(why);
+  return true;
+}
+
+// A new photo hides the finding, mark and compare pages and takes the photo
+// out of the tab order. Focus that was there and is lost goes to the summary
+// title (call the returned function once it shows); elsewhere it stays.
+function pageFocus() {
+  const a = document.activeElement;
+  const on = a === canvas || (!!a && $('panel').contains(a) && !$('vHome').contains(a));
+  return () => {
+    if (!on || (a !== canvas && document.activeElement === a && !a.closest('[hidden], [inert]'))) return;
+    const h = $('sumTitle');
+    if (!h) return;
+    h.tabIndex = -1;
+    moveFocus(h);
+  };
+}
+
 function loadImage(url, name, preset = null, bytes = null, hint = null, { mode = null, owned = false } = {}) {
   const img = new Image();
   const seq = ++loadSeq;
@@ -6031,30 +6067,21 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   // photo shows once they are in.
   const modsP = loadPhotoModules();
   modsP.catch(() => {});
-  const hashP = bytes ? Promise.all([bytes, loadReport()]).then(([b, r]) => r.sha256(b)).catch(() => null) : Promise.resolve(null);
-  const infoP = bytes ? Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.readFileInfo(b)).catch(() => null) : null;
+  const [hashP, infoP] = readPhotoBytes(bytes);
   img.onload = async () => {
     // The image stays as state.img: drop the error handler, whose closure
     // holds the file's bytes, so the buffer can be freed.
     img.onerror = null;
     bytes = null;
-    if (seq !== loadSeq) { if (owned) URL.revokeObjectURL(url); return; }
+    if (seq !== loadSeq) return failLoad(seq, url, owned);
     // An SVG without a width and height decodes with no pixel size to check.
-    if (!img.naturalWidth || !img.naturalHeight) {
-      if (owned) URL.revokeObjectURL(url);
-      settledSeq = seq;
-      dropNotes(tour);
-      setHint(NO_SIZE);
-      return;
-    }
+    if (!img.naturalWidth || !img.naturalHeight) return failLoad(seq, url, owned, tour, NO_SIZE);
     try {
       await modsP;
     } catch {
-      if (owned) URL.revokeObjectURL(url);
-      if (seq === loadSeq) { settledSeq = seq; dropNotes(tour); setHint(MODULE_ERROR); }
-      return;
+      return failLoad(seq, url, owned, tour, MODULE_ERROR);
     }
-    if (seq !== loadSeq) { if (owned) URL.revokeObjectURL(url); return; }
+    if (seq !== loadSeq) return failLoad(seq, url, owned);
     settledSeq = seq;
     if (ownedUrl && ownedUrl !== url) URL.revokeObjectURL(ownedUrl);
     ownedUrl = owned ? url : null;
@@ -6081,6 +6108,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       analyze();
       back();
     });
+    const refocus = pageFocus();
     if (mode) state.mode = mode;
     state.img = img;
     state.preview?.forEach((cv) => releaseCanvas(cv));
@@ -6136,7 +6164,10 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       tourApplied = false;
       renderTour();
       offerTour(tourBack);
-    } else closeTour(false);
+    } else {
+      closeTour(false);
+      refocus();
+    }
     // An analysis dropped with this photo, or before it, goes on it now.
     // An example or the sample keeps it waiting for the user's own photo.
     const kept = preset ? null : state.pendingAnalysis;
@@ -6149,10 +6180,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     if (pc?.seq === seq) { state.pendingCompare = null; loadCompareFile(pc.file); }
   };
   img.onerror = async () => {
-    if (owned) URL.revokeObjectURL(url);
-    if (seq !== loadSeq) return;
-    settledSeq = seq;
-    dropNotes(tour);
+    if (!failLoad(seq, url, owned, tour)) return;
     // Say why from the bytes: empty, not a picture, a format this browser
     // lacks, or a damaged picture. Without them openError gives a general reason.
     const head = bytes ? await Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.sniffFormat(b)).catch(() => null) : null;
@@ -6163,7 +6191,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   img.src = url;
 }
 
-// A request that failed (loadImage's failure branches call this) leaves no
+// A request that failed (failLoad calls this for loadImage) leaves no
 // photo of the user's on its way, so an analysis dropped next says so. One
 // that brought notes puts the walkthrough back as the notes on hand, so
 // nothing of the sample or the case is left queued.

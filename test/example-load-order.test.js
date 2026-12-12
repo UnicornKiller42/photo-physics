@@ -152,6 +152,9 @@ function kit() {
     slice('function renderSummary(items)', '\n}\n'),
     slice('function startAuto(', '\n}\n'),
     slice('function applyMarks(preset)', '\n}\n'),
+    slice('function readPhotoBytes(', '\n}\n'),
+    slice('function failLoad(', '\n}\n'),
+    slice('function pageFocus(', '\n}\n'),
     slice('function loadImage(url', '\n}\n'),
     slice('async function openCase(c)', '\n}\n'),
   ].join('\n');

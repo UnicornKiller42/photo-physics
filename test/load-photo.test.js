@@ -69,7 +69,14 @@ function loadKit() {
     cleanText: (t) => t,
     layout: () => false,
   };
-  const code = [slice("const NO_SIZE = '", '\n'), slice('function loadImage(url', '\n}\n')].join('\n');
+  // loadImage and the helpers placed before it.
+  const code = [
+    slice("const NO_SIZE = '", '\n'),
+    slice('function readPhotoBytes(', '\n}\n'),
+    slice('function failLoad(', '\n}\n'),
+    slice('function pageFocus(', '\n}\n'),
+    slice('function loadImage(url', '\n}\n'),
+  ].join('\n');
   const api = lift(code, 'loadImage, NO_SIZE', env);
   const open = (url) => {
     api.loadImage(url, `${url}.jpg`, null, Promise.resolve(new ArrayBuffer(4)), null, { owned: true });

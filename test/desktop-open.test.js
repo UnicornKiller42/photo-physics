@@ -187,7 +187,14 @@ function loadKit() {
     marksKey: () => '[]', cleanText: (t) => t, layout: () => false,
     loadAnalysisFile: (f) => env.analyses.push([f, env.state.img, env.settledSeq === env.loadSeq]),
   };
-  const api = lift([slice("const NO_SIZE = '", '\n'), slice('function loadImage(url', '\n}\n')].join('\n'), 'loadImage', env);
+  const code = [
+    slice("const NO_SIZE = '", '\n'),
+    slice('function readPhotoBytes(', '\n}\n'),
+    slice('function failLoad(', '\n}\n'),
+    slice('function pageFocus(', '\n}\n'),
+    slice('function loadImage(url', '\n}\n'),
+  ].join('\n');
+  const api = lift(code, 'loadImage', env);
   const open = (url) => {
     api.loadImage(url, `${url}.jpg`, null, Promise.resolve(new ArrayBuffer(4)), null, { owned: true });
     return images[images.length - 1];
