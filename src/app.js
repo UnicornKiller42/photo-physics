@@ -349,7 +349,9 @@ function fitView(animate = true) {
 }
 
 // Zooming out stops at half the fit: further, the photo is a speck to find
-// again. A view already smaller (the window grew since) is left as it is.
+// again. A view already smaller (the window grew since) is left as it is,
+// and so is one past 40 or under 0.02 (a fitted icon or panorama): zoomAt
+// and zoomStep never clamp past where the view already is.
 function zoomFloor() {
   const t = state.img && fitTarget();
   return t ? t.scale / 2 : 0.02;
@@ -360,7 +362,7 @@ function zoomAt(sx, sy, f) {
   if (!Number.isFinite(f) || f <= 0) return;
   stopViewAnim();
   const v = state.view;
-  const ns = Math.min(40, Math.max(0.02, Math.min(zoomFloor() || 0, v.scale), v.scale * f));
+  const ns = Math.min(Math.max(40, v.scale), Math.max(Math.min(0.02, v.scale), Math.min(zoomFloor() || 0, v.scale), v.scale * f));
   const k = ns / v.scale;
   v.tx = sx - (sx - v.tx) * k;
   v.ty = sy - (sy - v.ty) * k;
@@ -377,7 +379,7 @@ function zoomStep(f) {
   const cx = vr.x + vr.w / 2;
   const cy = vr.y + vr.h / 2;
   const v = zoomGoal || state.view;
-  const ns = Math.min(40, Math.max(0.02, Math.min(zoomFloor() || 0, v.scale), v.scale * f));
+  const ns = Math.min(Math.max(40, v.scale), Math.max(Math.min(0.02, v.scale), Math.min(zoomFloor() || 0, v.scale), v.scale * f));
   const k = ns / v.scale;
   const goal = { scale: ns, tx: cx - (cx - v.tx) * k, ty: cy - (cy - v.ty) * k };
   viewMoved();
@@ -2758,7 +2760,11 @@ function resize() {
   canvas.height = Math.round(r.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (state.img && autoFit) fit();
-  else draw();
+  else {
+    // A view the user moved stays in reach of the smaller stage.
+    if (state.img) Object.assign(state.view, keepInView(state.view, state.w, state.h, visibleRect()));
+    draw();
+  }
 }
 
 function viewPolygon(margin = 200) {

@@ -84,6 +84,7 @@ export function createSheet(el, o) {
   // where it was and whether a finger sent it, so the photo can reframe
   // the same way after a drag as after a tap on the grip or a move by the app.
   function settle(d, { animate = true, velocity = 0, drag: dragged = false } = {}) {
+    if (!enabled) return;
     const from = detent;
     detent = d;
     el.dataset.detent = d;
@@ -128,6 +129,7 @@ export function createSheet(el, o) {
   }
 
   function move(clientY) {
+    if (!enabled) return;
     const H = full();
     const min = 0;
     const max = yOf('peek');
@@ -391,6 +393,12 @@ export function createSheet(el, o) {
         if (animate && !reducedMotion.matches) write(full());
         settle(detent, { animate });
       } else {
+        // A drag under way (a phone rotated mid-drag) is dropped: its later
+        // moves and lift must write nothing onto the sidebar.
+        drag = null;
+        t0 = null;
+        if (p0) release();
+        el.classList.remove('dragging');
         el.style.transform = '';
         o.scroller.style.overflowY = '';
         el.style.removeProperty('--sheet-hidden');

@@ -226,3 +226,44 @@ test('a pen press does not take over a finger already dragging the sheet', async
   s.el.fire('touchend', touches(s));
   assert.ok(!dragging(s));
 });
+
+// ---------- turned off mid-drag ----------
+
+test('a sheet turned off mid-drag (a phone rotated) writes nothing onto the sidebar', async () => {
+  const s = await makeSheet();
+  s.el.fire('touchstart', touches(s, 500));
+  for (const y of [480, 440]) s.el.fire('touchmove', touches(s, y));
+  assert.ok(dragging(s));
+  s.calls.length = 0;
+  s.sheet.enable(false);
+  assert.ok(!dragging(s), 'the drag is dropped');
+  assert.equal(s.el.style.transform, '');
+  assert.equal(s.el.dataset.detent, undefined);
+  s.el.fire('touchmove', touches(s, 300));
+  s.el.fire('touchend', touches(s));
+  assert.equal(s.el.style.transform, '', 'the finger still down moves nothing');
+  assert.equal(s.el.dataset.detent, undefined);
+  assert.equal(s.scroller.style.overflowY, '');
+  assert.equal(s.calls.length, 0, 'and settles nothing');
+  // A mouse drag the same.
+  s.sheet.enable(true);
+  s.el.fire('pointerdown', ptr(s, 500));
+  window.fire('pointermove', ptr(s, 440));
+  assert.ok(dragging(s));
+  s.calls.length = 0;
+  s.sheet.enable(false);
+  assert.ok(!dragging(s) && !watching(), 'the press is forgotten');
+  window.fire('pointermove', ptr(s, 300));
+  window.fire('pointerup', ptr(s, 300, { buttons: 0 }));
+  assert.equal(s.el.style.transform, '');
+  assert.equal(s.el.dataset.detent, undefined);
+  assert.equal(s.calls.length, 0);
+  // Back on, the sheet drags as before.
+  s.sheet.enable(true);
+  s.el.fire('touchstart', touches(s, 500));
+  for (const y of [480, 440]) s.el.fire('touchmove', touches(s, y));
+  assert.ok(dragging(s));
+  s.el.fire('touchend', touches(s));
+  assert.ok(!dragging(s));
+  assert.ok(s.el.dataset.detent);
+});

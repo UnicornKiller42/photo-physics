@@ -494,6 +494,61 @@ test('the zoom buttons stop at half the fit too', () => {
   assert.equal(env.goals[2].scale, 0.375);
 });
 
+test('a zoom in never zooms out and a zoom out never in, whatever the fit', () => {
+  // A 16×16 icon fits near 59, a 30,000 px panorama on a phone near 0.012.
+  for (const fit of [59, 0.012, 0.8]) {
+    for (const s0 of [fit, fit / 2, fit * 1.5, 40, 0.02, 1]) {
+      for (const f of [0.5, 0.8, 1.25, 2]) {
+        const view = { scale: s0, tx: 0, ty: 0 };
+        const env = {
+          state: { img: {}, view },
+          zoomGoal: null, viewAnim: null,
+          visibleRect: () => ({ x: 0, y: 0, w: 800, h: 600 }),
+          fitTarget: () => ({ scale: fit }),
+          goals: [],
+          animateViewTo: (g) => env.goals.push(g),
+        };
+        const code = slice('function zoomFloor() {', '\n}\n') + slice('function zoomAt(sx, sy, f) {', '\n}\n') +
+          slice('function zoomStep(f) {', '\n}\n');
+        const z = lift(code, 'zoomAt, zoomStep', env);
+        z.zoomStep(f);
+        z.zoomAt(400, 300, f);
+        for (const s of [env.goals[0].scale, view.scale]) {
+          const at = `fit ${fit}, scale ${s0}, ×${f}: ${s}`;
+          if (f > 1) assert.ok(s >= s0, at);
+          else assert.ok(s <= s0, at);
+        }
+      }
+    }
+  }
+  // Inside the usual range nothing changed: 40 at most, half the fit at least.
+  const view = { scale: 30, tx: 0, ty: 0 };
+  const env = { state: { img: {}, view }, fitTarget: () => ({ scale: 0.8 }) };
+  const z = lift(slice('function zoomFloor() {', '\n}\n') + slice('function zoomAt(sx, sy, f) {', '\n}\n'), 'zoomAt', env);
+  z.zoomAt(0, 0, 2);
+  assert.equal(view.scale, 40);
+  z.zoomAt(0, 0, 1e-6);
+  assert.equal(view.scale, 0.4);
+});
+
+test('a resize keeps a view the user moved in reach of the smaller stage', () => {
+  const code = slice('function resize() {', '\n}\n') + keep;
+  const view = { scale: 1, tx: 1150, ty: 700 };
+  const env = {
+    state: { img: {}, w: 1000, h: 600, view },
+    autoFit: false,
+    canvas: {}, ctx: { setTransform() {} },
+    window: { devicePixelRatio: 1 },
+    stageRect: () => ({ width: 800, height: 600 }),
+    visibleRect: () => ({ x: 0, y: 0, w: 800, h: 600 }),
+    draws: 0,
+    draw: () => { env.draws += 1; },
+  };
+  lift(code, 'resize', env).resize();
+  assert.deepEqual(view, { scale: 1, tx: 720, ty: 520 }, '80 px of the photo stay on screen');
+  assert.equal(env.draws, 1);
+});
+
 test('the shortcuts list says how to move and zoom with a trackpad', () => {
   assert.match(html, /<dd>Drag or two-finger scroll: move the photo\. Mouse wheel, pinch, or ⌘\/Ctrl \+ scroll: zoom\.<\/dd>/);
 });
