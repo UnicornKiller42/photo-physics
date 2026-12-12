@@ -111,7 +111,8 @@ export function matchAutoTicks(saved, groups, maxDeg = TICK_MATCH_DEG) {
  */
 export function parseAnalysis(obj) {
   if (!obj || typeof obj !== 'object') throw new Error('This file is not a Photo Physics analysis.');
-  if (obj.format === undefined) throw new Error('That file is not a Photo Physics analysis.');
+  // A format that is not text (a list, null) is not one the app wrote.
+  if (typeof obj.format !== 'string') throw new Error('That file is not a Photo Physics analysis.');
   if (obj.format !== FORMAT) {
     // Cleaned before it is cut, so hidden characters do not use up the 40.
     throw new Error(`Unsupported analysis format: ${clipText(cleanText(String(obj.format).slice(0, 1000)).trim(), 40)}`);
@@ -182,7 +183,11 @@ export function parseAnalysis(obj) {
       if (!Array.isArray(v) || v.length !== 3 || !v.every(Number.isFinite) || !v.some((x) => x !== 0)) {
         throw new Error('The analysis contains an invalid detected group.');
       }
-      return { name: typeof t.name === 'string' && /^V[1-9][0-9]{0,2}$/.test(t.name) ? t.name : null, vph: v.slice() };
+      // Made unit length, largest part first: a direction near the largest
+      // number would overflow when it is matched or saved again.
+      const m = Math.max(...v.map(Math.abs));
+      const n = Math.hypot(...v.map((x) => x / m));
+      return { name: typeof t.name === 'string' && /^V[1-9][0-9]{0,2}$/.test(t.name) ? t.name : null, vph: v.map((x) => x / m / n) };
     }),
   };
 }
