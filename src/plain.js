@@ -495,7 +495,7 @@ export function overall(items, { manual = false, failed = false } = {}) {
     return { status: 'info', title: 'Not enough marks yet', sub: onlyHorizon ? hzNext : 'Each check needs at least three marks to mean anything.' };
   }
   // Nothing failed, but that means little when nothing was really tested:
-  // no straight edges, too few smooth areas, no marks, no AI check.
+  // no straight edges, too few smooth areas, no marks.
   if (!tested(items)) return tooLittle(items, { failed });
   const short = shortText(items);
   const skipped = uncheckedText(items);
@@ -546,15 +546,17 @@ function tooLittle(items, { failed = false } = {}) {
     printFirst = said(key === 'unsupported' ? "the AI check can't run in the browser used" : AI_STATE[key]);
   }
   const hand = 'mark shadows and reflections under Mark it yourself.';
-  const next = !runnable ? 'Shadows and reflections can still be checked by hand under Mark it yourself.'
+  const c = key === 'clean' ? ' The AI check ran and found no signs, but on its own that says nothing about whether the photo is genuine.' : '';
+  const next = c ? `M${hand.slice(1)}`
+    : !runnable ? 'Shadows and reflections can still be checked by hand under Mark it yourself.'
     : key === 'error' ? `Try ${aiSaid ? 'it' : 'the AI check'} again below, or ${hand}`
       : `Run ${aiSaid ? 'it' : 'the AI check'} below, or ${hand}`;
   return {
     status: 'info',
     title: 'Too little to check',
-    sub: `${first} ${next}`,
+    sub: `${first}${c} ${next}`,
     // The report is read by someone who cannot mark the photo or run a check.
-    print: `${printFirst || first} Nothing was marked by hand.`,
+    print: `${printFirst || first}${c} Nothing was marked by hand.`,
   };
 }
 
@@ -632,13 +634,12 @@ export function badScene(ids, { horizon = false } = {}) {
 /**
  * Whether any check actually tested something. A passed check (status ok)
  * did; so did a grain measurement (ordinary, fairly clean or very clean
- * grain, which is only ever a note) and an AI check that ran and found
- * nothing. A check that found nothing to work on did not.
+ * grain, which is only ever a note). A check that found nothing to work on,
+ * or a clean AI check (a note), did not.
  */
 export function tested(items) {
   return (items || []).some((x) => x.status === 'ok'
-    || (x.check === 'grain' && /^level-(grainy|clean|fairly)$/.test(x.key || ''))
-    || (x.check === 'ai' && x.key === 'clean'));
+    || (x.check === 'grain' && /^level-(grainy|clean|fairly)$/.test(x.key || '')));
 }
 
 // The marks a hand check still lacks, in the unit its list counts.

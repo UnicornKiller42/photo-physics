@@ -1395,7 +1395,8 @@ function renderCards(cards) {
       ab.type = 'button';
       ab.className = 'btn tint small card-act';
       ab.textContent = ai.status === 'error' ? 'Try again' : 'Check now';
-      ab.setAttribute('aria-label', `${ab.textContent}: AI check, about 100 MB once`);
+      ab.setAttribute('aria-label', `${ab.textContent}: AI check${ai.cached ? '' : ', about 100 MB once'}`);
+      ab.disabled = ai.running;
       ab.addEventListener('click', act.run);
       li.classList.add('has-act');
       li.append(ab);
@@ -5746,7 +5747,7 @@ function aiProgress(p) {
   for (const el of document.querySelectorAll('[data-ai-summary]')) el.textContent = `Checking… ${ai.stage}`;
 }
 
-const fmtScore = (s) => (s < 0.01 ? 'below 0.01' : s.toFixed(2));
+const fmtScore = (s) => (s < 0.01 ? 'below 0.01' : s < AI_THRESHOLD ? (Math.floor(s * 100 + 1e-9) / 100).toFixed(2) : s.toFixed(2));
 
 /** The findings line for the AI signal, or null when no image is open. */
 function aiItem() {

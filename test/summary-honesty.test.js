@@ -70,8 +70,13 @@ test('too little to check while the AI check runs says it is still checking', ()
     assert.equal(o.sub, 'The AI check is still running. The other automatic checks found too little in this photo to test.', key);
     assert.equal(o.print, 'The AI check was still running when this report was saved. The other automatic checks found too little in this photo to test.', key);
   }
-  // Once the AI check has an answer, the usual summaries return.
-  assert.equal(overall([NO_EDGES, NO_GRAIN, { check: 'ai', key: 'clean', status: 'info' }]).title, 'Nothing stood out');
+  // Once the AI check has an answer, it is not still checking; a clean score
+  // is a note, so too little was still tested, and the summary says it ran.
+  const clean = overall([NO_EDGES, NO_GRAIN, { check: 'ai', key: 'clean', status: 'info' }]);
+  assert.equal(clean.title, 'Too little to check');
+  assert.equal(clean.sub, 'The automatic checks found too little in this photo to test. The AI check ran and found no signs, but on its own that says nothing about whether the photo is genuine. Mark shadows and reflections under Mark it yourself.');
+  assert.equal(clean.print, 'The automatic checks found too little in this photo to test. The AI check ran and found no signs, but on its own that says nothing about whether the photo is genuine. Nothing was marked by hand.');
+  assert.doesNotMatch(clean.sub, /has not run/);
   // A failed part of the pass is named, not blamed on the photo.
   const f = overall([NO_GRAIN, NO_EXIF, { check: 'ai', key: 'running', status: 'info' }], { failed: true });
   assert.equal(f.sub, "The AI check is still running. Some automatic checks couldn't run, and the rest found too little to test.");
@@ -103,12 +108,12 @@ test('too little to check with only the File card: the picture itself had too li
   assert.match(overall([NO_EDGES, NO_EXIF, AI_OFF]).sub, /^The automatic checks found too little/);
 });
 
-test('a measured grain level or an AI check that ran counts as tested', () => {
+test('a measured grain level counts as tested; a clean AI check, a note, does not', () => {
   for (const key of ['level-grainy', 'level-clean', 'level-fairly']) {
     assert.equal(tested([NO_EDGES, { check: 'grain', key, status: 'info' }]), true, key);
     assert.equal(overall([NO_EDGES, { check: 'grain', key, status: 'info' }, AI_OFF]).title, 'Nothing stood out', key);
   }
-  assert.equal(tested([NO_EDGES, NO_GRAIN, { check: 'ai', key: 'clean', status: 'info' }]), true);
+  assert.equal(tested([NO_EDGES, NO_GRAIN, { check: 'ai', key: 'clean', status: 'info' }]), false);
   assert.equal(tested([NO_EDGES, NO_GRAIN, AI_OFF, NO_EXIF]), false);
   assert.equal(tested([PERSP_OK]), true);
 });
@@ -344,4 +349,23 @@ test('Mark it yourself and Save report say what they do', () => {
   const html = readFileSync(new URL('index.html', root), 'utf8');
   assert.match(html, /<span class="row-sub">Test shadows or reflections you can see clearly\. Takes a few minutes\.<\/span>/);
   assert.match(src, /setHint\('Report saved as a picture in your downloads\. It lists what was and wasn\\u2019t checked\.'\);/);
+});
+
+test('the AI score shown never contradicts its classification', () => {
+  const line = src.slice(src.indexOf('const fmtScore = '), src.indexOf(';\n', src.indexOf('const fmtScore = ')) + 1);
+  const fmtScore = new Function('AI_THRESHOLD', `${line} return fmtScore;`)(0.5);
+  // Just below the threshold rounds down: "0.50" would read as a hit.
+  assert.equal(fmtScore(0.495), '0.49');
+  assert.equal(fmtScore(0.4999), '0.49');
+  assert.equal(fmtScore(0.29), '0.29');
+  assert.equal(fmtScore(0.004), 'below 0.01');
+  // At or above it, ordinary rounding.
+  assert.equal(fmtScore(0.5), '0.50');
+  assert.equal(fmtScore(0.876), '0.88');
+});
+
+test('the findings list AI button: off while a run is going, download named only when it will happen', () => {
+  const body = src.slice(src.indexOf("if (c.id === 'ai' && act) {"), src.indexOf('li.append(ab);'));
+  assert.match(body, /ab\.disabled = ai\.running;/);
+  assert.match(body, /AI check\$\{ai\.cached \? '' : ', about 100 MB once'\}/);
 });
