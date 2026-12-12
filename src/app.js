@@ -3457,7 +3457,9 @@ function drawReflections() {
     ctx.lineWidth = 1;
     ctx.globalAlpha = base * 0.6;
     ctx.strokeStyle = REFL_COLOR;
-    state.reflections.forEach((sg) => {
+    state.reflections.forEach((sg, i) => {
+      // A pair on one spot has no direction and the analysis skips it.
+      if (r.dead?.includes(i)) return;
       const m = { x: (sg.a.x + sg.b.x) / 2, y: (sg.a.y + sg.b.y) / 2 };
       const target = r.vp.infinite ? { x: m.x + r.vp.dx * state.w * 50, y: m.y + r.vp.dy * state.w * 50 } : r.vp;
       const p = toScreen(m);
@@ -4119,6 +4121,11 @@ function finishPointDrag(d) {
   const q = ref[{ a: 'b', b: 'a', s: 'o', o: 's', p: 'n', n: 'p' }[d.hit.which]];
   if (q && Math.hypot(p.x - q.x, p.y - q.y) < d.min) {
     ref[d.hit.which] = d.from;
+    // Nothing changed, so the group picked when the drag began goes back too.
+    if (d.took) {
+      state.activeGroup = d.before.activeGroup;
+      if (state.mode === 'lines') setLinesHint();
+    }
     announce(`Too close to the other end of ${markId(d.hit)}. The point is back where it was.`);
     analyze();
     return true; // said so
