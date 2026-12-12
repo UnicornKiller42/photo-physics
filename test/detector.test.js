@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { roundHalfEven, resizeCropRGB, cropBox, preprocess, sigmoid, MODEL, RUNTIME, CROP, loadSession, sharedSession, modelCached, isOutOfMemory, aiError, runAiSignal, AI_NOTES } from '../src/detector.js';
+import { roundHalfEven, resizeCropRGB, cropBox, preprocess, MODEL, RUNTIME, CROP, loadSession, sharedSession, modelCached, isOutOfMemory, aiError, runAiSignal, AI_NOTES } from '../src/detector.js';
 import { AI_ERRORS } from '../src/plain.js';
 
 const root = new URL('../', import.meta.url);
@@ -50,11 +50,6 @@ test('preprocess gives a normalised NCHW tensor in RGB order', () => {
   assert.ok(Math.abs(x[0] - (1 - 0.485) / 0.229) < 1e-5);
   assert.ok(Math.abs(x[plane] - (0 - 0.456) / 0.224) < 1e-5);
   assert.ok(Math.abs(x[2 * plane + 1234] - (Math.fround(128 / 255) - 0.406) / 0.225) < 1e-5);
-});
-
-test('sigmoid maps the logit to P(AI)', () => {
-  assert.equal(sigmoid(0), 0.5);
-  assert.ok(sigmoid(5) > 0.99 && sigmoid(-5) < 0.01);
 });
 
 test('the model parts add up to the published model and stay under GitHub limits', () => {
@@ -105,7 +100,8 @@ function fakeCaches({ putFails = false } = {}) {
     store,
     has: async () => exists,
     open: async () => { exists = true; return cache; },
-    delete: async () => { const had = exists; exists = false; store.clear(); return had; },
+    // One named cache: deleting an earlier release's cache leaves it alone.
+    delete: async (name = 'photo-physics-ai-v2') => { if (name !== 'photo-physics-ai-v2') return false; const had = exists; exists = false; store.clear(); return had; },
   };
 }
 

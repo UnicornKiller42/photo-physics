@@ -354,15 +354,19 @@ test('Mark it yourself and Save report say what they do', () => {
 
 test('the AI score shown never contradicts its classification', () => {
   const line = src.slice(src.indexOf('const fmtScore = '), src.indexOf(';\n', src.indexOf('const fmtScore = ')) + 1);
-  const fmtScore = new Function('AI_THRESHOLD', `${line} return fmtScore;`)(0.5);
-  // Just below the threshold rounds down: "0.50" would read as a hit.
-  assert.equal(fmtScore(0.495), '0.49');
-  assert.equal(fmtScore(0.4999), '0.49');
-  assert.equal(fmtScore(0.29), '0.29');
-  assert.equal(fmtScore(0.004), 'below 0.01');
-  // At or above it, ordinary rounding.
-  assert.equal(fmtScore(0.5), '0.50');
-  assert.equal(fmtScore(0.876), '0.88');
+  const fmtScore = new Function(`${line} return fmtScore;`)();
+  // The probe's score is shown only as its distance from the threshold.
+  const t = 1.645401120185852;
+  // Just below never reads "0.00 below" (or above).
+  assert.equal(fmtScore(t - 1e-9, t), '0.01 below its threshold');
+  assert.equal(fmtScore(-2.053, t), '3.70 below its threshold');
+  assert.equal(fmtScore(t - 0.5, t), '0.50 below its threshold');
+  // At or above it, ordinary rounding, never "below".
+  assert.equal(fmtScore(t, t), '0.00 above its threshold');
+  assert.equal(fmtScore(2.673, t), '1.03 above its threshold');
+  for (const thr of [0, 1.2, 1.645401120185852, 2.7]) {
+    for (let s = -3; s < 5; s += 0.0137) assert.equal(fmtScore(s, thr).endsWith('above its threshold'), s >= thr);
+  }
 });
 
 test('the findings list AI button: off while a run is going, download named only when it will happen', () => {

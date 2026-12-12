@@ -51,6 +51,28 @@ export const AI_UNSUPPORTED = {
   short: "This browser can't run the AI check. It needs iOS 16.4 or newer, or a current Chrome, Edge, Firefox or Safari. Nothing was downloaded.",
 };
 
+// What the AI check is, and where it is weak, in one line each.
+export const AI_ABOUT = 'Community Forensics (CVPR 2025) features with a small classifier we trained on 2026 generators (GPT Image, Imagen 4, Nano Banana, Seedream, FLUX.2, Qwen-Image, HunyuanImage and others)';
+export const AI_LIMITS = "Midjourney isn't in its training data, and images from sources it hasn't seen are caught less often.";
+
+// A count out of a total that reads right for any value: "8 of 239", "1 of
+// 239", "none of the 239". The AI check's numbers (ACCURACY in
+// src/support.js) may change after each re-check.
+export const ofN = (n, total) => (n === 0 ? `none of the ${total}` : `${n} of ${total}`);
+
+/** The AI check's test result in one sentence, for any ACCURACY values. */
+export function aiTestLine(a) {
+  return `In our test it caught ${ofN(a.aiCaught, a.aiTotal)} AI images, including ${ofN(a.gptCaught, a.gptTotal)} GPT Image files, and flagged ${ofN(a.realFlagged, a.realTotal)} genuine photos.`;
+}
+
+/** What a clean result leaves open, for any ACCURACY values. */
+export function aiMissLine(a) {
+  const miss = a.aiTotal - a.aiCaught;
+  const gpt = a.gptTotal - a.gptCaught;
+  if (miss === 0) return `This does not mean the image is genuine: it caught all ${a.aiTotal} AI images in our test, but no test covers every generator.`;
+  return `This does not mean the image is genuine: it missed ${ofN(miss, a.aiTotal)} AI images in our test, including ${ofN(gpt, a.gptTotal)} GPT Image files.`;
+}
+
 // Why the AI check stopped, by the code src/detector.js reports. Shown after
 // "The check could not run." Each says what happened and what to do next.
 export const AI_ERRORS = {

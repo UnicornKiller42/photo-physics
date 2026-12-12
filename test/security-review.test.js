@@ -35,7 +35,7 @@ function fakeCaches(seed = {}) {
     put: async (url, res) => { store.set(url, new Uint8Array(await res.arrayBuffer())); },
     delete: async (url) => store.delete(url),
   };
-  return { store, has: async () => true, open: async () => cache, delete: async () => { store.clear(); return true; } };
+  return { store, has: async () => true, open: async () => cache, delete: async (name = 'photo-physics-ai-v2') => { if (name !== 'photo-physics-ai-v2') return false; store.clear(); return true; } };
 }
 
 function setup({ wasm = WASM, cached } = {}) {

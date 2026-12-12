@@ -143,6 +143,6 @@ test('requests the worker leaves alone: other methods, ranges, other origins, th
   assert.ok(await leaves({ url: `${SCOPE}examples/bollards.jpg`, method: 'GET', mode: 'cors', headers: new Headers({ range: 'bytes=0-1' }) }));
   assert.ok(await leaves({ url: 'https://example.github.io/other-repo/app.js', method: 'GET', mode: 'cors', headers: h }));
   assert.ok(await leaves({ url: 'https://cdn.example.com/x.js', method: 'GET', mode: 'cors', headers: h }));
-  assert.ok(await leaves({ url: `${SCOPE}models/commfor-384/model.onnx.part-a`, method: 'GET', mode: 'cors', headers: h }));
+  assert.ok(await leaves({ url: `${SCOPE}models/commfor-384-probe/model.onnx.part-a`, method: 'GET', mode: 'cors', headers: h }));
   assert.ok(await leaves({ url: `${SCOPE}vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm`, method: 'GET', mode: 'cors', headers: h }));
 });

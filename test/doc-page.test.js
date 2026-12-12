@@ -267,7 +267,7 @@ test('file and AI numbers match src/metadata.js, src/detector.js and src/support
   const acc = (k) => Number(new RegExp(`${k}: (\\d+)`).exec(sup)[1]);
   const [caught, total, flagged, real] = said(/caught (\d+) of (\d+) AI images and flagged (\d+) of (\d+) genuine/, 'the AI test');
   assert.deepEqual([caught, total, flagged, real], [acc('aiCaught'), acc('aiTotal'), acc('realFlagged'), acc('realTotal')]);
-  assert.deepEqual(said(/caught only (\d+) of (\d+) GPT Image/, 'the GPT Image result'), [acc('gptCaught'), acc('gptTotal')]);
+  assert.deepEqual(said(/caught (\d+) of (\d+) GPT Image/, 'the GPT Image result'), [acc('gptCaught'), acc('gptTotal')]);
 });
 
 test('the methods the page names by author are in its references', () => {

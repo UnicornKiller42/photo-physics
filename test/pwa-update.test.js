@@ -386,12 +386,12 @@ test('the runtime cache outlives versions; old per-version runtime caches go', a
   const net = network();
   const caches = cacheStorage();
   await caches.open('photo-physics-runtime-2026-12-01.1');
-  await caches.open('photo-physics-ai-v1');
+  await caches.open('photo-physics-ai-v2');
   const sw = swInstance(net, caches, new Map());
   await sw.run('install');
   await sw.run('activate');
   assert.ok(!caches.stores.has('photo-physics-runtime-2026-12-01.1'));
-  assert.ok(caches.stores.has('photo-physics-ai-v1'), "the AI check's own cache stays");
+  assert.ok(caches.stores.has('photo-physics-ai-v2'), "the AI check's own cache stays");
   net.release.files.set('examples/beaune.json', Buffer.from('{}'));
   await sw.get('examples/beaune.json', { destination: '' });
   assert.ok(caches.stores.get('photo-physics-runtime').m.size === 1);
@@ -404,7 +404,7 @@ test('the AI model and runtime are not precached and pass by the worker untouche
   for (const p of shellList()) assert.ok(!/^(models|vendor)\//.test(p), `${p} must not be precached`);
   const net = network();
   const sw = swInstance(net, cacheStorage(), new Map());
-  for (const p of ['models/commfor-384/model.onnx.part-a', 'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm']) {
+  for (const p of ['models/commfor-384-probe/model.onnx.part-a', 'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm']) {
     assert.equal(await sw.get(p, { client: 'x', destination: '' }), undefined, `${p} is left to src/detector.js`);
   }
   assert.ok(!net.fetched.some((p) => p.startsWith('models/')));

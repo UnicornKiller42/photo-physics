@@ -222,7 +222,7 @@ test('an AI run on its own: the result, then the summary once', async () => {
   k.finish({ score: 0.1, timings: { load: 10, infer: 900 } });
   await run;
   k.c.advance(1000);
-  assert.deepEqual(k.heard.map((h) => h[1]), ['AI check: no signs detected, score 0.10.', OK]);
+  assert.deepEqual(k.heard.map((h) => h[1]), ['AI check: no signs detected.', OK]);
 });
 
 test('an AI run on its own that never ends holds the summary 15 s at most', async () => {

@@ -64,10 +64,15 @@ test('both docs state the line tolerance range parseAnalysis keeps', () => {
   assert.equal(num(howto, /(\d+)° for every line you draw/, 'how-it-works default'), dflt);
 });
 
-test('both docs state the AI threshold and the large-photo size', () => {
-  const t = num(read('src/support.js'), /export const THRESHOLD = ([\d.]+);/, 'THRESHOLD');
-  assert.equal(num(readme, /A score of ([\d.]+) or more is a \*\*lead\*\*/, 'README threshold'), t);
-  assert.equal(num(howto, /At a score of ([\d.]+) or more/, 'how-it-works threshold'), t);
+test('both docs leave the AI threshold to the weights file and state the large-photo size', () => {
+  // The threshold lives only in the probe's weights file and changes with
+  // each refit, so neither doc names a number for it.
+  const t = JSON.parse(read('models/commfor-384-probe/probe.json')).threshold;
+  assert.ok(Number.isFinite(t));
+  for (const doc of [readme, howto]) {
+    assert.match(doc, /at or above its threshold/i);
+    assert.doesNotMatch(doc, /score of [\d.]+ or more|threshold of [\d.]+/);
+  }
   const px = num(read('src/canvas.js'), /export const MAX_CANVAS_PIXELS = ([\d.e]+);/, 'MAX_CANVAS_PIXELS');
   assert.equal(num(readme, /larger than about (\d+) megapixels/, 'README large photos') * 1e6, px);
   assert.equal(num(howto, /A photo over (\d+) megapixels/, 'how-it-works large photos') * 1e6, px);

@@ -1,28 +1,41 @@
-// Experimental AI signal: Community Forensics ViT-S/384 (Park & Owens, CVPR 2025, MIT).
+// Experimental AI signal: Community Forensics ViT-S/384 (Park & Owens, CVPR 2025,
+// MIT) features, scored by a small logistic-regression probe we trained on 2026
+// generators (models/commfor-384-probe/probe.json).
 //
 // One module, three roles:
-//  - pure preprocessing (resize, crop, normalise), shared with the Node tests;
+//  - pure preprocessing (resize, crop, tiles, normalise) and scoring, shared with the Node tests;
 //  - the page-side wrapper `runAiSignal`, which talks to a worker;
 //  - the worker itself (this same file, started with `new Worker(..., {type: 'module'})`).
 //
-// The preprocessing reproduces research/scripts/eval2.py exactly: Pillow's BILINEAR
-// resize (antialiased, 8-bit fixed point, two passes, reducing_gap=None) of the short
-// side to 440, Python's round-half-even for the new size, a 384 centre crop with floor
-// offsets, ImageNet mean/std, RGB channel order, NCHW. The model returns one logit;
-// sigmoid(logit) is P(AI generated).
+// The pixel chain follows research/ship/PREPROCESS.md bit for bit (Pillow 13
+// libImaging/Resample.c): from the decoded image at native size,
+//  - centre view: Pillow LANCZOS to a 1024 long side when larger (never up),
+//    then BILINEAR (reducing_gap=None) to a 440 short side, then a 384 centre
+//    crop with floor offsets;
+//  - four 384 corner tiles of the native image, row-major (0,0), (w-384,0),
+//    (0,h-384), (w-384,h-384); an image with a short side under 384 is first
+//    scaled up BILINEAR so that side is 384.
+// Each resize is two passes (horizontal, then vertical) with 22-bit fixed-point
+// weights and an 8-bit intermediate; new sizes use Python's round-half-even.
+// Every view is normalised with ImageNet mean/std, RGB, NCHW, and run through
+// the model once (it takes batch 1). The feature vector is centre
+// [cls6, cls9, cls12, logit] then the mean of the same over the four tiles,
+// 2,306 numbers; score = coef · ((x - mean) / scale) + intercept, flagged at
+// score >= threshold. The threshold comes from the weights file only.
 //
-// The runtime (onnxruntime-web, wasm only) and the model are served from this site.
-// Both are kept in the Cache API, so later runs do not download them again.
-// Every file is checked against its known size, and the model and the wasm
-// binary against their SHA-256, before they are used; failures reach the page as a code
-// whose plain wording lives in plain.js (AI_ERRORS), or below (AI_NOTES).
+// The runtime (onnxruntime-web, wasm only), the model and the probe weights
+// are served from this site and kept in the Cache API, so later runs do not
+// download them again. Every file is checked against its known size, and the
+// model, the probe and the wasm binary against their SHA-256, before they are
+// used; failures reach the page as a code whose plain wording lives in
+// plain.js (AI_ERRORS), or below (AI_NOTES).
 
 import { fitCanvas } from './canvas.js';
 import { AI_ERRORS } from './plain.js';
 
-// The startup facts (aiSupport, THRESHOLD, ACCURACY) live in src/support.js,
-// so the page can use them without loading this module.
-export { aiSupport, THRESHOLD, ACCURACY } from './support.js';
+// The startup facts (aiSupport, ACCURACY) live in src/support.js, so the page
+// can use them without loading this module.
+export { aiSupport, ACCURACY } from './support.js';
 
 // Shown with a result when the model ran but could not be kept on this device
 // (here, not in src/plain.js, as only a finished run shows them).
@@ -33,15 +46,18 @@ export const AI_NOTES = {
 
 export const CROP = 384;
 export const RESIZE = 440;
+export const LONG = 1024;
 export const MEAN = [0.485, 0.456, 0.406];
 export const STD = [0.229, 0.224, 0.225];
 
 export const MODEL = {
-  name: 'Community Forensics ViT-S/384',
-  parts: ['models/commfor-384/model.onnx.part-a', 'models/commfor-384/model.onnx.part-b'],
-  sizes: [44000000, 43346817],
-  bytes: 87346817,
-  sha256: 'e48ef09c7c752efec8602aca2bcdb6a32d6fa540b070c6db3ec43e5c7e55aa08',
+  name: 'Community Forensics ViT-S/384 with a feature probe',
+  parts: ['models/commfor-384-probe/model.onnx.part-a', 'models/commfor-384-probe/model.onnx.part-b'],
+  sizes: [44000000, 43333679],
+  bytes: 87333679,
+  sha256: '8b88e587b84c67ea05bfdc1f422340bf7de10a58ad24336b1cc9256e3c0bbcb6',
+  // Written by scripts/probe-weights.js.
+  probe: { path: 'models/commfor-384-probe/probe.json', bytes: 37304, sha256: '1b954dec82c12fdc1da7b2c1151644d601f07cc65ad322e025cedab79486faef' },
 };
 export const RUNTIME = {
   module: 'vendor/onnxruntime-web/ort.wasm.bundle.min.mjs',
@@ -52,15 +68,19 @@ export const RUNTIME = {
   moduleBytes: 76975,
   moduleSha256: '559822fa5b39375700ecf8014314c9d7cee64380a35b9ee80384a51a6f870ae0',
 };
-const CACHE_NAME = 'photo-physics-ai-v1';
+// v2: the probe model. Caches of earlier releases are deleted when a download
+// starts, so a phone never holds two 87 MB models.
+export const CACHE_NAME = 'photo-physics-ai-v2';
+export const OLD_CACHES = ['photo-physics-ai-v1'];
 // A note kept with the files once they passed their checks, naming the release
 // they belong to: files from an older release or an unchecked download don't count.
 const CHECKED = 'models/checked';
-const stamp = (M, R) => `${M.sha256} ${M.bytes} ${R.sha256 || ''} ${R.bytes}`;
+const stamp = (M, R) => `${M.sha256} ${M.bytes} ${M.probe ? `${M.probe.sha256} ${M.probe.bytes} ` : ''}${R.sha256 || ''} ${R.bytes}`;
+const filesOf = (M, R) => [R.wasm, ...M.parts, ...(M.probe ? [M.probe.path] : [])];
 
 /**
  * True when running the model costs no download: the worker already holds it,
- * or the runtime and both model parts are in the Cache API. Never throws.
+ * or the runtime, both model parts and the probe are in the Cache API. Never throws.
  * `env` defaults to the global scope and can be swapped for a stub in tests.
  */
 export async function modelCached(base = new URL('../', import.meta.url).href, env = globalThis, files = { model: MODEL, runtime: RUNTIME }) {
@@ -69,7 +89,7 @@ export async function modelCached(base = new URL('../', import.meta.url).href, e
     if (!env.caches) return false;
     if (!(await env.caches.has(CACHE_NAME))) return false;
     const cache = await env.caches.open(CACHE_NAME);
-    for (const p of [files.runtime.wasm, ...files.model.parts]) {
+    for (const p of filesOf(files.model, files.runtime)) {
       if (!(await cache.match(new URL(p, base).href))) return false;
     }
     const note = await cache.match(new URL(CHECKED, base).href);
@@ -94,14 +114,24 @@ const PRECISION_BITS = 32 - 8 - 2;
 const ONE = 2 ** PRECISION_BITS;
 const HALF = 2 ** (PRECISION_BITS - 1);
 
+const sinc = (x) => {
+  if (x === 0) return 1;
+  const px = x * Math.PI;
+  return Math.sin(px) / px;
+};
+
+/** Pillow's filters: support and kernel (libImaging/Resample.c). */
+export const BILINEAR = { support: 1, k: (x) => { const t = x < 0 ? -x : x; return t < 1 ? 1 - t : 0; } };
+export const LANCZOS = { support: 3, k: (x) => (x >= -3 && x < 3 ? sinc(x) * sinc(x / 3) : 0) };
+
 /**
- * Pillow's precompute_coeffs() for the bilinear filter, normalised to 8-bit fixed point.
+ * Pillow's precompute_coeffs() for `filter`, normalised to 8-bit fixed point.
  * Returns, for each output index, the first source index, the tap count and the integer weights.
  */
-export function bilinearCoeffs(inSize, outSize) {
+export function resampleCoeffs(inSize, outSize, filter = BILINEAR) {
   const scale = inSize / outSize;
   const filterscale = Math.max(scale, 1);
-  const support = 1 * filterscale;
+  const support = filter.support * filterscale;
   const ksize = Math.ceil(support) * 2 + 1;
   const ss = 1 / filterscale;
   const start = new Int32Array(outSize);
@@ -117,9 +147,7 @@ export function bilinearCoeffs(inSize, outSize) {
     xmax -= xmin;
     let ww = 0;
     for (let x = 0; x < xmax; x++) {
-      let t = (x + xmin - center + 0.5) * ss;
-      if (t < 0) t = -t;
-      const w = t < 1 ? 1 - t : 0;
+      const w = filter.k((x + xmin - center + 0.5) * ss);
       tmp[x] = w;
       ww += w;
     }
@@ -133,18 +161,22 @@ export function bilinearCoeffs(inSize, outSize) {
   return { start, count, kk, ksize };
 }
 
+/** The bilinear coefficients, as before the Lanczos step was added. */
+export const bilinearCoeffs = (inSize, outSize) => resampleCoeffs(inSize, outSize, BILINEAR);
+
+// Pillow: arithmetic shift (floor), then clamp to 0..255.
 const clip8 = (v) => (v >= ONE * 256 ? 255 : v <= 0 ? 0 : Math.floor(v / ONE));
 
 /**
- * Pillow's Image.resize((ow, oh), BILINEAR, reducing_gap=None) followed by crop((l, t, l + cw, t + ch)),
+ * Pillow's Image.resize((ow, oh), filter, reducing_gap=None) followed by crop((l, t, l + cw, t + ch)),
  * computing only the cropped pixels (each output pixel depends only on its own taps, so this is exact).
- * `rgba` is 4 bytes per pixel; returns RGB bytes, 3 per pixel.
+ * `src` has `bpp` bytes per pixel (4 for canvas RGBA, 3 for RGB); returns RGB bytes, 3 per pixel.
  */
-export function resizeCropRGB(rgba, w, h, ow, oh, l, t, cw, ch) {
+export function resizeCropRGB(src, w, h, ow, oh, l, t, cw, ch, bpp = 4, filter = BILINEAR) {
   const needH = ow !== w;
   const needV = oh !== h;
-  const H = bilinearCoeffs(w, ow);
-  const V = bilinearCoeffs(h, oh);
+  const H = needH ? resampleCoeffs(w, ow, filter) : null;
+  const V = needV ? resampleCoeffs(h, oh, filter) : null;
   // Source rows needed by the cropped output rows.
   let y0 = t;
   let y1 = t + ch;
@@ -157,14 +189,14 @@ export function resizeCropRGB(rgba, w, h, ow, oh, l, t, cw, ch) {
   const rows = y1 - y0;
   const mid = new Uint8Array(rows * cw * 3);
   for (let y = 0; y < rows; y++) {
-    const srow = (y + y0) * w * 4;
+    const srow = (y + y0) * w * bpp;
     for (let xc = 0; xc < cw; xc++) {
       const o = (y * cw + xc) * 3;
       if (!needH) {
-        const si = srow + (xc + l) * 4;
-        mid[o] = rgba[si];
-        mid[o + 1] = rgba[si + 1];
-        mid[o + 2] = rgba[si + 2];
+        const si = srow + (xc + l) * bpp;
+        mid[o] = src[si];
+        mid[o + 1] = src[si + 1];
+        mid[o + 2] = src[si + 2];
         continue;
       }
       const xx = xc + l;
@@ -176,10 +208,10 @@ export function resizeCropRGB(rgba, w, h, ow, oh, l, t, cw, ch) {
       let s2 = HALF;
       for (let x = 0; x < n; x++) {
         const k = H.kk[kb + x];
-        const si = srow + (x + xmin) * 4;
-        s0 += rgba[si] * k;
-        s1 += rgba[si + 1] * k;
-        s2 += rgba[si + 2] * k;
+        const si = srow + (x + xmin) * bpp;
+        s0 += src[si] * k;
+        s1 += src[si + 1] * k;
+        s2 += src[si + 2] * k;
       }
       mid[o] = clip8(s0);
       mid[o + 1] = clip8(s1);
@@ -213,7 +245,17 @@ export function resizeCropRGB(rgba, w, h, ow, oh, l, t, cw, ch) {
   return out;
 }
 
-/** Geometry of eval2.py's cf_pre for an image of w × h. */
+/** Pillow's whole-image resize; returns RGB bytes. */
+export const resizeRGB = (src, w, h, ow, oh, bpp = 4, filter = BILINEAR) => resizeCropRGB(src, w, h, ow, oh, 0, 0, ow, oh, bpp, filter);
+
+/** The size of the centre view's Lanczos step: a 1024 long side, never larger than the image. */
+export function longSize(w, h, long = LONG) {
+  if (Math.max(w, h) <= long) return { w, h };
+  const s = long / Math.max(w, h);
+  return { w: roundHalfEven(w * s), h: roundHalfEven(h * s) };
+}
+
+/** Geometry of the bilinear step and the centre crop for an image of w × h. */
 export function cropBox(w, h, resize = RESIZE, crop = CROP) {
   const s = resize / Math.min(w, h);
   const ow = roundHalfEven(w * s);
@@ -221,10 +263,45 @@ export function cropBox(w, h, resize = RESIZE, crop = CROP) {
   return { ow, oh, l: Math.floor((ow - crop) / 2), t: Math.floor((oh - crop) / 2), size: crop };
 }
 
-/** RGBA pixels → the model's input: Float32Array [1, 3, 384, 384], normalised, RGB, NCHW. */
-export function preprocess(rgba, w, h) {
-  const b = cropBox(w, h);
-  const rgb = resizeCropRGB(rgba, w, h, b.ow, b.oh, b.l, b.t, CROP, CROP);
+/** The centre view: Lanczos to 1024 when larger, bilinear to 440, 384 centre crop. Returns RGB bytes. */
+export function centreRGB(src, w, h, bpp = 4) {
+  const L = longSize(w, h);
+  let img = src;
+  let b = bpp;
+  if (L.w !== w || L.h !== h) {
+    img = resizeRGB(src, w, h, L.w, L.h, bpp, LANCZOS);
+    b = 3;
+  }
+  const c = cropBox(L.w, L.h);
+  return resizeCropRGB(img, L.w, L.h, c.ow, c.oh, c.l, c.t, CROP, CROP, b, BILINEAR);
+}
+
+/**
+ * The tiles' geometry: the size the native image is brought to (scaled up
+ * BILINEAR when its short side is under 384) and the four corners, row-major.
+ */
+export function tileBoxes(w, h, crop = CROP) {
+  let sw = w;
+  let sh = h;
+  if (Math.min(w, h) < crop) {
+    const s = crop / Math.min(w, h);
+    sw = Math.max(crop, roundHalfEven(w * s));
+    sh = Math.max(crop, roundHalfEven(h * s));
+  }
+  return { w: sw, h: sh, boxes: [[0, 0], [sw - crop, 0], [0, sh - crop], [sw - crop, sh - crop]] };
+}
+
+/** The four 384 corner tiles of the native image, as RGB bytes. */
+export function tilesRGB(src, w, h, bpp = 4) {
+  const T = tileBoxes(w, h);
+  return T.boxes.map(([x, y]) => resizeCropRGB(src, w, h, T.w, T.h, x, y, CROP, CROP, bpp, BILINEAR));
+}
+
+/** All five views, centre first, as RGB bytes (5 × 442 KB). */
+export const views = (src, w, h, bpp = 4) => [centreRGB(src, w, h, bpp), ...tilesRGB(src, w, h, bpp)];
+
+/** 384 × 384 RGB bytes → the model's input: Float32Array [1, 3, 384, 384], normalised, NCHW. */
+export function toTensor(rgb) {
   const plane = CROP * CROP;
   const out = new Float32Array(3 * plane);
   for (let i = 0; i < plane; i++) {
@@ -236,7 +313,61 @@ export function preprocess(rgba, w, h) {
   return out;
 }
 
-export const sigmoid = (z) => 1 / (1 + Math.exp(-z));
+/** RGBA pixels → the centre view's tensor. */
+export const preprocess = (rgba, w, h) => toTensor(centreRGB(rgba, w, h, 4));
+
+// ---------- the probe (pure) ----------
+
+export const BLOCKS = ['cls6', 'cls9', 'cls12', 'logit'];
+export const FEATURE_ORDER = [...BLOCKS.map((b) => `centre.${b}`), ...BLOCKS.map((b) => `tilemean.${b}`)];
+const WIDTH = 384;
+export const VIEW_DIM = 3 * WIDTH + 1;
+export const FEATURE_DIM = 2 * VIEW_DIM;
+
+/** One view's block: cls6, cls9, cls12 (384 each), then the logit. */
+export function viewBlock(o) {
+  const v = new Float64Array(VIEW_DIM);
+  v.set(o.cls6, 0);
+  v.set(o.cls9, WIDTH);
+  v.set(o.cls12, 2 * WIDTH);
+  v[VIEW_DIM - 1] = o.logit;
+  return v;
+}
+
+/** The 2,306 features: the centre block, then the element-wise mean of the four tile blocks. */
+export function features(centre, tiles) {
+  const x = new Float64Array(FEATURE_DIM);
+  x.set(centre, 0);
+  for (let i = 0; i < VIEW_DIM; i++) {
+    let s = 0;
+    for (const t of tiles) s += t[i];
+    x[VIEW_DIM + i] = s / tiles.length;
+  }
+  return x;
+}
+
+const unpack = (b64, n) => {
+  const bin = atob(b64);
+  if (bin.length !== n * 4) throw new Error('probe weights have the wrong length');
+  const dv = new DataView(new ArrayBuffer(bin.length));
+  for (let i = 0; i < bin.length; i++) dv.setUint8(i, bin.charCodeAt(i));
+  return Float64Array.from({ length: n }, (_, i) => dv.getFloat32(i * 4, true));
+};
+
+/** The weights file (scripts/probe-weights.js) → {threshold, intercept, mean, scale, coef}. */
+export function parseProbe(text) {
+  const p = typeof text === 'string' ? JSON.parse(text) : text;
+  if (p.dim !== FEATURE_DIM || JSON.stringify(p.feature_order) !== JSON.stringify(FEATURE_ORDER)) throw new Error('probe weights of another layout');
+  if (!Number.isFinite(p.threshold) || !Number.isFinite(p.intercept)) throw new Error('probe weights without a threshold');
+  return { version: p.version, threshold: p.threshold, intercept: p.intercept, mean: unpack(p.mean, p.dim), scale: unpack(p.scale, p.dim), coef: unpack(p.coef, p.dim) };
+}
+
+/** score = Σ coef · (x − mean) / scale + intercept. */
+export function probeScore(x, probe) {
+  let s = probe.intercept;
+  for (let i = 0; i < x.length; i++) s += ((x[i] - probe.mean[i]) / probe.scale[i]) * probe.coef[i];
+  return s;
+}
 
 // ---------- page side ----------
 
@@ -322,7 +453,9 @@ function getWorker() {
 /**
  * Score one image. `blob` is the image file; `onProgress` receives
  * {stage: 'runtime'|'model'|'prepare'|'infer', loaded, total, cached}.
- * Resolves to {score, timings: {load, infer}, cached, saved, note}; `note` is
+ * Resolves to {score, threshold, flagged, logit, timings: {load, infer},
+ * cached, saved, note}: `score` is the probe's score (not a probability),
+ * `flagged` is score >= threshold, both from the weights file; `note` is
  * plain text for the person when the model could not be kept on this device.
  * Rejects with an Error whose message is plain text and whose `code` is a key
  * of AI_ERRORS.
@@ -399,6 +532,11 @@ async function readInto(res, dest, offset, end, onBytes) {
 async function openStore(env) {
   try {
     if (!env.caches) return { cache: null, why: 'nocache' };
+    // An earlier release's model is of no use any more: free its space
+    // before this one downloads (iPhone storage quotas are tight).
+    for (const old of OLD_CACHES) {
+      try { await env.caches.delete(old); } catch { /* nothing to free */ }
+    }
     return { cache: await env.caches.open(CACHE_NAME), why: '' };
   } catch {
     return { cache: null, why: 'nocache' };
@@ -533,6 +671,25 @@ export async function loadSession(base, progress, deps = {}) {
         wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, false, wasmBytes);
       }
     }
+    // The probe's weights (37 KB), checked the same way. Loaded only here,
+    // never with the page.
+    let probe = null;
+    if (M.probe) {
+      const P = M.probe;
+      const buf = new Uint8Array(P.bytes);
+      let c = await loadFile(env, store, url(P.path), buf, 0, P.bytes, true, () => {});
+      for (let attempt = 0; ; attempt++) {
+        const sum = await env.digest(buf);
+        if (sum === null || sum === P.sha256) break;
+        await forget(store, url(P.path));
+        if (!c || attempt > 0) throw new AiError('incomplete');
+        c = await loadFile(env, store, url(P.path), buf, 0, P.bytes, false, () => {});
+      }
+      wasmCached &&= c;
+      stage = 'start';
+      probe = parseProbe(new TextDecoder().decode(buf));
+      stage = 'download';
+    }
     // The parts stream straight into one buffer of the model's size: no part
     // is kept separately, so the model is held once (iOS closes tabs that use
     // too much memory). The cache keeps the parts under their old names.
@@ -564,7 +721,7 @@ export async function loadSession(base, progress, deps = {}) {
     ort.env.wasm.numThreads = env.threads;
     ort.env.wasm.proxy = false;
     const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-    return { ort, session, cached, saved: !store.why, note: store.why ? AI_NOTES[store.why] : '' };
+    return { ort, session, probe, cached, saved: !store.why, note: store.why ? AI_NOTES[store.why] : '' };
   } catch (err) {
     if (err instanceof AiError) throw err;
     if (isOutOfMemory(err)) throw new AiError('memory');
@@ -601,8 +758,13 @@ export async function pixels(blob, env = globalThis) {
   const bmp = await env.createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   let cv = null;
   try {
-    // Photos above the canvas cap (Safari's limit, about 16.7 MP) are drawn
-    // reduced first; smaller ones stay pixel for pixel, as in the reference.
+    // Decoded at native size, pixel for pixel, as PREPROCESS.md asks, up to
+    // the app's large-photo cap (MAX_CANVAS_PIXELS, 16 MP, under Safari's
+    // canvas limit; it also bounds this buffer at 64 MB). PREPROCESS.md does
+    // not cover larger photos: those are drawn reduced to 16 MP by the
+    // browser's own filter, and both the centre view and the four tiles come
+    // from that reduced copy, so their tiles see a wider area at less detail
+    // than in training.
     const fit = fitCanvas(bmp.width, bmp.height);
     cv = new env.OffscreenCanvas(fit.w, fit.h);
     const cx = cv.getContext('2d', { willReadFrequently: true });
@@ -619,23 +781,55 @@ export async function pixels(blob, env = globalThis) {
   }
 }
 
+/**
+ * Runs the model on the five views (centre first, then the four tiles) one
+ * after another, as it takes batch 1, and scores the features with `probe`.
+ * Each view's RGB and tensor are dropped as soon as it has run, and only the
+ * four 1,153-number blocks of the outputs are kept, so at most one input and
+ * one set of outputs is alive at a time. `rgbViews` is emptied as it goes.
+ * Resolves to {score, threshold, flagged, logit}; `logit` is the plain
+ * Community Forensics logit of the centre view, kept only as a feature.
+ */
+export async function scoreViews(ort, session, probe, rgbViews, onView = () => {}) {
+  const name = session.inputNames[0];
+  const blocks = [];
+  for (let i = 0; i < rgbViews.length; i++) {
+    let input = new ort.Tensor('float32', toTensor(rgbViews[i]), [1, 3, CROP, CROP]);
+    rgbViews[i] = null;
+    const out = await session.run({ [name]: input });
+    input.dispose?.();
+    input = null;
+    const pick = (k) => {
+      if (!out[k]) throw new Error(`the model has no ${k} output`);
+      return out[k].data;
+    };
+    blocks.push(viewBlock({ cls6: pick('cls6'), cls9: pick('cls9'), cls12: pick('cls12'), logit: pick('logits')[0] }));
+    for (const k of Object.keys(out)) out[k].dispose?.();
+    onView(i + 1, rgbViews.length);
+  }
+  const x = features(blocks[0], blocks.slice(1));
+  const score = probeScore(x, probe);
+  return { score, threshold: probe.threshold, flagged: score >= probe.threshold, logit: blocks[0][VIEW_DIM - 1] };
+}
+
 async function handle({ id, blob, base }) {
   const progress = (p) => self.postMessage({ id, type: 'progress', ...p });
   let stage = 'load';
   try {
     const t0 = performance.now();
     const { fresh, ready: loading } = sharedSession(base, progress);
-    const { ort, session, cached, saved, note } = await loading;
+    const { ort, session, probe, cached, saved, note } = await loading;
     const t1 = performance.now();
-    progress({ stage: 'infer', loaded: 0, total: 0 });
+    progress({ stage: 'infer', loaded: 0, total: 5 });
     stage = 'image';
-    const px = await pixels(blob);
-    const input = new ort.Tensor('float32', preprocess(px.data, px.w, px.h), [1, 3, CROP, CROP]);
+    let px = await pixels(blob);
+    // The five views are cut before the decoded photo (up to 64 MB) is let go.
+    const rgb = views(px.data, px.w, px.h, 4);
+    px = null;
     stage = 'run';
-    const out = await session.run({ [session.inputNames[0]]: input });
-    const logit = out[session.outputNames[0]].data[0];
+    const r = await scoreViews(ort, session, probe, rgb, (k, n) => progress({ stage: 'infer', loaded: k, total: n }));
     const t2 = performance.now();
-    self.postMessage({ id, type: 'result', score: sigmoid(logit), logit, cached: !fresh || cached, saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
+    self.postMessage({ id, type: 'result', ...r, cached: !fresh || cached, saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
   } catch (err) {
     const code = err instanceof AiError ? err.code : isOutOfMemory(err) ? 'memory' : stage === 'image' ? 'image' : 'runtime';
     // Anything but an unreadable photo may leave the runtime unusable: the

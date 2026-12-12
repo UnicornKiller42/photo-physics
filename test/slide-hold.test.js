@@ -218,7 +218,7 @@ test('a late end of the old run does not free the new run\'s hold', async () => 
   await mine;
   assert.equal(k.api.held(), null);
   k.c.advance(1500);
-  assert.deepEqual(k.heard, ['AI check: no signs detected, score 0.10.', 'The new photo.']);
+  assert.deepEqual(k.heard, ['AI check: no signs detected.', 'The new photo.']);
 });
 
 test('the 15 s cap of an old hold does not free a newer one', () => {

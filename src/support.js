@@ -1,9 +1,9 @@
 // The few facts about the AI check that the page needs before it ever runs:
-// whether this browser can run it, its threshold and its measured accuracy.
+// whether this browser can run it and its measured accuracy. (Its threshold
+// lives only in the probe's weights file, MODEL.probe in src/detector.js,
+// which the worker loads and reports with every result.)
 // Kept apart from src/detector.js so the first load does not fetch the whole
 // detector; src/detector.js imports and re-exports these.
-
-export const THRESHOLD = 0.5;
 
 // A tiny module that only validates with SIMD (i32.const 0, i8x16.splat,
 // i8x16.popcnt), the probe wasm-feature-detect uses. The runtime needs SIMD.
@@ -41,11 +41,12 @@ export function aiSupport(env = globalThis) {
   return { ok: missing.length === 0, missing };
 }
 
-// Measured in research/ai-detect-light.md ("Measured 2026-12-12"): 338
-// Wikimedia Commons images, all re-saved as JPEG q90, the shipped reading at
-// threshold 0.5. Shown with every result.
+// Measured in research/ai-probe.md (round 3, the app's in-memory path): 338
+// Wikimedia Commons images, all re-saved as JPEG q90, none used in training or
+// to set the threshold, scored by the probe at its threshold. Shown with every
+// result; every sentence that uses these reads correctly for any value.
 export const ACCURACY = {
-  aiCaught: 57, aiTotal: 99, // AI-generated images flagged
-  realFlagged: 2, realTotal: 239, // genuine photos flagged
-  gptCaught: 2, gptTotal: 8, // GPT Image files flagged (GPT Image 1, 1.5 and 2)
+  aiCaught: 75, aiTotal: 99, // AI-generated images flagged
+  realFlagged: 3, realTotal: 239, // genuine photos flagged
+  gptCaught: 5, gptTotal: 8, // GPT Image files flagged (GPT Image 1, 1.5 and 2)
 };

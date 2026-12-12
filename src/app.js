@@ -2,10 +2,11 @@ import { toGray, snapToEdge, snapRadius } from './snap.js';
 import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, fitMargin, buttonEdges, fitPhoto } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { BLOCK, sigmaText } from './grain.js';
-import { aiSupport, THRESHOLD as AI_THRESHOLD, ACCURACY as AI_ACCURACY } from './support.js';
+import { aiSupport, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
 import { CHECKS, ORDER, RANK as CHECK_RANK, overall, nextStep, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
-  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, COMPARE_ROW, COMPARE_LIMITS } from './plain.js';
+  cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, COMPARE_ROW, COMPARE_LIMITS,
+  AI_ABOUT, AI_LIMITS, ofN, aiTestLine, aiMissLine } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
 import { createSheet } from './sheet.js';
 import { createHistory, snapshotMarks, sameMarks } from './history.js';
@@ -181,7 +182,9 @@ const state = {
 };
 
 // AI signal state (see the AI signal section below).
-const ai = { running: false, img: null, status: 'idle', score: null, error: '', cached: false, stage: '', note: '', ask: 0 };
+// score: the probe's score, threshold: the one it came with (from the
+// weights file), flagged: score >= threshold.
+const ai = { running: false, img: null, status: 'idle', score: null, threshold: null, flagged: false, error: '', cached: false, stage: '', note: '', ask: 0 };
 // Checked once, before anything downloads: old browsers (iOS before 16.4)
 // get a plain "can't run here" instead of a 100 MB download that then fails.
 const aiOk = aiSupport().ok;
@@ -5839,11 +5842,13 @@ function applyAutoTicks() {
 }
 
 // ---------- AI signal (experimental) ----------
-// A whole-image score from a trained model (Community Forensics, src/detector.js).
-// The findings list always says whether it ran. The first run is the user's
-// choice, because it downloads about 100 MB; once the model is in the Cache API
-// it runs on every image after the automatic pass. A score at or above the
-// threshold is a lead; below it, the finding says nothing about authenticity.
+// A whole-image score from a trained model (Community Forensics features and
+// our probe, src/detector.js). The findings list always says whether it ran.
+// The first run is the user's choice, because it downloads about 100 MB; once
+// the model is in the Cache API it runs on every image after the automatic
+// pass. A score at or above the threshold is a lead; below it, the finding
+// says nothing about authenticity. The score is not a probability, so the
+// screen says only which side of the threshold it fell on, and Details how far.
 
 
 function resetAi(img) {
@@ -5853,6 +5858,8 @@ function resetAi(img) {
   ai.img = img;
   ai.status = 'idle';
   ai.score = null;
+  ai.threshold = null;
+  ai.flagged = false;
   ai.error = '';
   ai.stage = '';
   ai.timing = '';
@@ -5912,29 +5919,31 @@ function aiProgress(p) {
   for (const el of document.querySelectorAll('[data-ai-summary]')) el.textContent = `Checking… ${ai.stage}`;
 }
 
-const fmtScore = (s) => (s < 0.01 ? 'below 0.01' : s < AI_THRESHOLD ? (Math.floor(s * 100 + 1e-9) / 100).toFixed(2) : s.toFixed(2));
+// How far the probe's score is from its threshold. Below it, rounded up, so
+// it never reads "0.00 below"; at or above, "0.00 above" still means a hit.
+const fmtScore = (s, t) => (s >= t ? `${(s - t).toFixed(2)} above its threshold` : `${(Math.ceil((t - s) * 100) / 100).toFixed(2)} below its threshold`);
 
 /** The findings line for the AI signal, or null when no image is open. */
 function aiItem() {
   if (!state.img || ai.img !== state.img) return null;
   if (!aiOk) return { check: 'ai', key: 'unsupported', status: 'info', text: `AI generation: not checked. ${AI_UNSUPPORTED.short}`, print: "AI generation: not checked. The browser used can't run the AI check; it needs iOS 16.4 or newer, or a current Chrome, Edge, Firefox or Safari." };
-  const tested = `In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images and flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos, but caught only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`;
+  const tested = aiTestLine(ACC);
   if (ai.status === 'running') {
     return { check: 'ai', key: 'running', status: 'info', text: 'AI generation: checking with a trained model: ', progress: ai.stage || 'starting…' };
   }
   if (ai.status === 'done') {
-    const s = fmtScore(ai.score);
-    if (ai.score >= AI_THRESHOLD) {
+    const s = fmtScore(ai.score, ai.threshold);
+    if (ai.flagged) {
       return {
         check: 'ai', key: 'hit',
         status: 'lead',
-        text: `Lead: AI generation. A trained model (Community Forensics) scores this image ${s}, at or above its threshold of ${AI_THRESHOLD}, so it takes the image for generated. ${tested} It has scored a heavily processed press photo above the threshold, so this is a signal, not proof.`,
+        text: `Lead: AI generation. A trained model finds signs of AI generation: its score (not a probability) is ${s}. ${tested} This is a signal, not proof.`,
       };
     }
     return {
       check: 'ai', key: 'clean',
       status: 'info',
-      text: `AI generation: no signs found by the trained model (score ${s}, threshold ${AI_THRESHOLD}). This does not mean the image is genuine: it missed ${ACC.aiTotal - ACC.aiCaught} of ${ACC.aiTotal} AI images in our test, including ${ACC.gptTotal - ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.`,
+      text: `AI generation: no signs found by the trained model (its score is ${s}). ${aiMissLine(ACC)} ${AI_LIMITS}`,
     };
   }
   if (ai.status === 'error') {
@@ -5944,7 +5953,7 @@ function aiItem() {
   return {
     check: 'ai', key: 'off',
     status: 'info',
-    text: `AI generation: not checked. A trained model (Community Forensics) can look for traces of image generators, on this device. ${tested}`,
+    text: `AI generation: not checked. A trained model can look for traces of image generators, on this device, in a few seconds. ${tested}`,
     action: { label: 'Check now, about 100 MB once', run: runAi },
   };
 }
@@ -5975,24 +5984,23 @@ function renderAiCard() {
     return;
   }
   if (ai.status !== 'done') { el.replaceChildren(); return; }
-  const score = ai.score;
+  // No number here: the probe's score is not a probability, and how far it
+  // is from the threshold is under Details.
   const res = document.createElement('p');
-  const sc = document.createElement('span');
-  sc.className = 'score';
-  sc.textContent = fmtScore(score);
   const b = document.createElement('strong');
   const sub = document.createElement('p');
   sub.className = 'ai-res-sub';
-  if (score >= AI_THRESHOLD) {
+  const tail = `${ai.timing ? ` ${ai.timing}` : ''}${ai.note ? ` ${ai.note}` : ''}`;
+  if (ai.flagged) {
     res.className = 'ai-res hit';
     b.textContent = 'Signs of AI generation';
-    res.append(b, ' (score ', sc, ')');
-    sub.textContent = `In our test this flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos and caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images. A signal, not proof.${ai.timing ? ` ${ai.timing}` : ''}${ai.note ? ` ${ai.note}` : ''}`;
+    res.append(b, '.');
+    sub.textContent = `In our test it flagged ${ofN(ACC.realFlagged, ACC.realTotal)} genuine photos and caught ${ofN(ACC.aiCaught, ACC.aiTotal)} AI images. A signal, not proof.${tail}`;
   } else {
     res.className = 'ai-res';
     b.textContent = 'No signs detected';
-    res.append(b, ' (score ', sc, ').');
-    sub.textContent = `This does not mean the image is genuine: the model missed ${ACC.aiTotal - ACC.aiCaught} of ${ACC.aiTotal} AI images in our test, including ${ACC.gptTotal - ACC.gptCaught} of ${ACC.gptTotal} GPT Image files.${ai.timing ? ` ${ai.timing}` : ''}${ai.note ? ` ${ai.note}` : ''}`;
+    res.append(b, '.');
+    sub.textContent = `${aiMissLine(ACC)} ${AI_LIMITS}${tail}`;
   }
   el.replaceChildren(res, sub);
 }
@@ -6037,6 +6045,8 @@ async function runAi() {
     if (state.img !== img) return;
     ai.status = 'done';
     ai.score = r.score;
+    ai.threshold = r.threshold;
+    ai.flagged = !!r.flagged;
     const secs = (ms) => (ms / 1000).toFixed(1);
     ai.timing = r.timings.load > 50
       ? `Model ready in ${secs(r.timings.load)} s, image scored in ${secs(r.timings.infer)} s.`
@@ -6055,7 +6065,7 @@ async function runAi() {
     $('aiCard').removeAttribute('aria-busy');
     if (state.img === img) {
       if (ai.status === 'done') {
-        announce(`AI check: ${ai.score >= AI_THRESHOLD ? 'signs of AI generation' : 'no signs detected'}, score ${fmtScore(ai.score)}.`);
+        announce(`AI check: ${ai.flagged ? 'signs of AI generation' : 'no signs detected'}.`);
       }
       renderAiCard();
       renderVerdict();
@@ -7217,7 +7227,7 @@ window.addEventListener('paste', (e) => {
   loadCompareFile(item.getAsFile());
 }, true);
 
-$('aiIntro').textContent = `A trained model (Community Forensics, CVPR 2025) looks for traces of image generators. It downloads about 100 MB once, then runs on this device, on every photo you open. In our test it caught ${ACC.aiCaught} of ${ACC.aiTotal} AI images and flagged ${ACC.realFlagged} of ${ACC.realTotal} genuine photos, but caught only ${ACC.gptCaught} of ${ACC.gptTotal} GPT Image files. Below its threshold it says nothing about authenticity.`;
+$('aiIntro').textContent = `A trained model looks for traces of image generators: ${AI_ABOUT}. It downloads about 100 MB once, then runs on this device, on every photo you open. It looks at five parts of each photo, so it takes a few seconds longer than the other checks. ${aiTestLine(ACC)} ${AI_LIMITS} Below its threshold it says nothing about authenticity.`;
 
 new ResizeObserver(() => { resize(); sheet.refresh(); }).observe(stage);
 layout();

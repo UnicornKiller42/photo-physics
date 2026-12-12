@@ -38,7 +38,8 @@ function fakeCaches() {
     store,
     has: async () => exists,
     open: async () => { exists = true; return cache; },
-    delete: async () => { const had = exists; exists = false; store.clear(); return had; },
+    // One named cache: deleting an earlier release's cache leaves it alone.
+    delete: async (name = 'photo-physics-ai-v2') => { if (name !== 'photo-physics-ai-v2') return false; const had = exists; exists = false; store.clear(); return had; },
   };
 }
 
