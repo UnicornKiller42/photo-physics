@@ -295,6 +295,8 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
   // and the other way round. Only when both fail does runAuto reject.
   onStep('Finding straight edges…');
   await tick();
+  // Another photo may have opened during the first paint.
+  if (stale()) throw superseded();
   let lines = null, linesError = null;
   try {
     const k = Math.min(1, LINE_SIDE / Math.max(w, h));
@@ -302,6 +304,8 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
     const lh = Math.max(1, Math.round(h * k));
     const small = await lineGray(img, w, h, lw, lh, stale);
     const found = await runSteps(segmentSteps(small, lw, lh), stale);
+    // runSteps only checks when it yields: no progress for a stale run.
+    if (stale()) throw superseded();
 
     onStep('Measuring lens distortion and grouping lines…');
     await tick();
