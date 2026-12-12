@@ -28,7 +28,11 @@ export function createHistory({ limit = HISTORY_LIMIT } = {}) {
   const past = [];
   const future = [];
   const keep = (marks) => structuredClone(marks);
-  return {
+  const h = {
+    // idle(marks, current) true: restoring marks would change nothing. The
+    // app sets it, and undo, redo and peek use it when given no skip of
+    // their own, so the buttons' names and the steps taken agree.
+    idle: null,
     push(marks, label = '') {
       const step = { marks: keep(marks), label };
       past.push(step);
@@ -37,19 +41,25 @@ export function createHistory({ limit = HISTORY_LIMIT } = {}) {
       return step;
     },
     // skip(marks) true: that step would change nothing, so it is dropped.
-    undo(current, skip) {
+    undo(current, skip = (m) => !!h.idle?.(m, current)) {
       let step = past.pop();
       while (step && skip?.(step.marks)) step = past.pop();
       if (!step) return null;
       future.push({ marks: keep(current), label: step.label });
       return step;
     },
-    redo(current, skip) {
+    redo(current, skip = (m) => !!h.idle?.(m, current)) {
       let step = future.pop();
       while (step && skip?.(step.marks)) step = future.pop();
       if (!step) return null;
       past.push({ marks: keep(current), label: step.label });
       return step;
+    },
+    /** The step undo (dir -1) or redo (dir 1) would restore now, left in place. */
+    peek(dir, current, skip = (m) => !!h.idle?.(m, current)) {
+      const stack = dir < 0 ? past : future;
+      for (let i = stack.length - 1; i >= 0; i--) if (!skip(stack[i].marks)) return stack[i];
+      return null;
     },
     reset() {
       past.length = 0;
@@ -63,4 +73,5 @@ export function createHistory({ limit = HISTORY_LIMIT } = {}) {
     get redoLabel() { return future[future.length - 1]?.label || ''; },
     get size() { return past.length; },
   };
+  return h;
 }

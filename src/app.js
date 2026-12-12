@@ -6644,6 +6644,11 @@ const autoTicks = () => {
   };
 };
 const takeMarks = () => ({ ...snapshotMarks(state), auto: autoTicks() });
+// Ticks from an earlier detection do not count: restoring them changes
+// nothing on screen. Set on the history so Undo, Redo and their buttons all
+// skip the same steps.
+marksHistory.idle = (m, now) => (m.auto?.run === now.auto?.run ? sameMarks(m, now)
+  : sameMarks({ ...m, auto: null }, { ...now, auto: null }));
 
 /** Save the marks as they were before a change; returns the saved step. */
 function commit(before, label) {
@@ -6695,12 +6700,10 @@ function stepHistory(dir) {
     announce('Undone: first point.');
     return true;
   }
-  // Steps that would change nothing (only ticks from an earlier detection
-  // differ) are dropped, so every Undo or Redo does something.
+  // Steps that would change nothing (marksHistory.idle) are dropped, so
+  // every Undo or Redo does something.
   const now = takeMarks();
-  const idle = (m) => (m.auto?.run === state.autoRun ? sameMarks(m, now)
-    : sameMarks({ ...m, auto: null }, { ...now, auto: null }));
-  const step = dir < 0 ? marksHistory.undo(now, idle) : marksHistory.redo(now, idle);
+  const step = dir < 0 ? marksHistory.undo(now) : marksHistory.redo(now);
   if (!step) { updateHistoryButtons(); return false; }
   // The side lists are only on screen while marking.
   const dropped = dir > 0 && !!state.pending; // restoring marks drops a half-made one
@@ -6752,13 +6755,17 @@ function listFocus(a = document.activeElement, inSection = false) {
 function updateHistoryButtons() {
   const u = $('undo');
   const r = $('redo');
-  const canUndo = marksHistory.canUndo || !!state.pending;
-  const undoName = state.pending ? 'Undo first point' : marksHistory.canUndo ? `Undo ${marksHistory.undoLabel}` : 'Undo';
-  const redoName = marksHistory.canRedo ? `Redo ${marksHistory.redoLabel}` : 'Redo';
+  // Named after the step Undo or Redo would really take, past any they skip.
+  const now = takeMarks();
+  const back = marksHistory.peek(-1, now);
+  const fwd = marksHistory.peek(1, now);
+  const canUndo = !!back || !!state.pending;
+  const undoName = state.pending ? 'Undo first point' : back ? `Undo ${back.label}` : 'Undo';
+  const redoName = fwd ? `Redo ${fwd.label}` : 'Redo';
   // A button that turns disabled under focus hands it to its partner.
   const focused = document.activeElement;
   u.disabled = !canUndo;
-  r.disabled = !marksHistory.canRedo;
+  r.disabled = !fwd;
   u.setAttribute('aria-label', undoName);
   r.setAttribute('aria-label', redoName);
   u.title = undoName;
