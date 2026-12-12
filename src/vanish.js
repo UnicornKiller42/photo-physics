@@ -67,6 +67,9 @@ export function* groupSteps(segs, w, h, opt = {}) {
   const COS2 = Math.cos((inlierDeg * Math.PI) / 180) ** 2;
   const strip = ({ line, mx, my, dx, dy, dd, ...s }) => s;
   const groups = [];
+  // Edges of best points whose refit fell apart, and how many times.
+  const aside = [];
+  let misses = 0;
   while (groups.length < maxGroups && pool.length >= minCount) {
     // Sample longer segments more often: they constrain the point better.
     const cum = [];
@@ -121,16 +124,24 @@ export function* groupSteps(segs, w, h, opt = {}) {
 
     // Refit on the inliers, then take the inliers of the refit point.
     let members = pool.filter((s) => angleToVP(s, N.from(best.v)) <= inlierDeg);
+    const first = members;
     for (let k = 0; k < 2 && members.length >= 2; k++) {
       const vph = vanishingPointH(members, N);
       const vp = N.from(vph);
       members = pool.filter((s) => angleToVP(s, vp) <= inlierDeg);
     }
-    if (members.length < minCount) break;
     const vph = vanishingPointH(members, N);
     const vp = N.from(vph);
     const support = members.reduce((a, s) => a + s.length, 0);
-    if (support < minSupport) break;
+    if (members.length < minCount || support < minSupport) {
+      // The refit lost its edges. Set the sampled point's edges aside and
+      // go on, as for the count check above, so later groups still form.
+      if (++misses > maxGroups || !first.length) break;
+      const out = new Set(first);
+      aside.push(...first);
+      pool = pool.filter((s) => !out.has(s));
+      continue;
+    }
     const set = new Set(members);
     pool = pool.filter((s) => !set.has(s));
     groups.push({
@@ -144,7 +155,7 @@ export function* groupSteps(segs, w, h, opt = {}) {
   const out = mergeClose(groups, N, opt.mergeDeg ?? 3);
   // Segments no group took, for the local (one object) check in autoHorizon.
   // Not enumerable, so the array still looks and serialises like before.
-  Object.defineProperty(out, 'unassigned', { value: pool.map(strip).concat(skipped), enumerable: false });
+  Object.defineProperty(out, 'unassigned', { value: pool.concat(aside).map(strip).concat(skipped), enumerable: false });
   return out;
 }
 

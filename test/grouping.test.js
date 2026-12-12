@@ -29,6 +29,8 @@ function reference(segs, w, h, opt = {}) {
 
   let pool = segs.map((s) => ({ ...s, line: lineThrough(N.to(s.a), N.to(s.b)) }));
   const groups = [];
+  const aside = [];
+  let misses = 0;
   while (groups.length < maxGroups && pool.length >= minCount) {
     // Sample longer segments more often: they constrain the point better.
     const cum = [];
@@ -48,24 +50,32 @@ function reference(segs, w, h, opt = {}) {
       const v = cross(pool[i].line, pool[j].line);
       if (Math.hypot(...v) < 1e-12) continue;
       const vp = N.from(v);
-      let support = 0;
-      for (const s of pool) if (angleToVP(s, vp) <= inlierDeg) support += s.length;
+      let support = 0, count = 0;
+      for (const s of pool) if (angleToVP(s, vp) <= inlierDeg) { support += s.length; count++; }
+      if (count < minCount) continue; // as in vanish.js
       if (!best || support > best.support) best = { v, support };
     }
     if (!best || best.support < minSupport) break;
 
     // Refit on the inliers, then take the inliers of the refit point.
     let members = pool.filter((s) => angleToVP(s, N.from(best.v)) <= inlierDeg);
+    const first = members;
     for (let k = 0; k < 2 && members.length >= 2; k++) {
       const vph = vanishingPointH(members, N);
       const vp = N.from(vph);
       members = pool.filter((s) => angleToVP(s, vp) <= inlierDeg);
     }
-    if (members.length < minCount) break;
     const vph = vanishingPointH(members, N);
     const vp = N.from(vph);
     const support = members.reduce((a, s) => a + s.length, 0);
-    if (support < minSupport) break;
+    // A refit that loses its edges sets them aside (as in vanish.js).
+    if (members.length < minCount || support < minSupport) {
+      if (++misses > maxGroups || !first.length) break;
+      const out = new Set(first);
+      aside.push(...first);
+      pool = pool.filter((s) => !out.has(s));
+      continue;
+    }
     const set = new Set(members);
     pool = pool.filter((s) => !set.has(s));
     groups.push({
@@ -79,7 +89,7 @@ function reference(segs, w, h, opt = {}) {
   const out = mergeClose(groups, N, opt.mergeDeg ?? 3);
   // Segments no group took, for the local (one object) check in autoHorizon.
   // Not enumerable, so the array still looks and serialises like before.
-  Object.defineProperty(out, 'unassigned', { value: pool.map(({ line, ...s }) => s), enumerable: false });
+  Object.defineProperty(out, 'unassigned', { value: pool.concat(aside).map(({ line, ...s }) => s), enumerable: false });
   return out;
 }
 
