@@ -203,6 +203,10 @@ export function plainCard(check, items, ctx = {}) {
     } else if (together && needs.every((x) => x.data?.together)) {
       p.summary = 'Spread the lines in a group farther apart.';
       p.body.push('Lines along one edge, or only a few pixels apart, fit any point along that edge, so they can’t show where they meet. Mark parallel edges spread across the scene.');
+    } else if (needs.length && needs.every((x) => x.data?.same)) {
+      // "Mark at least three" would puzzle someone who already drew three.
+      p.summary = 'Draw lines along different edges.';
+      p.body.push('Pieces of one edge count as one line, and two lines always meet somewhere, so each group needs three lines along different edges.');
     } else {
       p.summary = 'Mark at least three lines per group.';
       p.body.push('Two lines always meet somewhere, so each group needs at least three.');
@@ -237,6 +241,9 @@ export function plainCard(check, items, ctx = {}) {
     } else if (f('need')?.data?.together) {
       p.summary = 'Spread the pairs farther apart.';
       p.body.push('Lines from objects to their reflections that run along one line, or only a few pixels apart, fit any point along it, so they can’t show where they meet. Mark pairs spread across the surface.');
+    } else if (f('need')?.data?.same) {
+      p.summary = 'Mark a pair away from the others.';
+      p.body.push('Pairs along one line count as one, and two lines always meet somewhere, so this check needs three pairs on different lines.');
     } else {
       p.summary = 'Mark at least three pairs.';
       p.body.push('Two lines always meet somewhere, so this check needs at least three pairs.');

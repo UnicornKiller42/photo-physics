@@ -131,7 +131,9 @@ export function angleToVP(sg, vp) {
  * @param {{oriented?: boolean}} [opt] oriented: each segment runs from an
  *   object point (a) to its reflection (b), and all must head to the same
  *   side of the meeting point (see orient below)
- * @returns {{status:'need-more'|'ok'|'bad', vp, vph, errors:number[], bad:number[], outliers:number[], reversed?:number[]}}
+ * @returns {{status:'need-more'|'ok'|'bad', vp, vph, errors:number[], bad:number[], outliers:number[], reversed?:number[], why?:'same-line', more?:number}}
+ *   why 'same-line': enough segments, but some lie along one line, so fewer
+ *   than three distinct lines remain; more says how many are still missing
  */
 export function analyzeGroup(segments, w, h, opt = {}) {
   const r = analyzeLines(segments, w, h);
@@ -151,6 +153,22 @@ function analyzeLines(segments, w, h) {
   // and a point picked among those would mislead the horizon test.
   if (real >= 2 && together(realSegs, N)) {
     return { status: 'need-more', together: true, vph: null, vp: null, errors: segments.map(() => 0), bad: [], outliers: [] };
+  }
+  // Two pieces of one edge plus another line are only two lines, and any two
+  // lines meet, so their agreement proves nothing. Count each edge once.
+  // Judged at a drawn line's tolerance: at a wider one, as reflection pairs
+  // carry, two distinct pairs heading to a nearby point would pass as one.
+  if (real >= 3) {
+    const one = (sg) => ({ a: sg.a, b: sg.b, deg: Math.min(tol(sg), LINE_DEG) });
+    const kept = [];
+    for (const sg of realSegs) {
+      if (!kept.some((k) => together([one(k), one(sg)], N))) kept.push(sg);
+      if (kept.length === 3) break;
+    }
+    if (kept.length < 3) {
+      const vph = kept.length === 2 ? vanishingPointH(kept, N) : null;
+      return { status: 'need-more', why: 'same-line', more: 3 - kept.length, vph, vp: vph ? N.from(vph) : null, errors: segments.map(() => 0), bad: [], outliers: [] };
+    }
   }
   if (real < 3) {
     const vph = real === 2 ? vanishingPointH(segments, N) : null;

@@ -941,6 +941,9 @@ function verdictItems() {
     const dead = r.dead || [];
     if (r.status === 'need-more' && r.together) {
       items.push({ check: 'lines', key: 'need', status: 'info', data: { together: true, group: g.name }, text: `Lines ${g.name}: the ${k - dead.length} lines lie too close to one line to show where they meet. Add edges farther apart.` });
+    } else if (r.why === 'same-line') {
+      // Without this, three drawn would ask to "add 0 more".
+      items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, more: r.more, same: true }, text: `Lines ${g.name}: ${k - dead.length === 3 ? 'two' : 'some'} of these lines run along the same edge, so they count once. Draw ${r.more === 1 ? 'one more' : 'two more'} along a different edge for a real test.` });
     } else if (r.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` ${g.name}${dead[0] + 1} has both ends on the same spot, so it doesn\u2019t count.`
@@ -963,6 +966,8 @@ function verdictItems() {
     const dead = rr.dead || [];
     if (rr.status === 'need-more' && rr.together) {
       items.push({ check: 'reflections', key: 'need', status: 'info', data: { together: true }, text: `Reflections: the ${k - dead.length} lines lie too close to one line to show where they meet. Add pairs farther apart.` });
+    } else if (rr.why === 'same-line') {
+      items.push({ check: 'reflections', key: 'need', status: 'info', data: { more: rr.more, same: true }, text: `Reflections: ${k - dead.length === 3 ? 'two' : 'some'} of these pairs run along the same line, so they count once. Mark ${rr.more === 1 ? 'one more pair' : 'two more pairs'} away from that line for a real test.` });
     } else if (rr.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` R${dead[0] + 1} has both points on the same spot, so it doesn\u2019t count.`
@@ -4645,6 +4650,7 @@ function placePoint(p) {
     setHint(result);
     summaryHeard();
   } else if (fit?.together) setHint('These lie too close to one line to show where they meet. Mark the next one farther from the others.');
+  else if (fit?.why === 'same-line') setHint('Two of these run along the same line, so they count once. Mark the next one away from it.');
   else if (hzNews) setHint(horizonHint());
   return { id, more, result };
 }
