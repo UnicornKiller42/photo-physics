@@ -1,5 +1,6 @@
-// Worked examples on public-domain images: real photographs, two generated
-// images (automatic checks only, no manual marks), two doctored copies, and a
+// Worked examples on freely licensed images (CC0 or public domain, one
+// generated image under CC BY 4.0): real photographs, two generated images
+// (automatic checks only, no manual marks), two doctored copies, and a
 // cautionary case.
 // Each case has an image and a saved analysis in examples/, in the normal
 // photo-physics/1 format.
@@ -59,7 +60,7 @@ export const EXAMPLES = [
     title: "Generated tailor's shop (FLUX)",
     meta: 'Generated · automatic checks',
     verdict: 'auto',
-    credit: { text: 'Generated image, public domain', href: `${COMMONS}FLUX_P2-2.png` },
+    credit: { text: 'Generated with FLUX by MrAlanKoh, CC BY 4.0, converted to JPEG', href: `${COMMONS}FLUX_P2-2.png` },
     note: {
       mode: 'grain',
       title: 'Very clean, and nothing more',
@@ -71,7 +72,7 @@ export const EXAMPLES = [
     title: 'Generated lakeside city (Gemini)',
     meta: 'Generated · automatic checks',
     verdict: 'auto',
-    credit: { text: 'Generated image, public domain', href: `${COMMONS}చెరువుకట్ట.png` },
+    credit: { text: 'Generated with Gemini, CC0', href: `${COMMONS}చెరువుకట్ట.png` },
     note: {
       mode: 'grain',
       title: 'Grain like a camera\'s, nothing more',
