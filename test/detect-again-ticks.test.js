@@ -218,7 +218,7 @@ test('Clear all of only empty groups is a step in the history', () => {
   history.undo({ any: 2 }); // something to redo
   api.clearMarks();
   assert.equal(state.groups.length, 1);
-  assert.equal(history.undoLabel, 'Clear all marks');
+  assert.equal(history.undoLabel, 'marks cleared');
   assert.equal(history.canRedo, false, 'the redo stack goes, as with any change');
   // Nothing to clear: no step.
   api.clearMarks();

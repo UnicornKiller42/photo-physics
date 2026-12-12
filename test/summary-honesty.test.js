@@ -227,13 +227,13 @@ test('"doesn\'t add up" puts the ordinary causes first, per check', () => {
   const o = overall([{ check: 'shadows', status: 'bad' }]);
   assert.equal(o.sub, "Your marks can't all be true with one light. Most often a point is misplaced or there is a second light. Less often, something was altered. Open Shadows below to see which marks disagree.");
   assert.match(o.print, /Less often, something was altered\. The findings below show which marks disagree\.$/);
-  assert.match(badScene(['lines']), /one camera\. Most often a point is misplaced or an edge isn’t really parallel/);
+  assert.match(badScene(['lines']), /one camera\. Most often a point is misplaced or an edge isn't really parallel/);
   assert.match(badScene(['reflections']), /one flat mirror surface\. Most often a point is misplaced or the surface is curved/);
   assert.match(badScene(['shadows', 'lines']), /with one light and one camera\./);
 });
 
 test('a second light is named only when shadows alone fail', () => {
-  const generic = /Most often a point is misplaced or the scene breaks one of the checks’ assumptions\./;
+  const generic = /Most often a point is misplaced or the scene breaks one of the checks' assumptions\./;
   for (const ids of [['shadows', 'lines'], ['shadows', 'reflections'], ['shadows', 'perspective'], ['lines', 'reflections'], []]) {
     assert.match(badScene(ids), generic, ids.join('+'));
     assert.doesNotMatch(badScene(ids), /second light/, ids.join('+'));
@@ -249,7 +249,7 @@ test('lines that fail only on the horizon name the ground, not the edges', () =>
   assert.equal(o.sub, "Your marks can't all be true with one camera. Most often a point is misplaced or a group marked On ground isn't really level. Less often, something was altered. Open Your lines below to see which marks disagree.");
   // A group whose own lines miss still points at the edges.
   const mixed = overall([hz, { check: 'lines', key: 'bad', status: 'bad' }]);
-  assert.match(mixed.sub, /an edge isn’t really parallel to the others\./);
+  assert.match(mixed.sub, /an edge isn't really parallel to the others\./);
   assert.match(badScene(['lines'], { horizon: true }), /a group marked On ground isn't really level\./);
   // With perspective failing too, both point at the ground.
   assert.match(badScene(['perspective', 'lines'], { horizon: true }), /On ground isn.t really level\./);

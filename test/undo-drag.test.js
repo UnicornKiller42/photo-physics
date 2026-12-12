@@ -60,7 +60,7 @@ function clearAll({ env, api }) {
   env.state.constraints = [{ a: { x: 1, y: 2 }, b: { x: 3, y: 4 } }];
   const before = api.takeMarks();
   env.state.constraints = [];
-  env.cleared = api.commit(before, 'Clear all marks');
+  env.cleared = api.commit(before, 'marks cleared');
   assert.ok(env.cleared);
 }
 
@@ -71,7 +71,7 @@ test('the pill and Cmd+Z bring back a Clear all after leaving marking', () => {
   assert.equal(kit.api.undoClear(), true);
   assert.equal(kit.env.state.constraints.length, 1);
   assert.equal(kit.env.listFocusCalls, 0, 'no list focus restore when the lists are hidden');
-  assert.deepEqual(kit.env.said, ['Undone: Clear all marks.']);
+  assert.deepEqual(kit.env.said, ['Undone: marks cleared.']);
 
   const k = undoKit({ mark: true });
   clearAll(k);

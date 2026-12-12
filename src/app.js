@@ -957,7 +957,7 @@ function verdictItems() {
       items.push({ check: 'lines', key: 'need', status: 'info', data: { together: true, group: g.name }, text: `Lines ${g.name}: the ${k - dead.length} lines lie too close to one line to show where they meet. Add edges farther apart.` });
     } else if (r.why === 'same-line') {
       // Without this, three drawn would ask to "add 0 more".
-      items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, more: r.more, same: true }, text: `Lines ${g.name}: ${k - dead.length === 3 && r.more === 1 ? 'two' : 'some'} of these lines run along the same edge, so they count once. Draw ${r.more !== 1 ? 'two more along a different edge' : k - dead.length === 3 ? 'one more along a different edge' : 'one more along an edge of its own'} for a real test.` });
+      items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, more: r.more, same: true }, text: `Lines ${g.name}: ${k - dead.length === 3 && r.more === 1 ? 'two' : 'some'} of these lines run along the same edge, so they count once. Draw ${r.more !== 1 ? 'two more along different edges' : k - dead.length === 3 ? 'one more along a different edge' : 'one more along an edge of its own'} for a real test.` });
     } else if (r.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` ${g.name}${dead[0] + 1} has both ends on the same spot, so it doesn\u2019t count.`
@@ -6862,7 +6862,7 @@ function clearMarks() {
   if (state.mode === 'lines') addGroup();
   state.pending = null;
   state.selected = null;
-  cleared = commit(before, 'Clear all marks');
+  cleared = commit(before, 'marks cleared');
   setHint(null);
   analyze();
   if (cleared) showUndo();

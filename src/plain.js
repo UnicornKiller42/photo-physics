@@ -312,7 +312,7 @@ const COUNT_WORDS = ['no', 'one', 'two', 'three'];
 // may not, before the rare one (something altered).
 const SCENE = {
   shadows: { one: 'one light', cause: 'there is a second light' },
-  lines: { one: 'one camera', cause: 'an edge isn’t really parallel to the others' },
+  lines: { one: 'one camera', cause: "an edge isn't really parallel to the others" },
   perspective: { one: 'one camera', cause: "a group marked On ground isn't really level" },
   reflections: { one: 'one flat mirror surface', cause: 'the surface is curved or rippled' },
 };
@@ -332,7 +332,7 @@ export function badScene(ids, { horizon = false } = {}) {
   const causes = [...new Set(known.map((id) => (id === 'lines' && horizon ? HORIZON_CAUSE : SCENE[id].cause)))];
   // One cause only when every failing check points at it: a second light
   // says nothing about lines that also fail.
-  const cause = causes.length === 1 ? causes[0] : 'the scene breaks one of the checks’ assumptions';
+  const cause = causes.length === 1 ? causes[0] : "the scene breaks one of the checks' assumptions";
   return `Your marks can't all be true with ${one}. Most often a point is misplaced or ${cause}. Less often, something was altered.`;
 }
 
