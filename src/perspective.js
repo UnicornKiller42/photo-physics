@@ -137,7 +137,8 @@ export function angleToVP(sg, vp) {
  */
 export function analyzeGroup(segments, w, h, opt = {}) {
   const r = analyzeLines(segments, w, h);
-  return opt.oriented && r.status === 'ok' ? orient(r, segments, normalizer(w, h)) : r;
+  if (!opt.oriented || (r.status !== 'ok' && r.status !== 'bad')) return r;
+  return r.status === 'ok' ? orient(r, segments, normalizer(w, h)) : missHeadings(r, segments, normalizer(w, h));
 }
 
 const live = (sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9;
@@ -361,6 +362,33 @@ function orient(r, segments, N) {
   // is not a test, as for lines).
   const outliers = idx.length >= 4 && reversed.length === 1 && !between.length ? reversed : [];
   return { status: 'bad', vph: v, vp: N.from(v), errors, bad, outliers, reversed, between, looErrors: segments.map(() => 0), directed: directedN };
+}
+
+/**
+ * Pairs that already miss as lines skip orient, but one of them may also be
+ * marked the wrong way round, which is a useful clue to why it misses. That
+ * only means something if the pairs that do fit r's point all head one way,
+ * so their direction is the one the others are measured against. A missing
+ * pair counts only while its line still points within 45 degrees of the
+ * point; further off, towards and away are a guess. The verdict (status,
+ * bad, outliers) is left as the lines gave it; the names go in missReversed
+ * and missBetween, kept apart from orient's reversed and between, whose
+ * wording says the pairs do meet as lines.
+ */
+function missHeadings(r, segments, N) {
+  if (!r.vph) return r;
+  const idx = segments.map((sg, i) => (directed(sg) ? i : -1)).filter((i) => i >= 0);
+  const fit = idx.filter((i) => r.errors[i] <= tol(segments[i]));
+  const neg = r.vph.map((c) => -c);
+  const v = fit.every((i) => beyond(segments[i], r.vph, N)) ? r.vph : fit.every((i) => beyond(segments[i], neg, N)) ? neg : null;
+  if (!v || fit.length < 2) return r;
+  const near = idx.filter((i) => !fit.includes(i) && r.errors[i] < 45 && !beyond(segments[i], v, N));
+  const back = v.map((c) => -c);
+  const missReversed = near.filter((i) => beyond(segments[i], back, N));
+  const missBetween = near.filter((i) => !missReversed.includes(i));
+  // A note naming most of the pairs would say the "rest" were the odd ones.
+  if (!near.length || near.length >= fit.length) return r;
+  return { ...r, ...(missReversed.length && { missReversed }), ...(missBetween.length && { missBetween }) };
 }
 
 const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);

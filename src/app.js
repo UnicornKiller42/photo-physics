@@ -1020,6 +1020,12 @@ function verdictItems() {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. One flat surface cannot produce this.`;
       if (rr.outliers.length) t += ` The likeliest odd one out is R${rr.outliers[0] + 1}.`;
+      // A missing pair marked the wrong way round is often why it misses.
+      const ids = (a) => joinList(a.map((i) => `R${i + 1}`));
+      const mr = rr.missReversed || [];
+      const mb = rr.missBetween || [];
+      if (mr.length) t += ` ${ids(mr)} also ${mr.length === 1 ? 'heads' : 'head'} the other way from the pairs that meet, so ${mr.length === 1 ? 'it' : 'they'} may have been marked reflection first.`;
+      if (mb.length) t += ` ${ids(mb)} also ${mb.length === 1 ? 'runs' : 'run'} across the point the others meet at, which one flat surface can\u2019t do.`;
       items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: rr.outliers.length } });
     }
   }
