@@ -233,6 +233,7 @@ export function plainCard(check, items, ctx = {}) {
 
   if (check === 'file') {
     if (ctx.reading) return { status: 'info', summary: 'Reading the file…', print: 'Still being read.', body: [] };
+    if (ctx.unreadable) return { status: 'info', summary: 'Couldn\u2019t read this file\u2019s details.', print: 'Could not be read.', body: ['The photo opened, but its file details could not be read, so this check has nothing to say about it.'] };
     const keys = items.map((x) => fileKey(x.text));
     if (keys.includes('generator')) {
       p.summary = 'The file says an image generator made it.';

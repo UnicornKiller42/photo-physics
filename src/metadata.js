@@ -97,8 +97,10 @@ function tablesQuality(tables, components) {
 // ---------- byte helpers ----------
 
 const ascii = (u8, a, b) => {
+  // In pieces: a byte-at-a-time += on a long run costs far more memory.
+  const end = Math.min(b, u8.length);
   let s = '';
-  for (let i = a; i < b && i < u8.length; i++) s += String.fromCharCode(u8[i]);
+  for (let i = a; i < end; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, Math.min(end, i + 8192)));
   return s;
 };
 const latin1 = ascii;
@@ -273,11 +275,20 @@ export function parseExif(u8) {
   const ve = (tag) => value(exifIfd.tags.get(tag));
   const ifd1 = readIfd(ifd0.next);
   const v1 = (tag) => value(ifd1.tags.get(tag));
-  // Text fields never as numbers: a damaged entry's type can make them so.
+  // Text fields only as text: a damaged entry's type can make them numbers
+  // or bytes. BYTE and UNDEFINED bytes are read as text, as some writers
+  // store it so; any other type is damage and gives nothing.
   // Sizes and orientation only as whole numbers: a fraction is damage.
-  const noNum = (x) => (typeof x === 'number' || Array.isArray(x) ? null : x);
-  const t0 = (tag) => noNum(v0(tag));
-  const te = (tag) => noNum(ve(tag));
+  const text = (t) => {
+    const x = value(t);
+    if (typeof x === 'string') return x;
+    if (!(x instanceof Uint8Array) || !(t.type === 1 || t.type === 7)) return null;
+    let end = 0;
+    while (end < x.length && x[end] !== 0) end++;
+    return clean(exifText(x, 0, Math.min(end, TEXT_LIMIT)));
+  };
+  const t0 = (tag) => text(ifd0.tags.get(tag));
+  const te = (tag) => text(exifIfd.tags.get(tag));
 
   const out = {
     make: t0(0x010f),
@@ -462,11 +473,15 @@ export function parseXmp(xml) {
   if (hist != null) {
     // Each <rdf:li ...> is self-closing or runs to its </rdf:li>.
     let noClose = -1; // from here on there is no </rdf:li>
+    let lastGt = -2; // the last '>' searched for (-1: none left)
     let i = hist.indexOf('<rdf:li');
     // Read one step past the limit to know whether there are more.
     while (i >= 0 && out.history.length <= HISTORY_MAX) {
       const k = i + 7;
-      const gt = isWord(hist[k]) ? -2 : hist.indexOf('>', k);
+      // The last '>' found is reused while it is still ahead: thousands of
+      // unclosed '<rdf:li ' would otherwise each search to the same '>'.
+      if (!isWord(hist[k]) && lastGt !== -1 && lastGt < k) lastGt = hist.indexOf('>', k);
+      const gt = isWord(hist[k]) ? -2 : lastGt;
       if (gt === -1) break;
       let next = k;
       let chunk = null;
@@ -1008,18 +1023,18 @@ async function parsePng(u8) {
       // Past the cap: skipped.
     } else if (type === 'tEXt') {
       const z = u8.subarray(s, e).indexOf(0) + s;
-      if (z > s && budget > 0) addText(latin1(u8, s, z), u8.subarray(z + 1, e), latin1);
+      if (z > s && budget > 0) addText(latin1(u8, s, Math.min(z, s + 80)), u8.subarray(z + 1, e), latin1);
     } else if (type === 'zTXt') {
       const z = u8.subarray(s, e).indexOf(0) + s;
       if (z > s && budget > 0) {
-        const key = latin1(u8, s, z);
+        const key = latin1(u8, s, Math.min(z, s + 80));
         const raw = await inflate(u8.subarray(z + 2, e), room(key));
         if (raw) addText(key, raw, latin1);
       }
     } else if (type === 'iTXt') {
       const z = u8.subarray(s, e).indexOf(0) + s;
       if (z > s && z + 3 < e) {
-        const key = latin1(u8, s, z);
+        const key = latin1(u8, s, Math.min(z, s + 80));
         const compressed = u8[z + 1] === 1;
         const lang = u8.indexOf(0, z + 3);
         const tkey = lang >= 0 ? u8.indexOf(0, lang + 1) : -1;
@@ -1202,7 +1217,8 @@ function heifBoxes(u8, start, end, st, fn) {
 function cString(u8, s, e) {
   let z = s;
   while (z < e && u8[z] !== 0) z++;
-  return { text: latin1(u8, s, z), next: Math.min(e, z + 1) };
+  // The name capped: a hostile box can run to the end of the file.
+  return { text: latin1(u8, s, Math.min(z, s + 256)), next: Math.min(e, z + 1) };
 }
 
 /** Parse the iloc box: item ID -> { method, extents: [{ off, len }] }. */
@@ -2095,7 +2111,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function dateText(raw, offset) {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})/.exec(raw || '');
   if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59) return raw;
-  const off = /^[+-]\d{2}:\d{2}$/.test((offset || '').trim()) ? ` ${offset.trim()}` : '';
+  const off = typeof offset === 'string' && /^[+-]\d{2}:\d{2}$/.test(offset.trim()) ? ` ${offset.trim()}` : '';
   return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}, ${m[4]}:${m[5]}${off}`;
 }
 

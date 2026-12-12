@@ -168,6 +168,7 @@ const state = {
   file: null, // what the file's own bytes say (src/metadata.js)
   fileThumb: null, // EXIF thumbnail compared with the image
   fileRun: 0,
+  fileFailed: 0, // the fileRun whose file info could not be read
   imgRun: 0, // fileRun of the image now shown
   thumbBusy: 0,
   anaRun: 0, // the newest analysis file picked
@@ -1118,7 +1119,8 @@ function cardsModel() {
       stage: ai.stage,
       aiError: ai.error,
       aiNote: ai.note,
-      reading: id === 'file' && !state.file,
+      reading: id === 'file' && !state.file && state.fileFailed !== state.fileRun,
+      unreadable: id === 'file' && !state.file && state.fileFailed === state.fileRun,
     });
     // Zoom to the strongest finding that has an area.
     const boxed = its.filter((x) => x.box).sort((x, y) => CHECK_RANK[x.status] - CHECK_RANK[y.status]);
@@ -1188,7 +1190,7 @@ function stepState(id) {
   if (id === 'edges') return p >= 1 ? 'done' : 'active';
   if (id === 'lens' || id === 'persp') return p >= 3 ? 'done' : p >= 1 ? 'active' : 'wait';
   if (id === 'grain') return p >= 4 ? 'done' : p >= 3 ? 'active' : 'wait';
-  if (id === 'file') return state.file || state.fileRun === 0 ? 'done' : 'active';
+  if (id === 'file') return state.file || state.fileRun === 0 || state.fileFailed === state.fileRun ? 'done' : 'active';
   if (id === 'ai') return aiOk && ai.cached ? 'wait' : 'skip';
   return 'wait';
 }
@@ -1750,7 +1752,7 @@ function renderFileCard() {
   const thumbs = $('fileThumbs');
   const text = $('fileText');
   if (!info) {
-    el.textContent = state.img ? 'Reading the file…' : '';
+    el.textContent = !state.img ? '' : state.fileFailed === state.fileRun ? 'Couldn\u2019t read this file\u2019s details.' : 'Reading the file…';
     thumbs.hidden = true;
     text.hidden = true;
     return;
@@ -5979,6 +5981,17 @@ function setFileName(name) {
 let ownedUrl = null; // object URL of the opened file, revoked when replaced
 const NO_SIZE = 'This picture has no size of its own in pixels (an SVG without a width and height), so it cannot be checked.';
 
+/** This photo's file info could not be read (no info): the File card says
+ * so instead of reading forever (an info state, never a lead). */
+function fileFail(run, info) {
+  if (info || run !== state.fileRun) return;
+  state.fileFailed = run;
+  if (!state.img) return;
+  const back = listFocus();
+  analyze();
+  back();
+}
+
 function loadImage(url, name, preset = null, bytes = null, hint = null, { mode = null, owned = false } = {}) {
   const img = new Image();
   const seq = ++loadSeq;
@@ -6038,7 +6051,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     state.fileThumb = null;
     clearCompare();
     infoP?.then((info) => {
-      if (!info || fileRun !== state.fileRun) return;
+      if (!info || fileRun !== state.fileRun) return fileFail(fileRun, info);
       state.file = info;
       checkThumb(fileRun);
       if (!state.img) return;

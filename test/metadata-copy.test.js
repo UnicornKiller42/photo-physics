@@ -60,20 +60,18 @@ function views(o, out = [], seen = new Set()) {
   return out;
 }
 
-test('an UNDEFINED-type tag comes back as a small copy, not a view of the file', () => {
+test('an UNDEFINED-type text tag comes back as its text, up to the first NUL', () => {
   const make = bytes('Canon\0MakerNote-ish payload');
   const ex = parseExif(tiff([{ tag: 0x010f, type: 7, data: make }], [{ tag: 0x9286, type: 7, data: userComment('a quiet lake') }]));
-  assert.ok(ex.make instanceof Uint8Array);
-  assert.deepEqual([...ex.make], [...make]);
-  assert.equal(ex.make.buffer.byteLength, make.length, 'its own buffer, not the file');
+  assert.equal(ex.make, 'Canon');
   assert.equal(ex.userComment, 'a quiet lake');
 });
 
 test('a huge byte-type tag is capped', () => {
   const big = new Uint8Array(500_000).fill(0x41);
   const ex = parseExif(tiff([{ tag: 0x010f, type: 7, data: big }], []));
+  assert.equal(typeof ex.make, 'string');
   assert.ok(ex.make.length <= 64 * 1024);
-  assert.ok(ex.make.buffer.byteLength <= 64 * 1024);
 });
 
 test('readFileInfo keeps no view into the file buffer', async () => {
@@ -93,7 +91,9 @@ test('readFileInfo keeps no view into the file buffer', async () => {
   const info = await readFileInfo(file);
   assert.ok(info.exif);
   assert.equal(info.exif.userComment, 'kept as text');
+  // The odd-typed text fields come back as text, not bytes.
+  assert.equal(info.exif.make, 'BYTE-typed make');
+  assert.equal(info.exif.model, 'UNDEFINED model');
   const found = views(info);
-  assert.ok(found.length >= 2, 'the odd-typed fields come back as bytes');
   for (const v of found) assert.ok(v.buffer.byteLength < 100_000, `a ${v.buffer.byteLength}-byte buffer is kept`);
 });
