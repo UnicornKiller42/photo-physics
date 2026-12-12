@@ -1,8 +1,8 @@
 // When reflection pairs already miss as lines, the direction check used to be
 // skipped, so a pair that was also marked the wrong way round went unnamed.
 // It is now named in one extra sentence, but only when the pairs that do fit
-// the point all head one way: against a point nothing agrees on, "the other
-// way" would mean nothing. The line-miss verdict itself does not change.
+// the point clearly head one way: against a point nothing agrees on, "the
+// other way" would mean nothing. The line-miss verdict itself does not change.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -110,4 +110,27 @@ test('a reversed pair that fits as a line keeps its own wording', () => {
 test('a pair straddling the point as a line keeps its own wording', () => {
   const t = reflText([[100, 200, 300, 600], [900, 200, 700, 600], [450, 800, 520, 1080]]);
   assert.equal(t, 'The lines meet between R3’s object and its reflection: in one flat surface that point lies beyond every reflection or behind every object, never in between. A point of that pair may be misplaced, or it may belong to another surface.');
+});
+
+test('a reversed pair that fits as a line is named when another pair misses', () => {
+  // R5 fits the point as a line but heads up; R6 misses and heads down.
+  // Four against one is a clear enough majority to call R5 the reversed one.
+  const pairs = [...DOWN, [900, 100, 900, 400], [200, 400, 200, 100], TILT_DOWN];
+  const r = sameVerdict(pairs);
+  assert.equal(r.status, 'bad');
+  assert.deepEqual(r.bad, [5]);
+  assert.deepEqual(r.missReversed, [4]);
+  assert.equal(r.missBetween, undefined);
+  const t = reflText(pairs);
+  assert.ok(t.startsWith('Reflections do not meet at one point: R6 (off by 11.3°).'), t);
+  assert.ok(t.endsWith(' R5 also heads the other way from the pairs that meet, so it may have been marked reflection first.'), t);
+});
+
+test('a two against two split among the fitting pairs gets no note', () => {
+  const pairs = [[100, 100, 100, 400], [300, 100, 300, 400], [500, 400, 500, 100], [900, 400, 900, 100], TILT_DOWN];
+  const r = sameVerdict(pairs);
+  assert.equal(r.status, 'bad');
+  assert.equal(r.missReversed, undefined);
+  assert.equal(r.missBetween, undefined);
+  assert.ok(!reflText(pairs).includes(' also '));
 });
