@@ -563,7 +563,8 @@ function paint(g, figure, meta, maxH = MAX_FIGURE_HEIGHT, cap = 0, wrapped = nul
     g.drawImage(figure, fx, y, fwd, fh);
     const k = meta.w ? fwd / meta.w : 0;
     const fig = { x: fx, y, w: fwd, h: fh };
-    grainBoxes(meta.cards).forEach((b, i) => outline(g, fx + b[0] * k, y + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k, `G${i + 1}`, fig));
+    const taken = [];
+    grainBoxes(meta.cards).forEach((b, i) => outline(g, fx + b[0] * k, y + b[1] * k, (b[2] - b[0]) * k, (b[3] - b[1]) * k, `G${i + 1}`, fig, taken));
     g.restore();
     // A hairline edge, so a pale photo does not dissolve into the page.
     g.strokeStyle = LIGHT.sep;
@@ -775,7 +776,7 @@ function header(g, text, y) {
 /** A dashed box with its label (G1, …) above it. The figure is clipped to
  * `fig`, so a label that would sit above the photo's top edge, or run past its
  * right edge, is moved inside: the findings name it, so it must show. */
-function outline(g, x, y, w, h, label, fig) {
+function outline(g, x, y, w, h, label, fig, taken = []) {
   g.save();
   g.strokeStyle = LIGHT.tone.bad;
   g.lineWidth = 4;
@@ -785,7 +786,15 @@ function outline(g, x, y, w, h, label, fig) {
   g.font = `600 24px ${MONO}`;
   const lw = g.measureText(label).width + 16;
   const lx = Math.max(fig.x, Math.min(x, fig.x + fig.w - lw));
-  const ly = Math.max(fig.y, Math.min(y - 40 >= fig.y ? y - 40 : y + 8, fig.y + fig.h - 32));
+  let ly = Math.max(fig.y, Math.min(y - 40 >= fig.y ? y - 40 : y + 8, fig.y + fig.h - 32));
+  // A large photo is drawn small, so nearby areas can put their labels on
+  // one spot: step below any label already there, while the photo has room.
+  for (let n = 0; n < taken.length; n++) {
+    const hit = taken.find((t) => lx < t.x + t.w && t.x < lx + lw && ly < t.y + 34 && t.y < ly + 34);
+    if (!hit || hit.y + 34 > fig.y + fig.h - 32) break;
+    ly = hit.y + 34;
+  }
+  taken.push({ x: lx, y: ly, w: lw });
   g.fillStyle = 'rgba(13, 14, 16, 0.86)';
   g.beginPath();
   g.roundRect(lx, ly, lw, 32, 6);

@@ -71,7 +71,7 @@
           <figcaption>Each match is a wedge, not a line, because nobody clicks two points perfectly. The light must lie inside every wedge.</figcaption>
         </figure>
         <p>Each wedge is the intersection of two half-planes, so asking whether one spot lies inside all of them is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square, 20 million pixels across so that even the sun's distant projection fits, against every half-plane.</p>
-        <p>If a polygon remains, that is the region where the light can be, shown in green on the Shadows card; when it lies far off the photo, an arrow points towards it. If nothing remains, the shadows cannot all come from one light. A match whose two points sit on one spot has no direction and does not count.</p>
+        <p>If a polygon remains, that is the region where the light can be, shown in green on the Shadows card; when it lies far off the photo, an arrow points towards it. If nothing remains, the shadows cannot all come from one light. A match whose two points sit on one spot has no direction and does not count. Matches along one line always agree, so they count as one, and the test waits for a match away from that line.</p>
         <dl>
           <dt>Light behind the camera</dt>
           <dd>Its projection lands on the opposite side and flips every wedge. The photo counts as consistent if either the normal or the flipped wedges share a point. The green area then marks where the shadows point, opposite the light, and the arrow says so.</dd>

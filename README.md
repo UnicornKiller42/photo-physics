@@ -220,7 +220,7 @@ Shadows and reflections stay manual on purpose. Deciding which shadow belongs to
 
 1. Click the tip of a **shadow** first, such as the shadow of a post's top or of a roof corner.
 2. Click the exact point on the **object** that made that shadow tip, such as the top of the post.
-3. Repeat for three or more different objects, ideally spread across the picture.
+3. Repeat for three or more different objects, ideally spread across the picture. Pairs that lie along one line count as one.
 4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider.
 5. No crisp cast shadow? Switch from **Cast** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click a short way from it, into the lit part.
 
