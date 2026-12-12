@@ -99,7 +99,7 @@ test('a line miss that straddles the point the others meet at is named', () => {
   assert.deepEqual(r.missBetween, [3]);
   const t = reflText(pairs);
   assert.ok(t.startsWith('Reflections do not meet at one point: R4 (off by'), t);
-  assert.ok(t.endsWith(' R4 also runs across the point the others meet at, which one flat surface can’t do.'), t);
+  assert.ok(t.endsWith(' R4 also points back past the point the others meet at, which one flat surface can’t do.'), t);
 });
 
 test('a reversed pair that fits as a line keeps its own wording', () => {

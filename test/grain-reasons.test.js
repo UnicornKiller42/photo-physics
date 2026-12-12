@@ -70,8 +70,8 @@ const textured = (() => { const g = noise(5); return image((x, y) => 128 + 60 * 
 const grainy = (() => { const g = noise(7); return image(() => 128 + 2 * g()); })();
 
 const CASES = [
-  ['a flat grey', flatGrey, 'flat', /perfectly flat, as in a drawing or screenshot/, 'No grain to measure: the smooth areas are perfectly flat.'],
-  ['a one-axis ramp', ramp, 'flat', /perfectly flat/, 'No grain to measure: the smooth areas are perfectly flat.'],
+  ['a flat grey', flatGrey, 'flat', /flat or smoothly shaded, as in a drawing or screenshot/, 'No grain to measure: the smooth areas are flat or smoothly shaded.'],
+  ['a one-axis ramp', ramp, 'flat', /flat or smoothly shaded/, 'No grain to measure: the smooth areas are flat or smoothly shaded.'],
   ['a one-pixel checkerboard', checker, 'pattern', /fine pixel pattern, such as dithering/, 'No grain to measure: the smooth areas hold a pixel pattern.'],
   ['an ordered dither', dither, 'pattern', /fine pixel pattern/, 'No grain to measure: the smooth areas hold a pixel pattern.'],
 ];

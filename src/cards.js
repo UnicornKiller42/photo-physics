@@ -119,8 +119,8 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'Colours too strong to measure.';
       p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. Most of this photo has colours too strong to keep grain: one colour is at its very limit, as on a bright red sign, and grain doesn't survive there.");
     } else if (lvl?.data?.why === 'flat') {
-      p.summary = 'No grain to measure: the smooth areas are perfectly flat.';
-      p.body.push('Grain is measured in smooth areas such as sky, walls and plain surfaces. Here they are perfectly flat, with no change at all from one pixel to the next. Camera photos are almost never like that; drawings, screenshots and graphics are.');
+      p.summary = 'No grain to measure: the smooth areas are flat or smoothly shaded.';
+      p.body.push('Grain is measured in smooth areas such as sky, walls and plain surfaces. Here they are flat or smoothly shaded, with no pixel-to-pixel grain. Camera photos are almost never like that; drawings, screenshots and graphics are.');
     } else if (lvl?.data?.why === 'pattern') {
       p.summary = 'No grain to measure: the smooth areas hold a pixel pattern.';
       p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. Here the areas that look plain hold a fine pixel pattern, such as dithering or a checkerboard, whose steps are far bigger than camera grain, so it isn't measured.");
@@ -159,7 +159,7 @@ export function plainCard(check, items, ctx = {}) {
         p.body.push(`${all} The green area shows where the light can be; when it is off screen, an arrow points to it.`);
       }
     } else if (f('two')?.data?.same) {
-      p.summary = 'Mark a pair away from the others.';
+      p.summary = f('two').data.more === 2 ? 'Mark two more pairs on different lines.' : 'Mark a pair away from the others.';
       p.body.push('Pairs along one line count as one, since they always agree, so this check needs three pairs on different lines.');
     } else {
       p.summary = n < 3 ? `Mark ${3 - n} more to test.` : 'Not enough to test yet.';
@@ -254,7 +254,7 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'Spread the pairs farther apart.';
       p.body.push('Lines from objects to their reflections that run along one line, or only a few pixels apart, fit any point along it, so they can’t show where they meet. Mark pairs spread across the surface.');
     } else if (f('need')?.data?.same) {
-      p.summary = 'Mark a pair away from the others.';
+      p.summary = f('need').data.more === 2 ? 'Mark two more pairs on different lines.' : 'Mark a pair away from the others.';
       p.body.push('Pairs along one line count as one, and two lines always meet somewhere, so this check needs three pairs on different lines.');
     } else {
       p.summary = 'Mark at least three pairs.';

@@ -92,7 +92,7 @@ test('no measurable grain names no odd area, though the blocks alone would', () 
   assert.ok(items[0].data.squares > 0);
 
   const card = plainCard('grain', items);
-  assert.equal(card.summary, 'No grain to measure: the smooth areas are perfectly flat.');
+  assert.equal(card.summary, 'No grain to measure: the smooth areas are flat or smoothly shaded.');
   assert.match(card.body.join(' '), /Blue squares on the photo mark the smooth areas with little or no grain; the bright ones have almost none\./);
   assert.doesNotMatch(card.body.join(' '), /outlined|much less grain/);
 
@@ -102,7 +102,7 @@ test('no measurable grain names no odd area, though the blocks alone would', () 
   assert.doesNotMatch(JSON.stringify(row), /Lead:/);
 
   const { rows, shown } = grainCard(gr);
-  assert.equal(rows['Smooth areas'], 'perfectly flat, no grain');
+  assert.equal(rows['Smooth areas'], 'flat or smoothly shaded, no grain');
   assert.equal(rows['Odd areas'], '–');
   assert.ok(shown.includes('k-none'));
   assert.ok(!shown.includes('k-odd'));

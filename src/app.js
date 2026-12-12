@@ -780,7 +780,7 @@ function autoItems() {
     const text = why === 'small' ? 'Grain: the photo is too small to measure.'
       : why === 'clipped' ? 'Grain: most of the photo is too dark or too bright to measure, as no grain survives in black shadows or blown highlights.'
       : why === 'colour' ? 'Grain: most of the photo has colours too strong to measure, as no grain survives where a colour channel sits at 0 or 255.'
-      : why === 'flat' ? 'Grain: the smooth areas are perfectly flat, as in a drawing or screenshot, so there is no grain to measure.'
+      : why === 'flat' ? 'Grain: the smooth areas are flat or smoothly shaded, as in a drawing or screenshot, so there is no grain to measure.'
       : why === 'pattern' ? 'Grain: the smooth areas hold a fine pixel pattern, such as dithering, so there is no grain to measure.'
       : why === 'mixed' ? 'Grain: most of the photo is too dark, too bright or too strongly coloured to measure, as no grain survives in black shadows, blown highlights or a colour channel at 0 or 255.'
       : 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.';
@@ -932,7 +932,9 @@ function verdictItems() {
     if (n === 2) t += `${why} Two seldom disagree, so add a third for a real test.`;
     // Pairs along one line count once (see sameLine in src/solver.js).
     const same = sr.why === 'same-line';
-    if (same) t += `${why} ${sr.more === 1 ? 'Two' : 'Some'} of these pairs lie along the same line, so they count once. Mark ${sr.more === 1 ? 'one more pair' : 'two more pairs'} away from that line for a real test.`;
+    // "Two" only when it is exactly two; with four or more, pairs may share
+    // two different lines, so the next one goes on a line of its own.
+    if (same) t += `${why} ${n === 3 && sr.more === 1 ? 'Two' : 'Some'} of these pairs lie along the same line, so they count once. Mark ${sr.more !== 1 ? 'two more pairs away from that line' : n === 3 ? 'one more pair away from that line' : 'one more pair on a line of its own'} for a real test.`;
     const it = { check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: n >= 3 ? { behind } : { behind, more: 1 }, box: shadowLightBox(sr) };
     if (same) Object.assign(it, { key: 'two', status: 'info', data: { behind, more: sr.more, same } });
     items.push(it);
@@ -952,7 +954,7 @@ function verdictItems() {
       items.push({ check: 'lines', key: 'need', status: 'info', data: { together: true, group: g.name }, text: `Lines ${g.name}: the ${k - dead.length} lines lie too close to one line to show where they meet. Add edges farther apart.` });
     } else if (r.why === 'same-line') {
       // Without this, three drawn would ask to "add 0 more".
-      items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, more: r.more, same: true }, text: `Lines ${g.name}: ${k - dead.length === 3 ? 'two' : 'some'} of these lines run along the same edge, so they count once. Draw ${r.more === 1 ? 'one more' : 'two more'} along a different edge for a real test.` });
+      items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, more: r.more, same: true }, text: `Lines ${g.name}: ${k - dead.length === 3 && r.more === 1 ? 'two' : 'some'} of these lines run along the same edge, so they count once. Draw ${r.more !== 1 ? 'two more along a different edge' : k - dead.length === 3 ? 'one more along a different edge' : 'one more along an edge of its own'} for a real test.` });
     } else if (r.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` ${g.name}${dead[0] + 1} has both ends on the same spot, so it doesn\u2019t count.`
@@ -976,7 +978,7 @@ function verdictItems() {
     if (rr.status === 'need-more' && rr.together) {
       items.push({ check: 'reflections', key: 'need', status: 'info', data: { together: true }, text: `Reflections: the ${k - dead.length} lines lie too close to one line to show where they meet. Add pairs farther apart.` });
     } else if (rr.why === 'same-line') {
-      items.push({ check: 'reflections', key: 'need', status: 'info', data: { more: rr.more, same: true }, text: `Reflections: ${k - dead.length === 3 ? 'two' : 'some'} of these pairs run along the same line, so they count once. Mark ${rr.more === 1 ? 'one more pair' : 'two more pairs'} away from that line for a real test.` });
+      items.push({ check: 'reflections', key: 'need', status: 'info', data: { more: rr.more, same: true }, text: `Reflections: ${k - dead.length === 3 && rr.more === 1 ? 'two' : 'some'} of these pairs run along the same line, so they count once. Mark ${rr.more !== 1 ? 'two more pairs away from that line' : k - dead.length === 3 ? 'one more pair away from that line' : 'one more pair on a line of its own'} for a real test.` });
     } else if (rr.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` R${dead[0] + 1} has both points on the same spot, so it doesn\u2019t count.`
@@ -1025,7 +1027,7 @@ function verdictItems() {
       const mr = rr.missReversed || [];
       const mb = rr.missBetween || [];
       if (mr.length) t += ` ${ids(mr)} also ${mr.length === 1 ? 'heads' : 'head'} the other way from the pairs that meet, so ${mr.length === 1 ? 'it' : 'they'} may have been marked reflection first.`;
-      if (mb.length) t += ` ${ids(mb)} also ${mb.length === 1 ? 'runs' : 'run'} across the point the others meet at, which one flat surface can\u2019t do.`;
+      if (mb.length) t += ` ${ids(mb)} also ${mb.length === 1 ? 'points' : 'point'} back past the point the others meet at, which one flat surface can\u2019t do.`;
       items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: rr.outliers.length } });
     }
   }
@@ -2497,7 +2499,7 @@ function renderGrainCard() {
   const rows = [
     ['Smooth areas', gr.level !== 'none' ? `${Math.round((gr.measured / Math.max(1, all)) * 100)}% of the photo`
       : all < 8 ? 'photo too small to measure'
-      : gr.why === 'flat' ? 'perfectly flat, no grain'
+      : gr.why === 'flat' ? 'flat or smoothly shaded, no grain'
       : gr.why === 'pattern' ? 'a pixel pattern, no grain'
       : skipped <= gr.total ? 'too few to measure'
       : tone >= 2 * colour ? 'too dark or too bright to measure'
@@ -2809,9 +2811,10 @@ function resize() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // A finding the view is framed on is framed again in the new stage, as the
   // fit is: kept at the old offsets, a rotate can push its marks off screen.
-  const box = state.img && !autoFit && framedBox && reframeBox();
+  // With no box left (its marks deleted), zoomToBox fits, as the sheet does.
+  const framed = state.img && !autoFit && framedBox;
   if (state.img && autoFit) fit();
-  else if (box) zoomToBox(box, false);
+  else if (framed) zoomToBox(reframeBox(), false);
   else {
     // A view the user moved stays in reach of the smaller stage.
     if (state.img) Object.assign(state.view, keepInView(state.view, state.w, state.h, visibleRect()));
@@ -4700,7 +4703,12 @@ function placePoint(p) {
     setHint(result);
     summaryHeard();
   } else if (fit?.together) setHint('These lie too close to one line to show where they meet. Mark the next one farther from the others.');
-  else if (fit?.why === 'same-line') setHint('Two of these run along the same line, so they count once. Mark the next one away from it.');
+  else if (fit?.why === 'same-line') {
+    // Exactly two on one line only with three live marks one short.
+    const live = (state.mode === 'reflect' ? state.reflections : state.mode === 'lines' ? state.groups[state.activeGroup]?.segments || [] : state.constraints).length - (fit.dead?.length || 0);
+    setHint(live === 3 && fit.more === 1 ? 'Two of these run along the same line, so they count once. Mark the next one away from it.'
+      : 'Some of these run along the same line, so they count once. Mark the next one on a line of its own.');
+  }
   else if (hzNews) setHint(horizonHint());
   return { id, more, result };
 }

@@ -544,6 +544,7 @@ test('a resize keeps a view the user moved in reach of the smaller stage', () =>
   const env = {
     state: { img: {}, w: 1000, h: 600, view },
     autoFit: false,
+    framedBox: null,
     canvas: {}, ctx: { setTransform() {} },
     window: { devicePixelRatio: 1 },
     stageRect: () => ({ width: 800, height: 600 }),
