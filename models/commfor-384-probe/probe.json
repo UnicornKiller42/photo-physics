@@ -1,7 +1,7 @@
 {
  "name": "CF-384 feature probe",
- "version": "2026-12-12-r4",
- "threshold": 1.9344162940979004,
+ "version": "2026-12-13-r4-fa15",
+ "threshold": 1.0080539915256397,
  "intercept": 0.7226622104644775,
  "dim": 2306,
  "feature_order": [

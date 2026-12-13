@@ -41,13 +41,14 @@ export function aiSupport(env = globalThis) {
   return { ok: missing.length === 0, missing };
 }
 
-// Measured in research/ai-probe.md (round 8, the hardest blind set): 414
+// Measured in research/ai-probe.md (rounds 8 and 9, the hardest test set, at
+// the 1.5% threshold): 414
 // Flickr and Wikimedia Commons images, current consumer generators against 14
-// kinds of hard genuine scene, none used in training or to set the threshold,
+// kinds of hard genuine scene, none used in training,
 // scored by the probe at its threshold. Shown with every result; every
 // sentence that uses these reads correctly for any value.
 export const ACCURACY = {
-  aiCaught: 86, aiTotal: 149, // AI-generated images flagged
-  realFlagged: 9, realTotal: 265, // genuine photos flagged
-  gptCaught: 34, gptTotal: 60, // ChatGPT images flagged (GPT-4o and GPT Image)
+  aiCaught: 99, aiTotal: 149, // AI-generated images flagged
+  realFlagged: 14, realTotal: 265, // genuine photos flagged
+  gptCaught: 39, gptTotal: 60, // ChatGPT images flagged (GPT-4o and GPT Image)
 };

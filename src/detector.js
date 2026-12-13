@@ -57,7 +57,7 @@ export const MODEL = {
   bytes: 87333679,
   sha256: '8b88e587b84c67ea05bfdc1f422340bf7de10a58ad24336b1cc9256e3c0bbcb6',
   // Written by scripts/probe-weights.js.
-  probe: { path: 'models/commfor-384-probe/probe.json', bytes: 37304, sha256: '1b954dec82c12fdc1da7b2c1151644d601f07cc65ad322e025cedab79486faef' },
+  probe: { path: 'models/commfor-384-probe/probe.json', bytes: 37309, sha256: '43619b23edf59ac803cd823c3107ca6051507b5f9dd7708f6d096d4a87ef4d7d' },
 };
 export const RUNTIME = {
   module: 'vendor/onnxruntime-web/ort.wasm.bundle.min.mjs',
