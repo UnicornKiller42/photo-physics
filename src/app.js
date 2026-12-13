@@ -1779,7 +1779,9 @@ function renderFileCard() {
     const u = k === 'GPS' && metaMod.mapUrl(info.exif?.gps);
     if (u) {
       const a = Object.assign(document.createElement('a'), { href: u, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open in map' });
-      dd.append(' · ', a);
+      // On its own line, said as leaving for a new tab, as the case credit is.
+      a.append(Object.assign(document.createElement('span'), { className: 'vh', textContent: ' (opens in a new tab)' }));
+      dd.append(document.createElement('br'), a);
     }
     el.append(dt, dd);
   }
@@ -4724,7 +4726,10 @@ function setHint(text, said = '') {
 // The phone framing leaves room for the marking hint (see hintReach), so a
 // fitted view follows the pill as it comes and goes.
 function refitForHint(wasHidden) {
-  if (wasHidden !== $('hint').hidden && sheet?.enabled && autoFit && state.img) fitView(true);
+  const h = $('hint');
+  // The start page's hero (Open with it) moves down clear of the pill.
+  $('empty').style.paddingTop = state.img || h.hidden ? '' : `${h.offsetHeight + 24}px`;
+  if (wasHidden !== h.hidden && sheet?.enabled && autoFit && state.img) fitView(true);
 }
 
 function defaultHint() {
@@ -6607,7 +6612,7 @@ function offerKept(run) {
   Promise.all([loadKeep(), state.hashPromise]).then(([k]) => {
     keepMod = k;
     // One pill at a time: the newer takes the older's place.
-    if (run === state.fileRun && k.offer(state, reportMod.serialize, (b) => run === state.fileRun && loadAnalysisFile(b), announce)) {
+    if (run === state.fileRun && k.offer(state, reportMod.serialize, (b) => run === state.fileRun && loadAnalysisFile(b), announce, undefined, undefined, focusAfterUndoPill)) {
       const f = undoPill?.contains(document.activeElement);
       hideUndo();
       if (f) focusAfterUndoPill();

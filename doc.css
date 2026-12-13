@@ -63,6 +63,11 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 .verdicts h3.lead::before { background: var(--orange); }
 .verdicts h3.ok::before { background: var(--green); }
 @media (forced-colors: active) { .verdicts h3::before { forced-color-adjust: none; } }
+/* "In short": a quiet label over the three answers, as the app's section labels, then room before the lede. */
+.doc aside { margin: 0 0 32px; }
+.doc aside h2 { font: 600 13px/1.2 var(--sans); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); margin: 20px 0 8px; }
+.doc aside .verdicts { margin: 0; }
+@media (min-width: 1000px) { .doc aside .verdicts { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .foot { color: var(--text-2); font-size: 13px !important; margin-top: 24px; }
 /* Narrow screens and phones in landscape: one column, contents as a row of chips. */
 @media (max-width: 760px), (max-height: 500px) {

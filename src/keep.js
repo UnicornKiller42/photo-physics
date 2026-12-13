@@ -88,22 +88,31 @@ export function hide() {
   pill = offered = null;
 }
 
-/** Offer the kept marks in a pill over the photo, until used, dismissed or hidden; `restore` gets them as an analysis file. */
-export function offer(state, serialize, restore, say, store = local(), doc = globalThis.document) {
+/**
+ * Offer the kept marks in a pill over the photo, until used, dismissed or
+ * hidden; `restore` gets them as an analysis file. Focus on a button the pill
+ * takes with it goes to `back` (src/app.js: the open page's start).
+ */
+export function offer(state, serialize, restore, say, store = local(), doc = globalThis.document, back = null) {
   hide();
   const p = pendingRestore(state, serialize, store);
   if (!p || !doc) return null;
   const make = (tag, cls, text) => Object.assign(doc.createElement(tag), { className: cls, textContent: text });
-  pill = make('div', 'undo-pill', '');
+  pill = make('div', 'undo-pill keep-pill', '');
   const t = make('span', 'undo-text', `Restore your ${p.n} mark${p.n === 1 ? '' : 's'} from earlier?`);
   const b = make('button', 'undo-btn', 'Restore');
   const x = make('button', 'undo-btn', 'Not now');
   b.type = x.type = 'button';
-  b.addEventListener('click', () => {
+  const end = () => {
+    const had = pill?.contains(doc.activeElement);
     hide();
+    if (had) back?.();
+  };
+  b.addEventListener('click', () => {
+    end();
     restore(new Blob([p.json], { type: 'application/json' }));
   });
-  x.addEventListener('click', hide);
+  x.addEventListener('click', end);
   pill.append(t, b, x);
   offered = state.hash;
   const h = doc.getElementById('hint');

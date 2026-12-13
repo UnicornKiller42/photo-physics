@@ -177,7 +177,7 @@ kbd {
 
 /* Links in running text: next to --text-2 the link blue is about 1.2:1 in
    both schemes, so an underline marks them, not colour alone. */
-.colophon a, .hero-foot a, .notes-credit a, .doc-page .foot a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+.colophon a, .hero-foot a, .notes-credit a, .stats a, .doc-page .foot a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 
 .gl { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; display: block; }
 
@@ -419,6 +419,8 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 @starting-style {
   .hint-pill { opacity: 0; transform: translateY(-6px); }
 }
+/* On the start page there is no photo to see through: a card, not glass. */
+.empty:not([hidden]) ~ .hint-pill { background: var(--card); }
 
 /* After "Clear all marks": a calm pill with Undo, just below the hint. */
 .undo-pill {
@@ -433,7 +435,7 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   /* As wide as its line up to max-width; past that the text wraps (see
      .undo-text), so Undo stays inside the capsule on a 320px phone. */
   width: max-content;
-  max-width: calc(100% - 24px);
+  max-width: calc(100% - 24px - 2 * var(--sai-left));
   padding: 4px 4px 4px 16px;
   border-radius: 999px;
   background: var(--bar-material);
@@ -705,6 +707,8 @@ body.no-img .panel { display: none; }
 .card-sub { color: var(--text-2); font-size: 14px; line-height: 1.35; text-wrap: pretty; }
 .card .chev { width: 16px; height: 16px; color: var(--text-3); stroke-width: 2.2; }
 .card-act { margin: -4px 14px 14px 64px; }
+/* "Download about 200 MB on mobile data?" wraps at 375px. */
+.card-act, .ai-box .btn { white-space: normal; text-align: center; line-height: 1.25; padding-block: 8px; }
 .badge { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
 .badge .gl { width: 14px; height: 14px; stroke-width: 2.6; }
 .badge.ok { background: none; color: var(--text-2); box-shadow: inset 0 0 0 1.5px var(--fill-2); }
@@ -809,7 +813,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .colophon .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-2); }
 .colophon .mono { font-size: 11px; }
 /* Links in running text: the tap highlight is cleared, so a press dims them. */
-.colophon a:active, .hero-foot a:active, .notes-credit a:active, a.wordmark:active { opacity: 0.5; }
+.colophon a:active, .hero-foot a:active, .notes-credit a:active, .stats a:active, a.wordmark:active { opacity: 0.5; }
 .local { display: inline-flex; align-items: center; gap: 6px; }
 .local::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 #coords:empty, #zoomPct:empty, #dims:empty { display: none; }
@@ -1276,10 +1280,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
     touch-action: none;
     cursor: grab;
   }
-  /* The button is a 96 x 44 target centred on the 22px strip: it reaches
-     11px above the sheet's edge and 11px into the header, so the layout keeps
-     the thin strip while the finger gets a full-size target. The pill drawn
-     inside it stays 36 x 5. */
+  /* A 96 x 44 target on the 22px strip, 11px past each edge; the pill drawn in it stays 36 x 5. */
   .grip {
     width: 96px;
     height: 44px;
@@ -1321,10 +1322,12 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .hist { top: calc(var(--bar-h) + 152px); bottom: auto; }
   .hint-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); font-size: 15px; }
   .undo-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); }
-  /* With the sheet at full height the photo is covered, so messages from the
-     sheet's rows (Report saved, a different file) show low on the screen,
-     above the sheet. While marking the pill stays over the photo, where the
-     framing leaves room for it (hintReach in src/app.js). */
+  /* Restore offer: text on one row, both buttons under it on the right. */
+  .keep-pill { flex-wrap: wrap; justify-content: flex-end; border-radius: 18px; padding-top: 10px; }
+  .keep-pill .undo-text { flex-basis: 100%; padding-right: 12px; }
+  body.sheet-on .workspace:has(> .panel[data-detent="full"]) .keep-pill { position: fixed; z-index: 35; top: auto !important; bottom: calc(var(--sai-bottom) + 20px); left: 50%; max-width: calc(100% - 32px); }
+  /* A full sheet covers the photo: its messages (Report saved) show low, above
+     it. While marking the pill stays on the photo (hintReach in src/app.js). */
   body.sheet-on:not(.marking) .workspace:has(> .panel[data-detent="full"]) .hint-pill {
     position: fixed;
     z-index: 35;
@@ -1345,9 +1348,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .row-title { font-size: 17px; }
   .d-body p { font-size: 17px; }
   .d-how, .notes-text { font-size: 16px; }
-  /* The walkthrough's steps differ in length; room for five lines keeps
-     Back and Next in one place as the steps change. A single case note has
-     no steps, so it keeps its own height. */
+  /* Room for five lines keeps Back and Next still as walkthrough steps change. */
   .notes:has(.notes-count:not(:empty)) .notes-text { min-height: calc(1.45em * 5); }
   @media (max-width: 389px) {
     .notes:has(.notes-count:not(:empty)) .notes-text { min-height: calc(1.45em * 6); }
@@ -1356,9 +1357,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .large-title { font-size: 32px; }
 }
 
-/* The narrowest phones (320px): the wordmark, Examples and Open need about
-   340px side by side, so the wordmark ran into Examples. Open drops its icon
-   as Examples already does, and the bar's gaps tighten. */
+/* 320px: the bar needs 340px, so Open drops its icon, as Examples does, and gaps tighten. */
 @media (max-width: 359px) {
   .topbar { gap: 8px; padding-left: max(12px, env(safe-area-inset-left)); }
   .bar-btn.primary { padding: 0 14px; }
@@ -1405,7 +1404,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   a.wordmark { display: inline-flex; align-items: center; min-height: 44px; }
   /* The case notes' photo credit may wrap, so it stays inline: the vertical
      padding widens the target without opening up the line. */
-  .notes-credit a { padding: 15px 0; margin: -15px 0; }
+  .notes-credit a, .stats a { padding: 15px 0; margin: -15px 0; }
   .zbtn { width: 44px; height: 44px; }
   .del { width: 44px; height: 44px; }
   .del-line { min-height: 44px; }
@@ -1432,10 +1431,9 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .step-mark .tick { transform: none; }
   .ai-bar.indet span { animation: none; width: 100%; transform: none; opacity: 0.5; }
   .switch::after, .row .chev, .d-details > summary .chev, .method > summary .chev { transition: none; }
-  .hint-pill { transition: opacity 200ms ease; }
+  .hint-pill, .undo-pill { transition: opacity 200ms ease; }
   @starting-style { .hint-pill, .undo-pill { transform: none; } }
   .hint-pill[hidden], .undo-pill[hidden] { transform: none; }
-  .undo-pill { transition: opacity 200ms ease; }
   /* No movement on press or hover; colour changes stay. */
   .card, .row, .cards li, .btn, .bar-btn, .case, .switch, .zbtn { transition-property: background-color, color, opacity; }
   .panel { will-change: auto; }
@@ -1503,6 +1501,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .grip::before, .switch::after { background: CanvasText; }
   .switch { border: 1px solid CanvasText; }
   .switch:checked { background: Highlight; }
+  .hint-pill, .undo-pill, .undo-btn { border: 1px solid CanvasText; }
   .badge, .sum-glyph, .step-mark, .local::before { forced-color-adjust: none; }
   :focus-visible { outline-color: Highlight; }
 }
@@ -1569,11 +1568,8 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 }
 
 /* ---------- print ----------
-   The app has no print layout of its own: the report to send or print is the
-   PNG from Share or Save report, drawn light whatever the theme. A page
-   printed anyway (Cmd+P) must not keep the dark palette, which prints as
-   near-white text on white paper once the browser drops backgrounds. Last in
-   the file, so it wins over the dark and high-contrast blocks above. */
+   The report is the PNG; Cmd+P only gets the light palette, as dark text
+   would print near-white. Last, to win over the dark and contrast blocks. */
 @media print {
   :root {
     color-scheme: light;

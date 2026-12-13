@@ -107,13 +107,17 @@ test('the GPS row links to a map, and only there', () => {
   const [, camDd, , gpsDd] = kids;
   assert.equal(camDd.kids.length, 0);
   assert.equal(gpsDd.textContent, gpsText(GPS));
-  assert.equal(gpsDd.kids[0], ' · ');
+  // On its own line under the position, so it never splits at 375px.
+  assert.equal(gpsDd.kids[0].tag, 'br');
   const a = gpsDd.kids[1];
   assert.equal(a.tag, 'a');
   assert.equal(a.href, mapUrl(GPS));
   assert.equal(a.target, '_blank');
   assert.equal(a.rel, 'noopener noreferrer');
   assert.equal(a.textContent, 'Open in map');
+  // Said as leaving for a new tab, as the case notes' credit link is.
+  assert.equal(a.kids[0].className, 'vh');
+  assert.equal(a.kids[0].textContent, ' (opens in a new tab)');
 });
 
 test('a GPS block without a position gets no link', () => {
