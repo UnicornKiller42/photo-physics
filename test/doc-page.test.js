@@ -260,9 +260,24 @@ test('file and AI numbers match src/metadata.js, src/detector.js and src/support
   assert.equal(said(/on a (\d+)-pixel grid/, 'the thumbnail grid')[0], Number(/THUMB_GRID = (\d+);/.exec(meta)[1]));
   assert.equal(said(/lead above ([\d.]+)\)/, 'the thumbnail lead')[0], Number(/THUMB_LIMITS = \{[^}]*score: ([\d.]+)/.exec(meta)[1]));
   const det = read('src/detector.js');
-  const [model, runtime] = said(/about (\d+)&nbsp;MB for the model and (\d+)&nbsp;MB for the runtime/, 'the download sizes');
-  assert.equal(model, Math.round(Number(/bytes: (\d+),\n/.exec(det)[1]) / 1e6));
-  assert.equal(runtime, Math.round(Number(/bytes: (\d+), \/\/ of the wasm file/.exec(det)[1]) / 1e6));
+  const block = (name) => new RegExp(`export const ${name} = \\{[\\s\\S]*?\\n\\};`).exec(det)[0];
+  const bytesOf = (name) => Number(/\n  bytes: (\d+),/.exec(block(name))[1]);
+  const probeOf = (name) => Number(/probe: \{[^}]*bytes: (\d+)/.exec(block(name))[1]);
+  const wasm = Number(/bytes: (\d+), \/\/ of the wasm file/.exec(det)[1]);
+  const [model, second, runtime] = said(/about (\d+)&nbsp;MB for the first model, (\d+)&nbsp;MB for the second and (\d+)&nbsp;MB for the runtime/, 'the download sizes');
+  assert.equal(model, Math.round(bytesOf('MODEL') / 1e6));
+  assert.equal(second, Math.round(bytesOf('SECOND') / 1e6));
+  assert.equal(runtime, Math.round(wasm / 1e6));
+  // The total, to the nearest 10 MB, wherever the app or its docs state it.
+  const download = Math.round((bytesOf('MODEL') + bytesOf('SECOND') + wasm + probeOf('MODEL') + probeOf('SECOND')) / 1e7) * 10;
+  assert.equal(said(/it downloads about (\d+)&nbsp;MB once/, 'the total download')[0], download);
+  for (const f of ['README.md', 'index.html', 'src/app.js', 'src/plain.js', 'src/cards.js']) {
+    const sizes = [...read(f).matchAll(/(?:about|About|one‑time) (\d+) MB(?! over the wire| more)/g)].map((m) => Number(m[1])).filter((n) => n >= 50);
+    assert.ok(sizes.length > 0, `${f} states the AI download`);
+    assert.ok(sizes.every((n) => n === download), `${f} states ${sizes.join(', ')} MB, not ${download}`);
+  }
+  // With the first model and runtime already cached, only the second is new.
+  assert.equal(Number(/about (\d+) MB more/.exec(read('README.md'))[1]), Math.round(bytesOf('SECOND') / 1e6));
   const sup = read('src/support.js');
   const acc = (k) => Number(new RegExp(`${k}: (\\d+)`).exec(sup)[1]);
   const [caught, total, flagged, real] = said(/caught (\d+) of (\d+) AI images and flagged (\d+) of (\d+) genuine/, 'the AI test');

@@ -53,7 +53,7 @@ function fakeFetch(files) {
 const ort = () => ({ env: { wasm: {} }, InferenceSession: { create: async () => ({ inputNames: ['x'], outputNames: ['y'] }) } });
 const deps = (rel, caches, over = {}) => ({
   fetch: fakeFetch(rel.files), caches, importRuntime: async () => ort(), digest: sha,
-  model: rel.model, runtime: rel.runtime, ...over,
+  model: rel.model, runtime: rel.runtime, second: null, ...over,
 });
 const cachedFor = (rel, caches) => modelCached(BASE, { caches }, { model: rel.model, runtime: rel.runtime });
 
@@ -104,7 +104,7 @@ test("downloads ask the server first instead of reusing the browser's ten-minute
   const seen = [];
   globalThis.fetch = async (url, init) => { seen.push(init?.cache); return new Response(rel.files[url].slice()); };
   try {
-    await loadSession(BASE, () => {}, { caches: undefined, importRuntime: async () => ort(), digest: sha, model: rel.model, runtime: rel.runtime });
+    await loadSession(BASE, () => {}, { caches: undefined, importRuntime: async () => ort(), digest: sha, model: rel.model, runtime: rel.runtime, second: null });
   } finally {
     globalThis.fetch = saved;
   }

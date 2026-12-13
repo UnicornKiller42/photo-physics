@@ -148,7 +148,7 @@ function fakeOrt({ fail } = {}) {
 const sha = async (b) => createHash('sha256').update(b).digest('hex');
 const deps = (over = {}) => {
   const ort = over.ort || fakeOrt();
-  return { fetch: fakeFetch(), caches: fakeCaches(), importRuntime: async () => ort, digest: sha, threads: 1, ...TINY, ...over, ort };
+  return { fetch: fakeFetch(), caches: fakeCaches(), importRuntime: async () => ort, digest: sha, threads: 1, second: null, ...TINY, ...over, ort };
 };
 const load = (d) => loadSession(BASE, () => {}, d);
 const rejectsWith = (p, code) => assert.rejects(p, (err) => { assert.equal(err.code, code); assert.equal(err.message, AI_ERRORS[code]); return true; });

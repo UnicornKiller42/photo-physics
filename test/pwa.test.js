@@ -21,9 +21,10 @@ test('every precached file exists', () => {
 
 // Modules loaded only for some files, and useless offline before their own
 // first download: src/c2pa.js checks content credentials and needs the 3.4 MB
-// validator from the network the first time anyway. Kept out of the shell's
-// budget; the service worker caches them on first use.
-const ON_DEMAND = new Set(['src/c2pa.js']);
+// validator from the network the first time anyway, and src/siglip.js, which
+// only the AI check's worker loads, runs a 96 MB model that downloads the same
+// way. Kept out of the shell's budget; the service worker caches them on first use.
+const ON_DEMAND = new Set(['src/c2pa.js', 'src/siglip.js']);
 
 test('the precache covers every module and thumbnail, and never the model', () => {
   const shell = new Set(shellList());
@@ -86,4 +87,14 @@ test('index.html preloads exactly what src/app.js needs to start, and nothing lo
     assert.ok(!need.has(`src/${lazy}.js`), `src/${lazy}.js is loaded on demand, so no startup module may import it statically`);
     assert.ok(read('src/app.js').includes(`import('./${lazy}.js')`), `src/app.js loads src/${lazy}.js with import()`);
   }
+});
+
+// src/siglip.js is on demand, so the service worker cannot keep it on the
+// page's version. The precached worker pins it by size and SHA-256 instead and
+// imports only those bytes; scripts/shell-version.js --write records the pin.
+test('the on-demand src/siglip.js is pinned in the precached worker, so both come from one release', async () => {
+  const { codePin } = await import('../scripts/shell-version.js');
+  const pin = codePin();
+  assert.ok(read('src/detector.js').includes(`code: { path: 'src/siglip.js', bytes: ${pin.bytes}, sha256: '${pin.sha256}' }`), 'run node scripts/shell-version.js --write');
+  assert.ok(ON_DEMAND.has('src/siglip.js') && !shellList().includes('src/siglip.js'));
 });

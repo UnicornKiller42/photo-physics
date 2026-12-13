@@ -36,7 +36,7 @@ function setup(served = MODULE, over = {}) {
     return { env: { wasm: {} }, InferenceSession: { create: async () => ({ inputNames: ['x'], outputNames: ['y'] }) } };
   };
   const deps = {
-    fetch, caches: undefined, importRuntime, URL: URLs, digest: sha, threads: 1,
+    fetch, caches: undefined, importRuntime, URL: URLs, digest: sha, threads: 1, second: null,
     model: { parts: ['m/a'], sizes: [8], bytes: 8, sha256: hash(WHOLE) },
     runtime: { module: 'r/ort.mjs', wasm: 'r/ort.wasm', bytes: 4, sha256: hash(WASM), moduleBytes: MODULE.length, moduleSha256: hash(MODULE) },
     ...over,

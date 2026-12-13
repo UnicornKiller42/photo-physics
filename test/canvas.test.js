@@ -104,7 +104,7 @@ test('an unsupported browser gets a plain card, no download offer', () => {
   assert.equal(c.summary, AI_UNSUPPORTED.summary);
   assert.match(c.body[0], /iOS 16\.4 or newer/);
   assert.match(AI_UNSUPPORTED.short, /iOS 16\.4 or newer/);
-  assert.doesNotMatch(c.summary + c.body.join(' '), /100 MB|Check now/);
+  assert.doesNotMatch(c.summary + c.body.join(' '), /200 MB|Check now/);
 });
 
 test('download blob URLs outlive the iOS download prompt', () => {

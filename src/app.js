@@ -186,9 +186,10 @@ const state = {
 // weights file), flagged: score >= threshold.
 const ai = { running: false, img: null, status: 'idle', score: null, threshold: null, flagged: false, error: '', cached: false, stage: '', note: '', ask: 0 };
 // Checked once, before anything downloads: old browsers (iOS before 16.4)
-// get a plain "can't run here" instead of a 100 MB download that then fails.
+// get a plain "can't run here" instead of a 200 MB download that then fails.
 const aiOk = aiSupport().ok;
 const MB = (n) => Math.round(n / 1e6);
+const aiSize = () => (ai.more ? `about ${ai.more} MB more` : 'about 200 MB once');
 const ACC = AI_ACCURACY;
 
 const REFL_DEG = 2;
@@ -1160,6 +1161,7 @@ function cardsModel() {
       stage: ai.stage,
       aiError: ai.error,
       aiNote: ai.note,
+      aiMore: ai.more,
       reading: id === 'file' && !state.file && state.fileFailed !== state.fileRun,
       unreadable: id === 'file' && !state.file && state.fileFailed === state.fileRun,
     });
@@ -1473,7 +1475,7 @@ function renderCards(cards) {
       ab.type = 'button';
       ab.className = 'btn tint small card-act';
       ab.textContent = ai.status === 'error' ? 'Try again' : 'Check now';
-      ab.setAttribute('aria-label', `${ab.textContent}: AI check${ai.cached ? '' : ', about 100 MB once'}`);
+      ab.setAttribute('aria-label', `${ab.textContent}: AI check${ai.cached ? '' : `, ${aiSize()}`}`);
       ab.disabled = ai.running;
       ab.addEventListener('click', act.run);
       li.classList.add('has-act');
@@ -5842,12 +5844,12 @@ function applyAutoTicks() {
 }
 
 // ---------- AI signal (experimental) ----------
-// A whole-image score from a trained model (Community Forensics features and
-// our probe, src/detector.js). The findings list always says whether it ran.
-// The first run is the user's choice, because it downloads about 100 MB; once
-// the model is in the Cache API it runs on every image after the automatic
-// pass. A score at or above the threshold is a lead; below it, the finding
-// says nothing about authenticity. The score is not a probability, so the
+// A whole-image score from two trained models (Community Forensics and SigLIP 2
+// features, each with our probe, src/detector.js). The findings list always
+// says whether it ran. The first run is the user's choice, because it
+// downloads about 200 MB; once the models are in the Cache API it runs on
+// every image after the automatic pass. A score at or above the threshold is
+// a lead; below it, the finding says nothing about authenticity. The score is not a probability, so the
 // screen says only which side of the threshold it fell on, and Details how far.
 
 
@@ -5866,13 +5868,13 @@ function resetAi(img) {
   ai.note = '';
   renderAiCard();
   // Asked only where the check can run, so other browsers never load the detector.
-  const cached = aiOk ? loadDetector().then((d) => d.modelCached(), () => false) : Promise.resolve(false);
+  const cached = aiOk ? loadDetector().then((d) => d.modelCached().then(async (c) => { ai.more = !c && d.missingMB ? await d.missingMB() : 0; return c; }), () => false) : Promise.resolve(false);
   cached.then((c) => {
     if (ask !== ai.ask) return;
     ai.cached = c;
     if (ai.img !== img) return;
     if (c) maybeAutoAi();
-    else if (state.img === img) renderVerdict();
+    else if (state.img === img) { renderAiCard(); renderVerdict(); }
   });
 }
 
@@ -5887,7 +5889,7 @@ function maybeAutoAi() {
 
 const STAGE_TEXT = (p) => ({
   runtime: 'loading the runtime…',
-  model: p.cached ? 'loading the model from this device…' : `downloading the model, ${MB(p.loaded)} of ${MB(p.total)} MB…`,
+  model: p.cached ? 'loading the model from this device…' : `downloading the models, ${MB(p.loaded)} of ${MB(p.total)} MB…`,
   prepare: 'preparing the model…',
   infer: 'running the model…',
 }[p.stage]);
@@ -5954,7 +5956,7 @@ function aiItem() {
     check: 'ai', key: 'off',
     status: 'info',
     text: `AI generation: not checked. A trained model can look for traces of image generators, on this device, in a few seconds. ${tested}`,
-    action: { label: 'Check now, about 100 MB once', run: runAi },
+    action: { label: `Check now, ${aiSize()}`, run: runAi },
   };
 }
 
@@ -5974,6 +5976,7 @@ function renderAiCard() {
   $('aiRun').disabled = !state.img || ai.running;
   $('aiRun').textContent = ai.status === 'error' ? 'Try again' : ai.cached ? 'Run again' : 'Check now';
   $('aiCost').hidden = ai.cached || ai.status === 'done';
+  $('aiCost').textContent = `${ai.more ? `About ${ai.more} MB more` : 'About 200 MB'}, downloaded once. Runs on this device.`;
   $('aiRun').hidden = ai.status === 'done';
   if (ai.status !== 'running') $('aiProg').hidden = true;
   if (ai.status === 'error') {
@@ -7234,7 +7237,7 @@ window.addEventListener('paste', (e) => {
   loadCompareFile(item.getAsFile());
 }, true);
 
-$('aiIntro').textContent = `A trained model looks for traces of image generators: ${AI_ABOUT}. It downloads about 100 MB once, then runs on this device, on every photo you open. It looks at five parts of each photo, so it takes a few seconds longer than the other checks. ${aiTestLine(ACC)} ${AI_LIMITS} Below its threshold it says nothing about authenticity.`;
+$('aiIntro').textContent = `Two trained models look for traces of image generators: ${AI_ABOUT}. They download about 200 MB once, then run on this device, on every photo you open. They look at five parts of each photo, so the check takes a few seconds longer than the others. ${aiTestLine(ACC)} ${AI_LIMITS} Below its threshold it says nothing about authenticity.`;
 
 new ResizeObserver(() => { resize(); sheet.refresh(); }).observe(stage);
 layout();

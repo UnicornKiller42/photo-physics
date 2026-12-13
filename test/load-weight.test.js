@@ -31,7 +31,11 @@ const BUDGET = {
   // The offline shell was 1,249,498 bytes raw on 2026-12-12 with about 20 KB
   // of gzip headroom. Raw got room so comments that explain reasons can stay;
   // the gzip limit, which is what goes over the wire, and the critical path stay.
-  shell: { raw: 1_300_000, gzip: 640_000 },
+  // Raised by 10 KB raw on 2026-12-13 for the AI check's second model: the
+  // worker (src/detector.js, precached) loads and releases two models now, and
+  // the docs describe both. Measured then: about 1,303,000 raw, 637,100
+  // gzipped; the model code itself (src/siglip.js) is loaded on demand.
+  shell: { raw: 1_310_000, gzip: 640_000 },
   thumb: 60_000,
   icon: 16_000,
 };

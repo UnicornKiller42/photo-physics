@@ -49,6 +49,7 @@ function setup({ wasm = WASM, cached } = {}) {
     importRuntime: async () => ort,
     digest: async (b) => sha(b),
     threads: 1,
+    second: null,
     ...TINY,
   };
   return { deps, calls, ort, caches };

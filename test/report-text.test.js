@@ -48,10 +48,10 @@ test('the report says the AI check was not run, without the app\'s download offe
   for (const key of ['off', 'wait']) {
     const row = reportFindings([aiCard(key)])[0];
     assert.equal(row.summary, key === 'wait' ? 'Still running.' : 'Not run.');
-    assert.doesNotMatch(row.summary, /100 MB|download/i);
+    assert.doesNotMatch(row.summary, /200 MB|download/i);
   }
   // The app keeps its own wording.
-  assert.match(plainCard('ai', [{ check: 'ai', key: 'off', status: 'info' }], {}).summary, /100 MB/);
+  assert.match(plainCard('ai', [{ check: 'ai', key: 'off', status: 'info' }], {}).summary, /200 MB/);
 });
 
 test('the report says the AI check could not run, or was still running, without the app\'s buttons', () => {

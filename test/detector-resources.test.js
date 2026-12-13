@@ -15,6 +15,7 @@ test('the runtime is started on one thread, even when cross-origin isolated', as
       caches: undefined,
       importRuntime: async () => ort,
       digest: async () => null,
+      second: null,
       model: { parts: ['m/a'], sizes: [1], bytes: 1, sha256: 'x' },
       runtime: { module: 'r.mjs', wasm: 'r.wasm', bytes: 1 },
     });

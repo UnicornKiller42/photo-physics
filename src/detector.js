@@ -1,6 +1,9 @@
 // Experimental AI signal: Community Forensics ViT-S/384 (Park & Owens, CVPR 2025,
 // MIT) features, scored by a small logistic-regression probe we trained on 2026
-// generators (models/commfor-384-probe/probe.json).
+// generators (models/commfor-384-probe/probe.json). A second model, SigLIP 2
+// B/16 (Google, Apache-2.0), scores the centre view with a probe of its own,
+// and the two scores are averaged; that part lives in src/siglip.js, which
+// only the worker loads.
 //
 // One module, three roles:
 //  - pure preprocessing (resize, crop, tiles, normalise) and scoring, shared with the Node tests;
@@ -59,6 +62,19 @@ export const MODEL = {
   // Written by scripts/probe-weights.js.
   probe: { path: 'models/commfor-384-probe/probe.json', bytes: 37309, sha256: '43619b23edf59ac803cd823c3107ca6051507b5f9dd7708f6d096d4a87ef4d7d' },
 };
+// The second model; its probe also holds the fusion and the combined threshold.
+// Written by scripts/split-model.js and scripts/probe-weights.js.
+export const SECOND = {
+  name: 'SigLIP 2 B/16 with a feature probe',
+  parts: ['models/siglip2-b16-probe/model.onnx.part-a', 'models/siglip2-b16-probe/model.onnx.part-b'],
+  sizes: [44000000, 52036482],
+  bytes: 96036482,
+  sha256: '805c82f2a75a499ff5644df4f31481f15d5a1096f64fbce80f94f91e20c3b815',
+  probe: { path: 'models/siglip2-b16-probe/probe.json', bytes: 49889, sha256: '1d5f7e4aae082b06a9600bd1236af3d3e1cc221136695eafe1424b11db129bdd' },
+  // Its code, not precached: imported only from these exact bytes, so it always
+  // matches this file. Written by scripts/shell-version.js --write.
+  code: { path: 'src/siglip.js', bytes: 7444, sha256: '970708bb53c39938ed15e0105847e43cc11d096e6c7dbba3984c7bc8dae7ff3c' },
+};
 export const RUNTIME = {
   module: 'vendor/onnxruntime-web/ort.wasm.bundle.min.mjs',
   wasm: 'vendor/onnxruntime-web/ort-wasm-simd-threaded.wasm',
@@ -68,35 +84,70 @@ export const RUNTIME = {
   moduleBytes: 76975,
   moduleSha256: '559822fa5b39375700ecf8014314c9d7cee64380a35b9ee80384a51a6f870ae0',
 };
-// v2: the probe model. Caches of earlier releases are deleted when a download
-// starts, so a phone never holds two 87 MB models.
+// v2: the probe model; the second model joins it there. Caches of earlier
+// releases are deleted when a download starts, so a phone never holds two copies.
 export const CACHE_NAME = 'photo-physics-ai-v2';
 export const OLD_CACHES = ['photo-physics-ai-v1'];
 // A note kept with the files once they passed their checks, naming the release
 // they belong to: files from an older release or an unchecked download don't count.
 const CHECKED = 'models/checked';
-const stamp = (M, R) => `${M.sha256} ${M.bytes} ${M.probe ? `${M.probe.sha256} ${M.probe.bytes} ` : ''}${R.sha256 || ''} ${R.bytes}`;
-const filesOf = (M, R) => [R.wasm, ...M.parts, ...(M.probe ? [M.probe.path] : [])];
+const one = (M) => (M ? `${M.sha256} ${M.bytes} ${M.probe ? `${M.probe.sha256} ${M.probe.bytes} ` : ''}` : '');
+const stamp = (M, R, S) => `${one(M)}${R.sha256 || ''} ${R.bytes}${S ? ` ${one(S)}` : ''}`;
+const filesOf = (...ms) => ms.flatMap((M) => (M ? [...(M.parts || [M.wasm]), ...(M.probe ? [M.probe.path] : [])] : []));
 
 /**
- * True when running the model costs no download: the worker already holds it,
- * or the runtime, both model parts and the probe are in the Cache API. Never throws.
- * `env` defaults to the global scope and can be swapped for a stub in tests.
+ * True when running the models costs no download: the worker already holds
+ * them, or the runtime, both models' parts and probes are in the Cache API.
+ * Never throws. `env` defaults to the global scope and can be swapped for a stub in tests.
  */
-export async function modelCached(base = new URL('../', import.meta.url).href, env = globalThis, files = { model: MODEL, runtime: RUNTIME }) {
+export async function modelCached(base = new URL('../', import.meta.url).href, env = globalThis, files = { model: MODEL, runtime: RUNTIME, second: SECOND }) {
   if (ready) return true;
   try {
     if (!env.caches) return false;
     if (!(await env.caches.has(CACHE_NAME))) return false;
     const cache = await env.caches.open(CACHE_NAME);
-    for (const p of filesOf(files.model, files.runtime)) {
+    for (const p of filesOf(files.runtime, files.model, files.second)) {
       if (!(await cache.match(new URL(p, base).href))) return false;
     }
     const note = await cache.match(new URL(CHECKED, base).href);
-    return !!note && (await note.text()) === stamp(files.model, files.runtime);
+    return !!note && (await note.text()) === stamp(files.model, files.runtime, files.second);
   } catch {
     return false;
   }
+}
+
+/**
+ * When part of the download is already on this device (an earlier release's
+ * first model and runtime, say), the megabytes still to come; otherwise 0, and
+ * the full size applies. Never throws.
+ */
+export async function missingMB(base = new URL('../', import.meta.url).href, env = globalThis, files = { model: MODEL, runtime: RUNTIME, second: SECOND }) {
+  try {
+    if (!env.caches || !(await env.caches.has(CACHE_NAME))) return 0;
+    const cache = await env.caches.open(CACHE_NAME);
+    let miss = 0;
+    let all = 0;
+    for (const M of [files.runtime, files.model, files.second]) {
+      const sizes = M.sizes || [M.bytes];
+      for (const [i, p] of (M.parts || [M.wasm]).entries()) {
+        all += sizes[i];
+        if (!(await cache.match(new URL(p, base).href))) miss += sizes[i];
+      }
+    }
+    return miss > 0 && miss < all ? Math.max(1, Math.round(miss / 1e6)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Whether two models should not stay in memory together: on iPhone and iPad
+ * (iOS closes tabs that use too much), or where the browser reports at most 4 GB.
+ */
+export function memoryTight(nav = globalThis.navigator) {
+  if (!nav) return true;
+  const ios = /iPhone|iPad|iPod/.test(nav.userAgent || '') || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+  return ios || (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 4);
 }
 
 // ---------- preprocessing (pure) ----------
@@ -263,17 +314,17 @@ export function cropBox(w, h, resize = RESIZE, crop = CROP) {
   return { ow, oh, l: Math.floor((ow - crop) / 2), t: Math.floor((oh - crop) / 2), size: crop };
 }
 
-/** The centre view: Lanczos to 1024 when larger, bilinear to 440, 384 centre crop. Returns RGB bytes. */
-export function centreRGB(src, w, h, bpp = 4) {
+/** The image at a 1024 long side (Lanczos, only when larger): {img, w, h, bpp}. Both models' centre views start here. */
+export function longImage(src, w, h, bpp = 4) {
   const L = longSize(w, h);
-  let img = src;
-  let b = bpp;
-  if (L.w !== w || L.h !== h) {
-    img = resizeRGB(src, w, h, L.w, L.h, bpp, LANCZOS);
-    b = 3;
-  }
+  if (L.w === w && L.h === h) return { img: src, w, h, bpp };
+  return { img: resizeRGB(src, w, h, L.w, L.h, bpp, LANCZOS), w: L.w, h: L.h, bpp: 3 };
+}
+
+/** The centre view: Lanczos to 1024 when larger, bilinear to 440, 384 centre crop. Returns RGB bytes. */
+export function centreRGB(src, w, h, bpp = 4, L = longImage(src, w, h, bpp)) {
   const c = cropBox(L.w, L.h);
-  return resizeCropRGB(img, L.w, L.h, c.ow, c.oh, c.l, c.t, CROP, CROP, b, BILINEAR);
+  return resizeCropRGB(L.img, L.w, L.h, c.ow, c.oh, c.l, c.t, CROP, CROP, L.bpp, BILINEAR);
 }
 
 /**
@@ -346,7 +397,7 @@ export function features(centre, tiles) {
   return x;
 }
 
-const unpack = (b64, n) => {
+export const unpack = (b64, n) => {
   const bin = atob(b64);
   if (bin.length !== n * 4) throw new Error('probe weights have the wrong length');
   const dv = new DataView(new ArrayBuffer(bin.length));
@@ -377,6 +428,9 @@ const pending = new Map();
 // True while the worker holds a loaded model, so the next check costs no
 // download even when the model could not be stored on this device.
 let ready = false;
+// Why the second model could not run in this page ('memory' or 'runtime'),
+// once it failed: later workers then run the first model alone.
+let skipSecond = '';
 
 /** An Error with the plain wording for `code` (see AI_ERRORS in plain.js). */
 export function aiError(code) {
@@ -433,6 +487,7 @@ function getWorker() {
       watch.quiet = 0;
       if (d.type === 'progress' && QUIET_LIMIT[d.stage]) watch.stage = d.stage;
     }
+    if (d.onlyFirst) skipSecond = d.onlyFirst;
     // A failed load can leave the runtime half set up: start over next time.
     if (d.type === 'error' && d.fatal) { dropWorker(aiError(d.code)); return; }
     const p = pending.get(d.id);
@@ -443,6 +498,9 @@ function getWorker() {
       if (d.type === 'result') { ready = true; p.resolve(d); }
       else p.reject(aiError(d.code));
       if (!pending.size) stopWatch();
+      // The second model failed in this worker, which may have left the
+      // runtime broken: the next check starts a fresh one.
+      if (d.restart && !pending.size) dropWorker(null);
     }
   };
   // The worker itself crashed (on iPhone often for lack of memory).
@@ -468,7 +526,7 @@ export function runAiSignal(blob, onProgress) {
     // request must not stay pending then, and the reason stays plain.
     try {
       const w = getWorker();
-      w.postMessage({ id, blob, base: new URL('../', import.meta.url).href });
+      w.postMessage({ id, blob, base: new URL('../', import.meta.url).href, skip: skipSecond, tight: memoryTight() });
       startWatch(w);
     } catch {
       pending.delete(id);
@@ -589,12 +647,13 @@ async function loadFile(env, store, url, dest, offset, size, useCache, onBytes) 
 }
 
 /**
- * Imports the runtime module from exactly the bytes that passed the size and
- * hash check, through a blob: URL that is revoked once imported. A module of
- * the wrong size or hash is refused and never run. The service worker answers
- * network first, so a second fetch would only get the same copy.
+ * Imports the runtime module (or src/siglip.js) from exactly the bytes that
+ * passed the size and hash check, through a blob: URL that is revoked once
+ * imported. A module of the wrong size or hash is refused and never run. The
+ * service worker answers network first, so a second fetch would only get the
+ * same copy. `fix` may edit the checked text first.
  */
-async function importChecked(env, url, R) {
+async function importChecked(env, url, R, fix) {
   if (!R.moduleBytes) return env.importRuntime(url);
   const res = await env.fetch(url);
   if (!res.ok) throw new AiError('http');
@@ -603,7 +662,7 @@ async function importChecked(env, url, R) {
   if (n !== R.moduleBytes) throw new AiError('incomplete');
   const sum = await env.digest(bytes);
   if (sum !== null && sum !== R.moduleSha256) throw new AiError('incomplete');
-  const src = env.URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));
+  const src = env.URL.createObjectURL(new Blob([fix ? fix(new TextDecoder().decode(bytes)) : bytes], { type: 'text/javascript' }));
   bytes = null;
   try {
     return await env.importRuntime(src);
@@ -621,11 +680,62 @@ async function sha256Hex(bytes) {
   return hex(await subtle.digest('SHA-256', bytes));
 }
 
+/** A small file checked like the model (a probe's weights). Resolves to {buf, cached}. */
+async function loadChecked(env, store, url, P) {
+  const buf = new Uint8Array(P.bytes);
+  let c = await loadFile(env, store, url, buf, 0, P.bytes, true, () => {});
+  for (let attempt = 0; ; attempt++) {
+    const sum = await env.digest(buf);
+    if (sum === null || sum === P.sha256) return { buf, cached: c };
+    await forget(store, url);
+    if (!c || attempt > 0) throw new AiError('incomplete');
+    c = await loadFile(env, store, url, buf, 0, P.bytes, false, () => {});
+  }
+}
+
 /**
- * Loads the runtime and the model and starts a session. `deps` swaps the
- * browser pieces (fetch, caches, importRuntime, URL, digest, model, runtime,
- * threads) for stubs in tests. Resolves to {ort, session, cached, saved, note};
- * rejects with an error whose `code` is a key of AI_ERRORS.
+ * Reads a model's parts straight into one buffer of its size: no part is kept
+ * separately, so the model is held once (iOS closes tabs that use too much
+ * memory). The cache keeps the parts under their own names. The whole is
+ * checked against its SHA-256, except a copy this worker has checked before
+ * that comes back whole from the cache (`trusted`). Resolves to {bytes, cached}.
+ */
+async function loadModel(env, store, url, M, onBytes, trusted = false) {
+  const bytes = new Uint8Array(M.bytes);
+  for (let attempt = 0; ; attempt++) {
+    let o = 0;
+    let some = false;
+    let all = true;
+    for (let i = 0; i < M.parts.length; i++) {
+      const start = o;
+      const c = await loadFile(env, store, url(M.parts[i]), bytes, start, M.sizes[i], attempt === 0, (k, fromCache) => onBytes(start + k, fromCache));
+      some ||= c;
+      all &&= c;
+      o += M.sizes[i];
+    }
+    if (trusted && all) return { bytes, cached: true };
+    const sum = await env.digest(bytes);
+    if (sum === null || sum === M.sha256) return { bytes, cached: all };
+    // Right sizes, wrong bytes: none of these copies can be trusted.
+    for (const p of M.parts) await forget(store, url(p));
+    // A damaged copy on this device is fetched again once; a damaged download is not.
+    if (!some || attempt > 0) throw new AiError('incomplete');
+  }
+}
+
+// No memory arena: memory a released session gave back can then hold the next one.
+const OPTIONS = { executionProviders: ['wasm'], graphOptimizationLevel: 'all', enableCpuMemArena: false };
+
+/**
+ * Loads the runtime, both probes and both models, and starts the first
+ * model's session. `deps` swaps the browser pieces (fetch, caches,
+ * importRuntime, importSecond, URL, digest, model, second, runtime, threads)
+ * for stubs in tests; `second: null` runs the first model alone, and `skip`
+ * (a reason) never starts the second, and `tight` (short of memory) has
+ * src/siglip.js release each model before the other starts. The second model
+ * is stored here but started only when it runs; `reopen` reads either back. Where nothing can be stored,
+ * both start now and stay. Resolves to {ort, session, probe, second, reopen,
+ * cached, saved, note}; rejects with an error whose `code` is a key of AI_ERRORS.
  */
 export async function loadSession(base, progress, deps = {}) {
   const env = {
@@ -634,18 +744,23 @@ export async function loadSession(base, progress, deps = {}) {
     fetch: (u) => fetch(u, { cache: 'no-cache' }),
     caches: globalThis.caches,
     importRuntime: (u) => import(u),
+    importSecond: null,
     URL: globalThis.URL,
     digest: sha256Hex,
     model: MODEL,
+    second: SECOND,
     runtime: RUNTIME,
     // One thread, always. Without cross-origin isolation (GitHub Pages) the
     // runtime is single-threaded anyway; with it, extra threads would put
     // several cores at full load for one image and spin laptop fans up.
     threads: 1,
+    skip: '',
+    tight: true,
     ...deps,
   };
   const M = env.model;
   const R = env.runtime;
+  const S = env.second;
   const url = (p) => new URL(p, base).href;
   const store = await openStore(env);
   store.checked = url(CHECKED);
@@ -653,6 +768,8 @@ export async function loadSession(base, progress, deps = {}) {
   let ort = null;
   let wasm = null;
   let model = null;
+  // The second model's bytes, held only while they cannot be stored.
+  let held = null;
   try {
     progress({ stage: 'runtime', loaded: 0, total: 0 });
     ort = await importChecked(env, url(R.module), R);
@@ -671,57 +788,74 @@ export async function loadSession(base, progress, deps = {}) {
         wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, false, wasmBytes);
       }
     }
-    // The probe's weights (37 KB), checked the same way. Loaded only here,
-    // never with the page.
+    // The probes' weights (37 and 49 KB), checked the same way. Loaded only
+    // here, never with the page.
     let probe = null;
     if (M.probe) {
-      const P = M.probe;
-      const buf = new Uint8Array(P.bytes);
-      let c = await loadFile(env, store, url(P.path), buf, 0, P.bytes, true, () => {});
-      for (let attempt = 0; ; attempt++) {
-        const sum = await env.digest(buf);
-        if (sum === null || sum === P.sha256) break;
-        await forget(store, url(P.path));
-        if (!c || attempt > 0) throw new AiError('incomplete');
-        c = await loadFile(env, store, url(P.path), buf, 0, P.bytes, false, () => {});
-      }
-      wasmCached &&= c;
+      const p = await loadChecked(env, store, url(M.probe.path), M.probe);
+      wasmCached &&= p.cached;
       stage = 'start';
-      probe = parseProbe(new TextDecoder().decode(buf));
+      probe = parseProbe(new TextDecoder().decode(p.buf));
       stage = 'download';
     }
-    // The parts stream straight into one buffer of the model's size: no part
-    // is kept separately, so the model is held once (iOS closes tabs that use
-    // too much memory). The cache keeps the parts under their old names.
-    model = new Uint8Array(M.bytes);
-    let cached = false;
-    for (let attempt = 0; ; attempt++) {
-      let o = 0;
-      let some = false;
-      cached = wasmCached;
-      for (let i = 0; i < M.parts.length; i++) {
-        const start = o;
-        const c = await loadFile(env, store, url(M.parts[i]), model, start, M.sizes[i], attempt === 0,
-          (k, fromCache) => progress({ stage: 'model', loaded: start + k, total: M.bytes, cached: fromCache }));
-        some ||= c;
-        cached &&= c;
-        o += M.sizes[i];
-      }
-      const sum = await env.digest(model);
-      if (sum === null || sum === M.sha256) break;
-      // Right sizes, wrong bytes: none of these copies can be trusted.
-      for (const p of M.parts) await forget(store, url(p));
-      // A damaged copy on this device is fetched again once; a damaged download is not.
-      if (!some || attempt > 0) throw new AiError('incomplete');
+    const total = M.bytes + (S ? S.bytes : 0);
+    let second = null;
+    if (S) {
+      const p = await loadChecked(env, store, url(S.probe.path), S.probe);
+      wasmCached &&= p.cached;
+      // From the pinned bytes only; a blob: module resolves this module by its full URL.
+      const me = new URL('./detector.js', import.meta.url).href;
+      const sg = await (env.importSecond ? env.importSecond() : importChecked(env, url(S.code.path), { moduleBytes: S.code.bytes, moduleSha256: S.code.sha256 }, (t) => t.replace("from './detector.js'", `from '${me}'`)));
+      stage = 'start';
+      second = { sg, probe: sg.parseSecond(new TextDecoder().decode(p.buf)), session: null, failed: env.skip, here: false };
+      stage = 'download';
+      // Read before the first model, so its buffer is gone before that one's.
+      const m = await loadModel(env, store, url, S, (k, c) => progress({ stage: 'model', loaded: k, total, cached: c }));
+      wasmCached &&= m.cached;
+      if (store.why && !env.skip) held = m.bytes;
     }
-    await keep(store, store.checked, stamp(M, R));
+    const m = await loadModel(env, store, url, M, (k, c) => progress({ stage: 'model', loaded: (S ? S.bytes : 0) + k, total, cached: c }));
+    model = m.bytes;
+    const cached = wasmCached && m.cached;
+    await keep(store, store.checked, stamp(M, R, S));
     stage = 'start';
-    progress({ stage: 'prepare', loaded: M.bytes, total: M.bytes });
+    progress({ stage: 'prepare', loaded: total, total });
     ort.env.wasm.wasmBinary = wasm;
     ort.env.wasm.numThreads = env.threads;
     ort.env.wasm.proxy = false;
-    const session = await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
-    return { ort, session, probe, cached, saved: !store.why, note: store.why ? AI_NOTES[store.why] : '' };
+    const session = await ort.InferenceSession.create(model, OPTIONS);
+    model = null;
+    if (held) {
+      // Nothing could be stored, so both stay started. If the second does not
+      // fit, the first runs alone; the page then starts a fresh worker.
+      const b = held;
+      held = null;
+      try {
+        second.session = await ort.InferenceSession.create(b, OPTIONS);
+      } catch (err) {
+        second.failed = isOutOfMemory(err) ? 'memory' : 'runtime';
+        second.here = true;
+      }
+    }
+    // Reads a model back (from the cache, or downloaded again if the cache lost
+    // it) and starts it. For src/siglip.js, which releases sessions between runs.
+    const reopen = async (which, report) => {
+      const X = which === 'second' ? S : M;
+      let step = 'download';
+      try {
+        let r = await loadModel(env, store, url, X, (k, c) => report({ stage: 'model', loaded: k, total: X.bytes, cached: c }), true);
+        if (!r.cached) await keep(store, store.checked, stamp(M, R, S));
+        step = 'start';
+        report({ stage: 'prepare', loaded: X.bytes, total: X.bytes });
+        const b = r.bytes;
+        r = null;
+        return await ort.InferenceSession.create(b, OPTIONS);
+      } catch (err) {
+        if (err instanceof AiError) throw err;
+        throw new AiError(isOutOfMemory(err) ? 'memory' : step === 'download' ? 'network' : 'runtime');
+      }
+    };
+    return { ort, session, probe, second, reopen, cached, saved: !store.why, tight: env.tight, note: store.why ? AI_NOTES[store.why] : '' };
   } catch (err) {
     if (err instanceof AiError) throw err;
     if (isOutOfMemory(err)) throw new AiError('memory');
@@ -731,6 +865,7 @@ export async function loadSession(base, progress, deps = {}) {
     // failed: either way drop ours.
     model = null;
     wasm = null;
+    held = null;
     if (ort?.env?.wasm) ort.env.wasm.wasmBinary = undefined;
     // Storage refused part of it: free what did fit rather than keep half a model.
     if (store.why === 'quota') {
@@ -817,30 +952,38 @@ export async function scoreViews(ort, session, probe, rgbViews, onView = () => {
   return { score, threshold: probe.threshold, flagged: score >= probe.threshold, logit: blocks[0][VIEW_DIM - 1] };
 }
 
-async function handle({ id, blob, base }) {
+async function handle({ id, blob, base, skip, tight }) {
   const progress = (p) => self.postMessage({ id, type: 'progress', ...p });
   let stage = 'load';
+  let s = null;
   try {
     const t0 = performance.now();
-    const { fresh, ready: loading } = sharedSession(base, progress);
-    const { ort, session, probe, cached, saved, note } = await loading;
+    const { fresh, ready: loading } = sharedSession(base, progress, { skip: skip || '', tight: tight !== false });
+    s = await loading;
     const t1 = performance.now();
-    progress({ stage: 'infer', loaded: 0, total: 5 });
+    const n = s.second ? 6 : 5;
+    progress({ stage: 'infer', loaded: 0, total: n });
     stage = 'image';
     let px = await pixels(blob);
-    // The five views are cut before the decoded photo (up to 64 MB) is let go.
-    const rgb = views(px.data, px.w, px.h, 4);
+    // The views are cut before the decoded photo (up to 64 MB) is let go.
+    let L = longImage(px.data, px.w, px.h, 4);
+    const rgb = [centreRGB(px.data, px.w, px.h, 4, L), ...tilesRGB(px.data, px.w, px.h, 4)];
+    const sg = s.second ? s.second.sg.siglipRGB(L) : null;
     px = null;
+    L = null;
     stage = 'run';
-    const r = await scoreViews(ort, session, probe, rgb, (k, n) => progress({ stage: 'infer', loaded: k, total: n }));
+    const onView = (k) => progress({ stage: 'infer', loaded: k, total: n });
+    const r = s.second ? await s.second.sg.scoreBoth(s, rgb, sg, progress, onView) : await scoreViews(s.ort, s.session, s.probe, rgb, onView);
     const t2 = performance.now();
-    self.postMessage({ id, type: 'result', ...r, cached: !fresh || cached, saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
+    const note = [s.note, r.note].filter(Boolean).join(' ');
+    self.postMessage({ id, type: 'result', ...r, cached: !fresh || s.cached, saved: s.saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
   } catch (err) {
     const code = err instanceof AiError ? err.code : isOutOfMemory(err) ? 'memory' : stage === 'image' ? 'image' : 'runtime';
     // Anything but an unreadable photo may leave the runtime unusable: the
     // page then ends this worker, which frees its memory, and the next try
-    // starts clean.
-    self.postMessage({ id, type: 'error', code, fatal: stage !== 'image' || code === 'memory' });
+    // starts clean (without the second model, if that one failed here).
+    const failed = s?.second?.here ? s.second.failed : '';
+    self.postMessage({ id, type: 'error', code, fatal: stage !== 'image' || code === 'memory', onlyFirst: failed });
   }
 }
 

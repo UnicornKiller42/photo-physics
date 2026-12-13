@@ -372,5 +372,5 @@ test('the AI score shown never contradicts its classification', () => {
 test('the findings list AI button: off while a run is going, download named only when it will happen', () => {
   const body = src.slice(src.indexOf("if (c.id === 'ai' && act) {"), src.indexOf('li.append(ab);'));
   assert.match(body, /ab\.disabled = ai\.running;/);
-  assert.match(body, /AI check\$\{ai\.cached \? '' : ', about 100 MB once'\}/);
+  assert.match(body, /AI check\$\{ai\.cached \? '' : `, \$\{aiSize\(\)\}`\}/);
 });

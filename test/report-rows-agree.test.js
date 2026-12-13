@@ -84,7 +84,7 @@ const CASES = [
   ['c2pa', 'file', [{ check: 'file', status: 'info', text: 'File: has content credentials.' }], {}, 'Nothing unusual in the file. Metadata is easy to fake.', 'Nothing unusual in the file. Metadata is easy to fake.'],
   ['other', 'file', [{ check: 'file', status: 'info', text: 'File: Canon EOS R5.' }], {}, 'Nothing unusual in the file. Metadata is easy to fake.', 'Nothing unusual in the file. Metadata is easy to fake.'],
   // ---------- ai ----------
-  ['off', 'ai', [it('ai', 'off')], {}, 'Not checked. Needs a one‑time 100 MB download.', 'Not run.'],
+  ['off', 'ai', [it('ai', 'off')], {}, 'Not checked. Needs a one‑time 200 MB download.', 'Not run.'],
   ['wait', 'ai', [it('ai', 'wait')], {}, 'Waiting for the other checks…', 'Still running.'],
   ['running', 'ai', [it('ai', 'running')], { stage: '40%' }, 'Checking… 40%', 'Still running.'],
   ['error', 'ai', [it('ai', 'error')], { aiError: 'The download stopped.' }, "Couldn't run. Try again.", 'Could not run.'],
@@ -108,7 +108,7 @@ for (const [name, id, items, ctx, screen, report] of CASES) {
     // (The AI card's progress and download size are not counts of findings.)
     if (id !== 'ai') assert.deepEqual(digits(card.summary), digits(row.summary));
     // A picture never finishes "…", has no buttons, and is read in another browser by someone who made no marks.
-    assert.doesNotMatch(row.summary, /…|Try again|Check now|100 MB|download|\bThis browser\b|\bYour\b/);
+    assert.doesNotMatch(row.summary, /…|Try again|Check now|200 MB|download|\bThis browser\b|\bYour\b/);
   });
 }
 

@@ -214,7 +214,7 @@ test('the cache name is bumped and the old cache is deleted when a download star
   const ort = { env: { wasm: {} }, InferenceSession: { create: async () => ({ inputNames: ['x'], outputNames: ['logits', 'cls6', 'cls9', 'cls12'] }) } };
   const r = await loadSession('https://example.test/', () => {}, {
     fetch: async (u) => new Response(files[u].slice()), caches, importRuntime: async () => ort, digest: async (b) => sha(b), threads: 1,
-    model, runtime: { module: 'r/m', wasm: 'r/w', bytes: 1 },
+    model, second: null, runtime: { module: 'r/m', wasm: 'r/w', bytes: 1 },
   });
   assert.deepEqual(deleted, ['photo-physics-ai-v1']);
   assert.equal(r.probe.threshold, probe.threshold, 'the threshold comes from the weights file');
@@ -236,7 +236,7 @@ test('the probe weights and the threshold are never part of the first load', () 
     assert.doesNotMatch(s, /probe\.json|commfor-384-probe/, `${f} names the weights`);
     assert.doesNotMatch(s, /\b1\.645\d*/, `${f} hardcodes the threshold`);
   }
-  // Only the worker's loader fetches it.
+  // Only the worker's loader fetches them.
   const det = read('src/detector.js').toString('utf8');
-  assert.equal((det.match(/P\.path/g) || []).length >= 1, true);
+  assert.ok(/url\(M\.probe\.path\)/.test(det) && /url\(S\.probe\.path\)/.test(det));
 });

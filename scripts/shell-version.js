@@ -9,6 +9,10 @@
 //   node scripts/shell-version.js           print the stamp, and whether it is recorded
 //   node scripts/shell-version.js --write   record it in sw.js and src/version.js
 //
+// --write first pins src/siglip.js (not precached) by size and SHA-256 in
+// SECOND.code in src/detector.js (precached), so the worker only ever imports
+// the copy that belongs to its own version.
+//
 // Nothing here is needed to run the site: the stamp is a plain constant in
 // both files. sw.js computes the same hash when it installs and refuses a
 // set of files that does not match (a deploy still on its way).
@@ -56,6 +60,24 @@ export function recordedVersions() {
   return { sw: sw ? sw[1] : null, page: page ? page[1] : null };
 }
 
+const CODE_LINE = /(\n  code: \{ path: '(src\/siglip\.js)', bytes: )\d+(, sha256: ')[0-9a-f]*(' \},\n)/;
+
+/** The pin SECOND.code in src/detector.js should hold for src/siglip.js now. */
+export function codePin() {
+  const body = read('src/siglip.js');
+  return { bytes: body.length, sha256: sha256(body) };
+}
+
+/** Writes codePin() into src/detector.js; returns it. */
+export function writeCodePin() {
+  const pin = codePin();
+  const path = new URL('src/detector.js', root);
+  const det = readFileSync(path, 'utf8');
+  if (!CODE_LINE.test(det)) throw new Error("src/detector.js has no SECOND.code line for 'src/siglip.js'");
+  writeFileSync(path, det.replace(CODE_LINE, `$1${pin.bytes}$3${pin.sha256}$4`));
+  return pin;
+}
+
 /** Writes the current stamp into both files; returns it. */
 export function writeVersion() {
   const v = shellVersion();
@@ -72,12 +94,17 @@ export function writeVersion() {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (process.argv.includes('--write')) {
+    const pin = writeCodePin();
+    console.log(`pinned src/siglip.js (${pin.bytes} bytes) in src/detector.js`);
     console.log(`recorded ${writeVersion()} in sw.js and src/version.js`);
   } else {
     const v = shellVersion();
     const rec = recordedVersions();
     const ok = rec.sw === v && rec.page === v;
     console.log(ok ? `${v} (recorded)` : `${v} (sw.js has ${rec.sw}, src/version.js has ${rec.page}; run: node scripts/shell-version.js --write)`);
-    process.exitCode = ok ? 0 : 1;
+    const pin = codePin();
+    const pinned = readFileSync(new URL('src/detector.js', root), 'utf8').includes(`bytes: ${pin.bytes}, sha256: '${pin.sha256}'`);
+    if (!pinned) console.log('src/siglip.js is not pinned in src/detector.js; run: node scripts/shell-version.js --write');
+    process.exitCode = ok && pinned ? 0 : 1;
   }
 }

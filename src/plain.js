@@ -39,7 +39,7 @@ export const CHECKS = {
   ai: {
     title: 'AI check',
     glyph: 'ai',
-    how: 'A trained model (Community Forensics, CVPR 2025) looks for traces that image generators leave. It downloads about 100 MB once, then runs on this device. It misses many generated images, so a clean result means little.',
+    how: "Two trained models (Community Forensics, CVPR 2025, and Google's SigLIP 2) look for traces that image generators leave. They download about 200 MB once, then run on this device. They still miss some generated images, so a clean result means little.",
   },
 };
 
@@ -52,7 +52,7 @@ export const AI_UNSUPPORTED = {
 };
 
 // What the AI check is, and where it is weak, in one line each.
-export const AI_ABOUT = 'Community Forensics (CVPR 2025) features with a small classifier we trained on 2026 generators (GPT Image, Imagen 4, Nano Banana, Seedream, FLUX.2, Qwen-Image, HunyuanImage and others)';
+export const AI_ABOUT = 'Community Forensics (CVPR 2025) and SigLIP 2 (Google) features, each scored by a small classifier we trained on 2026 generators (GPT Image, Imagen 4, Nano Banana, Seedream, FLUX.2, Qwen-Image, HunyuanImage and others), and the two scores averaged';
 export const AI_LIMITS = "Midjourney isn't in its training data, and images from sources it hasn't seen are caught less often.";
 
 // A count out of a total that reads right for any value: "8 of 239", "1 of

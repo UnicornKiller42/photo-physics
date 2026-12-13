@@ -1,7 +1,7 @@
 // The few facts about the AI check that the page needs before it ever runs:
 // whether this browser can run it and its measured accuracy. (Its threshold
-// lives only in the probe's weights file, MODEL.probe in src/detector.js,
-// which the worker loads and reports with every result.)
+// lives only in the probes' weights files, MODEL.probe and SECOND.probe in
+// src/detector.js, which the worker loads and reports with every result.)
 // Kept apart from src/detector.js so the first load does not fetch the whole
 // detector; src/detector.js imports and re-exports these.
 
@@ -24,7 +24,7 @@ export function aiSupport(env = globalThis) {
     missing.push('wasm-simd');
   }
   // The runtime's only build always makes a shared WebAssembly.Memory, even
-  // when it runs on one thread: where that throws, the 87 MB download would
+  // when it runs on one thread: where that throws, the 200 MB download would
   // end in a runtime error. Checked only once SIMD is there.
   if (!missing.length) {
     try {
@@ -41,14 +41,14 @@ export function aiSupport(env = globalThis) {
   return { ok: missing.length === 0, missing };
 }
 
-// Measured in research/ai-probe.md (rounds 8 and 9, the hardest test set, at
-// the 1.5% threshold): 414
-// Flickr and Wikimedia Commons images, current consumer generators against 14
-// kinds of hard genuine scene, none used in training,
-// scored by the probe at its threshold. Shown with every result; every
-// sentence that uses these reads correctly for any value.
+// Measured in research/ai-probe.md and research/ship/PREPROCESS_siglip2.md
+// (the hardest test set, at the 1.5% threshold, with the int8 second model
+// the app ships): 414 Flickr and Wikimedia Commons images, current consumer
+// generators against 14 kinds of hard genuine scene, none used in training,
+// scored by both models together. Shown with every result; every sentence
+// that uses these reads correctly for any value.
 export const ACCURACY = {
-  aiCaught: 99, aiTotal: 149, // AI-generated images flagged
-  realFlagged: 14, realTotal: 265, // genuine photos flagged
-  gptCaught: 39, gptTotal: 60, // ChatGPT images flagged (GPT-4o and GPT Image)
+  aiCaught: 115, aiTotal: 149, // AI-generated images flagged
+  realFlagged: 12, realTotal: 265, // genuine photos flagged
+  gptCaught: 48, gptTotal: 60, // ChatGPT images flagged (GPT-4o and GPT Image)
 };
