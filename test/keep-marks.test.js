@@ -140,9 +140,9 @@ test('the offer says how many marks, and Restore hands them to the loader', () =
 });
 
 test('src/app.js keeps the marks on each history step and when the tab is hidden', () => {
-  assert.match(slice('function commit(before, label) {', '\n}\n'), /marksHistory\.push\(before, label\);\n\s*keepMarks\(\);/);
-  assert.match(src, /const keepMarks = \(\) => keepMod\?\.saveKept\(state, reportMod\?\.serialize, marksChanged\(\)\);/);
-  assert.match(src, /addEventListener\('visibilitychange', \(\) => \{ if \(document\.hidden\) keepMarks\(\); \}\)/);
+  assert.match(slice('function commit(before, label) {', '\n}\n'), /marksHistory\.push\(before, label\);\n\s*touched = true;\n\s*keepMarks\(\);/);
+  assert.match(src, /const keepMarks = \(\) => keepMod\?\.saveKept\(state, reportMod\?\.serialize, touched\);/);
+  assert.match(src, /addEventListener\('visibilitychange', \(\) => \{\n\s*if \(document\.hidden\) keepMarks\(\);/);
 });
 
 test('src/app.js offers kept marks once a photo opens, through the analysis loader', async () => {
@@ -193,32 +193,102 @@ function lift(code, names, env) {
 
 function pillDoc() {
   const el = (tag) => {
-    const e = { tag, kids: [], style: {}, hidden: false, append(...k) { e.kids.push(...k); }, remove() { e.removed = true; }, contains: () => false, addEventListener() {} };
+    const e = { tag, kids: [], style: {}, listeners: {}, hidden: false, append(...k) { e.kids.push(...k); }, remove() { e.removed = true; }, contains: () => false, addEventListener(t, f) { e.listeners[t] = f; } };
     return e;
   };
   const stage = el('div');
   return { stage, doc: { createElement: el, getElementById: (id) => (id === 'stage' ? stage : null), activeElement: null } };
 }
 
-test('Clear all takes the place of the Restore pill', () => {
+test('Clear all, like any change to the marks, takes the place of the Restore pill', () => {
   const store = fakeStorage();
   saveKept(marked(), serialize, true, store);
   const { doc } = pillDoc();
   const restore = offer(photo(), serialize, () => {}, null, store, doc);
   assert.ok(restore && !restore.removed, 'the Restore pill shows');
-  const undoPill = { hidden: true, style: {}, querySelector: () => ({ textContent: '' }), contains: () => false };
   const env = {
-    undoPill, undoTimer: 0, UNDO_MS: 6000, keepMod: { hide },
-    cleared: { marks: { constraints: [1], reflections: [], groups: [] } },
-    announce: () => {}, clearedText: () => '1 shadow cleared',
-    $: () => ({ hidden: true }), document: { activeElement: null },
-    setTimeout: () => 0, clearTimeout: () => {},
+    touched: false, saved: [], keepMod: { hide },
+    sameMarks: () => false, takeMarks: () => ({}),
+    marksHistory: { push: () => ({ step: 1 }) },
+    keepMarks: () => env.saved.push(saveKept(photo(), serialize, env.touched, store)),
+    updateHistoryButtons: () => {},
   };
-  const code = [slice('function showUndo() {', '\n}\n'), slice('function hideUndo() {', '\n}\n')].join('\n');
-  lift(code, 'showUndo', env).showUndo();
-  assert.equal(undoPill.hidden, false, 'the Undo pill shows');
-  assert.ok(restore.removed, 'and the Restore pill has gone');
-  hide(); // nothing left to hide: no error
+  const { commit } = lift(slice('function commit(before, label) {', '\n}\n'), 'commit', env);
+  assert.deepEqual(commit({}, 'marks cleared'), { step: 1 });
+  assert.ok(restore.removed, 'the Restore pill has gone');
+  assert.equal(env.touched, true);
+  assert.deepEqual(env.saved, [false], 'the change on top of the offer kept nothing over it');
+  assert.ok(readKept(HASH, store), 'the kept marks are still there');
+  // The offer has ended: the next save is the user's own.
+  commit({}, 'S1 added');
+  assert.equal(readKept(HASH, store), null, 'no marks now: the entry goes');
+  assert.ok(!slice('function showUndo() {', '\n}\n').includes('keepMod'), 'commit has hidden it already');
+});
+
+test('reopened after a discard, the photo keeps its entry until the user changes the marks', () => {
+  const store = fakeStorage();
+  saveKept(marked(), serialize, true, store);
+  // No marks on screen and none changed: going to the background keeps it.
+  assert.equal(saveKept(photo(), serialize, false, store), false);
+  assert.equal(countMarks(readKept(HASH, store)), 3);
+});
+
+test('while marks are on offer nothing is saved over them; Not now ends the offer, no timer does', () => {
+  const store = fakeStorage();
+  const thirty = photo({ constraints: Array.from({ length: 30 }, (_, i) => ({ s: { x: i, y: 1 }, o: { x: i, y: 9 }, deg: 3 })) });
+  saveKept(thirty, serialize, true, store);
+  const { doc } = pillDoc();
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  globalThis.setTimeout = (...a) => { timers.push(a); return 0; };
+  let pill;
+  try { pill = offer(photo(), serialize, () => {}, null, store, doc); } finally { globalThis.setTimeout = realSet; }
+  assert.deepEqual(timers, [], 'it stays up: no timeout');
+  const [, restoreBtn, notNow] = pill.kids;
+  assert.equal(restoreBtn.textContent, 'Restore');
+  assert.equal(notNow.textContent, 'Not now');
+  assert.equal(notNow.type, 'button');
+  // One new mark while it is on offer does not overwrite the thirty.
+  const one = photo({ constraints: [{ s: { x: 1, y: 1 }, o: { x: 2, y: 2 }, deg: 3 }] });
+  assert.equal(saveKept(one, serialize, true, store), false);
+  assert.equal(countMarks(readKept(HASH, store)), 30);
+  // Not now: the pill goes, and the user's own marks are kept from then on.
+  notNow.listeners.click();
+  assert.ok(pill.removed);
+  assert.equal(saveKept(one, serialize, true, store), true);
+  assert.equal(countMarks(readKept(HASH, store)), 1);
+});
+
+test('saving again for the same photo reads no other entries; only a new photo looks for the oldest', () => {
+  const store = fakeStorage();
+  for (let i = 0; i < KEEP_MAX; i++) saveKept({ ...marked(), hash: String(i).padStart(2, '0').repeat(32) }, serialize, true, store, 1000 + i);
+  const reads = [];
+  const get = store.getItem;
+  store.getItem = (k) => { reads.push(k); return get(k); };
+  const h0 = '00'.repeat(32);
+  assert.equal(saveKept({ ...marked(), hash: h0 }, serialize, true, store, 2000), true);
+  assert.deepEqual(reads, [PREFIX + h0], 'only its own key');
+  reads.length = 0;
+  saveKept({ ...marked(), hash: 'ff'.repeat(32) }, serialize, true, store, 2001);
+  assert.ok(reads.length > 1, 'a new photo reads the times');
+  assert.equal(readKept('01'.repeat(32), store), null, 'the oldest went (00 was saved again)');
+  assert.ok(readKept(h0, store));
+});
+
+test('src/app.js: Undo and Redo keep the marks; a new photo forgets the change and hides the offer', () => {
+  assert.match(slice('function stepHistory(dir) {', '\n}\n'), /restoreMarks\(step\.marks\);\n\s*keepMarks\(\);/);
+  assert.match(slice('function resetHistory() {', '\n}\n'), /touched = false;/);
+  assert.match(slice('function loadImage(url', '\n}\n'), /const seq = \+\+loadSeq;\n\s*keepMod\?\.hide\?\.\(\);/);
+  assert.match(slice('function offerKept(run) {', '\n}\n'), /^function offerKept\(run\) \{\n\s*keepMod\?\.hide\?\.\(\);/);
+});
+
+test('a waiting hint goes once a photo opens, by drop, share or Open with', () => {
+  assert.match(slice('function loadImage(url', '\n}\n'), /checkThumb\(fileRun\);\n.*\n\s*if \(hintWaits\) setHint\(null\);\n\s*if \(hint\) setHint\(hint\);/);
+  const hintWaits = true;
+  const hints = [];
+  const setHint = (t) => hints.push(t);
+  new Function('hintWaits', 'setHint', 'if (hintWaits) setHint(null);')(hintWaits, setHint);
+  assert.deepEqual(hints, [null]);
 });
 
 test('a Restore offer takes the place of the Clear all pill, and focus on Undo moves on', async () => {

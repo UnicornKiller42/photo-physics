@@ -45,20 +45,22 @@ export function readKept(hash, store = local()) {
 }
 
 /**
- * Keep the photo's marks, at most KEEP_MAX photos. No marks drops the entry;
- * marks still as the photo came (`changed` false) leave it. Full or blocked
- * storage keeps nothing, quietly.
+ * Keep the photo's marks, at most KEEP_MAX photos. Only once the user has
+ * changed them (`changed`), and never over marks still on offer: then no
+ * marks drops the entry. Full or blocked storage keeps nothing, quietly.
  */
 export function saveKept(state, serialize, changed, store = local(), now = Date.now()) {
   const hash = state?.hashDone && state.hash;
-  if (!hash || !store || typeof serialize !== 'function') return false;
+  if (!changed || hash === offered || !hash || !store || typeof serialize !== 'function') return false;
   const key = PREFIX + hash;
   try {
     const data = analysisOf(state, serialize);
     if (!countMarks(data)) { store.removeItem(key); return false; }
-    if (!changed) return false;
-    const old = entries(store).filter((e) => e.k !== key);
-    for (const e of old.slice(0, Math.max(0, old.length - KEEP_MAX + 1))) store.removeItem(e.k);
+    // Only a new photo can push out the oldest, so entries are read only then.
+    if (store.getItem(key) === null) {
+      const old = entries(store);
+      for (const e of old.slice(0, Math.max(0, old.length - KEEP_MAX + 1))) store.removeItem(e.k);
+    }
     store.setItem(key, JSON.stringify({ at: now, analysis: data }));
     return true;
   } catch {
@@ -79,15 +81,14 @@ export function pendingRestore(state, serialize, store = local()) {
 }
 
 let pill = null;
-let timer = 0;
-// The Clear all pill in src/app.js takes this one's place.
+let offered = null; // the hash whose marks are on offer: saveKept leaves them
+/** Ends the offer: src/app.js calls it on each change to the marks and for another photo. */
 export function hide() {
-  clearTimeout(timer);
   pill?.remove();
-  pill = null;
+  pill = offered = null;
 }
 
-/** Offer the kept marks in a pill over the photo; `restore` gets them as an analysis file. */
+/** Offer the kept marks in a pill over the photo, until used, dismissed or hidden; `restore` gets them as an analysis file. */
 export function offer(state, serialize, restore, say, store = local(), doc = globalThis.document) {
   hide();
   const p = pendingRestore(state, serialize, store);
@@ -96,22 +97,19 @@ export function offer(state, serialize, restore, say, store = local(), doc = glo
   pill = make('div', 'undo-pill', '');
   const t = make('span', 'undo-text', `Restore your ${p.n} mark${p.n === 1 ? '' : 's'} from earlier?`);
   const b = make('button', 'undo-btn', 'Restore');
-  b.type = 'button';
+  const x = make('button', 'undo-btn', 'Not now');
+  b.type = x.type = 'button';
   b.addEventListener('click', () => {
     hide();
     restore(new Blob([p.json], { type: 'application/json' }));
   });
-  pill.append(t, b);
+  x.addEventListener('click', hide);
+  pill.append(t, b, x);
+  offered = state.hash;
   const h = doc.getElementById('hint');
   if (h && !h.hidden) pill.style.top = `${h.offsetTop + h.offsetHeight + 8}px`;
   doc.getElementById('stage')?.append(pill);
-  say?.(`${t.textContent} Restore is above the photo for a few seconds.`);
-  // It stays while its button has focus.
-  const later = () => {
-    if (pill?.contains(doc.activeElement)) timer = setTimeout(later, 15000);
-    else hide();
-  };
-  timer = setTimeout(later, 15000);
+  say?.(`${t.textContent} Restore and Not now are above the photo.`);
   return pill;
 }
 
@@ -125,9 +123,10 @@ export function crashText(v) {
 /** The photo sw.js kept from the share sheet, as a File, with the entry gone; null without one. */
 export async function takeShared(cs = globalThis.caches, base = new URL('../', import.meta.url)) {
   const res = await (await cs.open(SHARE_CACHE)).match(new URL('__share/photo', base).href);
+  // Read before the cache goes, so its body is not dropped with it.
+  const blob = await res?.blob();
   await cs.delete(SHARE_CACHE);
   if (!res) return null;
-  const blob = await res.blob();
   let name = '';
   try { name = decodeURIComponent(res.headers.get('x-name') || ''); } catch { /* broken name */ }
   return new File([blob], name || 'Shared photo', { type: blob.type || res.headers.get('content-type') || '' });

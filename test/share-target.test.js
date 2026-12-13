@@ -30,6 +30,7 @@ function cacheStorage() {
     },
     delete: async (name) => stores.delete(name),
     keys: async () => [...stores.keys()],
+    match: async (k, o = {}) => stores.get(o.cacheName)?.match(k),
   };
 }
 
@@ -45,11 +46,13 @@ function worker(caches, scope = SCOPE) {
   const sandbox = { self, caches, fetch: async () => { throw new Error('offline'); }, location: self.location, URL, Request, Response, Headers, TextEncoder, TextDecoder, Promise, console };
   vm.createContext(sandbox);
   vm.runInContext(read('sw.js'), sandbox);
-  return async (request) => {
+  const fetchEvent = async (request) => {
     let reply;
     handlers.fetch({ request, clientId: '', resultingClientId: '', waitUntil: () => {}, respondWith: (p) => { reply = p; } });
     return reply && await reply;
   };
+  fetchEvent.handlers = handlers;
+  return fetchEvent;
 }
 
 const post = (form, path = '?share', scope = SCOPE) => ({
@@ -157,6 +160,65 @@ test('loadFile takes a file with no type and no known extension, so a failed ope
   assert.deepEqual(hints, ['refused']);
   // loadImage's onerror sniffs the bytes for the reason.
   assert.match(read('src/app.js'), /img\.onerror = async \(\) => \{[\s\S]{0,300}sniffFormat\(b\)/);
+});
+
+test('a share POST that is no navigation, or comes from another site, keeps nothing', async () => {
+  const photo = new File([new Uint8Array([1])], 'x.jpg', { type: 'image/jpeg' });
+  const tries = [
+    { ...post({ photo }), mode: 'cors' },
+    { ...post({ photo }), mode: 'no-cors' },
+    { ...post({ photo }), headers: new Headers({ 'sec-fetch-site': 'cross-site' }) },
+  ];
+  for (const req of tries) {
+    const caches = cacheStorage();
+    const res = await worker(caches)(req);
+    assert.equal(res.status, 303, 'still sent on to the app');
+    assert.equal(res.headers.get('location'), `${SCOPE}?shared`);
+    assert.ok(!caches.stores.has(SHARE_CACHE), `nothing kept for ${req.mode} ${req.headers.get('sec-fetch-site')}`);
+  }
+  // Android's own share opens the app as a navigation, same-origin or with no header.
+  for (const site of ['none', 'same-origin']) {
+    const caches = cacheStorage();
+    await worker(caches)({ ...post({ photo }), headers: new Headers({ 'sec-fetch-site': site }) });
+    assert.ok(caches.stores.has(SHARE_CACHE), site);
+  }
+});
+
+test('a shared photo the page never took goes at the next tidy-up after a few minutes', async () => {
+  const activate = async (caches) => {
+    const run = worker(caches);
+    let p;
+    run.handlers.activate({ waitUntil: (x) => { p = x; } });
+    await p;
+  };
+  const put = async (caches, at) => {
+    const headers = at === null ? {} : { 'x-at': String(at) };
+    await (await caches.open(SHARE_CACHE)).put(`${SCOPE}__share/photo`, new Response(new Uint8Array(2), { headers }));
+  };
+  const fresh = cacheStorage();
+  await put(fresh, Date.now() - 60_000);
+  await activate(fresh);
+  assert.ok(fresh.stores.has(SHARE_CACHE), 'a minute old: the page may still be opening it');
+  for (const at of [Date.now() - 6 * 60_000, null]) {
+    const old = cacheStorage();
+    await put(old, at);
+    await activate(old);
+    assert.ok(!old.stores.has(SHARE_CACHE), `gone: ${at === null ? 'no time' : 'six minutes old'}`);
+  }
+  // sw.js stamps the time on each share.
+  const caches = cacheStorage();
+  await worker(caches)(post({ photo: new File([new Uint8Array([1])], 'x.jpg', { type: 'image/jpeg' }) }));
+  const [, e] = [...caches.stores.get(SHARE_CACHE).m][0];
+  assert.ok(Math.abs(Number(new Headers(e.headers).get('x-at')) - Date.now()) < 5000);
+});
+
+test('takeShared reads the photo before it deletes the cache', async () => {
+  const order = [];
+  const res = { headers: new Headers({ 'x-name': 'a.jpg' }), blob: async () => { order.push('read'); return new Blob([new Uint8Array(1)], { type: 'image/jpeg' }); } };
+  const cs = { open: async () => ({ match: async () => res }), delete: async () => { order.push('delete'); } };
+  const f = await takeShared(cs, SCOPE);
+  assert.equal(f.name, 'a.jpg');
+  assert.deepEqual(order, ['read', 'delete']);
 });
 
 function page(search, caches) {

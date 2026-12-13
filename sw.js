@@ -16,7 +16,7 @@
 // One page, one version: a page keeps getting the modules it loads later from
 // the cache of the version it started with (SHELL_VERSION in src/version.js).
 
-const VERSION = '8877fd7b7e683930';
+const VERSION = 'db4c5c82d66900f3';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -367,6 +367,12 @@ async function tidy() {
   }
   if (changed) await setMeta('pins', Object.fromEntries(map));
   for (const key of await caches.keys()) {
+    // A shared photo the page never took (it was closed first) goes after a few minutes.
+    if (key === `${PREFIX}share`) {
+      const res = await (await caches.open(key)).match(new URL('__share/photo', scope()).href);
+      if (!(Date.now() - (res?.headers.get('x-at') || 0) < SHARE_MS)) await caches.delete(key);
+      continue;
+    }
     const oldRuntime = key.startsWith(`${PREFIX}runtime-`);
     let oldShell = key.startsWith(`${PREFIX}shell-`) && !keep.has(key);
     if (oldShell) {
@@ -398,6 +404,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(reply.catch(() => fetch(req)));
 });
 
+const SHARE_MS = 5 * 60_000;
 const EXT_TYPE = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', avif: 'avif', bmp: 'bmp', tif: 'tiff', tiff: 'tiff', heic: 'heic', heif: 'heif' };
 
 /**
@@ -407,6 +414,9 @@ const EXT_TYPE = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gi
  */
 async function shared(req) {
   try {
+    // Only Android's share sheet opening the app: a form on another site
+    // must not push a picture into it.
+    if (req.mode !== 'navigate' || req.headers.get('sec-fetch-site') === 'cross-site') throw 0;
     const f = (await req.formData()).get('photo');
     if (f && typeof f !== 'string') {
       // Some apps share with no type, or application/octet-stream: then the
@@ -414,7 +424,7 @@ async function shared(req) {
       // src/app.js, which lets the browser try and says why it failed.
       const ext = EXT_TYPE[/\.(\w+)$/.exec(f.name || '')?.[1].toLowerCase()];
       const type = f.type && f.type !== 'application/octet-stream' ? f.type : ext ? `image/${ext}` : '';
-      const headers = { 'x-name': encodeURIComponent(f.name || '') };
+      const headers = { 'x-name': encodeURIComponent(f.name || ''), 'x-at': String(Date.now()) };
       await (await caches.open(`${PREFIX}share`)).put(new URL('__share/photo', scope()).href, new Response(f.slice(0, f.size, type), { headers }));
     }
   } catch { /* the page says it could not open the photo */ }

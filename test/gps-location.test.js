@@ -121,15 +121,18 @@ test('a GPS block without a position gets no link', () => {
   assert.equal(kids[1].kids.length, 0);
 });
 
-test('the AI check\'s Details line carries the small-image note', () => {
+test('the AI check\'s Details line leaves its notes to the card, out of Copy as text', () => {
   const code = `${slice('const fmtScore = ', ';\n')}\n${slice('function aiItem() {', '\n}\n')}`;
   const run = (ai) => lift(code, 'aiItem', {
     state: { img: 1 }, aiOk: true, ACC: {}, AI_LIMITS: 'Limits.',
     aiTestLine: () => 'Tested.', aiMissLine: () => 'Misses.',
     ai: { img: 1, status: 'done', score: 0.2, threshold: 0.5, ...ai },
   }).aiItem().text;
-  const NOTE = 'The photo is small, so the result is less reliable.';
-  assert.ok(run({ flagged: false, note: NOTE }).endsWith(` ${NOTE}`));
-  assert.ok(run({ flagged: true, score: 0.9, note: NOTE }).endsWith(` ${NOTE}`));
+  // The card shows every note, and the report's summary the small-image one
+  // (src/cards.js): here they would repeat it, and the device-only notes
+  // (storage, the second model) would reach the report's details.
+  const NOTE = "There wasn't room to keep the model on this device.";
+  assert.ok(run({ flagged: false, note: NOTE }).endsWith('Limits.'));
+  assert.ok(!run({ flagged: true, score: 0.9, note: NOTE }).includes(NOTE));
   assert.ok(run({ flagged: false, note: '' }).endsWith('Limits.'));
 });

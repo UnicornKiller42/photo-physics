@@ -107,7 +107,7 @@ test('an image under 512 pixels on its short side gets a note', () => {
   assert.equal(sizeNote(512, 512), '');
   assert.match(AI_SMALL, /smaller than any the model was tested on/);
   const det = readFileSync(new URL('../src/detector.js', import.meta.url), 'utf8');
-  assert.match(det, /const small = sizeNote\(px\.w, px\.h\);/);
+  assert.match(det, /const small = sizeNote\(px\.ow, px\.oh\);/, 'the photo as it is, not after the 16 MP cap');
   assert.match(det, /const note = \[s\.note, r\.note, small\]/);
   assert.match(det, /note: \[s\.note, small\]\.filter\(Boolean\)/, 'the first model\'s result alone carries it too');
 });
@@ -194,4 +194,22 @@ test('with a photo open, a message stays at least 3.6 s, longer for longer text'
   k.advance(1);
   assert.equal(k.hint.hidden, true);
   assert.equal(k.env.hintWaits, false);
+});
+
+test('the small-image note judges the photo as it is, not as drawn under the 16 MP cap', async () => {
+  const { pixels } = await import('../src/detector.js');
+  class OffscreenCanvas {
+    constructor(w, h) { this.width = w; this.height = h; }
+    getContext() { return { fillRect() {}, drawImage() {}, getImageData: () => ({ data: new Uint8ClampedArray(4) }) }; }
+  }
+  // A long strip: drawn at most 16 MP, its short side falls under 512 pixels,
+  // but the photo itself is 1000 pixels high.
+  const strip = { width: 100000, height: 1000, close() {} };
+  const px = await pixels(new Blob([]), { createImageBitmap: async () => strip, OffscreenCanvas });
+  assert.ok(Math.min(px.w, px.h) < 512, `drawn at ${px.w}×${px.h}`);
+  assert.deepEqual([px.ow, px.oh], [100000, 1000]);
+  assert.equal(sizeNote(px.ow, px.oh), '');
+  const tiny = { width: 400, height: 300, close() {} };
+  const t = await pixels(new Blob([]), { createImageBitmap: async () => tiny, OffscreenCanvas });
+  assert.equal(sizeNote(t.ow, t.oh), AI_SMALL);
 });

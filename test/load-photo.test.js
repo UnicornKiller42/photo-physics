@@ -44,6 +44,7 @@ function loadKit() {
     URL: { revokeObjectURL: (u) => env.revoked.push(u) },
     revoked: [],
     hints: [],
+    hintWaits: false,
     loadSeq: 0,
     settledSeq: 0,
     ownedUrl: null,

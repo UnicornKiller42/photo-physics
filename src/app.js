@@ -27,16 +27,12 @@ const loadReport = once(() => import('./report.js'));
 const loadMetadata = once(() => import('./metadata.js'));
 const loadDemo = once(() => import('./demo.js'));
 const loadDetector = once(() => import('./detector.js'));
-// src/lens.js (with src/segments.js) is only drawn from once a photo is open
-// and auto.js imports it anyway, so it comes with the photo modules rather
-// than at startup.
+// src/lens.js (with src/segments.js) is needed only with a photo: it comes with the photo modules.
 const loadLens = once(() => import('./lens.js'));
 // src/vanish.js comes in with auto.js anyway; the app uses it directly to
 // work the automatic horizon out again when a detected group is removed.
 const loadVanish = once(() => import('./vanish.js'));
-// src/solver.js (shadows) and src/perspective.js (lines, reflections and the
-// horizon) only work on marks, and marks need a photo, so they come with the
-// photo modules too. auto.js and vanish.js import them anyway.
+// src/solver.js and src/perspective.js work on marks, so they come with the photo modules too.
 const loadSolver = once(() => import('./solver.js'));
 const loadPerspective = once(() => import('./perspective.js'));
 // src/cards.js (the plain wording on each check's card) only has cards to
@@ -47,11 +43,11 @@ const loadCompare = once(() => import('./compare.js'));
 // Marks kept in this browser, the crash notice and shared photos (src/keep.js).
 const loadKeep = once(() => import('./keep.js'));
 let keepMod = null;
-const keepMarks = () => keepMod?.saveKept(state, reportMod?.serialize, marksChanged());
-const opening = (v) => { try { if (v) sessionStorage.setItem('pp-opening', v); else sessionStorage.removeItem('pp-opening'); } catch {} };
-// Set once the photo modules are in; every photo waits for them before it shows,
-// so code that runs with a photo open can use them directly. With no photo
-// there are no marks, so compute() and the drawing never reach them.
+let touched = false; // the user changed the marks of the photo on screen
+const keepMarks = () => keepMod?.saveKept(state, reportMod?.serialize, touched);
+// '~' marks a note made or left while the tab was hidden: a discard, no crash.
+const opening = (v) => { try { if (v) sessionStorage.setItem('pp-opening', (document.hidden ? '~' : '') + v); else sessionStorage.removeItem('pp-opening'); } catch {} };
+// Set once the photo modules are in; every photo waits for them before it shows.
 let autoMod = null;
 let reportMod = null;
 let metaMod = null;
@@ -73,9 +69,7 @@ const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadM
 // Starts the photo modules early, for example while the file picker is open.
 const warmPhotoModules = () => { loadPhotoModules().catch(() => {}); };
 
-// A canvas holds its pixel memory until it is collected, and iOS Safari
-// counts that memory against a fixed limit; a canvas that is done with is
-// shrunk to nothing so its memory goes at once.
+// iOS Safari counts canvas memory against a limit: a canvas done with is shrunk to nothing.
 function releaseCanvas(cv) {
   if (cv) { cv.width = 0; cv.height = 0; }
 }
@@ -104,9 +98,7 @@ function announce(text, first = false) {
   }, 150);
 }
 const canvas = $('canvas');
-// The keyboard cursor, in photo pixels: where Enter or Space puts the next
-// point. Kept while marking, so leaving and returning to the photo finds it
-// again; drawn only while the photo has keyboard focus.
+// The keyboard cursor, in photo pixels: where Enter or Space puts the next point.
 let keyCursor = null;
 let keyCursorShown = false;
 let ctx = canvas.getContext('2d');
@@ -177,9 +169,7 @@ const state = {
   fileInfo: null, // a promise of this photo's file info while it is read (see loadImage)
 };
 
-// AI signal state (see the AI signal section below).
-// score: the probe's score, threshold: the one it came with (from the
-// weights file), flagged: score >= threshold.
+// AI signal state; flagged: score >= threshold (from the weights file).
 const ai = { running: false, img: null, status: 'idle', score: null, threshold: null, flagged: false, error: '', cached: false, stage: '', note: '', ask: 0 };
 // Checked once, before anything downloads: old browsers (iOS before 16.4)
 // get a plain "can't run here" instead of a 200 MB download that then fails.
@@ -2791,9 +2781,7 @@ function resize() {
     draw();
   }
 }
-// Moving the window to a screen with another pixel ratio leaves the stage the
-// same size in CSS pixels, so the stage observer never fires and the canvas
-// stays blurry. The ratio is watched on its own, re-armed for each new value.
+// A screen with another pixel ratio leaves the stage size the same: the ratio is watched on its own.
 function watchDpr() {
   window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener('change', () => { resize(); watchDpr(); }, { once: true });
 }
@@ -2855,9 +2843,7 @@ function checkerTile() {
   return checker;
 }
 
-// The screen is drawn from reduced copies made once (smallest sharp enough),
-// so a huge photo is not decoded or shrunk again every frame; analysis,
-// snapping and close zoom still use the full photo.
+// The screen is drawn from reduced copies made once; analysis and close zoom use the full photo.
 const PREVIEW_PIXELS = 8e6;
 // About a phone screen's worth (2048 x 1536 at 4:3), made for photos of
 // more than twice that.
@@ -3516,17 +3502,13 @@ let tagBounds = null;
 // The canvas on screen (tagBounds): labels for points off it are left out.
 // Report figures (rectOverride) set it to null and keep every label.
 let tagArea = null;
-// While draw() runs, labels and the marks they should keep clear of wait
-// here, and placeLabels() sets them down once everything else is drawn.
-// Outside a frame (report figures, tests) it is null and tag() draws at once.
+// Labels wait here while draw() runs, then placeLabels() sets them down; outside a frame it is null.
 let tagQueue = null;
 // While placeLabels() runs: the marks ({ x, y, r }) and the plates already
 // set down ({ x, y, w, h }) that a label tries not to cover.
 let tagMarks = null;
 let tagTaken = null;
-// The same marks and plates in a grid of 32 px cells, so a label checks only
-// what lies near it: with 500 marks, checking every one took 25 ms a frame.
-// Anything spanning many cells (or not finite) is checked by every label.
+// The marks and plates in 32 px cells, so a label checks only what lies near it.
 let tagCells = null;
 // While tag() places a label: its point. Marks within 8 px are its own and
 // never block it.
@@ -3795,9 +3777,7 @@ let drag = null;
 let endSlide = null;
 const pointers = new Map(); // for pinch zoom
 
-// Pointer moves can come at 120 Hz or more, faster than a reanalysis with
-// many marks. A drag keeps its point where the finger is at once, and the
-// analysis and drawing wait for the next frame: many moves, one run.
+// Pointer moves can outpace a reanalysis: the point follows at once, analysis waits for the next frame.
 let dragFrame = 0;
 let frameFor = null; // the drag the frame is for
 let frameAnalyse = false; // a point moved: reanalyze, which also draws
@@ -5835,18 +5815,17 @@ function aiItem() {
   }
   if (ai.status === 'done') {
     const s = fmtScore(ai.score, ai.threshold);
-    const note = ai.note ? ` ${ai.note}` : '';
     if (ai.flagged) {
       return {
         check: 'ai', key: 'hit',
         status: 'lead',
-        text: `Lead: AI generation. A trained model finds signs of AI generation: its score (not a probability) is ${s}. ${tested} This is a signal, not proof.${note}`,
+        text: `Lead: AI generation. A trained model finds signs of AI generation: its score (not a probability) is ${s}. ${tested} This is a signal, not proof.`,
       };
     }
     return {
       check: 'ai', key: 'clean',
       status: 'info',
-      text: `AI generation: no signs found by the trained model (its score is ${s}). ${aiMissLine(ACC)} ${AI_LIMITS}${note}`,
+      text: `AI generation: no signs found by the trained model (its score is ${s}). ${aiMissLine(ACC)} ${AI_LIMITS}`,
     };
   }
   if (ai.status === 'error') {
@@ -6105,6 +6084,7 @@ function pageFocus() {
 function loadImage(url, name, preset = null, bytes = null, hint = null, { mode = null, owned = false } = {}) {
   const img = new Image();
   const seq = ++loadSeq;
+  keepMod?.hide?.();
   // A photo of the user's own, not an example: an analysis dropped while it
   // loads goes on it.
   state.loadingOwn = !preset;
@@ -6218,6 +6198,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     offerKept(fileRun);
     state.imgRun = fileRun;
     checkThumb(fileRun);
+    // A waiting hint (a shared photo that failed, say) goes once one opens.
+    if (hintWaits) setHint(null);
     if (hint) setHint(hint);
     if (tour) {
       // Notes are offered, not forced: the photo stays calm until asked.
@@ -6613,11 +6595,15 @@ window.addEventListener('beforeunload', (e) => {
   e.returnValue = '';
 });
 // iOS may discard a hidden tab: the marks are kept first. A reload is no crash.
-document.addEventListener('visibilitychange', () => { if (document.hidden) keepMarks(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) keepMarks();
+  try { const v = sessionStorage.getItem('pp-opening'); if (v) opening(v.replace(/^~/, '')); } catch {}
+});
 addEventListener('pagehide', () => opening());
 
 /** Offer marks kept for this photo once its fingerprint is known. */
 function offerKept(run) {
+  keepMod?.hide?.();
   Promise.all([loadKeep(), state.hashPromise]).then(([k]) => {
     keepMod = k;
     // One pill at a time: the newer takes the older's place.
@@ -6679,13 +6665,17 @@ marksHistory.idle = (m, now) => (m.auto?.run === now.auto?.run ? sameMarks(m, no
 function commit(before, label) {
   if (!before || sameMarks(before, takeMarks())) return null;
   const step = marksHistory.push(before, label);
+  touched = true;
   keepMarks();
+  // The first change ends an offer of kept marks.
+  keepMod?.hide?.();
   updateHistoryButtons();
   return step;
 }
 
 function resetHistory() {
   marksHistory.reset();
+  touched = false;
   dropUndo();
   updateHistoryButtons();
 }
@@ -6736,6 +6726,7 @@ function stepHistory(dir) {
   const onPill = !!undoPill?.contains(document.activeElement);
   const back = ui.mark ? listFocus() : () => {};
   restoreMarks(step.marks);
+  keepMarks();
   analyze();
   back();
   if (onPill) focusAfterUndoPill(); // the pill hides once its clear is undone
@@ -6864,7 +6855,6 @@ function showUndo() {
     undoPill.append(t, b);
     $('stage').append(undoPill);
   }
-  keepMod?.hide?.();
   const said = clearedText(cleared.marks);
   undoPill.querySelector('.undo-text').textContent = said;
   // The pill is new or was hidden, so a live region on it would be missed.
@@ -7147,7 +7137,8 @@ renderVerdict();
 
 try {
   const v = sessionStorage.getItem('pp-opening');
-  if (v) { opening(); loadKeep().then((k) => setHint(k.crashText(v)), () => {}); }
+  if (v) opening();
+  if (v && v[0] !== '~') loadKeep().then((k) => setHint(k.crashText(v)), () => {});
 } catch {}
 
 // Set up: tells the boot check in index.html that the app started.

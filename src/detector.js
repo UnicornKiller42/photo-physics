@@ -991,7 +991,7 @@ export async function pixels(blob, env = globalThis) {
     cx.fillStyle = '#ffffff';
     cx.fillRect(0, 0, fit.w, fit.h);
     cx.drawImage(bmp, 0, 0, fit.w, fit.h);
-    return { data: cx.getImageData(0, 0, fit.w, fit.h).data, w: fit.w, h: fit.h };
+    return { data: cx.getImageData(0, 0, fit.w, fit.h).data, w: fit.w, h: fit.h, ow: bmp.width, oh: bmp.height };
   } finally {
     // Free the decoded photo and the canvas backing store now, also when
     // drawing failed: Safari counts canvas memory per page and is slow to
@@ -1051,7 +1051,8 @@ async function handle({ id, blob, base, skip, tight }) {
     progress({ stage: 'infer', loaded: 0, total: n });
     stage = 'image';
     let px = await pixels(blob);
-    const small = sizeNote(px.w, px.h);
+    // Judged on the photo as it is, not after the 16 MP cap: a long strip is not small.
+    const small = sizeNote(px.ow, px.oh);
     // The views are cut before the decoded photo (up to 64 MB) is let go.
     let L = longImage(px.data, px.w, px.h, 4);
     const rgb = [centreRGB(px.data, px.w, px.h, 4, L), ...tilesRGB(px.data, px.w, px.h, 4)];

@@ -46,7 +46,7 @@ Open a card and the photo zooms in to fill the screen around the area it is abou
 
 **Photo Physics** in the top bar goes back to the start screen. If you have changed any marks since the photo or an analysis opened, or since you last used **Save analysis**, the first press only warns that starting over drops them (**Save analysis** keeps them); press it again within a few seconds to start over. An **On ground** tick on a detected group counts as a change too. Opening another photo by drop, paste, **Open**, an example or the sample case warns the same way: do the same again within a few seconds to go ahead. Closing or reloading the tab asks first.
 
-Phones often reload a tab you left for another app, and iOS does so most. So every change to the marks, and every switch away from the tab, keeps them in this browser for that photo. Open the same file again and a pill offers "Restore your 12 marks from earlier?". **Restore** loads them the way **Open a saved analysis** does, as one step that Undo takes back. Only the last five photos are kept, and a full or blocked storage keeps nothing.
+Phones often reload a tab you left for another app, and iOS does so most. So once you change the marks, every further change and every switch away from the tab keeps them in this browser for that photo. Open the same file again and a pill offers "Restore your 12 marks from earlier?". **Restore** loads them the way **Open a saved analysis** does, as one step that Undo takes back. The pill stays until you press **Restore** or **Not now**, or change the marks yourself, and the kept marks are not overwritten while it is up. Only the last five photos are kept, and a full or blocked storage keeps nothing.
 
 ### On a phone
 

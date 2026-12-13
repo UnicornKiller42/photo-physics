@@ -29,7 +29,7 @@ const BOOT = slice("try {\n  const v = sessionStorage.getItem('pp-opening');", '
 function boot(sessionStorage) {
   const hints = [];
   let imports = 0;
-  const env = { sessionStorage, setHint: (t) => hints.push(t), loadKeep: async () => { imports++; return keep; } };
+  const env = { sessionStorage, document: { hidden: false }, setHint: (t) => hints.push(t), loadKeep: async () => { imports++; return keep; } };
   new Function('env', `with (env) { ${OPENING}\n${BOOT} }`)(env);
   return { hints, imports: () => imports };
 }
@@ -66,7 +66,7 @@ test('storage that throws never stops the start', () => {
 
 test('opening a file notes its size before it decodes, and its pixel size on load', () => {
   const store = fakeSession();
-  const env = { sessionStorage: store };
+  const env = { sessionStorage: store, document: { hidden: false } };
   const opening = new Function('env', `with (env) { ${OPENING}\n return opening; }`)(env);
   opening('12000000');
   assert.equal(store.getItem('pp-opening'), '12000000');
@@ -89,4 +89,49 @@ test('the note goes when the automatic pass ends or the open fails, and on a rel
 
 test('the boot check sits before data-booted', () => {
   assert.ok(src.indexOf(BOOT) < src.indexOf("document.documentElement.setAttribute('data-booted', '');"));
+});
+
+// ---------- a tab discarded in the background ----------
+// iOS discards hidden tabs and fires no pagehide: the note is marked '~' while
+// hidden, so the next start knows it was no crash.
+
+const VIS = slice("document.addEventListener('visibilitychange', () => {", '\n});\n');
+
+function tab(store) {
+  const env = { sessionStorage: store, document: { hidden: false, addEventListener: (t, f) => { env.onVis = f; } }, keepMarks: () => {} };
+  const opening = new Function('env', `with (env) { ${OPENING}\n${VIS}\n return opening; }`)(env);
+  const vis = (hidden) => { env.document.hidden = hidden; env.onVis(); };
+  return { env, opening, vis };
+}
+
+test('a note left while the tab was hidden is no crash: the next start says nothing', async () => {
+  const store = fakeSession();
+  const t = tab(store);
+  t.opening('12000000');
+  t.vis(true);
+  assert.equal(store.getItem('pp-opening'), '~12000000');
+  // Still decoding in the background: the pixel size keeps the mark.
+  t.opening('8064×6048');
+  assert.equal(store.getItem('pp-opening'), '~8064×6048');
+  // Discarded here. The next start clears the note and shows nothing.
+  const b = boot(store);
+  await tick();
+  assert.deepEqual(b.hints, []);
+  assert.equal(b.imports(), 0);
+  assert.equal(store.getItem('pp-opening'), null);
+});
+
+test('back in view, the mark goes, so a real crash afterwards is still told', async () => {
+  const store = fakeSession();
+  const t = tab(store);
+  t.opening('8064×6048');
+  t.vis(true);
+  t.vis(false);
+  assert.equal(store.getItem('pp-opening'), '8064×6048');
+  const b = boot(store);
+  await tick();
+  assert.match(b.hints[0], /^The last photo \(8064×6048\)/);
+  // With no note, hiding writes nothing.
+  t.vis(true);
+  assert.equal(store.getItem('pp-opening'), null);
 });
