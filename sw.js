@@ -1,35 +1,22 @@
 // Service worker: lets Photo Physics open and run with no network.
 //
-// The app shell (pages, styles, scripts, icons, example thumbnails) is
-// precached on install, into a cache named after VERSION. Pages go to the
-// network first, so a new push shows up on the next visit, and fall back to
-// the cached copy when offline. Everything else in scope, such as the full
-// example photos and their saved analyses, is cached the first time it is
-// used, in one cache that outlives versions. The AI check's runtime and two
-// models (about 200 MB) are left alone here: src/detector.js already keeps them in
-// its own cache once downloaded, and storing them twice would double the space.
-// src/siglip.js, the second model's code, is precached like the other modules,
-// so a worker always gets the copy of its own version.
-// The same goes for the C2PA check's validator and trust lists. src/c2pa.js,
-// which runs that check only for a file with content credentials, is not
-// precached either: it is cached on first use, like the full example photos.
+// The app shell is precached on install into a cache named after VERSION.
+// Pages go to the network first, then the cached copy. Other files in scope
+// (full example photos, saved analyses) are cached on first use in one cache
+// that outlives versions. The AI check's runtime and models (about 200 MB) and
+// the C2PA check (src/c2pa.js, its validator and trust lists) are left alone:
+// src/detector.js keeps the models itself, and src/c2pa.js is cached on first
+// use. src/siglip.js is precached, so a worker gets the copy of its version.
 //
-// VERSION is a hash of every SHELL file (scripts/shell-version.js), never
-// edited by hand: after changing any of them, run
-//   node scripts/shell-version.js --write
-// and test/pwa-update.test.js checks that it was. So every push that changes
-// the app changes this file, the browser installs the new worker, and the old
-// version's cache goes once no open page uses it. The install checks the
-// files it fetched against VERSION and fails while a deploy is still only
-// partly out, to be tried again on the next update check.
+// VERSION is a hash of every SHELL file, never edited by hand: after changing
+// any of them, run `node scripts/shell-version.js --write` (test/pwa-update
+// checks it). The install checks the fetched files against VERSION and fails
+// while a deploy is only partly out, to be tried again later.
 //
-// One page, one version. A page that has started keeps getting the modules it
-// loads later (the analysis, report, metadata, sample and AI modules, and the
-// AI check's worker) from the cache of the version it started with, never a
-// newer copy from the network or a newer worker's cache. Its version comes
-// from the src/version.js it loaded (SHELL_VERSION).
+// One page, one version: a page keeps getting the modules it loads later from
+// the cache of the version it started with (SHELL_VERSION in src/version.js).
 
-const VERSION = '64908ae2e7a97fc6';
+const VERSION = '6a6d3216b571def5';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -59,6 +46,7 @@ const SHELL = [
   'src/examples.js',
   'src/glyphs.js',
   'src/history.js',
+  'src/keep.js',
   'src/grain.js',
   'src/lens.js',
   'src/metadata.js',
@@ -395,8 +383,12 @@ async function tidy() {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || req.headers.has('range')) return;
   const url = new URL(req.url);
+  if (req.method === 'POST' && url.search === '?share' && url.href.startsWith(scope())) {
+    event.respondWith(shared(req));
+    return;
+  }
+  if (req.method !== 'GET' || req.headers.has('range')) return;
   if (url.origin !== self.location.origin || !url.href.startsWith(scope())) return;
   const path = url.pathname.slice(new URL(scope()).pathname.length);
   if (SELF_CACHED.test(path)) return;
@@ -405,6 +397,22 @@ self.addEventListener('fetch', (event) => {
   // the site loading: then it is the network's answer, as with no worker.
   event.respondWith(reply.catch(() => fetch(req)));
 });
+
+/**
+ * A photo from Android's share sheet (share_target in manifest.webmanifest):
+ * kept in a cache of its own for the page, which opens it and deletes it
+ * (takeShared in src/keep.js). The page says so when nothing was kept.
+ */
+async function shared(req) {
+  try {
+    const f = (await req.formData()).get('photo');
+    if (f && typeof f !== 'string') {
+      const headers = { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name || '') };
+      await (await caches.open(`${PREFIX}share`)).put(new URL('__share/photo', scope()).href, new Response(f, { headers }));
+    }
+  } catch { /* the page says it could not open the photo */ }
+  return Response.redirect(new URL('./?shared', scope()).href, 303);
+}
 
 /** Pages: the network first (so a new version shows at once), then the cached copy, then the app itself. */
 async function page(event, url, path) {

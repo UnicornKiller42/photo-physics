@@ -8,6 +8,8 @@ Photo Physics is a free, open tool for fact-checkers, journalists and anyone han
 
 Your photo never leaves your device. There is no upload, no account, no tracking, and nothing you have to install. Nothing loads from other sites unless you follow a link: even the AI check's model and runtime, and the checker for content credentials, come from the app's own address.
 
+So that a reload does not lose your work, the app keeps your marks for the last five photos in this browser's local storage, under `pp-marks:` and the photo's SHA-256 fingerprint. It keeps only the marks and the photo's size, never the photo itself or its file name, and Clear all marks removes them.
+
 <p>
   <img src="images/desktop.jpg" width="620" alt="The crate example with its Perspective finding open: the photo is zoomed to the crate, its outline is marked, and the panel explains in plain words that the crate's edges do not line up with the rest of the street.">
   <img src="images/phone.jpg" width="180" alt="The same example on a phone: the photo on top, and below it a sheet that leads with the answer, One thing doesn't add up, followed by the findings.">
@@ -43,6 +45,8 @@ Beside the photo, one summary card gives the answer first: **Nothing stood out**
 Open a card and the photo zooms in to fill the screen around the area it is about, showing only that finding's marks and keeping them clear of the buttons. The plain explanation comes first, and the original technical wording sits under **Details**. **Findings** (or `Esc`) goes back.
 
 **Photo Physics** in the top bar goes back to the start screen. If you have changed any marks since the photo or an analysis opened, or since you last used **Save analysis**, the first press only warns that starting over drops them (**Save analysis** keeps them); press it again within a few seconds to start over. An **On ground** tick on a detected group counts as a change too. Opening another photo by drop, paste, **Open**, an example or the sample case warns the same way: do the same again within a few seconds to go ahead. Closing or reloading the tab asks first.
+
+Phones often reload a tab you left for another app, and iOS does so most. So every change to the marks, and every switch away from the tab, keeps them in this browser for that photo. Open the same file again and a pill offers "Restore your 12 marks from earlier?". **Restore** loads them the way **Open a saved analysis** does, as one step that Undo takes back. Only the last five photos are kept, and a full or blocked storage keeps nothing.
 
 ### On a phone
 
@@ -165,7 +169,7 @@ Very clean smooth areas alone prove nothing. We tested this on public-domain ima
 Opening an image also reads the file's own bytes, with a small parser in [`src/metadata.js`](src/metadata.js) (no libraries, nothing uploaded). The **File** finding (key `F`) says in plain words what they mean, and its **Details** list every field:
 
 - **JPEG quality:** the quantization tables give an estimated quality, and whether they are the standard tables most software libraries write or custom ones, as cameras and some editors use. Standard tables in a photo that names a camera suggest a re-save, except from phone makers known to save with them straight from the camera, which get a neutral note instead.
-- **EXIF:** camera make and model, Software, date taken and last saved, orientation, and the pixel size the camera recorded.
+- **EXIF:** camera make and model, Software, date taken and last saved, orientation, the pixel size the camera recorded, and the GPS position. A position comes with an **Open in map** link to OpenStreetMap, which opens in a new tab and loads nothing until you tap it.
 - **EXIF thumbnail:** the small preview a camera stores. Padding bars of one flat level (black, grey or white) are trimmed when that makes the preview's shape agree better with the image's, so a product shot on a plain backdrop keeps its margins. The preview is compared with the image by shape and by content (a difference score on a 48-pixel grid). A different shape suggests a crop after capture; a different picture suggests an edit. A preview turned on its side is only a note: software that turns photos upright often keeps the old preview. Both previews are shown side by side.
 - **XMP** CreatorTool and edit history, **JPEG comments**, and **PNG text chunks**, where Stable Diffusion, ComfyUI and other generators write their settings. A generator name that is also an everyday word, such as Gemini, Runway or Flux, counts in a Software field but not in a caption or comment.
 - **AI labels:** China's mandatory label for AI-generated content (GB 45438-2025), which the TC260 guide puts in XMP, is read under whatever prefix the file uses. A Label of 1 (AI-generated) is a lead like a generator name; 2 (possibly) and 3 (suspected) are told as weaker hints, and a ContentProducer is shown as the producer. EXIF from Black Forest Labs' FLUX code (Make "Black Forest Labs", or Software such as "AI generated;flux2") counts as a generator, not an editor.
@@ -223,7 +227,7 @@ The models, the classifiers' weights, the runtime's WebAssembly file and its Jav
 
 - A score at or above its threshold is a **lead**: the card says "Signs of AI generation". The threshold, 1.97 on the averaged score, was set so that at most 1.5% of the genuine photos held back for tuning score above it (0.5% until 13 December 2026, when the first model ran alone), and it comes with the second classifier's weights. The first model's own threshold, 1.01, set the same way, is used only when the second model can't run.
 - Below the threshold it is only a note, and it says nothing about authenticity. The tool never says "looks real".
-- Its card says studio portraits and headshots are its most common false alarm. After no signs it says where it is weakest: Adobe Firefly and Google's Gemini, and for Google's images **Check the watermark** is the better test. On an image under 512 pixels on its short side, smaller than any it was tested on, the AI check's page and the saved report say that the result is weaker.
+- Its card says studio portraits and headshots are its most common false alarm. After no signs it says where it is weakest: Adobe Firefly and Google's Gemini, and for Google's images **Check the watermark** is the better test. On an image under 512 pixels on its short side, smaller than any it was tested on, the AI check's page, its **Details** line and the saved report say that the result is weaker.
 - The score is not a probability, so the card shows no number. Its **Details** say how far above or below the threshold the score fell, such as "1.03 above its threshold".
 
 The card ends with **Check the watermark**. Images from Google's generators (Imagen, Nano Banana and the other Gemini image models), and OpenAI's since May 2026, carry an invisible SynthID watermark. There is no open tool to read it, so this app can't: only Google's [SynthID Detector](https://synthid.com/) and [OpenAI's verify page](https://openai.com/verify) can. The card links to both, in a new tab. Unlike this app, both need you to upload the file to them, and finding no watermark proves nothing: many generators add none, and heavy cropping or compression can remove it. The links are plain links, so nothing is sent to or loaded from those sites unless you follow one.
@@ -337,7 +341,7 @@ The file is named after the photo, and letters from any script, such as Greek or
 
 ### Copy as text
 
-**Copy as text** puts the same report on the clipboard as plain text, to quote in a write-up, search or read with a screen reader: the answer, the note on hand marks, every finding with its technical lines, what was not checked, and the same footer, ending with a suggestion to look for earlier copies with a reverse image search. Like the report, it waits until the automatic checks have finished. Where the browser cannot copy, the text is saved as a .txt file instead.
+**Copy as text** puts the same report on the clipboard as plain text, to quote in a write-up, search or read with a screen reader: the answer, the note on hand marks, every finding with its technical lines, what was not checked, and the same footer, ending with a suggestion to look for earlier copies with a reverse image search. When the file has a GPS position, the footer adds a line such as "Location: 52.5200° N, 13.4050° E (from the file's GPS data)". Only the text has it: the report picture, which is the one usually shared, never shows where a photo was taken. Like the report, it waits until the automatic checks have finished. Where the browser cannot copy, the text is saved as a .txt file instead.
 
 ### Save analysis
 
@@ -387,6 +391,8 @@ Safari on iOS may clear a site's stored data, the saved AI models included, when
 
 Online, the app asks the server for fresh files each time, so a new version is found on the next visit, and a page that loaded it simply runs it, with no prompt. A new version is kept for offline use only once all of its files have arrived. A page still running an older version, such as one left open in another tab, shows a small **Updated, reload** pill in the top bar instead. Until it reloads, it keeps using the version it started with, so old and new parts never mix; without a tap, the new version takes over the next time you open the app. A page you come back to with the browser's back or forward button checks that its version is still stored, and shows the same pill if it is not. A tap reloads the page, so with unsaved changes to the marks the first tap only warns, and a second tap within a few seconds reloads. Where the browser stores nothing for the site, as in some private windows or on a full disk, the app still runs online, just not offline.
 
+On Android, the installed app appears in the share sheet: share a photo from the gallery to Photo Physics and it opens there, as if picked with **Open**. In Chrome or Edge on a computer, the installed app can also open photos with the system's **Open with** menu. iOS and iPadOS support neither, so on an iPhone use **Open**, or drop or paste the photo.
+
 If the page does not start, as can happen while an update is still arriving, it fetches its scripts again and reloads once. If it still does not start, a short message with a **Reload** button appears instead of a blank page.
 
 It runs in current Chrome, Edge, Firefox and Safari, and in Safari on iOS and iPadOS 16.0 or newer. The content-credentials check uses only WebAssembly features Safari has had since version 15; where it cannot run, the File finding says so. The AI check needs WebAssembly SIMD and shared memory, and OffscreenCanvas, which Safari has from 16.4; in an older browser its card says so, nothing is downloaded, and the other checks work as usual.
@@ -400,6 +406,8 @@ Photos larger than about 16 megapixels, such as the 24 MP photos recent iPhones 
 - Line detection reads the photo at full size in strips before shrinking it, and edge snapping reads small windows at full size, so neither is affected.
 
 On screen, a photo of more than about 6 MP is drawn from smaller copies made once when it opens, because drawing the full photo again can take half a second each time. There is one of about 3 MP, roughly a phone screen, and for photos over 16 MP also one of at most 8 MP. Zoom in further than a copy has detail and the next larger one, or the full photo, is drawn instead; the checks, edge snapping and close zoom always use the full photo.
+
+A phone can still run out of memory on a very large photo, and the browser then closes the tab without a word. The app notes each photo while it opens and clears the note once the automatic checks finish. If the note is still there the next time the app starts, it says so calmly, for example "The last photo (8064×6048) may have been too large for this device's memory. Try a smaller copy, or a computer."
 
 Even very large photos, such as a 60 MP scan, leave the page usable while the checks run. Line detection and the grain check read the photo in short slices and let the page respond in between, and opening another photo stops the work on the old one.
 

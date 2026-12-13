@@ -362,6 +362,8 @@ export function reportText(meta) {
   blocks.push([
     `File: ${clipText(para(foot.name), FILE_NAME_LIMIT) || 'Untitled image'}`,
     `Size: ${para(foot.size)}`,
+    // Copy as text only: the report image never shows where a photo was taken.
+    ...(m.location ? [`Location: ${para(m.location)} (from the file's GPS data)`] : []),
     ...(foot.hash ? [`${HASH_LABEL} ${para(foot.hash)}`] : []),
     ...(foot.made ? [para(foot.made)] : []),
     SITE,

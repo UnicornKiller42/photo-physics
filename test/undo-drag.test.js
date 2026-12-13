@@ -40,6 +40,7 @@ function undoKit({ mark }) {
     const marksHistory = createHistory();
     const takeMarks = () => snapshotMarks(state);
     const updateHistoryButtons = () => {};
+    const keepMarks = () => {};
     const setHint = () => {}, renderLists = () => {}, draw = () => {}, analyze = () => {};
     const announce = (s) => env.said.push(s);
     const listFocus = () => { env.listFocusCalls++; return () => {}; };

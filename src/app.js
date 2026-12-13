@@ -13,13 +13,8 @@ import { createHistory, snapshotMarks, sameMarks } from './history.js';
 import { APP_VERSION } from './version.js';
 
 // ---------- modules loaded on demand ----------
-// The first screen needs none of these, so they are fetched when first wanted:
-// the analysis modules when a photo is about to open, the report when one is
-// saved or an example opens, the sample's drawing with the gallery, and the AI
-// detector when the AI card asks about its model. Each import starts once and
-// is shared; a failed one is forgotten, so the next try fetches it again.
-// Safari keeps a failed module until the page reloads, so the message for a
-// failed import (MODULE_ERROR) asks for a reload rather than another try.
+// Fetched when first wanted. Each import starts once; a failed one is
+// forgotten. Safari keeps a failed module, so MODULE_ERROR asks for a reload.
 function once(load) {
   let p = null;
   return () => {
@@ -49,6 +44,11 @@ const loadPerspective = once(() => import('./perspective.js'));
 const loadCards = once(() => import('./cards.js'));
 // src/compare.js only when another copy is first compared with the photo.
 const loadCompare = once(() => import('./compare.js'));
+// Marks kept in this browser, the crash notice and shared photos (src/keep.js).
+const loadKeep = once(() => import('./keep.js'));
+let keepMod = null;
+const keepMarks = () => keepMod?.saveKept(state, reportMod?.serialize, marksChanged());
+const opening = (v) => { try { if (v) sessionStorage.setItem('pp-opening', v); else sessionStorage.removeItem('pp-opening'); } catch {} };
 // Set once the photo modules are in; every photo waits for them before it shows,
 // so code that runs with a photo open can use them directly. With no photo
 // there are no marks, so compute() and the drawing never reach them.
@@ -84,10 +84,8 @@ hydrateGlyphs();
 
 const $ = (id) => document.getElementById(id);
 
-// One polite live region speaks results and short messages to screen
-// readers. Messages within a moment of each other are read as one. `first`
-// puts an action ("S3 removed.") ahead of the result it caused, but not
-// ahead of what an earlier action said: each task starts its own part.
+// One polite live region speaks results and short messages. Messages close
+// together are read as one; `first` puts an action ahead of its result.
 let sayQueue = [];
 let sayLead = 0; // where the next action goes: after earlier tasks' messages
 let sayTimer = 0;
@@ -128,10 +126,8 @@ const COLORS = {
   ink: '#0d0e10',
 };
 const GROUP_COLORS = ['#b48cff', '#4fd1c5', '#f0a35e', '#e57aa8', '#a3cf6a', '#7cb4ff'];
-// Past six groups the colours come round again, dotted, so a seventh group
-// can't pass for the first. Detected groups are dashed (see drawAuto); the
-// user's own are solid, then dotted. Round caps on a zero-length dash make
-// the dots.
+// Past six groups the colours come round again, dotted (round caps on a
+// zero-length dash). Detected groups are dashed.
 const GROUP_DOTS = [0, 5];
 const MONO = '500 11px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
 
@@ -258,10 +254,8 @@ function visibleRect(buttons = !!sheet?.enabled) {
   return { x: left, y: top, w, h: Math.max(80, r.height - top - bottom) };
 }
 
-// The zoom buttons (and undo and redo while marking) stand in a column at the
-// right edge of the photo. On phones the fit, the labels and the arrows keep
-// out from under it: how far the column reaches in from the right. In the row
-// layout of very short screens it sits above the photo instead.
+// How far the zoom column reaches in from the right edge of the photo; in
+// the row layout of very short screens it sits above the photo instead.
 function buttonColumn(r) {
   let reach = 0;
   for (const el of stage.querySelectorAll('.zoom')) {
@@ -272,10 +266,8 @@ function buttonColumn(r) {
   return reach;
 }
 
-// While marking, the hint pill ("Tap the tip of a shadow first…") stays over
-// the top of the photo. On phones the automatic framing starts below it, so
-// it covers no marks: how far the pill reaches down into the stage. Short
-// messages outside marking fade on their own and are not reserved.
+// How far the marking hint pill reaches down into the stage; on phones the
+// automatic framing starts below it, so it covers no marks.
 function hintReach(r) {
   const h = $('hint');
   if (!ui.mark || h.hidden) return 0;
@@ -353,10 +345,8 @@ function fitView(animate = true) {
   animateViewTo(fitTarget(), animate);
 }
 
-// Zooming out stops at half the fit: further, the photo is a speck to find
-// again. A view already smaller (the window grew since) is left as it is,
-// and so is one past 40 or under 0.02 (a fitted icon or panorama): zoomAt
-// and zoomStep never clamp past where the view already is.
+// Zooming out stops at half the fit. A view already past the limits is left
+// as it is: zoomAt and zoomStep never clamp past where the view is.
 function zoomFloor() {
   const t = state.img && fitTarget();
   return t ? t.scale / 2 : 0.02;
@@ -414,13 +404,9 @@ function wrongSide(rev, directed) {
   return `${joinList(ids)} have their reflections on the wrong side of their objects`;
 }
 
-// One group of lines or reflection pairs, analysed. `dead` lists lines or
-// pairs whose two points coincide (no direction), so the findings and counts
-// leave them out as analyzeGroup does. Reflection pairs are oriented, object
-// to reflection (see analyzeGroup). A group whose marks are unchanged gets
-// its last result back, as a drag changes only one group and a bad group of
-// 30 lines takes about 25 ms. The cache, on the function itself, keeps more
-// recent fits than the 200 groups and the reflections a photo can hold.
+// One group of lines or reflection pairs, analysed; `dead` lists marks with
+// coincident points. Unchanged groups get their last result back (cached on
+// the function), since a drag changes one group and a fit can take 25 ms.
 function fitGroup(segs) {
   let key = `${state.w},${state.h},${segs === state.reflections}`;
   for (const sg of segs) key += `;${sg.a.x},${sg.a.y},${sg.b.x},${sg.b.y},${sg.deg}`;
@@ -438,10 +424,8 @@ function fitGroup(segs) {
   return r;
 }
 
-// While a drag or a slide reanalyzes (reanalyzeQuick) with more than this
-// many shadow marks, the conflict search waits for the release: it tests the
-// marks one at a time, half a second at 500. Meanwhile the marks named in red
-// stay those of the last full run, or are all of them.
+// With more shadow marks than this, a drag's quick reanalysis leaves the
+// conflict search (half a second at 500) for the release.
 const QUICK_SHADOWS = 100;
 let quickRun = false;
 // A tolerance slider held between its first move and its release.
@@ -455,11 +439,8 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) {
     setTimeout(() => { settleQuick(); sayHeldTick(); });
   }, true);
 }
-// A release that never comes: iOS Safari can send pointercancel before the
-// slider's input events, and a slider let go where it began sends no change.
-// A slide with no input for a second then ends as a release would. One
-// timer, set again by each input and by each move of a pressed pointer, so a
-// slide still held and moving is never ended; a release or change clears it.
+// iOS can cancel a slider's pointer before its input events: a slide with no
+// input for a second ends as a release would.
 const SLIDE_IDLE_MS = 1000;
 let slideIdle = 0;
 function armSlideIdle() {
@@ -625,6 +606,7 @@ function startAuto() {
     })
     .finally(() => {
       if (run !== state.autoRun) return;
+      opening();
       document.body.classList.remove('analysing');
       // The lists are rebuilt: focus in a row stays in that row.
       const back = listFocus();
@@ -766,13 +748,9 @@ function autoItems() {
   if (!gr) return items; // the grain pass failed on its own; the Grain card says so
   const sig = gr.median == null ? '' : sigmaText(gr.median);
   if (gr.level === 'none') {
-    // At least 8 measured blocks are needed (grainResult); blocks that are
-    // mostly black or blown out, or whose colour pins a channel at 0 or 255
-    // (gr.colour of them), are not measured at all. When skipped blocks are
-    // most of the grid, the larger kind gives the reason; when neither is
-    // twice the other, both are named. Smooth areas that are perfectly flat
-    // (a drawing, a screenshot) or hold a fine pixel pattern (dithering)
-    // have no grain at all, which grainResult's why says first.
+    // Blocks that are mostly black, blown out or clipped in a channel are not
+    // measured; when they are most of the grid, the larger kind is the reason,
+    // or both when neither is twice the other. grainResult's why comes first.
     const all = gr.cols * gr.rows, skipped = all - gr.total;
     const colour = gr.colour || 0, tone = skipped - colour;
     const why = all < 8 ? 'small' : gr.why === 'flat' || gr.why === 'pattern' ? gr.why : skipped <= gr.total ? 'texture'
@@ -801,10 +779,8 @@ function autoItems() {
         + (shrunk ? ` This large photo was measured at ${shrunk}% size, which smooths some grain away.` : ''),
     });
   }
-  // Every odd area is outlined and labelled on the photo (drawGrain, and the
-  // report's figure), so each is a lead of its own, largest first, as the
-  // perspective areas are. With no measurable grain there is nothing to
-  // compare with, so no area is a lead (grainResult gives none either).
+  // Every odd area is outlined and is a lead of its own, largest first; with
+  // no measurable grain there is nothing to compare, so none is.
   const odd = gr.level === 'none' ? [] : gr.patches;
   const many = odd.length > 1;
   odd.forEach((p, i) => {
@@ -1231,18 +1207,13 @@ function stepState(id) {
   return 'wait';
 }
 
-// What the summary last said out loud, so a re-render with the same answer
-// stays quiet and only a new answer is announced. Answers that replace each
-// other within half a second (a preset's result, then "Checking") are not
-// read; only the one that stays is.
+// What the summary last said, so the same answer stays quiet; answers that
+// replace each other within half a second are not read.
 let summarySaid = '';
 let summaryNext = '';
 let summaryTimer = 0;
-// An AI run that started on its own holds the summary until its result is
-// in, so it is said once. Only that run, its 15 s cap or a new photo frees
-// the hold, so an old photo's late run never frees a newer one's. An analysis
-// file still being applied ({ analysis: fileRun }, see loadAnalysisFile) holds
-// it too, at Checking; an AI run's hold waits behind it as its `next`.
+// An AI run that started on its own, or an analysis file being applied,
+// holds the summary until its result is in (15 s at most for the AI).
 let summaryHold = null;
 let summaryHoldTimer = 0;
 // The summary and the cards wait: the checks run, or an analysis is applied.
@@ -1420,10 +1391,8 @@ function focusTitle(h) {
 function renderCards(cards) {
   const ul = $('cards');
   const running = checking();
-  // Focus on a row, or on the AI row's Check now (which goes once the check
-  // starts), comes back to the same row: its button if it is still there,
-  // else the card. A row that went keeps focus at its place in the list.
-  // Read before the list hides, which can drop focus to the page.
+    // Focus on a row comes back to the same row (its button, else the card), or
+    // to its place in the list. Read before the list hides.
   const a = document.activeElement;
   const row = a?.closest?.('#cards li');
   const focused = row?.querySelector('[data-check]')?.dataset.check;
@@ -1550,10 +1519,8 @@ function renderDetail() {
 
 const VIEWS = { home: 'vHome', detail: 'vDetail', mark: 'vMark', compare: 'vCompare' };
 
-// The browser's Back (and Android's back gesture) leaves a finding page for
-// the findings, as the in-app Back does, instead of leaving the app, and
-// closes the full-screen Examples page. One history entry covers the finding
-// and mark pages and the Examples page together.
+// The browser's Back leaves a finding page or the Examples page, as the
+// in-app Back does, instead of leaving the app. One history entry covers them.
 let popSkip = 0; // our own history.back() calls still to arrive
 let pushed = false; // whether our entry is on top of the history
 let galleryOpen = false; // the Examples page, open or on its way out
@@ -1570,11 +1537,8 @@ function syncHistory() {
     history.back();
   }
 }
-// ?examples asks for the Examples page on arrival. Once a photo is open it no
-// longer describes the page, and a reload would cover the empty start page
-// with the gallery, so it is dropped. Only our base entry carries the address
-// worth fixing: while our own entry is on top (or a back() is on its way), the
-// change waits for popstate.
+// ?examples is dropped once a photo is open, so a reload does not cover it
+// with the gallery; while our own entry is on top, it waits for popstate.
 let dropExamples = false;
 function settleUrl() {
   if (!dropExamples || pushed || popSkip) return;
@@ -1629,10 +1593,7 @@ function showView(name, { animate = true, dir = 1 } = {}) {
   }
 }
 
-// Move focus to where the user's attention went, so keyboard and screen
-// reader users land on the new page instead of on a hidden button. After a
-// pointer tap the focus ring stays hidden (:focus-visible), and the sheet only
-// opens further for keyboard focus (see sheet.js). At the lowest detent the
+// Move focus to where the user's attention went. At the lowest detent the
 // findings are inert, so focus goes to the grip that raises them.
 function moveFocus(el) {
   const a = document.activeElement;
@@ -1825,6 +1786,11 @@ function renderFileCard() {
     const dd = document.createElement('dd');
     dd.textContent = v;
     dd.title = v;
+    const u = k === 'GPS' && metaMod.mapUrl(info.exif?.gps);
+    if (u) {
+      const a = Object.assign(document.createElement('a'), { href: u, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open in map' });
+      dd.append(' · ', a);
+    }
     el.append(dt, dd);
   }
 
@@ -1882,12 +1848,9 @@ function renderFileCard() {
 }
 
 // ---------- compare with another copy ----------
-// Another copy of the photo, such as an earlier one from a reverse image
-// search, is lined up with it by src/compare.js (loaded when first used) and
-// the differences are listed on their own page. The result belongs to the
-// photo on screen: opening another photo clears it, and a run overtaken by a
-// newer one or by another photo never paints. It is not part of the report,
-// Save analysis or Copy as text.
+// Another copy is lined up by src/compare.js and its differences listed on
+// their own page. The result belongs to the photo on screen and is not part
+// of the report, Save analysis or Copy as text.
 
 /** Long side of the other copy as drawn on the photo ("Other copy"). */
 const CMP_VIEW_SIDE = 1600;
@@ -2318,10 +2281,8 @@ function renderReflList() {
   markLists();
 }
 
-// A list row selects its mark when the mouse moves over it. Not on
-// mouseenter: when the sheet or the list moves, rows slide under a mouse that
-// stays still, and browsers then send enter (and even move) events with the
-// pointer where it was. Those must not change the selection.
+// A list row selects its mark when the mouse moves over it, not on
+// mouseenter, which fires when rows slide under a still mouse.
 let mouseAt = null; // where the mouse last moved, in screen pixels
 window.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') mouseAt = { x: e.screenX, y: e.screenY };
@@ -2597,10 +2558,8 @@ function renderGroupList() {
   markLists();
 }
 
-// A row's × rebuilds its list, so focus moves to the same control in the row
-// that takes its place, or the row above, or else stays in the section. The
-// button is passed in because a click doesn't focus buttons in Safari.
-// onClick returns what to announce.
+// A row's × rebuilds its list; focus moves to the row taking its place, the
+// row above, or the section. onClick returns what to announce.
 function deleteButton(aria, onClick) {
   const b = document.createElement('button');
   b.className = 'del';
@@ -2654,10 +2613,8 @@ function markLists() {
   });
 }
 
-// The group buttons' pressed state follows the active group and the
-// highlighted detected group however they changed (a drag, a cancel, a tap
-// on the photo), not only when the rows were rebuilt. Written only when it
-// changes: markLists runs every frame of a drag.
+// The group buttons' pressed state follows the active and highlighted groups
+// however they changed; written only on change (markLists runs every frame).
 function syncGroupPressed() {
   const set = (list, on) => [...(list?.children || [])].forEach((li, gi) => {
     const pick = li.querySelector('.gpick');
@@ -2899,12 +2856,9 @@ function checkerTile() {
   return checker;
 }
 
-// A very large photo (a 60 MP scan, a panorama) is decoded again for every
-// draw once the browser drops its decoded copy, half a second each time.
-// And every pan or zoom frame that draws a 12 MP photo onto a phone screen
-// shrinks all 12 MP again with high-quality smoothing. The screen is drawn
-// from reduced copies made once, smallest first that is sharp enough; the
-// full photo is still used for analysis, snapping and close zoom.
+// The screen is drawn from reduced copies made once (smallest sharp enough),
+// so a huge photo is not decoded or shrunk again every frame; analysis,
+// snapping and close zoom still use the full photo.
 const PREVIEW_PIXELS = 8e6;
 // About a phone screen's worth (2048 x 1536 at 4:3), made for photos of
 // more than twice that.
@@ -3197,10 +3151,8 @@ function drawAttached(k, i, bad, sel, behind, base) {
   tag(p, `S${i + 1}`, color);
 }
 
-// Long dashed lines (horizons, guides to a far vanishing point) reach some
-// 10^4 photo widths past the photo; zoomed in, stroking all of it would lay
-// millions of dashes each frame. They are cut to the stage, plus a margin so
-// line caps don't show at its edges, before they are stroked.
+// Long dashed lines are cut to the stage (plus a margin for line caps) before
+// they are stroked, or a zoomed view would lay millions of dashes.
 const CLIP_MARGIN = 16;
 
 /** Liang–Barsky: the part of segment p–q inside the box, as [p, q, t0] (t0
@@ -3562,10 +3514,8 @@ function handle(p, shape, fill, sel, hover, size = 5) {
 // The part of the stage labels should stay inside, measured once per draw:
 // clear of the bars, the hint pill, the sheet and the phone's button column.
 let tagBounds = null;
-// The canvas on screen, set with tagBounds. A label whose point is off it
-// would stand alone at the edge, cut off, for a dot that cannot be seen, so
-// it is left out. Report figures (rectOverride) set it to null and keep
-// every label.
+// The canvas on screen (tagBounds): labels for points off it are left out.
+// Report figures (rectOverride) set it to null and keep every label.
 let tagArea = null;
 // While draw() runs, labels and the marks they should keep clear of wait
 // here, and placeLabels() sets them down once everything else is drawn.
@@ -3953,10 +3903,8 @@ function abandonGesture() {
   if (d) draw();
 }
 
-// Another photo opening ends a press without finishing it: a point dragged
-// on the old photo must not move the new one's mark at the same index, or
-// save a step with the old marks; an aim or a tap must not place a point.
-// The pointer's release then finds nothing to end.
+// Another photo opening ends a press without finishing it, so nothing from
+// the old photo moves or places a mark on the new one.
 function dropGesture() {
   heldTick = '';
   clearTimeout(holdTimer);
@@ -4199,10 +4147,8 @@ canvas.addEventListener('pointercancel', endPointer);
 // Capture lost without a release (the browser took the pointer): as a cancel,
 // so no point is placed. After a normal release the pointer is already gone.
 canvas.addEventListener('lostpointercapture', endPointer);
-// A context menu swallows the mouse release on a Mac; a press held while the
-// window loses focus never sees its release either. A finger's long press
-// would open the menu on Android: no menu during a touch press, and the hold
-// to aim keeps going. A right click keeps the browser's own menu.
+// A context menu swallows the mouse release on a Mac, and a long press would
+// open it on Android: none during a touch press. Right click keeps it.
 canvas.addEventListener('contextmenu', (e) => {
   if (state.img && drag && !drag.mouse) e.preventDefault();
   if (drag?.mouse) abandonGesture();
@@ -4305,11 +4251,8 @@ canvas.addEventListener('wheel', (e) => {
   draw();
 }, { passive: false });
 
-// Safari on a Mac sends a trackpad pinch as gesture events, not as a wheel
-// with ctrlKey. On iPhone and iPad a pinch comes as pointers too, which the
-// pinch above handles, so a gesture with fingers down is left alone.
-// While such a gesture runs, a ctrl wheel does not zoom (see the wheel above).
-// A gestureend that never comes stops counting a second after the last change.
+// Safari on a Mac sends a trackpad pinch as gesture events; one with fingers
+// down is left to the pointer pinch. It stops a second after the last change.
 let gestureScale = 1;
 let gestureOn = false;
 let gestureAt = -Infinity;
@@ -4332,11 +4275,8 @@ canvas.addEventListener('gesturechange', (e) => {
 });
 canvas.addEventListener('gestureend', () => { gestureOn = false; });
 
-// Marking from the keyboard. While marking, the photo is in the tab order;
-// with keyboard focus it shows a crosshair that the arrow keys move and
-// Enter or Space places a point at, through the same path as a click. The
-// photo only takes these keys while it has focus, so the walkthrough's
-// arrows and the letter shortcuts are untouched.
+// Marking from the keyboard: with focus, the photo shows a crosshair the
+// arrows move, and Enter or Space places a point as a click would.
 function showKeyCursor() {
   if (!ui.mark || !state.img) return;
   const vr = visibleRect();
@@ -4363,10 +4303,8 @@ function followKeyCursor() {
   draw();
 }
 
-// Moving a mark's point from the keyboard: Enter or Space on the point picks
-// it up, the arrows carry it with the cursor, and Enter or Space puts it down
-// as one undo step. Esc (the window's handler), leaving the photo or a press
-// anywhere puts it back, as a cancelled pointer drag does.
+// Moving a point from the keyboard: Enter or Space picks it up and puts it
+// down as one step; Esc, leaving the photo or a press puts it back.
 const POINT_WORD = { s: 'shadow point', o: 'object point', p: 'shade point', n: 'lit point' };
 function keyPointName(hit) {
   const pt = POINT_WORD[hit.which] || (hit.kind === 'line' ? (hit.which === 'a' ? 'first end' : 'second end') : (hit.which === 'a' ? 'object point' : 'reflection point'));
@@ -5049,11 +4987,8 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
   const SLACK = 0.5;
   const within = (r, d) => r[0] + d.l >= full.x - SLACK && r[1] + d.t >= full.y - SLACK &&
     r[2] - d.r <= full.x + full.w + SLACK && r[3] - d.b <= full.y + full.h + SLACK;
-  // The room a dot needs from each screen edge: its label flips left at the
-  // right and below at the top (see tag()), so only the dot's own room there.
-  // A mark nearer the photo's edge than that gets only as much as the photo
-  // has, so covering the screen never gives way for it. Returned as the part
-  // of the margin that may stick out, for within().
+  // The room a dot needs from each screen edge (labels flip at the right and
+  // top), capped by the photo's own margin; returned for within().
   const room = (s) => items.map(([a0, a1, a2, a3]) => {
     const l = Math.min(m.l, Math.max(0, (a0 - E[0]) * s));
     const t = Math.min(m.t, m.b, Math.max(0, (a1 - E[1]) * s));
@@ -5142,10 +5077,8 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
   return { scale: s0, tx: X.t, ty: Y.t };
 }
 
-// What a finding's marks are inside its box: every mark point there and the
-// nearest point of the light area with the area's corners close to it, as
-// rects in photo pixels. The box may stop at the photo's edge only because
-// the padding did; that edge is no mark.
+// A finding's marks inside its box, as rects in photo pixels: the mark points
+// and the nearest corner points of the light area.
 function framingContent(box) {
   const [x0, y0, x1, y1] = box;
   const pts = [];
@@ -5390,11 +5323,8 @@ const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 function renderFigure(show) {
   // A camera spring still running would keep writing to the view this replaces.
   stopViewAnim();
-  // Drawn at the report's width, small photos too: the page would otherwise
-  // stretch a small figure, and its marks and labels with it. Very tall photos
-  // are capped by area too, as Safari refuses canvases above about 16.7 MP,
-  // and thin strips by their long side, as Chrome and Firefox refuse a side
-  // over 32,767 px whatever the area.
+  // Drawn at the report's width, capped by area (Safari, about 16.7 MP) and by
+  // long side (32,767 px in Chrome and Firefox).
   const kw = reportMod.FIGURE_WIDTH / state.w;
   const k = Math.min(kw * fitCanvas(state.w * kw, state.h * kw).scale, MAX_CANVAS_SIDE / Math.max(state.w, state.h));
   const fw = Math.max(1, Math.round(state.w * k));
@@ -5528,9 +5458,8 @@ async function exportReport() {
 }
 
 // ---------- share ----------
-// Where the browser can share files (phones, some desktops), Share is the main
-// action and opens the system share sheet with the report PNG; Save report
-// stays below it. Elsewhere only Save report shows.
+// Where the browser can share files, Share opens the system share sheet with
+// the report PNG; Save report stays below it.
 
 /** Whether this browser's share sheet takes a PNG file. */
 function canShareFiles() {
@@ -5542,10 +5471,8 @@ function canShareFiles() {
   }
 }
 
-// A report built for a share the browser then refused for lack of a fresh
-// tap (rendering can outlast it); the next tap shares this copy at once,
-// unless the photo, marks, sliders, checks or AI result changed since
-// (sameReport): then it is built again, so the PNG matches the screen.
+// A report built for a share the browser refused for lack of a fresh tap;
+// the next tap shares it at once unless the screen changed (sameReport).
 let readyShare = null;
 let sharing = false;
 
@@ -5601,6 +5528,7 @@ function reportTextFor(hash) {
     summary: summaryOf(items),
     date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
     version: APP_VERSION,
+    location: Number.isFinite(state.file?.exif?.gps?.lat) ? metaMod.gpsText(state.file.exif.gps) : null,
   });
 }
 
@@ -5611,10 +5539,8 @@ async function copyReportText() {
   copyingText = true;
   try {
     const run = state.fileRun;
-    // Safari lets a page write to the clipboard only during the tap, so the
-    // text is made at once once hashing has finished (it usually has), even
-    // when it found no fingerprint (the sample, or a failed hash): awaiting
-    // then would end the tap's turn for nothing.
+        // Safari allows clipboard writes only during the tap, so the text is made
+        // at once when hashing has finished (it usually has).
     const hash = state.hashDone ? state.hash : await state.hashPromise;
     if (run !== state.fileRun) { setHint('The photo changed before the report was copied. Copy it again.'); return; }
     if (checking()) { setHint('Wait for the checks to finish, then copy the report.'); return; }
@@ -5688,10 +5614,8 @@ async function loadAnalysisFile(file) {
     setHint('That file is too large to be a Photo Physics analysis (over 5 MB), so it was not read.');
     return;
   }
-  // The user's own photo is still opening: the file is kept for it at once,
-  // so loadImage hands it back once it has opened, to be read against that
-  // photo with the summary held, as when the two are dropped together.
-  // It is still read now, so a broken file is said at once and not kept.
+  // The user's own photo is still opening: the file is kept for it, and still
+  // read now, so a broken file is said at once.
   if (held && settledSeq !== loadSeq && state.loadingOwn) state.pendingAnalysis = file;
   // While the checks run, or another pick for this photo holds it, the
   // summary waits for the marks: an unmarked result is never drawn or said.
@@ -5827,13 +5751,9 @@ function applyAutoTicks() {
 }
 
 // ---------- AI signal (experimental) ----------
-// A whole-image score from two trained models (Community Forensics and SigLIP 2
-// features, each with our probe, src/detector.js). The findings list always
-// says whether it ran. The first run is the user's choice, because it
-// downloads about 200 MB; once the models are in the Cache API it runs on
-// every image after the automatic pass. A score at or above the threshold is
-// a lead; below it, the finding says nothing about authenticity. The score is not a probability, so the
-// screen says only which side of the threshold it fell on, and Details how far.
+// Two trained models score the whole image (src/detector.js). The first run
+// is the user's choice (about 200 MB); then it runs after every automatic pass.
+// The score is not a probability: the screen says which side of the threshold.
 
 
 function resetAi(img) {
@@ -5918,17 +5838,18 @@ function aiItem() {
   }
   if (ai.status === 'done') {
     const s = fmtScore(ai.score, ai.threshold);
+    const note = ai.note ? ` ${ai.note}` : '';
     if (ai.flagged) {
       return {
         check: 'ai', key: 'hit',
         status: 'lead',
-        text: `Lead: AI generation. A trained model finds signs of AI generation: its score (not a probability) is ${s}. ${tested} This is a signal, not proof.`,
+        text: `Lead: AI generation. A trained model finds signs of AI generation: its score (not a probability) is ${s}. ${tested} This is a signal, not proof.${note}`,
       };
     }
     return {
       check: 'ai', key: 'clean',
       status: 'info',
-      text: `AI generation: no signs found by the trained model (its score is ${s}). ${aiMissLine(ACC)} ${AI_LIMITS}`,
+      text: `AI generation: no signs found by the trained model (its score is ${s}). ${aiMissLine(ACC)} ${AI_LIMITS}${note}`,
     };
   }
   if (ai.status === 'error') {
@@ -6152,6 +6073,7 @@ function failLoad(seq, url, owned, tour = false, why = null) {
   if (owned) URL.revokeObjectURL(url);
   if (seq !== loadSeq) return false;
   settledSeq = seq;
+  opening();
   dropNotes(tour);
   if (why) setHint(why);
   return true;
@@ -6198,6 +6120,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     if (seq !== loadSeq) return failLoad(seq, url, owned);
     // An SVG without a width and height decodes with no pixel size to check.
     if (!img.naturalWidth || !img.naturalHeight) return failLoad(seq, url, owned, tour, NO_SIZE);
+    opening(`${img.naturalWidth}×${img.naturalHeight}`);
     try {
       await modsP;
     } catch {
@@ -6284,6 +6207,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     requestAnimationFrame(fit);
     setMode(state.mode);
     startAuto();
+    offerKept(fileRun);
     state.imgRun = fileRun;
     checkThumb(fileRun);
     if (hint) setHint(hint);
@@ -6320,10 +6244,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   img.src = url;
 }
 
-// A request that failed (failLoad calls this for loadImage) leaves no
-// photo of the user's on its way, so an analysis dropped next says so. One
-// that brought notes puts the walkthrough back as the notes on hand, so
-// nothing of the sample or the case is left queued.
+// A failed request leaves no photo of the user's on its way, and puts the
+// walkthrough back as the notes on hand.
 function dropNotes(tour) {
   state.loadingOwn = false;
   if (!tour) return;
@@ -6344,6 +6266,7 @@ function loadFile(file) {
     setHint(file ? openError(null) : 'Please choose a photo file.');
     return;
   }
+  opening(String(file.size));
   loadImage(URL.createObjectURL(file), file.name, null, file.arrayBuffer(), null, { mode: 'lines', owned: true });
 }
 
@@ -6408,12 +6331,9 @@ async function demo() {
 
 // ---------- example gallery ----------
 
-// The words under each example, as the summary puts them once it opens. The
-// generated examples carry no marks, so their result is the automatic
-// checks' (perspective, grain and the file; the AI model runs only when
-// asked). Measured on the files in examples/: the tailor's shop gives no
-// lead (its grain is very clean, which is only a note), and neither does
-// the lakeside city: both show Nothing stood out.
+// The words under each example, as the summary puts them. Generated examples
+// carry no marks, so their result is the automatic checks'; measured on the
+// files in examples/, the tailor's shop and the lakeside city show no lead.
 const AUTO_VERDICT = { 'generated-tailor': 'clear', 'generated-lake': 'clear' };
 const VERDICT_WORD = { ok: 'Nothing stood out', bad: "Doesn't add up", lead: 'Worth a closer look', clear: 'Nothing stood out', auto: 'Automatic checks' };
 const caseVerdict = (c) => (c.verdict === 'auto' && AUTO_VERDICT[c.id]) || c.verdict;
@@ -6512,10 +6432,8 @@ function hideGallery(e) {
   if (g.hidden) return null;
   // The page comes back first, so the fade-out reveals it rather than a gap.
   document.body.classList.remove('browsing');
-  // Focus inside goes back, and so does focus that fell to the page: a click
-  // on the gallery's background drops it there. The opener counts only if it
-  // was a control: Safari does not focus a tapped button, and ?examples
-  // opens the page with nothing focused, so galleryReturn is often <body>.
+  // Focus inside, or fallen to the page, goes back; the opener only if it was
+  // a control (Safari does not focus a tapped button).
   const a = document.activeElement;
   const hadFocus = !a || a === document.body || g.contains(a);
   const opener = galleryReturn?.isConnected && galleryReturn !== document.body ? galleryReturn : null;
@@ -6581,10 +6499,8 @@ async function openCase(c) {
   loadImage(URL.createObjectURL(blob), c.title, preset, blob.arrayBuffer(), null, { owned: true, mode: exampleMode(c) });
 }
 
-// A doctored example's notes offer its untouched original as the other copy:
-// fetched from examples/ and handed to loadCompareFile like a picked file.
-// Offline it may not be cached yet (only opened examples are), and then the
-// hint says so; a comparison already made stays.
+// A doctored example's notes offer its untouched original as the other copy;
+// offline it may not be cached yet, and the hint says so.
 async function compareUntouched() {
   const id = stepsMeta.original;
   if (!id || !state.img) return;
@@ -6609,11 +6525,8 @@ function exampleMode(c) {
   return m === 'shadow' || m === 'lines' || m === 'reflect' ? m : null;
 }
 
-// The wordmark leads back to the start page. It loads the app afresh, which
-// resets every part of it cleanly (no extra history entry of our own is
-// needed: it is an ordinary link). Undo does not survive that, so marks
-// changed by hand are not dropped on the first tap: it says so and points to
-// Save analysis, and a second tap within a few seconds starts over.
+// The wordmark reloads the start page. Marks changed by hand are not dropped
+// on the first tap: it points to Save analysis, and a second tap starts over.
 const homeLink = document.querySelector('a.wordmark') || Object.assign(document.createElement('a'), { className: 'wordmark', href: './' });
 if (!homeLink.isConnected) {
   // The heading keeps its level and wraps the link.
@@ -6654,10 +6567,7 @@ window.addEventListener('pwa-shown', () => {
 });
 
 // Opening another photo resets the history, so marks changed by hand are held
-// as the wordmark holds them: the first try says so and points to Save
-// analysis, and the same again within a few seconds goes ahead. `again` says
-// what to do again ("Drop it again"). The very first photo, and marks as the
-// photo, example or analysis file brought them, are never held.
+// as the wordmark holds them: the first try warns, a second within seconds goes.
 let replaceUntil = 0;
 let noteTimer = 0;
 function mayReplace(again) {
@@ -6693,6 +6603,17 @@ window.addEventListener('beforeunload', (e) => {
   // Safari before 17 and older Chrome ask only when returnValue is set.
   e.returnValue = '';
 });
+// iOS may discard a hidden tab: the marks are kept first. A reload is no crash.
+document.addEventListener('visibilitychange', () => { if (document.hidden) keepMarks(); });
+addEventListener('pagehide', () => opening());
+
+/** Offer marks kept for this photo once its fingerprint is known. */
+function offerKept(run) {
+  Promise.all([loadKeep(), state.hashPromise]).then(([k]) => {
+    keepMod = k;
+    if (run === state.fileRun) k.offer(state, reportMod.serialize, (b) => run === state.fileRun && loadAnalysisFile(b), announce);
+  }, () => {});
+}
 
 $('demo').addEventListener('click', (e) => ($('gallery').hidden ? showGallery(e) : hideGallery(e)));
 $('demo2').addEventListener('click', showGallery);
@@ -6717,21 +6638,12 @@ for (const d of document.querySelectorAll('details')) {
 $('navDone').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
 
 // ---------- undo and redo ----------
-// Every change to the marks first saves how they were (src/history.js), so
-// Cmd/Ctrl+Z steps back through placing, moving and removing marks, new and
-// removed groups, removed detected groups, On ground ticks, tolerances and
-// Clear all marks, and
-// Shift+Cmd/Ctrl+Z (or Ctrl+Y) steps forward again. A drag or a slide is one
-// step, saved when it ends, and so is loading an analysis file. Another image
-// starts afresh.
+// Every change to the marks first saves how they were (src/history.js). A drag,
+// a slide or an opened analysis is one step. Another image starts afresh.
 const marksHistory = createHistory();
-// The detected groups are not marks, but their On ground ticks and their
-// removal go through the history too. A step keeps the ticks and the removed
-// groups with the detection run they came from, by group name, so after
-// Detect again or another photo they are left alone: a new detection starts
-// with all its groups shown, ticked as the last one was (or as an opened
-// analysis says), and Undo of an older step changes only the marks. A step
-// that would change nothing else is skipped.
+// On ground ticks and removed detected groups go through the history too,
+// kept by name with their detection run: after Detect again or another photo
+// an older step changes only the marks. A step that changes nothing is skipped.
 const autoTicks = () => {
   const a = state.auto;
   const shown = a?.groups || [];
@@ -6753,6 +6665,7 @@ marksHistory.idle = (m, now) => (m.auto?.run === now.auto?.run ? sameMarks(m, no
 function commit(before, label) {
   if (!before || sameMarks(before, takeMarks())) return null;
   const step = marksHistory.push(before, label);
+  keepMarks();
   updateHistoryButtons();
   return step;
 }
@@ -6816,10 +6729,8 @@ function stepHistory(dir) {
   return true;
 }
 
-// The side lists are rebuilt after an undo or a removal. Focus inside one goes
-// back to the same control in the same row, or the row above when that one is
-// gone. With no rows left it goes to the photo while marking, or with inSection
-// first to the section's own button or heading.
+// After an undo or a removal, focus in a side list goes back to the same
+// control in the same row, or the row above; with no rows, to the section.
 const SECTION_FOCUS = { groups: 'newGroup', autoGroups: 'redetect' };
 function listFocus(a = document.activeElement, inSection = false) {
   const ul = a?.closest?.('#panel ul.rows[id]');
@@ -7104,19 +7015,13 @@ window.addEventListener('paste', (e) => {
   if (two) state.pendingCompare = { file: pics[1], seq: loadSeq };
 });
 
-// iOS Safari applies :active on touch only below a touchstart listener, and
-// style.css clears the tap highlight, so without this the bars, the start
-// page, the zoom buttons and the examples show no press at all (the sheet
-// has its own listener). Passive: it never holds up a scroll or a drag.
+// iOS applies :active on touch only below a touchstart listener.
 document.addEventListener('touchstart', () => {}, { passive: true });
 
 // ---------- layout: sidebar on wide screens, bottom sheet on phones ----------
 
 const phone = window.matchMedia('(max-width: 759px)');
-// The last thing the lowest detent shows; what follows it is off screen.
-// A next step under the answer is not part of it: the peek ends at the text
-// above the step, so it is no taller than the answer alone, and the step and
-// its button show once the sheet is raised.
+// The last thing the lowest detent shows: the answer, without a next step under it.
 const peekEnd = () => {
   if (ui.view !== 'home') return $(ui.view === 'detail' ? 'dSummary' : ui.view === 'compare' ? 'cmpSummary' : 'tools');
   const sum = $('summary');
@@ -7143,10 +7048,8 @@ sheet = createSheet($('panel'), {
     }
     return Math.max(112, Math.min(window.innerHeight * 0.46, (view.hidden ? 160 : bottom) + 14 + safeBottom()));
   },
-  // As the sheet heads for a detent, the photo moves into the space it
-  // leaves: the fit, or the finding it is framed on. A view the user panned
-  // or zoomed stays where they put it, and a drag let go where it started
-  // (the sheet springs back) moves nothing.
+    // As the sheet heads for a detent, the photo moves into the space it leaves,
+    // unless the user panned or zoomed, or the sheet springs back.
   onTarget: (d, { from, drag } = {}) => {
     if (d === 'full' || !state.img) return;
     if (drag && from === d) return;
@@ -7227,10 +7130,16 @@ layout();
 resize();
 renderVerdict();
 
+try {
+  const v = sessionStorage.getItem('pp-opening');
+  if (v) { opening(); loadKeep().then((k) => setHint(k.crashText(v)), () => {}); }
+} catch {}
+
 // Set up: tells the boot check in index.html that the app started.
 document.documentElement.setAttribute('data-booted', '');
 
 const params = new URLSearchParams(location.search);
 if (['lines', 'reflect'].includes(params.get('mode'))) state.mode = params.get('mode');
+if (params.has('shared') || 'launchQueue' in window) loadKeep().then((k) => k.incoming(loadFile, setHint), () => {});
 if (params.has('demo')) demo();
 else if (params.has('examples')) showGallery();

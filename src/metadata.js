@@ -2403,7 +2403,7 @@ export function fileRows(info, ctx = {}) {
   if (ex?.modifyDate) rows.push(['Modified', dateText(ex.modifyDate, ex.offsetTime)]);
   if (ex?.orientation && ex.orientation !== 1) rows.push(['Orientation', orientationText(ex.orientation)]);
   if (ex?.pixelX && ex?.pixelY) rows.push(['EXIF size', `${ex.pixelX} × ${ex.pixelY}`]);
-  // The location is private: shown here and on screen only (see gpsText).
+  // The location is private: on screen and in Copy as text, never in the report image.
   if (ex?.gps) rows.push(['GPS', gpsText(ex.gps)]);
   if (ex?.gps?.time && Number.isFinite(ex.gps.lat)) rows.push(['GPS time', `${dateText(ex.gps.time)} UTC`]);
   if (ex?.thumb) {
