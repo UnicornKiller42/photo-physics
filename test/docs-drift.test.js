@@ -110,3 +110,16 @@ test('both docs state the numbers Compare with another copy uses', () => {
   assert.equal(num(howto, /with (\d+) or fewer the copies are different photos/, 'cells for none'), A.fewCells);
   assert.equal(num(howto, /outlined as C1 to C(\d+)/, 'most areas'), D.maxAreas);
 });
+
+test('both docs state the content-credentials download and README the version and snapshot age', async () => {
+  const { gzipSync } = await import('node:zlib');
+  const c2pa = read('src/c2pa.js');
+  const files = [/module: '([^']+)'/, /wasm: '([^']+)'/, /path: '([^']+)'/].map((re) => c2pa.match(re)[1]);
+  const wire = files.reduce((n, p) => n + gzipSync(readFileSync(new URL(`../${p}`, import.meta.url)), { level: 6 }).length, 0);
+  const mb = Math.round(wire / 1e5) / 10;
+  assert.equal(num(readme, /about ([\d.]+) MB over the wire/, 'README download'), mb);
+  assert.equal(num(howto, /about ([\d.]+)&nbsp;MB from this site/, 'how-it-works download'), mb);
+  assert.equal(readme.match(/`@contentauth\/c2pa-web` ([\d.]+)\./)[1], c2pa.match(/version: '([^']+)'/)[1]);
+  const age = num(read('test/c2pa-trust.test.js'), /const MAX_AGE_DAYS = (\d+);/, 'MAX_AGE_DAYS');
+  assert.equal(num(readme, /once it is more than (\d+) days old/, 'README snapshot age'), age);
+});

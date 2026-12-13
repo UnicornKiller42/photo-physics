@@ -10,4 +10,4 @@ export const APP_VERSION = '2026-12-11';
 // test/pwa-update.test.js fails until it matches. src/pwa.js uses it to tell
 // whether this page already runs the version a new worker brings, and sw.js
 // reads it from this file to keep each page on the version it started with.
-export const SHELL_VERSION = 'bafa8bbf01de9f6e';
+export const SHELL_VERSION = 'fb7945c2873af101';

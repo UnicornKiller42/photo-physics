@@ -1,0 +1,18 @@
+{
+  "package": "@contentauth/c2pa-web",
+  "version": "0.17.3",
+  "licence": "MIT (c2pa-web, c2pa-utilities), ISC (highgain)",
+  "source": "npm pack @contentauth/c2pa-web@0.17.3 highgain@0.1.0",
+  "built": "dist/builder-D78ulkM4.js with highgain inlined and c2pa-utilities replaced; worker fetch blocked",
+  "files": {
+    "c2pa-web.js": {
+      "bytes": 53859,
+      "sha256": "ac705d263ec3a6a8a0b1338783af6c4fad4eba9f36fb556a5b54b270e7c5f0f0"
+    },
+    "c2pa_bg.wasm": {
+      "bytes": 9277337,
+      "sha256": "ca7179809b0f01448df2422d54de3b0dbacdd12178262446c342673a43e3b4fc",
+      "sri": "sha512-ZeY41njKBqdN5baaEqpNkqdUBFnmbFNeoFdV/t8gSTrA1QwdionUUc0qFcb/tcYBya30kL0jcwphkI5vViUU8A=="
+    }
+  }
+}

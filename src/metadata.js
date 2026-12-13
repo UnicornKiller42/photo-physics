@@ -1718,6 +1718,9 @@ export async function readFileInfo(input) {
   delete info.jumbf;
   info.c2pa = info.c2pa || null;
   cleanStrings(info);
+  // Credentials keep the file's bytes for their signature check
+  // (verifyCredentials), unlisted so nothing walks or copies them.
+  if (info.c2pa?.label === 'c2pa') Object.defineProperty(info.c2pa, 'source', { value: u8, writable: true, configurable: true });
   // A text chunk's key is 1 to 79 characters by the PNG spec; files break it.
   info.text = info.text.filter((t) => t.value).map((t) => ({ key: clip(t.key || 'Text', 79), value: t.value }));
 
@@ -1766,6 +1769,23 @@ export async function readFileInfo(input) {
 }
 
 const clip = (s, n = 140) => clipText(String(s).replace(/\s+/g, ' ').trim(), n);
+
+/**
+ * Checks the signature of the file's content credentials in src/c2pa.js,
+ * which is loaded only here, so only for a file that has them. Resolves once
+ * info.c2pa.check holds the words for the result; null when there is
+ * nothing to check. A module that cannot load (offline before its first
+ * use) leaves the unverified reading, with a line that says why.
+ */
+export function verifyCredentials(info) {
+  const c = info?.c2pa;
+  if (!c?.source || c.check || c.pending) return null;
+  c.pending = import('./c2pa.js').then((m) => m.checkCredentials(c, info.format)).catch(() => {
+    c.source = null;
+    c.unloaded = true;
+  }).finally(() => { c.pending = null; });
+  return c.pending;
+}
 
 /** Make every string the file supplied safe to show (see cleanText), in
  * place; bytes are left alone. Strings left empty, or showing nothing,
@@ -1988,11 +2008,13 @@ export function fileFindings(info, ctx = {}) {
   const fmt = formatName(info);
 
   // Generators: strongest metadata lead. An AIGC label of 2 or 3 is the
-  // weakest kind, so any other generator hint is told first.
-  if (info.generators.length) {
-    const g = info.generators.find((x) => !x.aigc || x.aigc === '1') || info.generators[0];
+  // weakest kind, so any other generator hint is told first. A checked
+  // manifest speaks for the C2PA hints itself (see below).
+  const gens = info.c2pa?.check?.covers ? info.generators.filter((x) => !x.where.startsWith('C2PA')) : info.generators;
+  if (gens.length) {
+    const g = gens.find((x) => !x.aigc || x.aigc === '1') || gens[0];
     // Count places, not mentions: one history can name many generators.
-    const others = new Set(info.generators.map((x) => x.where));
+    const others = new Set(gens.map((x) => x.where));
     others.delete(g.where);
     const more = others.size ? ` (and ${others.size} more place${others.size > 1 ? 's' : ''})` : '';
     const what = g.text && g.text !== g.name ? `: ${q(g.text)}` : '';
@@ -2138,10 +2160,14 @@ export function fileFindings(info, ctx = {}) {
     items.push({ status: 'info', text: `File: the ${fmt || 'image'} file ends early, so part of the picture is missing; browsers fill it with grey or leave it blank. The checks only see what is there. The original file may be complete.` });
   }
 
-  // Content credentials.
-  if (info.c2pa) {
-    const gen = info.c2pa.generator ? ` The claim names ${q(info.c2pa.generator)}.` : '';
-    items.push({ status: 'info', text: `File: content credentials (${info.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}) present, not verified. They can record who made or edited the image, but only a signature check shows they are intact; this tool does not check it.${gen}` });
+  // Content credentials: the words for a signature check come from src/c2pa.js.
+  const c = info.c2pa;
+  if (c?.check) items.push({ ...c.check.finding });
+  else if (c) {
+    const gen = c.generator ? ` The claim names ${q(c.generator)}.` : '';
+    const now = c.pending ? '; their signature is being checked on this device' : ', not verified';
+    const why = c.unloaded ? ' The signature check needs a one-time download of about 3.4 MB from this site, which did not arrive.' : '';
+    items.push({ status: 'info', text: `File: content credentials (${c.label === 'c2pa' ? 'C2PA' : 'JUMBF'}) present${now}.${why} They can record who made or edited the image, but only a signature check shows they are intact.${gen}` });
   }
   return items;
 }
@@ -2251,7 +2277,8 @@ export function fileRows(info, ctx = {}) {
   const aigc = info.xmp?.aigc;
   if (aigc) rows.push(['AIGC label', [aigc.label ? `${aigc.label} (${AIGC_MEANING[aigc.label]})` : 'no valid label', aigc.producer && `producer ${aigc.producer}`].filter(Boolean).join(' · ')]);
   if (info.format === 'png' && info.text.length) rows.push(['Text chunks', info.text.map((t) => t.key).slice(0, 4).join(', ') + (info.text.length > 4 ? ' …' : '')]);
-  rows.push(['Credentials', info.c2pa ? `${info.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, not verified` : 'none']);
+  const c = info.c2pa;
+  rows.push(['Credentials', !c ? 'none' : c.check ? c.check.row : `${c.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, ${c.pending ? 'checking the signature' : 'not verified'}`]);
   // A GIF cannot hold EXIF, so "none" would read as taken out.
   if (!ex && info.format !== 'other' && info.format !== 'gif') rows.push(['EXIF', 'none']);
   // Values come from the file: one line each, and never a wall of text.

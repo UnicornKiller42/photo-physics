@@ -19,9 +19,19 @@ test('every precached file exists', () => {
   assert.equal(new Set(shell).size, shell.length, 'no duplicates');
 });
 
+// Modules loaded only for some files, and useless offline before their own
+// first download: src/c2pa.js checks content credentials and needs the 3.4 MB
+// validator from the network the first time anyway. Kept out of the shell's
+// budget; the service worker caches them on first use.
+const ON_DEMAND = new Set(['src/c2pa.js']);
+
 test('the precache covers every module and thumbnail, and never the model', () => {
   const shell = new Set(shellList());
   for (const f of readdirSync(new URL('src/', root)).filter((f) => f.endsWith('.js'))) {
+    if (ON_DEMAND.has(`src/${f}`)) {
+      assert.ok(!shell.has(`src/${f}`), `src/${f} is loaded on demand and must not be precached`);
+      continue;
+    }
     assert.ok(shell.has(`src/${f}`), `src/${f} is missing from the precache list in sw.js`);
   }
   for (const f of readdirSync(new URL('examples/thumbs/', root)).filter((f) => f.endsWith('.jpg'))) {

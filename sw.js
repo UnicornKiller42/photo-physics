@@ -8,6 +8,9 @@
 // used, in one cache that outlives versions. The AI check's runtime and model
 // (about 100 MB) are left alone here: src/detector.js already keeps them in
 // its own cache once downloaded, and storing them twice would double the space.
+// The same goes for the C2PA check's validator and trust lists. src/c2pa.js,
+// which runs that check only for a file with content credentials, is not
+// precached either: it is cached on first use, like the full example photos.
 //
 // VERSION is a hash of every SHELL file (scripts/shell-version.js), never
 // edited by hand: after changing any of them, run
@@ -24,7 +27,7 @@
 // newer copy from the network or a newer worker's cache. Its version comes
 // from the src/version.js it loaded (SHELL_VERSION).
 
-const VERSION = 'bafa8bbf01de9f6e';
+const VERSION = 'fb7945c2873af101';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -79,8 +82,8 @@ const SHELL = [
 ];
 const IN_SHELL = new Set(SHELL);
 
-// Fetched by the AI check, which caches them itself (see above).
-const SELF_CACHED = /^(models\/|vendor\/.*\.wasm$)/;
+// Fetched by the AI check and the C2PA check (src/c2pa.js), which cache them themselves.
+const SELF_CACHED = /^(models\/|vendor\/(c2pa-|.*\.wasm$))/;
 
 const scope = () => self.registration.scope;
 const shellCache = (version) => `${PREFIX}shell-${version}`;

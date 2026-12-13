@@ -269,7 +269,15 @@ export function plainCard(check, items, ctx = {}) {
     if (ctx.unreadable) return { status: 'info', summary: 'Couldn\u2019t read this file\u2019s details.', print: 'Could not be read.', body: ['The photo opened, but its file details could not be read, so this check has nothing to say about it.'] };
     const keys = items.map((x) => fileKey(x.text));
     const aigc = items.find((x) => fileKey(x.text) === 'generator' && /China's label for AI-generated content/.test(x.text));
-    if (aigc && /may point/.test(aigc.text)) {
+    // Checked content credentials bring their own words (src/c2pa.js): a
+    // lead heads the card, a note only when nothing else stands out; after
+    // another lead it is still said in one line.
+    const cred = items.find((x) => x.card);
+    if (cred && (cred.status === 'lead' || !items.some((x) => x.status === 'lead'))) {
+      p.summary = cred.card.summary;
+      p.body.push(...cred.card.body);
+      if (keys.includes('generator') && !/made by AI|AI made part/.test(cred.text)) p.body.push('The metadata also names an image generator; Details says where.');
+    } else if (aigc && /may point/.test(aigc.text)) {
       // Label 2 or 3: the platform that wrote it was not sure.
       p.summary = 'The file carries a label saying it may be AI-generated.';
       p.body.push("The metadata holds China's label for AI-generated content, set to possibly or suspected AI-generated rather than a plain AI-generated. It is easy to add, copy or remove, so it is only a hint, not proof.");
@@ -309,6 +317,7 @@ export function plainCard(check, items, ctx = {}) {
       // credentials alone, lands here with no camera data at all.
       p.body.push('Nothing in the metadata stands out, but metadata is easy to fake or copy, so this proves nothing.');
     }
+    if (cred && p.summary !== cred.card.summary) p.body.push(cred.card.also);
     // A lead comes first; a cut-off file or a drawing is still said.
     if (keys.includes('truncated') && !/cut off/.test(p.summary)) p.body.push('The file is also cut off, so part of the picture is missing and the checks only see what is there.');
     if (keys.includes('svg') && !/drawing/.test(p.summary)) p.body.push('It is also an SVG drawing, not a photo, so grain and camera data say nothing here.');

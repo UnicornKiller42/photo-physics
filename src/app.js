@@ -1856,7 +1856,7 @@ function renderFileCard() {
   for (const g of info.generators) lines.push([g.where, g.text]);
   for (const tx of info.text) if (!info.generators.some((g) => g.where.includes(tx.key))) lines.push([tx.key, tx.value]);
   for (const h of info.xmp?.history || []) lines.push(['XMP history', [h.action, h.agent, h.when].filter(Boolean).join(' · ')]);
-  if (info.c2pa?.generator) lines.push(['C2PA claim generator', `${info.c2pa.generator} (not verified)`]);
+  if (info.c2pa?.generator) lines.push(['C2PA claim generator', `${info.c2pa.generator} (${info.c2pa.check?.short || 'not verified'})`]);
   const seen = new Set();
   const unique = lines.filter(([k, v]) => {
     const key = `${k}|${v}`;
@@ -6238,6 +6238,12 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     infoP?.then((info) => {
       if (!info || fileRun !== state.fileRun) return fileFail(fileRun, info);
       state.file = info;
+      metaMod.verifyCredentials(info)?.then(() => {
+        if (fileRun !== state.fileRun || !state.img) return;
+        const back = listFocus();
+        analyze();
+        back();
+      });
       checkThumb(fileRun);
       if (!state.img) return;
       const back = listFocus();
