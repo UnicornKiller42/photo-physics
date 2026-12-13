@@ -186,6 +186,8 @@ const ai = { running: false, img: null, status: 'idle', score: null, threshold: 
 const aiOk = aiSupport().ok;
 const MB = (n) => Math.round(n / 1e6);
 const aiSize = () => (ai.more ? `about ${ai.more} MB more` : 'about 200 MB once');
+// Chromium says when data costs (Safari can't): the first download asks first.
+const dataCost = (c = navigator.connection) => (c?.saveData ? 'with Data Saver on' : c?.type === 'cellular' ? 'on mobile data' : '');
 const ACC = AI_ACCURACY;
 
 const REFL_DEG = 2;
@@ -1039,9 +1041,7 @@ function verdictItems() {
 }
 
 // ---------- findings UI: one answer, then cards ----------
-// The analysis words its findings for experts. Here they are grouped by
-// check and shown in plain words first (src/plain.js); the original wording
-// stays under "Details" in each finding.
+// Grouped by check, in plain words first (src/plain.js); the expert wording is under Details.
 
 let sheet = null; // the phone's bottom sheet (src/sheet.js), set up at the end
 
@@ -1848,9 +1848,7 @@ function renderFileCard() {
 }
 
 // ---------- compare with another copy ----------
-// Another copy is lined up by src/compare.js and its differences listed on
-// their own page. The result belongs to the photo on screen and is not part
-// of the report, Save analysis or Copy as text.
+// src/compare.js lines up another copy; its differences stay out of the report.
 
 /** Long side of the other copy as drawn on the photo ("Other copy"). */
 const CMP_VIEW_SIDE = 1600;
@@ -1926,7 +1924,8 @@ function failCompare(text) {
  */
 async function loadCompareFile(file) {
   if (!state.img) { setHint('Open a photo first, then compare it with another copy.'); return; }
-  if (!file || !(file.type.startsWith('image/') || IMAGE_EXT.test(file.name))) {
+  // No type (some shares): the browser tries.
+  if (!file || !(file.type.startsWith('image/') || !file.type || IMAGE_EXT.test(file.name))) {
     setHint(file ? openError(null) : 'Please choose a photo file.');
     return;
   }
@@ -5512,9 +5511,7 @@ async function shareReport() {
 }
 
 // ---------- copy as text ----------
-// The report's words as plain text (reportText in src/report.js), to quote in
-// a write-up or read with a screen reader. Where the clipboard is unavailable
-// or refuses, the same text is saved as a .txt file instead.
+// The report as plain text (src/report.js); without a clipboard, a .txt file.
 
 /** The report's meta, as buildReport passes it to renderReport. */
 function reportTextFor(hash) {
@@ -5751,9 +5748,8 @@ function applyAutoTicks() {
 }
 
 // ---------- AI signal (experimental) ----------
-// Two trained models score the whole image (src/detector.js). The first run
-// is the user's choice (about 200 MB); then it runs after every automatic pass.
-// The score is not a probability: the screen says which side of the threshold.
+// Two trained models score the image (src/detector.js). The first run is the
+// user's choice; then it runs after every automatic pass.
 
 
 function resetAi(img) {
@@ -5769,6 +5765,7 @@ function resetAi(img) {
   ai.stage = '';
   ai.timing = '';
   ai.note = '';
+  ai.dataAsk = '';
   renderAiCard();
   // Asked only where the check can run, so other browsers never load the detector.
   const cached = aiOk ? loadDetector().then((d) => d.modelCached().then(async (c) => { ai.more = !c && d.missingMB ? await d.missingMB() : 0; return c; }), () => false) : Promise.resolve(false);
@@ -5860,7 +5857,7 @@ function aiItem() {
     check: 'ai', key: 'off',
     status: 'info',
     text: `AI generation: not checked. A trained model can look for traces of image generators, on this device, in a few seconds. ${tested}`,
-    action: { label: `Check now, ${aiSize()}`, run: runAi },
+    action: { label: ai.dataAsk || `Check now, ${aiSize()}`, run: runAi },
   };
 }
 
@@ -5878,7 +5875,7 @@ function renderAiCard() {
     return;
   }
   $('aiRun').disabled = !state.img || ai.running;
-  $('aiRun').textContent = ai.status === 'error' ? 'Try again' : ai.cached ? 'Run again' : 'Check now';
+  $('aiRun').textContent = ai.status === 'error' ? 'Try again' : ai.cached ? 'Run again' : ai.dataAsk || 'Check now';
   $('aiCost').hidden = ai.cached || ai.status === 'done';
   $('aiCost').textContent = `${ai.more ? `About ${ai.more} MB more` : 'About 200 MB'}, downloaded once. Runs on this device.`;
   $('aiRun').hidden = ai.status === 'done';
@@ -5916,6 +5913,17 @@ async function runAi() {
   const auto = ai.auto;
   ai.auto = false;
   if (!aiOk || !state.img || ai.running) return;
+  if (!auto && !ai.cached && !ai.dataOk && dataCost()) {
+    if (!ai.dataAsk) {
+      ai.dataAsk = `Download ${aiSize().replace(' once', '')} ${dataCost()}?`;
+      renderAiCard();
+      renderVerdict();
+      announce(`${ai.dataAsk} Press it again to go ahead.`);
+      return;
+    }
+    ai.dataOk = true;
+  }
+  ai.dataAsk = '';
   const img = state.img;
   ai.running = true;
   // A run on its own: the summary waits for it, 15 s at most.
@@ -6262,7 +6270,8 @@ function loadFile(file) {
   // refused or fails (a PDF dropped on the Examples page would otherwise say
   // nothing); the notes stay with the photo on screen until the new one opens.
   hideGallery();
-  if (!file || !(file.type.startsWith('image/') || IMAGE_EXT.test(file.name))) {
+  // No type (some shares): the browser tries.
+  if (!file || !(file.type.startsWith('image/') || !file.type || IMAGE_EXT.test(file.name))) {
     setHint(file ? openError(null) : 'Please choose a photo file.');
     return;
   }
@@ -6611,7 +6620,12 @@ addEventListener('pagehide', () => opening());
 function offerKept(run) {
   Promise.all([loadKeep(), state.hashPromise]).then(([k]) => {
     keepMod = k;
-    if (run === state.fileRun) k.offer(state, reportMod.serialize, (b) => run === state.fileRun && loadAnalysisFile(b), announce);
+    // One pill at a time: the newer takes the older's place.
+    if (run === state.fileRun && k.offer(state, reportMod.serialize, (b) => run === state.fileRun && loadAnalysisFile(b), announce)) {
+      const f = undoPill?.contains(document.activeElement);
+      hideUndo();
+      if (f) focusAfterUndoPill();
+    }
   }, () => {});
 }
 
@@ -6850,6 +6864,7 @@ function showUndo() {
     undoPill.append(t, b);
     $('stage').append(undoPill);
   }
+  keepMod?.hide?.();
   const said = clearedText(cleared.marks);
   undoPill.querySelector('.undo-text').textContent = said;
   // The pill is new or was hidden, so a live region on it would be missed.

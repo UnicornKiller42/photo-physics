@@ -80,7 +80,8 @@ export function pendingRestore(state, serialize, store = local()) {
 
 let pill = null;
 let timer = 0;
-function hide() {
+// The Clear all pill in src/app.js takes this one's place.
+export function hide() {
   clearTimeout(timer);
   pill?.remove();
   pill = null;

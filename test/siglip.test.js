@@ -476,7 +476,7 @@ test('the consent text asks only for what is new when the first model and runtim
   assert.equal(await missingMB(BASE, {}, files), 0);
   const app = read('src/app.js').toString('utf8');
   assert.match(app, /ai\.more \? `about \$\{ai\.more\} MB more` : 'about 200 MB once'/);
-  assert.match(app, /label: `Check now, \$\{aiSize\(\)\}`/);
+  assert.match(app, /label: ai\.dataAsk \|\| `Check now, \$\{aiSize\(\)\}`/);
   assert.match(app, /d\.missingMB\(\)/);
   const { plainCard } = await import('../src/cards.js');
   assert.equal(plainCard('ai', [{ check: 'ai', key: 'off', status: 'info' }], { aiMore: 96 }).summary, 'Not checked. Needs about 96 MB more to download.');

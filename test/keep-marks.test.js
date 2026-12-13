@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { saveKept, readKept, pendingRestore, offer, countMarks, PREFIX, KEEP_MAX } from '../src/keep.js';
+import { saveKept, readKept, pendingRestore, offer, hide, countMarks, PREFIX, KEEP_MAX } from '../src/keep.js';
 import { serialize, parseAnalysis } from '../src/report.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -157,6 +157,7 @@ test('src/app.js offers kept marks once a photo opens, through the analysis load
     announce: () => {},
     loadKeep: async () => ({ offer: (...a) => offers.push(a) }),
     loadAnalysisFile: (f) => loaded.push(f),
+    undoPill: null, document: {}, hideUndo: () => {}, focusAfterUndoPill: () => {},
   };
   const offerKept = new Function('env', `with (env) { return ${slice('function offerKept(run) {', '\n}\n')} }`)(env);
   offerKept(7);
@@ -175,6 +176,84 @@ test('src/app.js offers kept marks once a photo opens, through the analysis load
   offerKept(7);
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(offers.length, 1, 'no offer for a photo no longer on screen');
+});
+
+// ---------- the Restore pill and the Clear all pill ----------
+// Both sit in the same place over the photo: the newer takes the place of the
+// older, so they never show at once.
+
+function lift(code, names, env) {
+  const scope = new Proxy(env, {
+    has: (t, k) => typeof k === 'string' && (k in t || !(k in globalThis)),
+    get: (t, k) => (k in t ? t[k] : k === Symbol.unscopables ? undefined : () => {}),
+    set: (t, k, v) => { t[k] = v; return true; },
+  });
+  return new Function('scope', `with (scope) { return (function () { ${code}\n return { ${names} }; })(); }`)(scope);
+}
+
+function pillDoc() {
+  const el = (tag) => {
+    const e = { tag, kids: [], style: {}, hidden: false, append(...k) { e.kids.push(...k); }, remove() { e.removed = true; }, contains: () => false, addEventListener() {} };
+    return e;
+  };
+  const stage = el('div');
+  return { stage, doc: { createElement: el, getElementById: (id) => (id === 'stage' ? stage : null), activeElement: null } };
+}
+
+test('Clear all takes the place of the Restore pill', () => {
+  const store = fakeStorage();
+  saveKept(marked(), serialize, true, store);
+  const { doc } = pillDoc();
+  const restore = offer(photo(), serialize, () => {}, null, store, doc);
+  assert.ok(restore && !restore.removed, 'the Restore pill shows');
+  const undoPill = { hidden: true, style: {}, querySelector: () => ({ textContent: '' }), contains: () => false };
+  const env = {
+    undoPill, undoTimer: 0, UNDO_MS: 6000, keepMod: { hide },
+    cleared: { marks: { constraints: [1], reflections: [], groups: [] } },
+    announce: () => {}, clearedText: () => '1 shadow cleared',
+    $: () => ({ hidden: true }), document: { activeElement: null },
+    setTimeout: () => 0, clearTimeout: () => {},
+  };
+  const code = [slice('function showUndo() {', '\n}\n'), slice('function hideUndo() {', '\n}\n')].join('\n');
+  lift(code, 'showUndo', env).showUndo();
+  assert.equal(undoPill.hidden, false, 'the Undo pill shows');
+  assert.ok(restore.removed, 'and the Restore pill has gone');
+  hide(); // nothing left to hide: no error
+});
+
+test('a Restore offer takes the place of the Clear all pill, and focus on Undo moves on', async () => {
+  const undoBtn = { id: 'undo-btn' };
+  const events = [];
+  const env = {
+    state: { fileRun: 3, hashPromise: Promise.resolve(HASH) },
+    reportMod: { serialize }, keepMod: null, announce: () => {},
+    loadAnalysisFile: () => {},
+    undoPill: { hidden: false, contains: (x) => x === undoBtn },
+    document: { activeElement: undoBtn },
+    hideUndo: () => { env.undoPill.hidden = true; events.push('hide'); },
+    focusAfterUndoPill: () => events.push('focus'),
+    offered: null,
+  };
+  env.loadKeep = async () => ({ offer: () => env.offered });
+  const offerKept = new Function('env', `with (env) { return ${slice('function offerKept(run) {', '\n}\n')} }`)(env);
+  // Nothing to offer: the Undo pill stays.
+  offerKept(3);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(events, []);
+  assert.equal(env.undoPill.hidden, false);
+  // An offer shows: the Undo pill goes, and focus on its button with it.
+  env.offered = { pill: true };
+  offerKept(3);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(events, ['hide', 'focus']);
+  assert.equal(env.undoPill.hidden, true);
+  // Without focus on it, focus stays where it is.
+  events.length = 0;
+  env.undoPill.hidden = false;
+  env.document.activeElement = null;
+  offerKept(3);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(events, ['hide']);
 });
 
 test('the README promises the kept marks never include the photo', () => {

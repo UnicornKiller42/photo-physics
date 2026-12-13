@@ -33,11 +33,11 @@ function cacheStorage() {
   };
 }
 
-function worker(caches) {
+function worker(caches, scope = SCOPE) {
   const handlers = {};
   const self = {
-    registration: { scope: SCOPE, installing: null },
-    location: new URL('sw.js', SCOPE),
+    registration: { scope, installing: null },
+    location: new URL('sw.js', scope),
     clients: { claim: async () => {}, matchAll: async () => [], get: async () => null },
     skipWaiting: () => {},
     addEventListener: (t, f) => { handlers[t] = f; },
@@ -52,8 +52,8 @@ function worker(caches) {
   };
 }
 
-const post = (form, path = '?share') => ({
-  url: new URL(path, SCOPE).href, method: 'POST', mode: 'navigate', headers: new Headers(),
+const post = (form, path = '?share', scope = SCOPE) => ({
+  url: new URL(path, scope).href, method: 'POST', mode: 'navigate', headers: new Headers(),
   formData: async () => ({ get: (k) => form[k] ?? null }),
 });
 
@@ -96,6 +96,67 @@ test('other POSTs, and POSTs from elsewhere, are left to the network', async () 
   const fetchEvent = worker(cacheStorage());
   assert.equal(await fetchEvent(post({}, '?other')), undefined);
   assert.equal(await fetchEvent({ ...post({}), url: 'https://elsewhere.test/?share' }), undefined);
+});
+
+test('installed under a sub-path, the share stays in its folder; the root\'s ?share is not its own', async () => {
+  // GitHub Pages: scope https://example.github.io/photo-physics/.
+  const caches = cacheStorage();
+  const fetchEvent = worker(caches);
+  const photo = new File([new Uint8Array([1, 2])], 'a.png', { type: 'image/png' });
+  const res = await fetchEvent(post({ photo }, '/photo-physics/?share'));
+  assert.equal(res.headers.get('location'), 'https://example.github.io/photo-physics/?shared');
+  const [key] = [...caches.stores.get(SHARE_CACHE).m.keys()];
+  assert.equal(key, 'https://example.github.io/photo-physics/__share/photo');
+  // src/keep.js finds it from its own address, src/keep.js under the same folder.
+  const f = await takeShared(caches, new URL('../', 'https://example.github.io/photo-physics/src/keep.js'));
+  assert.equal(f.name, 'a.png');
+  // A ?share for the site's root, or another app beside it, is left alone.
+  assert.equal(await fetchEvent(post({ photo }, '/?share')), undefined);
+  assert.equal(await fetchEvent(post({ photo }, '/other-app/?share')), undefined);
+  // At a site's root the same worker redirects to the root.
+  const atRoot = worker(cacheStorage(), 'https://photos.example/');
+  assert.equal((await atRoot(post({ photo }, '?share', 'https://photos.example/'))).headers.get('location'), 'https://photos.example/?shared');
+});
+
+test('a shared file with no type, or application/octet-stream, gets one from its extension', async () => {
+  const cases = [
+    ['IMG_0420.JPG', '', 'image/jpeg'],
+    ['beach.heic', 'application/octet-stream', 'image/heic'],
+    ['scan.tif', '', 'image/tiff'],
+    ['kept.webp', 'image/webp', 'image/webp'],
+    // Nothing to go on: no type, and loadFile lets the browser try, then sniffs the bytes.
+    ['Shared photo', '', ''],
+    ['blob.bin', 'application/octet-stream', ''],
+  ];
+  for (const [name, type, want] of cases) {
+    const caches = cacheStorage();
+    const fetchEvent = worker(caches);
+    await fetchEvent(post({ photo: new File([new Uint8Array([0xff, 0xd8, 0xff])], name, { type }) }));
+    const f = await takeShared(caches, SCOPE);
+    assert.equal(f.type, want, `${name} (${type || 'no type'})`);
+    assert.equal(f.name, name);
+    assert.deepEqual([...new Uint8Array(await f.arrayBuffer())], [0xff, 0xd8, 0xff]);
+  }
+});
+
+test('loadFile takes a file with no type and no known extension, so a failed open says why from its bytes', () => {
+  const lf = read('src/app.js').match(/^function loadFile\(file\) \{[\s\S]*?\n\}\n/m)[0];
+  const hints = [];
+  const loads = [];
+  const env = {
+    hideGallery: () => {}, setHint: (t) => hints.push(t), openError: () => 'refused', opening: () => {},
+    IMAGE_EXT: /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|hei[cf])$/i,
+    URL: { createObjectURL: () => 'blob:x' },
+    loadImage: (...a) => loads.push(a[1]),
+  };
+  const loadFile = new Function('env', `with (env) { return ${lf} }`)(env);
+  const file = (name, type) => ({ name, type, size: 3, arrayBuffer: async () => new ArrayBuffer(3) });
+  loadFile(file('Shared photo', ''));
+  loadFile(file('notes.pdf', 'application/pdf'));
+  assert.deepEqual(loads, ['Shared photo']);
+  assert.deepEqual(hints, ['refused']);
+  // loadImage's onerror sniffs the bytes for the reason.
+  assert.match(read('src/app.js'), /img\.onerror = async \(\) => \{[\s\S]{0,300}sniffFormat\(b\)/);
 });
 
 function page(search, caches) {

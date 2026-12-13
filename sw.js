@@ -16,7 +16,7 @@
 // One page, one version: a page keeps getting the modules it loads later from
 // the cache of the version it started with (SHELL_VERSION in src/version.js).
 
-const VERSION = '6a6d3216b571def5';
+const VERSION = '8877fd7b7e683930';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -398,6 +398,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(reply.catch(() => fetch(req)));
 });
 
+const EXT_TYPE = { jpg: 'jpeg', jpeg: 'jpeg', png: 'png', webp: 'webp', gif: 'gif', avif: 'avif', bmp: 'bmp', tif: 'tiff', tiff: 'tiff', heic: 'heic', heif: 'heif' };
+
 /**
  * A photo from Android's share sheet (share_target in manifest.webmanifest):
  * kept in a cache of its own for the page, which opens it and deletes it
@@ -407,8 +409,13 @@ async function shared(req) {
   try {
     const f = (await req.formData()).get('photo');
     if (f && typeof f !== 'string') {
-      const headers = { 'content-type': f.type || 'application/octet-stream', 'x-name': encodeURIComponent(f.name || '') };
-      await (await caches.open(`${PREFIX}share`)).put(new URL('__share/photo', scope()).href, new Response(f, { headers }));
+      // Some apps share with no type, or application/octet-stream: then the
+      // type comes from the name's extension, or stays empty for loadFile in
+      // src/app.js, which lets the browser try and says why it failed.
+      const ext = EXT_TYPE[/\.(\w+)$/.exec(f.name || '')?.[1].toLowerCase()];
+      const type = f.type && f.type !== 'application/octet-stream' ? f.type : ext ? `image/${ext}` : '';
+      const headers = { 'x-name': encodeURIComponent(f.name || '') };
+      await (await caches.open(`${PREFIX}share`)).put(new URL('__share/photo', scope()).href, new Response(f.slice(0, f.size, type), { headers }));
     }
   } catch { /* the page says it could not open the photo */ }
   return Response.redirect(new URL('./?shared', scope()).href, 303);

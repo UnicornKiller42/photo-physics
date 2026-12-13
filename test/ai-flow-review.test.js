@@ -226,3 +226,81 @@ test('the watchdog\'s error ends the app\'s run, so the user can try again', asy
   assert.equal(els.aiRun.textContent, 'Try again');
   assert.equal(els.aiRun.disabled, false, 'the button works again');
 });
+
+// ---------- 3: the first download on mobile data or with Data Saver ----------
+// Chromium's navigator.connection says when data costs: then the card's button
+// asks first and a second tap downloads. Safari has no navigator.connection.
+
+function dataKit(connection, ai = aiState()) {
+  const els = {};
+  const el = (id) => (els[id] ||= { id, hidden: false, disabled: false, textContent: '', replaceChildren() {}, append() {}, setAttribute() {}, removeAttribute() {} });
+  const env = {
+    $: el,
+    document: { createElement: () => el(`new${Object.keys(els).length}`), activeElement: null },
+    navigator: connection === undefined ? {} : { connection },
+    aiOk: true,
+    ai,
+    state: { img: { n: 1 }, src: 'blob:x' },
+    AI_ERRORS,
+    said: [],
+    downloads: 0,
+    announce: (t) => env.said.push(t),
+    fetch: async () => ({ blob: async () => ({}) }),
+    loadDetector: async () => ({ runAiSignal: async () => { env.downloads++; return { score: 0.1, threshold: 0.5, flagged: false, timings: { load: 0, infer: 10 } }; } }),
+  };
+  const code = [
+    src.match(/^const aiSize = [^\n]*$/m)[0],
+    src.match(/^const dataCost = [^\n]*$/m)[0],
+    slice('function renderAiCard() {', '\n}\n'),
+    slice('async function runAi() {', '\n}\n'),
+  ].join('\n');
+  return { env, els, api: lift(code, 'runAi', env) };
+}
+
+test('on mobile data the first tap asks, about 200 MB, and the second downloads', async () => {
+  const k = dataKit({ type: 'cellular', saveData: false });
+  await k.api.runAi();
+  assert.equal(k.env.downloads, 0, 'nothing downloads yet');
+  assert.equal(k.env.ai.running, false);
+  assert.equal(k.els.aiRun.textContent, 'Download about 200 MB on mobile data?');
+  assert.equal(k.els.aiRun.disabled, false, 'the button waits for the second tap');
+  assert.match(k.env.said[0], /^Download about 200 MB on mobile data\? Press it again/);
+  await k.api.runAi();
+  assert.equal(k.env.downloads, 1);
+  assert.equal(k.env.ai.status, 'done');
+  assert.equal(k.env.ai.dataAsk, '');
+  // Asked once: another photo's first check does not ask again.
+  k.env.ai.status = 'idle';
+  k.env.ai.cached = false;
+  k.env.state.img = { n: 2 };
+  await k.api.runAi();
+  assert.equal(k.env.downloads, 2);
+});
+
+test('with Data Saver on it asks too, and names the part still missing', async () => {
+  const ai = aiState();
+  ai.more = 96;
+  const k = dataKit({ type: 'wifi', saveData: true }, ai);
+  await k.api.runAi();
+  assert.equal(k.env.downloads, 0);
+  assert.equal(k.els.aiRun.textContent, 'Download about 96 MB more with Data Saver on?');
+});
+
+test('on Wi-Fi, in Safari (no navigator.connection), or once cached, nothing asks', async () => {
+  for (const c of [{ type: 'wifi', saveData: false }, undefined, {}]) {
+    const k = dataKit(c);
+    await k.api.runAi();
+    assert.equal(k.env.downloads, 1, `downloads at once with ${JSON.stringify(c)}`);
+    assert.deepEqual(k.env.said.filter((t) => t.startsWith('Download')), []);
+  }
+  const ai = aiState();
+  ai.cached = true;
+  const k = dataKit({ type: 'cellular' }, ai);
+  await k.api.runAi();
+  assert.equal(k.env.downloads, 1, 'the model is on this device already');
+});
+
+test('a new photo puts the button back to Check now; the finding asks in the same words', () => {
+  assert.match(slice('function resetAi(img) {', '\n}\n'), /ai\.dataAsk = '';/);
+  assert.ok(src.includes("action: { label: ai.dataAsk || `Check now, ${aiSize()}`, run: runAi }"));
+});
