@@ -2,8 +2,7 @@
 body.doc-page { height: auto; overflow: auto; display: block; background: var(--bg); }
 /* A reading page: normal overscroll is welcome here. */
 html:has(body.doc-page) { overscroll-behavior: auto; }
-/* Links and headings scrolled to, by Tab or from the contents, stop below
-   the sticky bar instead of under it. */
+/* Scroll targets stop below the sticky bar. */
 html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 /* Skip link: hidden until it has keyboard focus. */
 .skip:not(:focus) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -31,8 +30,7 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 .doc p, .doc li, .doc dd { font-size: 17px; line-height: 1.55; color: var(--text); max-width: 64ch; }
 .doc .lede { color: var(--text-2); font-size: 19px; margin-top: 0; }
 .doc a { color: var(--tint); }
-/* In dark mode the link blue is under 3:1 against the text around it, so
-   links in running text are underlined. */
+/* Dark link blue is under 3:1 against the text, so links are underlined. */
 @media (prefers-color-scheme: dark) {
   .doc main :is(p, li, dd) a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 }
@@ -45,8 +43,7 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 .doc dd { margin: 0; color: var(--text-2); }
 .doc figure { margin: 22px 0; padding: 16px; background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); }
 .doc figure svg { width: 100%; height: auto; display: block; }
-/* The wedge outlines stay one screen pixel wide when the figure shrinks:
-   at 320 px a 1-unit stroke would draw under half a pixel and fade. */
+/* Outlines stay one screen pixel wide: at 320 px a 1-unit stroke would fade. */
 .doc figure svg path { vector-effect: non-scaling-stroke; }
 .doc figcaption { font-size: 13px; color: var(--text-2); margin-top: 10px; }
 .doc svg .t { fill: var(--text-2); font: 11px var(--sans); }
@@ -63,7 +60,7 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 .verdicts h3.lead::before { background: var(--orange); }
 .verdicts h3.ok::before { background: var(--green); }
 @media (forced-colors: active) { .verdicts h3::before { forced-color-adjust: none; } }
-/* "In short": a quiet label over the three answers, as the app's section labels, then room before the lede. */
+/* "In short": a quiet label, as the app's section labels. */
 .doc aside { margin: 0 0 32px; }
 .doc aside h2 { font: 600 13px/1.2 var(--sans); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); margin: 20px 0 8px; }
 .doc aside .verdicts { margin: 0; }
@@ -78,9 +75,8 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
   .doc dd { margin-bottom: 10px; }
   .doc-page .fname { display: none; }
 }
-/* On a phone held upright the contents are one row that scrolls sideways,
-   so the first section starts on the first screen. The row runs to the
-   screen's edges; its padding leaves room for the focus ring. */
+/* Upright phones: the contents scroll sideways in one row, so the first
+   section starts on the first screen; padding leaves room for the focus ring. */
 @media (max-width: 760px) {
   .toc {
     flex-wrap: nowrap;
@@ -103,20 +99,15 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
   /* The footer's link: 44px tall without opening up its line. */
   .doc .foot a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; margin: -12px -6px; }
 }
-/* Between phone and desktop width the figure is 0.83 to 1.1 times its
-   viewBox (a 761 px window leaves it 463 px wide), so 11-unit labels would
-   draw at 9 px; 15 units keep them at 12 px or more. */
+/* Here the figure is 0.83 to 1.1 times its viewBox: 15-unit labels keep 12 px. */
 @media (max-width: 920px) {
   .doc svg .t { font-size: 15px; }
 }
-/* Diagram labels stay readable when the figure shrinks to phone width:
-   at 375 px the 560-unit diagram is 319 px wide, so 22 units draw 12.5 px. */
+/* At 375 px the 560-unit diagram is 319 px wide: 22 units draw 12.5 px. */
 @media (max-width: 560px) {
   .doc figure { padding: 12px; }
   .doc svg .t { font-size: 22px; }
-  /* Labels this large no longer fit side by side under the two shadow
-     tips: tip A's label moves above its point, flush left and clear of the
-     wedges, and tip B's comes up under its point. */
+  /* Labels this large no longer fit side by side: A's moves above its point, B's under. */
   .doc svg .t.tip-a { text-anchor: start; transform: translate(-66px, -68px); }
   .doc svg .t.tip-b { transform: translateY(-24px); }
   /* The points stay visible dots: r 3 would draw under 3 px across at 320 px. */
@@ -127,10 +118,8 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 @media (max-width: 400px) {
   .doc svg .t { font-size: 26px; }
 }
-/* Paper: light colours whatever the screen's theme (browsers drop
-   backgrounds by default, so dark-theme text would print near-white on
-   white), no sticky bar, skip link or contents, borders instead of
-   shadows, and links underlined with their address after them. */
+/* Paper: light colours (browsers drop backgrounds, so dark-theme text would
+   print near-white), no chrome, and links with their address. */
 @media print {
   :root { color-scheme: light; --bg: #fff; --card: #fff; --text: #111113; --text-2: #5f5f66; --tint: #0050b8; --green: #1d8a4a; --red: #d92d20; --orange: #c26a00; --gray: #7b7b82; --shadow: none; }
   html:has(body.doc-page) { scroll-padding-top: 0; }

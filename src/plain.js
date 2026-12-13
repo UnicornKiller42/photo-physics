@@ -1,7 +1,6 @@
-// Plain-language copy for the findings. The analysis modules word their
-// findings for experts (vanishing points, sigma, k1); that wording stays
-// available under "Details". This module only decides what a normal person
-// reads first. Leads are never verdicts.
+// Plain-language copy for the findings; the expert wording stays under
+// "Details". This decides what a normal person reads first. Leads are never
+// verdicts.
 
 export const CHECKS = {
   perspective: {
@@ -43,8 +42,8 @@ export const CHECKS = {
   },
 };
 
-// Shown instead of "Check now" when the browser lacks what the AI check
-// needs (WebAssembly SIMD and shared memory, and OffscreenCanvas). Nothing is downloaded then.
+// Shown instead of "Check now" when the browser lacks WebAssembly SIMD,
+// shared memory or OffscreenCanvas. Nothing is downloaded then.
 export const AI_UNSUPPORTED = {
   summary: "This browser can't run the AI check.",
   body: 'The AI check needs a newer browser: iOS 16.4 or newer on iPhone and iPad, or a current Chrome, Edge, Firefox or Safari. Nothing was downloaded. The other checks work as usual.',
@@ -55,9 +54,8 @@ export const AI_UNSUPPORTED = {
 export const AI_ABOUT = 'Community Forensics (CVPR 2025) and SigLIP 2 (Google) features, each scored by a small classifier we trained on 2026 generators (GPT Image, Imagen 4, Nano Banana, Seedream, FLUX.2, Qwen-Image, HunyuanImage and others), and the two scores averaged';
 export const AI_LIMITS = "It is weakest on Adobe Firefly and Google's Gemini: in our test it caught 2 of 13 Firefly images and 6 of 10 from Gemini. For Google's images, Check the watermark is the better test.";
 
-// A count out of a total that reads right for any value: "8 of 239", "1 of
-// 239", "none of the 239". The AI check's numbers (ACCURACY in
-// src/support.js) may change after each re-check.
+// A count out of a total for any value ("none of the 239"): ACCURACY in
+// src/support.js may change after each re-check.
 export const ofN = (n, total) => (n === 0 ? `none of the ${total}` : `${n} of ${total}`);
 
 /** The AI check's test result in one sentence, for any ACCURACY values. */
@@ -88,13 +86,11 @@ export const AI_ERRORS = {
   failed: 'Something went wrong. Try again.',
 };
 
-// Shown when part of the app (a module loaded on demand) did not arrive.
-// Safari remembers a failed module until the page reloads, so another try
-// without a reload fails the same way.
+// Shown when an on-demand module did not arrive. Safari remembers a failed
+// module until reload, so retrying without one fails the same way.
 export const MODULE_ERROR = 'Part of Photo Physics could not be loaded. Once the connection is back, reload the page.';
 
-// Why a picked file didn't open, by what its first bytes say it is (see
-// sniffFormat in src/metadata.js). One short line each, for the hint pill.
+// Why a picked file didn't open, by sniffFormat (src/metadata.js), for the hint pill.
 export const OPEN_ERRORS = {
   empty: 'This file is empty. Nothing to check.',
   heic: "This browser can't open HEIC photos. Save it as JPEG first; Safari on iPhone and Mac opens it.",
@@ -178,16 +174,14 @@ export function joinNames(a, max = Infinity) {
  * failed: part of the automatic pass (lines or grain) could not run.
  */
 export function overall(items, { manual = false, failed = false } = {}) {
-  // Count findings the way the cards show them: one per check, so thirty
-  // marked line groups that disagree are one thing, not thirty.
+  // Count one per check, as the cards do: thirty bad line groups are one.
   const count = (status) => new Set(items.filter((x) => x.status === status).map((x, i) => x.check ?? `#${i}`)).size;
   const nBad = count('bad');
   const nLead = count('lead');
   const things = (n) => `${n === 1 ? 'One thing' : `${n} things`}`;
   if (nBad) {
-    // Say where the marks that disagree are: the overview shows none. With
-    // more than one check, the list of names is left to the findings, as read
-    // out it makes the answer long.
+    // Say where the disagreeing marks are (the overview shows none). With more
+    // than one check, names are left to the findings to keep it short.
     const bad = ORDER.filter((id) => items.some((x) => x.check === id && x.status === 'bad'));
     const names = nBad === 1 ? joinNames(bad.map((id) => CHECKS[id].title)) : '';
     const linesBad = items.filter((x) => x.check === 'lines' && x.status === 'bad');
@@ -225,7 +219,7 @@ export function overall(items, { manual = false, failed = false } = {}) {
     // When the only gap is the horizon, say so: the groups themselves are fine.
     const hzNeed = items.find((x) => x.key === 'hz-need');
     const onlyHorizon = !!hzNeed && !items.some((x) => /^(need|one|two)$/.test(x.key || ''));
-    // Groups On ground that point the same way need one in another direction, not just a third.
+    // Same-direction On ground groups need one in another direction.
     const hzNext = hzNeed?.data?.close
       ? `Tick On ground for a group that runs in ${hzNeed.data.line ? 'a third' : 'another'} direction to test the horizon.`
       : 'Mark a third group On ground to test the horizon.';
@@ -248,11 +242,8 @@ export function overall(items, { manual = false, failed = false } = {}) {
   };
 }
 
-/**
- * The summary when nothing was really tested. Says why (too little in the
- * photo, part of the automatic pass failed, or only the File card had
- * anything) and what can still be done, in two sentences.
- */
+/** The summary when nothing was really tested: why, and what can still be
+ *  done, in two sentences. */
 function tooLittle(items, { failed = false } = {}) {
   const ai = items.find((x) => x.check === 'ai');
   const key = ai?.key || '';
@@ -278,8 +269,7 @@ function tooLittle(items, { failed = false } = {}) {
     aiSaid = !!AI_STATE[key];
     const said = (t) => `The automatic checks found too little in this photo to test${aiSaid ? `, and ${t}` : ''}.`;
     first = said(AI_STATE[key]);
-    // The report's reader may use another browser: name the one used, as
-    // the AI card's print does.
+    // The report's reader may use another browser: name the one used.
     printFirst = said(key === 'unsupported' ? "the AI check can't run in the browser used" : AI_STATE[key]);
   }
   const hand = 'mark shadows and reflections under Mark it yourself.';
@@ -313,17 +303,16 @@ export const NEXT_STEPS = {
 
 /**
  * The next step under "Too little to check" or a clean answer with nothing
- * marked by hand: the hand check most likely to work here, or null (screen
- * only). level: non-upright detected groups; ground: groups ticked On ground;
- * ran: the strict horizon test over them ran. Until then Lines stays the
- * step, with how many more ticks it needs. Reflections are never suggested:
- * nothing measured says whether a photo has a mirror or still water.
+ * marked: the likeliest hand check, or null (screen only). level: non-upright
+ * groups; ground: groups ticked On ground; ran: the horizon test ran (until
+ * then Lines stays, with the ticks it needs). Reflections are never
+ * suggested: nothing says whether a photo has a mirror or still water.
  */
 export function nextStep(summary, { manual = false, level = 0, ground = 0, ran = false } = {}) {
   if (!summary || manual) return null;
   if (summary.title !== 'Too little to check' && summary.status !== 'ok') return null;
-  // Three groups On ground in different directions test the horizon. Three
-  // ticked that still fix none (they point almost the same way) need one more.
+  // Three On ground groups in different directions test the horizon; three
+  // pointing almost the same way need one more.
   const more = ground < 3 ? 3 - ground : 1;
   if (ran || level < ground + more) return NEXT_STEPS.shadows;
   if (!ground) return NEXT_STEPS.lines;
@@ -335,9 +324,8 @@ export function nextStep(summary, { manual = false, level = 0, ground = 0, ran =
 }
 const COUNT_WORDS = ['no', 'one', 'two', 'three'];
 
-// What a summary that does not add up names as its likeliest causes, by
-// check: the one scene the marks must all fit, and the ordinary reason they
-// may not, before the rare one (something altered).
+// Likeliest causes per check for a summary that does not add up: the
+// ordinary reason before the rare one (something altered).
 const SCENE = {
   shadows: { one: 'one light', cause: 'there is a second light' },
   lines: { one: 'one camera', cause: "an edge isn't really parallel to the others" },
@@ -364,12 +352,8 @@ export function badScene(ids, { horizon = false } = {}) {
   return `Your marks can't all be true with ${one}. Most often a point is misplaced or ${cause}. Less often, something was altered.`;
 }
 
-/**
- * Whether any check actually tested something. A passed check (status ok)
- * did; so did a grain measurement (ordinary, fairly clean or very clean
- * grain, which is only ever a note). A check that found nothing to work on,
- * or a clean AI check (a note), did not.
- */
+/** Whether any check tested something: a passed check or a grain
+ *  measurement did; nothing to work on, or a clean AI note, did not. */
 export function tested(items) {
   return (items || []).some((x) => x.status === 'ok'
     || (x.check === 'grain' && /^level-(grainy|clean|fairly)$/.test(x.key || '')));
@@ -397,10 +381,9 @@ function shortSentence(e) {
 }
 
 /**
- * Marked checks still short of the marks they need, as one sentence, or ''.
- * Items carry data.more (how many more) or data.together (marks along one
- * line), and lines carry data.group, the group's letter. Two or more short
- * checks share one sentence, so the summary stays short on a phone.
+ * Marked checks short of marks, as one sentence, or ''. Items carry data.more
+ * or data.together (marks along one line); lines carry data.group. Short
+ * checks share one sentence to stay short on a phone.
  */
 export function shortText(items) {
   const seen = new Map();
@@ -439,12 +422,9 @@ const AI_STATE = {
   unsupported: "the AI check can't run in this browser",
 };
 
-/**
- * What a clean summary did not check, as one sentence, or '': the hand
- * checks nobody marked (shadows and reflections; lines have the automatic
- * perspective check) and the AI check when it has not run. Like notChecked
- * in src/report.js, but worded for the summary.
- */
+/** What a clean summary did not check, as one sentence, or '': unmarked
+ *  shadows and reflections, and an AI check not run (cf. notChecked in
+ *  src/report.js). */
 export function uncheckedText(items) {
   const list = items || [];
   const manual = ['shadows', 'reflections'].filter((id) => !list.some((x) => x.check === id));
@@ -477,9 +457,9 @@ export function splitName(name, keep = 10) {
 }
 
 // ---------- text from the file ----------
-// Metadata and file names are written by whoever made the file. Before any of
-// it is shown, control characters become spaces and bidi controls go, so a
-// right-to-left override (U+202E) cannot turn the app's own sentence around.
+// Metadata and names come from whoever made the file: control characters
+// become spaces and bidi controls go, so a U+202E override cannot reverse
+// the app's own sentence.
 
 // C0 and C1 controls except tab and line breaks, DEL, and the bidi controls
 // (embeddings, overrides, isolates, marks).
@@ -500,13 +480,12 @@ function fixSurrogates(t) {
   return out;
 }
 
-// Characters that draw nothing and do nothing for the text around them: the
-// word joiner and invisible operators, the byte-order mark, the Mongolian
-// vowel separator. The zero-width space stays (Thai and Khmer break lines
-// at it), and so do the joiner and non-joiner (emoji and several scripts).
+// Characters that draw and do nothing: word joiner, invisible operators, BOM,
+// Mongolian vowel separator. Zero-width space stays (Thai and Khmer break at
+// it), as do the joiner and non-joiner (emoji, several scripts).
 const INVISIBLE_RE = /[\u2060-\u2064\ufeff\u180e]/g;
-// Combining marks beyond the fourth on one letter ("Zalgo" text): no script
-// stacks more, and a few hundred would draw a smear over the rows around it.
+// Combining marks beyond the fourth on a letter ("Zalgo"): no script stacks
+// more, and hundreds smear over nearby rows.
 const MARKS_RE = /(\p{M}{4})\p{M}+/gu;
 
 /** Text from a file, safe to show: no control, bidi or invisible
@@ -548,10 +527,8 @@ export function isolate(s) {
   return RTL_RE.test(s) ? `⁨${s}⁩` : s;
 }
 
-/** Single letters the app uses for its own items: grain areas G1, perspective
- * areas P1, reflections R1, shadows S1 and automatic line groups V1. A user
- * group never takes one of these, so its line IDs (A1, B2) can never read
- * like an app item. */
+/** Letters reserved for app items (G1, P1, R1, S1, V1), never given to a
+ * user group, so its line IDs never read like an app item. */
 export const RESERVED_LETTERS = 'GPRSV';
 const SINGLE = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].filter((c) => !RESERVED_LETTERS.includes(c));
 
@@ -578,10 +555,9 @@ export const STATUS_WORD = { bad: "Doesn't add up", lead: 'Worth a closer look',
 
 // ---------- marking from the keyboard ----------
 
-// Placing marks without a pointer: arrow keys move a cursor over the photo
-// and Enter or Space puts a point there, as a click at that spot would. The
-// cursor lives in photo pixels, so zooming and panning keep it on the same
-// detail; it moves in screen pixels, so a step looks the same at any zoom.
+// Arrow keys move a cursor and Enter or Space places a point, as a click.
+// It lives in photo pixels (zoom and pan keep it on its detail) but moves in
+// screen pixels (a step looks the same at any zoom).
 
 /** Screen pixels per arrow press: Shift for long moves, Option for fine ones. */
 export const CURSOR_STEP = 4;
@@ -675,8 +651,7 @@ export function keyPointText({ mode, shadowKind = 'cast', first, id = '', more =
 
 // ---------- compare with another copy ----------
 
-// Only the words shown before anything is compared. The words for a result
-// (compareCard and friends) are at the end of src/compare.js and load with it.
+// Only the words before a comparison; result words live in src/compare.js.
 
 /** The home row's subtitle before anything is compared. */
 export const COMPARE_ROW = 'An earlier or original copy, for example from a reverse image search.';

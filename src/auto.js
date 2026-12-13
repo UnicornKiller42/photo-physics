@@ -1,7 +1,6 @@
-// The automatic pass that runs when an image opens: straight-line structure
-// (lens distortion, vanishing points and horizon) and grain in smooth areas.
-// Browser glue around the pure modules segments.js, lens.js, vanish.js and
-// grain.js.
+// The automatic pass on open: line structure (lens distortion, vanishing
+// points, horizon) and grain. Browser glue around segments, lens, vanish and
+// grain.
 
 import { segmentSteps } from './segments.js';
 import { groupSteps, horizonSteps } from './vanish.js';
@@ -13,10 +12,9 @@ const LINE_SIDE = 1024; // working size for line detection
 // Larger images are measured on a reduced copy: Safari refuses bigger canvases.
 const MAX_GRAIN_PIXELS = MAX_CANVAS_PIXELS;
 
-// Let the checklist paint before the next stage: wait for a frame, then a
-// task after it, as setTimeout(0) alone may run before anything is drawn.
-// requestAnimationFrame does not fire in hidden tabs, so a plain timer takes
-// over after 100 ms.
+// Let the checklist paint: a frame, then a task (setTimeout(0) alone may run
+// before drawing). rAF does not fire in hidden tabs, so a timer takes over
+// after 100 ms.
 const tick = () => new Promise((resolve) => {
   let done = false, timer = 0;
   const go = () => { if (done) return; done = true; clearTimeout(timer); setTimeout(() => { taskStart = now(); resolve(); }, 0); };
@@ -28,14 +26,11 @@ const tick = () => new Promise((resolve) => {
 const superseded = () => new Error('superseded');
 
 /**
- * Shrinks an image to lw x lh grey with a Lanczos-3 filter widened to the
- * shrink ratio, computed as Pillow's LANCZOS resize does it (8-bit fixed
- * point, colour channels apart, across first, rounded between the passes),
- * then turned grey. The thresholds of the line checks were tuned on images
- * shrunk that way, and line detection is sensitive to small differences in
- * the shrunk image, so the app does not use the browser's canvas downscale,
- * which differs between browsers and from other tools. Rows are fed in
- * strips, so the full-size image never has to be held at once.
+ * Shrinks an image to lw x lh grey with Lanczos-3, exactly as Pillow's LANCZOS
+ * resize (8-bit fixed point, channels apart, across first, rounded between
+ * passes). Line thresholds were tuned on that and detection is sensitive to
+ * small differences, so the browser's downscale (which varies) is not used.
+ * Rows come in strips, so the full image is never held at once.
  * @param {number} w full width
  * @param {number} h full height
  * @param {number} lw output width
@@ -45,9 +40,8 @@ const superseded = () => new Error('superseded');
 export function shrinker(w, h, lw, lh) {
   const sinc = (x) => (x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x));
   const lanczos = (x) => (x >= -3 && x < 3 ? sinc(x) * sinc(x / 3) : 0);
-  // Taps for each output pixel along one axis: first source index, and
-  // fixed-point weights packed in one array (those of output pixel i at
-  // wts[at[i]] up to wts[at[i + 1]]).
+  // Taps per output pixel on one axis: first source index, and fixed-point
+  // weights packed (pixel i's at wts[at[i]] up to wts[at[i + 1]]).
   const taps = (n, m) => {
     const scale = n / m, f = Math.max(1, scale), support = 3 * f;
     const first = new Int32Array(m), at = new Int32Array(m + 1), all = [];
@@ -90,14 +84,12 @@ export function shrinker(w, h, lw, lh) {
   };
 }
 
-// The inner loops of shrinker, one row per call. They live at the top level
-// so the engine optimises them once for every photo, not inside a fresh
-// closure each time.
+// Shrinker's inner loops, at top level so the engine optimises them once.
 const BITS = 22; // Pillow's PRECISION_BITS for 8-bit images
 const ONE = 2 ** BITS, HALF = 2 ** (BITS - 1), TOP = 255 * ONE;
 // min(255, max(0, floor(v / ONE))) for the whole number v, without the calls.
 const clip8 = (v) => (v < 0 ? 0 : v >= TOP ? 255 : (v / ONE) | 0);
-// Grey in single precision, step by step, so the result is the same to the bit everywhere.
+// Grey in single precision step by step: bit-identical everywhere.
 const f32 = Math.fround, R = f32(0.299), G = f32(0.587), B = f32(0.114);
 
 /** One row filtered across: rgba from index src into mid from index o. */
@@ -125,14 +117,12 @@ function down(mid, lw, p0, j0, e, wts, out, o) {
   }
 }
 
-// Longest stretch the pass runs before it lets the page respond (taps,
-// the sheet, the spinner): a phone takes several times as long as a laptop,
-// so this keeps its tasks near 100 ms and a laptop's well under 50.
+// Longest run before the page gets a turn: keeps a phone's tasks near 100 ms
+// and a laptop's well under 50.
 const SLICE_MS = 20;
 const now = typeof performance === 'object' && performance && typeof performance.now === 'function'
   ? () => performance.now() : () => Date.now();
-// When the task running now began, as near as this module knows: set
-// whenever its work resumes after handing the page back.
+// When the current task began: set whenever work resumes.
 let taskStart = now();
 // A message, not a timer: hidden tabs slow chained timers to one a second.
 const yieldTask = () => new Promise((resolve) => {
@@ -149,8 +139,7 @@ async function breathe(stale) {
   await yieldTask();
   if (stale()) throw superseded();
 }
-/** Runs a generator of steps (segmentSteps and the like) to its end,
- *  letting the page respond whenever SLICE_MS have gone by; its result. */
+/** Runs a step generator to its end, yielding every SLICE_MS; its result. */
 async function runSteps(steps, stale) {
   for (;;) {
     const r = steps.next();
@@ -159,12 +148,10 @@ async function runSteps(steps, stale) {
   }
 }
 
-/** The working-size grey image for line detection: the full-size pixels,
- *  read in strips at 1:1 (no resampling by the browser), then shrunk. A
- *  60 MP photo takes about a second of work here, so the loop hands the
- *  page back every SLICE_MS instead of freezing it until done. A photo
- *  wider than MAX_CANVAS_SIDE is read in column tiles, put back together
- *  row by row: Chrome and Firefox refuse a wider canvas. */
+/** The working-size grey image for line detection: full-size pixels read in
+ *  strips at 1:1 (no browser resampling), then shrunk, yielding every
+ *  SLICE_MS (60 MP is about a second). A photo wider than MAX_CANVAS_SIDE is
+ *  read in column tiles joined row by row: Chrome and Firefox refuse wider. */
 export async function lineGray(img, w, h, lw, lh, stale = () => false) {
   const shrink = shrinker(w, h, lw, lh);
   const strip = Math.max(1, Math.min(h, MAX_CANVAS_SIDE, Math.floor(2.5e5 / w)));
@@ -202,10 +189,8 @@ export async function lineGray(img, w, h, lw, lh, stale = () => false) {
   return runSteps(shrink.resultSteps(), stale);
 }
 
-/** The size the grain pass measures a w x h photo at: within
- *  MAX_GRAIN_PIXELS, and no side over MAX_CANVAS_SIDE, as the copy is drawn
- *  into one canvas (a photo that is not reduced is read in strips of its
- *  full width). sx and sy stay the exact factors per axis. */
+/** The grain measuring size: within MAX_GRAIN_PIXELS and no side over
+ *  MAX_CANVAS_SIDE, as a reduced copy is one canvas. sx/sy stay exact. */
 export function grainFit(w, h) {
   const fit = fitCanvas(w, h, MAX_GRAIN_PIXELS);
   if (fit.w <= MAX_CANVAS_SIDE && fit.h <= MAX_CANVAS_SIDE) return fit;
@@ -215,16 +200,13 @@ export function grainFit(w, h) {
   return { w: cw, h: ch, scale, sx: cw / w, sy: ch / h };
 }
 
-// Grain is read in bands of block rows of about this many pixels: about
-// 20 ms of work each on a laptop.
+// Grain band size in pixels: about 20 ms each on a laptop.
 const GRAIN_BAND_PIXELS = 5e5;
 
 /**
- * Grain in smooth areas, measured band by band: the grey image is never held
- * whole (64 MB at 16 MP, besides the 64 MB of RGBA it came from), and the
- * page gets a turn every SLICE_MS. A photo within MAX_GRAIN_PIXELS is read
- * at 1:1 through a strip canvas, so no canvas the size of the photo is made;
- * a larger one is shrunk once into a canvas of fit.w x fit.h, read in bands.
+ * Grain measured band by band, so the grey image (64 MB at 16 MP) is never
+ * held whole, yielding every SLICE_MS. A photo within MAX_GRAIN_PIXELS is read
+ * 1:1 through a strip canvas; a larger one is shrunk once into fit.w x fit.h.
  * Same result as analyzeGrain(toGray(all pixels)).
  * @param {{w:number, h:number, scale:number}} fit the measuring size
  */
@@ -236,7 +218,7 @@ export async function measureGrain(img, fit, stale = () => false) {
   let whole = null, strip = null;
   const blocks = [];
   let total = 0;
-  const skips = { colour: 0, pattern: 0 }; // blocks skipped for a channel at 0 or 255 alone, or a fine pixel pattern
+  const skips = { colour: 0, pattern: 0 };
   try {
     let g;
     if (rows && fit.scale < 1) {
@@ -266,16 +248,14 @@ export async function measureGrain(img, fit, stale = () => false) {
         rgba = g.getImageData(0, 0, fw, n).data;
       }
       readPixels(rgba, gray, clip, fw * n); // grey as toGray, to the bit
-      // A band is about 20 ms of work on a laptop: a turn between its block
-      // rows too, as needed (gray and clip hold the band until the next read).
+      // Yield between block rows too (gray and clip hold the band).
       for (let r = by; r <= last; r++) {
         total += grainRow(gray, fw, top, r, cols, blocks, clip, skips);
         if (due()) await breathe(stale);
       }
     }
   } finally {
-    // Up to 16 MP: let its memory go now, not when it is collected, as iOS
-    // Safari counts canvas memory against a limit.
+    // Free now: iOS Safari counts canvas memory against a limit.
     for (const cv of [whole, strip]) if (cv) { cv.width = 0; cv.height = 0; }
   }
   await breathe(stale);
@@ -291,8 +271,7 @@ export async function measureGrain(img, fit, stale = () => false) {
  *   (another photo opened); the work then stops early and runAuto rejects.
  */
 export async function runAuto(img, w, h, onStep = () => {}, stale = () => false) {
-  // Each stage fails on its own: a failed grain pass keeps the line results,
-  // and the other way round. Only when both fail does runAuto reject.
+  // Stages fail independently; runAuto rejects only when both fail.
   onStep('Finding straight edges…');
   await tick();
   // Another photo may have opened during the first paint.
@@ -346,9 +325,8 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
 }
 
 /**
- * The line pass, without the DOM: lens distortion from long edges, then
- * vanishing-point groups and the horizon test, on straightened edges when
- * the lens clearly bends them.
+ * The line pass without the DOM: lens distortion, then vanishing-point groups
+ * and the horizon test, on straightened edges when the lens clearly bends.
  * @param {Array} found segments detected in the working-size grey image
  * @param {Float32Array} small that grey image
  * @param {number} lw working width
@@ -373,8 +351,7 @@ function* lineSteps(found, small, lw, lh, w, h, opt = {}) {
   // k1 is in units of the half-diagonal, so it carries over to full size.
   const lens = yield* distortionSteps(found, lw, lh, { gray: small });
   lens.corrected = lens.significant;
-  // With a bent lens, group the straightened edges, then put the results
-  // back where the edges are in the photo for drawing.
+  // With a bent lens, group straightened edges, then map results back.
   yield;
   const work = lens.corrected ? undistortSegments(segs, lens.k1, w, h) : segs;
   const groups = yield* groupSteps(work, w, h);
@@ -402,9 +379,8 @@ function boxEdge(r, w, h) {
   return out;
 }
 
-/** Results computed on undistorted edges, moved back into the photo for
- *  drawing. Vanishing points keep `vph` in corrected coordinates for the
- *  analysis; `vp` becomes where that point appears in the photo. */
+/** Moves results from undistorted edges back into the photo. Vanishing points
+ *  keep `vph` corrected; `vp` becomes where it appears in the photo. */
 export function toPhoto(groups, horizon, k1, w, h) {
   const back = (s) => s.orig || s;
   const where = (vp) => (vp.infinite ? vp : distort(vp, k1, w, h) || { infinite: true, dx: vp.x - w / 2, dy: vp.y - h / 2 });

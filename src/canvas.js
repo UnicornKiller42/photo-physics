@@ -1,25 +1,21 @@
-// Canvas size limits shared by every place that draws a photo at full size.
+// Canvas size limits for drawing a photo at full size.
 //
-// Safari (iOS and macOS) refuses canvases larger than 16,777,216 pixels
-// (4096 x 4096): getContext or getImageData then fails, throws or returns a
-// blank image. iPhone 15 and later save 24 MP photos by default, so a canvas
-// the size of the photo does not work there. Anything that needs the whole
-// photo at once draws it into a canvas of at most MAX_CANVAS_PIXELS, and maps
-// coordinates back with the scale factors returned here.
+// Safari (iOS and macOS) refuses canvases over 4096 x 4096 pixels: getContext
+// or getImageData fails, throws or returns a blank image, and recent iPhones
+// save 24 MP photos. Whole-photo work uses a canvas of at most
+// MAX_CANVAS_PIXELS and maps coordinates back with the scales returned here.
 
 /** The largest canvas area used anywhere, a little under Safari's limit. */
 export const MAX_CANVAS_PIXELS = 16e6;
 
-/** The longest canvas side used where a photo is read in pieces: Chrome and
- *  Firefox refuse a canvas with a side over 32,767 px whatever its area, and
- *  a stitched panorama can be that wide while under MAX_CANVAS_PIXELS. */
+/** The longest canvas side when a photo is read in pieces: Chrome and Firefox
+ *  refuse a side over 32,767 px whatever the area (wide panoramas). */
 export const MAX_CANVAS_SIDE = 16384;
 
 /**
- * The canvas size for a w x h image that keeps the aspect ratio and holds at
- * most `max` pixels. Sizes are rounded down, so cw * ch never exceeds `max`.
- * `scale` is the nominal factor; `sx` and `sy` are the exact factors along
- * each axis after rounding (canvas = photo * s, photo = canvas / s).
+ * Canvas size for a w x h image keeping the aspect ratio, at most `max` pixels
+ * (rounded down). `sx`/`sy` are the exact per-axis factors after rounding
+ * (canvas = photo * s).
  * @returns {{w:number, h:number, scale:number, sx:number, sy:number}}
  */
 export function fitCanvas(w, h, max = MAX_CANVAS_PIXELS) {
@@ -33,10 +29,9 @@ export function fitCanvas(w, h, max = MAX_CANVAS_PIXELS) {
 }
 
 /**
- * The window of the photo that edge snapping needs around point p: every
- * pixel within `radius` of it, plus one pixel for the edge filter, clipped to
- * the w x h image. Snapping on this crop gives the same answer as snapping on
- * the whole photo, without drawing the whole photo.
+ * The crop edge snapping needs around p: every pixel within `radius`, plus one
+ * for the edge filter, clipped to the image. Snapping here matches snapping on
+ * the whole photo.
  * @returns {{x:number, y:number, w:number, h:number}}
  */
 export function snapWindow(p, radius, w, h) {
@@ -54,14 +49,11 @@ export function snapWindow(p, radius, w, h) {
 export const fitMargin = (stageWidth) => (stageWidth < 600 ? 12 : 28);
 
 /**
- * Where the floating button groups (zoom, and undo while marking) stop the
- * fit, from their on-screen rects. `stage` and `rects` are in viewport pixels,
- * as getBoundingClientRect gives them; the answer is in stage pixels. A group
- * taller than wide is a column at the right edge: the photo ends at its left
- * edge (`right`). Very short phone screens lay the group out as a row above
- * the photo: the photo starts below it (`top`), or ends left of it
- * (`rowLeft`), whichever leaves it larger (see fitPhoto). Hidden groups
- * measure zero and count for nothing.
+ * Where the floating button groups stop the fit. `stage` and `rects` are
+ * viewport pixels (getBoundingClientRect); the answer is stage pixels. A
+ * column at the right edge sets `right`. On very short screens the group is a
+ * row above the photo: the photo starts below it (`top`) or ends left of it
+ * (`rowLeft`), whichever is larger (see fitPhoto). Hidden groups count zero.
  * @returns {{right:number, top:number, rowLeft:number}}
  */
 export function buttonEdges(stage, rects) {
@@ -80,11 +72,9 @@ export function buttonEdges(stage, rects) {
 }
 
 /**
- * The view that fits a w x h photo whole into the visible rect `vr` (stage
- * pixels) with `pad` around it, centred in what is left once the buttons'
- * `edges` (see buttonEdges) are taken out. Without edges it is the plain
- * fit. Before layout settles the area can be tiny: it never drops below
- * 80 px a side, and the scale stays positive.
+ * The view fitting a w x h photo into `vr` (stage pixels) with `pad`, centred
+ * in what the buttons' `edges` leave. Before layout settles the area can be
+ * tiny, so it never drops below 80 px a side.
  * @returns {{scale:number, tx:number, ty:number}}
  */
 export function fitPhoto(w, h, vr, pad, edges = null) {
@@ -98,8 +88,7 @@ export function fitPhoto(w, h, vr, pad, edges = null) {
   };
   if (!edges) return into(Infinity, -Infinity);
   const below = into(edges.right, edges.top);
-  // A row of buttons is short and wide: on a short screen, keeping the photo
-  // beside it can cost far less height than starting below it.
+  // On a short screen, sitting beside a button row can cost less than below.
   if (!(edges.top > 0) || edges.rowLeft == null) return below;
   const beside = into(Math.min(edges.right, edges.rowLeft), -Infinity);
   return beside.scale > below.scale ? beside : below;

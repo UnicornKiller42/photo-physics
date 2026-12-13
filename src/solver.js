@@ -3,24 +3,20 @@
 // Method: Kee, O'Brien & Farid, "Exposing Photo Manipulation with
 // Inconsistent Shadows", ACM Transactions on Graphics 32(3), 2013.
 //
-// In the image plane, a point on a cast shadow, the point on the object that
-// casts it, and the projected light source all lie on one line. Because a
-// user can never match the two points exactly, each match is a wedge: the
-// light must lie inside a narrow angle that opens from the shadow point
-// through the object point. If no single point lies inside every wedge, the
-// shadows cannot all come from one light source.
+// In the image, a shadow point, the object point casting it and the projected
+// light lie on one line. Matches are never exact, so each is a wedge opening
+// from the shadow point through the object point; if no point lies in every
+// wedge, one light cannot explain the shadows.
 //
-// A light behind the camera projects to the opposite side, which flips every
-// wedge. So a scene is consistent if either all wedges (front case) or all
-// flipped wedges (behind case) share a point.
+// A light behind the camera flips every wedge, so a scene is consistent if
+// all wedges or all flipped wedges share a point.
 
-/** Half of the side length of the search area, in image pixels. Large enough
- *  that a distant light (the sun) with a few degrees of uncertainty still
- *  lands inside it. */
+/** Half the search square's side in pixels: big enough for a distant sun
+ *  with a few degrees of uncertainty. */
 export const BIG = 1e7;
 
-/** Smallest allowed half-angle in degrees. Smaller values push the meeting
- *  point of nearly parallel wedges beyond BIG. */
+/** Smallest half-angle in degrees; smaller pushes near-parallel wedges'
+ *  meeting point beyond BIG. */
 export const MIN_DEG = 0.5;
 
 /** Largest allowed half-angle. A wedge wider than 180 degrees is not convex. */
@@ -46,8 +42,7 @@ export function wedgeHalfPlanes(s, o, deg, flip = false) {
   // The two edges of the wedge: d turned by +t and by -t.
   const r1 = { x: dx * c - dy * sn, y: dx * sn + dy * c };
   const r2 = { x: dx * c + dy * sn, y: -dx * sn + dy * c };
-  // Inside means: on the inner side of r1 (cross(r1, p - s) <= 0)
-  // and on the inner side of r2 (cross(r2, p - s) >= 0).
+  // Inside: cross(r1, p - s) <= 0 and cross(r2, p - s) >= 0.
   const h1 = { nx: -r1.y, ny: r1.x };
   const h2 = { nx: r2.y, ny: -r2.x };
   h1.c = h1.nx * s.x + h1.ny * s.y;
@@ -86,9 +81,8 @@ export function clipPolygon(poly, h) {
     const bIn = sb <= eps;
     if (aIn) out.push(a);
     if (aIn !== bIn) {
-      // A point kept by the tolerance can sit just outside the line, which
-      // puts the true crossing beyond the segment; clamp so a near-parallel
-      // edge cannot throw a vertex far outside the polygon.
+      // A point kept by the tolerance may sit just outside the line: clamp so
+      // a near-parallel edge cannot throw a vertex far out.
       const t = Math.min(1, Math.max(0, sa / (sa - sb)));
       out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
     }
@@ -98,9 +92,8 @@ export function clipPolygon(poly, h) {
 
 export function polygonArea(poly) {
   if (poly.length < 3) return 0;
-  // Measured from the first vertex: far from the origin (the search area
-  // reaches 1e7 px) the plain shoelace products lose about 0.01 px^2 to
-  // rounding, more than the 1e-3 px^2 below which a region counts as empty.
+  // From the first vertex: at 1e7 px the plain shoelace loses about 0.01 px^2
+  // to rounding, more than the 1e-3 px^2 emptiness cut.
   const o = poly[0];
   let a = 0;
   for (let i = 1; i < poly.length - 1; i++) {
@@ -118,12 +111,9 @@ function within(poly, h) {
 }
 
 /**
- * Attached shadows (Kee, O'Brien & Farid 2013, section 4): at a point p on a
- * terminator, the light lies on the lit side, i.e. in the half-plane
- * n . (L - p) >= 0, where n points from p towards the lit side. With an
- * angular tolerance the normal can turn by up to +-deg. Every such
- * half-plane lies inside the union of the two extreme ones, so the
- * tolerant constraint is exactly that union of two half-planes.
+ * Attached shadows (Kee et al. 2013, section 4): at terminator point p the
+ * light is on the lit side, n . (L - p) >= 0. With the normal turning up to
+ * +-deg, the constraint is exactly the union of the two extreme half-planes.
  * @param {{p:{x,y}, n:{x,y}, deg:number}} k  n is a point towards the lit side
  * @returns {Array} two half-planes; the light must satisfy at least one
  */
@@ -146,15 +136,12 @@ export function attachedHalfPlanes(k, flip = false) {
 const isAttached = (k) => k.type === 'attached';
 
 /**
- * All pieces of the feasible light region. Cast shadows intersect convex
- * wedges; each attached shadow splits the search in two (its union of two
- * half-planes), so the result is a list of convex polygons.
+ * All convex pieces of the feasible light region: cast shadows intersect
+ * wedges; each attached shadow splits the search in two.
  *
- * The two branches are kept apart (the first half-plane, then the second
- * minus the first), and a piece that already lies inside either half-plane
- * is not split at all. Overlapping branches would double the pieces with
- * every attached shadow (2^k); disjoint pieces are cells of the line
- * arrangement, so their number grows only polynomially.
+ * Branches are kept disjoint (first half-plane, then second minus first), and
+ * a piece inside either is not split. Overlapping branches would give 2^k
+ * pieces; disjoint ones are arrangement cells, so growth is polynomial.
  */
 export function feasibleRegions(constraints, flip = false, center = { x: 0, y: 0 }) {
   let poly = bigBox(center.x, center.y);
@@ -205,21 +192,18 @@ function isDead(k) {
  * @returns {{consistent:boolean, front:Array, behind:Array, frontAll:Array, behindAll:Array,
  *   conflict:number[]|null, outliers:number[], dead:number[]}}
  *   front / behind: largest feasible region for a light in front of or
- *   behind the camera (frontAll / behindAll: every piece). conflict: indices
- *   of a smallest set of constraints that cannot all hold together. dead:
- *   indices of marks with both points on one spot, which are left out.
- *   distinct: live marks on different lines, counted up to 3; below 3 with
- *   three or more live marks, why is 'same-line' and more how many lack.
- *   With `quick`, a conflict is not searched for (conflict null, outliers
- *   empty): the search tests the marks one at a time, too slow for a drag.
+ *   behind the camera (*All: every piece). conflict: a smallest set that
+ *   cannot all hold. dead: marks with both points on one spot, left out.
+ *   distinct: live marks on different lines, up to 3; below 3 with three or
+ *   more live marks, why is 'same-line' and more how many lack. `quick`
+ *   skips the conflict search, too slow for a drag.
  */
 export function analyzeShadows(constraints, center = { x: 0, y: 0 }, { quick = false } = {}) {
   const dead = [];
   const ix = [];
   constraints.forEach((k, i) => (isDead(k) ? dead : ix).push(i));
-  // The search box and the empty-area cut are in pixels, so marks only a few
-  // pixels across (a tiny image) are blown up around the centre first: the
-  // geometry does not change with scale, the verdict must not either.
+  // The search box and empty-area cut are in pixels, so tiny marks are scaled
+  // up around the centre first: the verdict must not depend on scale.
   const f = upscale(ix.map((i) => constraints[i]), center);
   const live = ix.map((i) => scaleMark(constraints[i], center, f));
   const back = (all) => all.map((pg) => pg.map((p) => ({ x: center.x + (p.x - center.x) / f, y: center.y + (p.y - center.y) / f })));
@@ -252,14 +236,13 @@ function offLine(a, b, p) {
   return Math.min(t, 180 - t);
 }
 
-/** True when two marks say the same thing about the light. Two cast pairs
- *  along one line never contradict each other, whichever way they point:
- *  their wedges always share that line, in front of or behind the camera.
- *  Attached marks are the same when they share the boundary and lit side. */
+/** True when two marks say the same thing: cast pairs along one line (their
+ *  wedges always share it), or attached marks with the same boundary and lit
+ *  side. */
 function sameLine(j, k) {
   if (isAttached(j) !== isAttached(k)) return false;
-  // Judged at a cast pair's usual uncertainty or tighter, so two distinct
-  // pairs aimed at a nearby light are not taken for one.
+  // At most a cast pair's usual uncertainty, so distinct pairs aimed at a
+  // nearby light are not merged.
   const tol = Math.min(clampDeg(j.deg), clampDeg(k.deg), 1);
   if (isAttached(j)) {
     const d = (m) => Math.atan2(m.n.y - m.p.y, m.n.x - m.p.x);
@@ -285,8 +268,7 @@ function distinctMarks(marks, cap = 3) {
 /** Marks spanning less than this many pixels are scaled up to it. */
 const MIN_SPAN = 100;
 
-/** Scale factor (at least 1) that makes the marks span MIN_SPAN pixels,
- *  kept small enough that they stay well inside the search box. */
+/** Scale (at least 1) making marks span MIN_SPAN px, staying inside the box. */
 function upscale(marks, center) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, far = 0;
   for (const k of marks) {
@@ -318,8 +300,8 @@ function feasibleEither(list, center) {
  */
 export function outliers(constraints, center = { x: 0, y: 0 }) {
   if (constraints.length < 4) return [];
-  // Pairs along one line count once. With only three real pairs, leaving one
-  // out is two against one, and a pair drawn twice must not tip that.
+  // Pairs along one line count once: a pair drawn twice must not make two
+  // against one out of three.
   if (distinctMarks(constraints, 4) < 4) return [];
   const out = [];
   for (let i = 0; i < constraints.length; i++) {
@@ -329,17 +311,14 @@ export function outliers(constraints, center = { x: 0, y: 0 }) {
   return out;
 }
 
-/** Up to this many marks, a conflict of more than two or three is checked
- *  against every pair and triple, so the set drawn in red is as small as
- *  possible. */
+/** Up to this many marks, pairs and triples are tried so the red set is
+ *  as small as possible. */
 const SMALL_SEARCH = 20;
 
 /**
- * Deletion filter: drop each constraint in turn, and keep it out if the rest
- * still conflict. What remains is a set in which every member is needed for
- * the conflict (an irreducible inconsistent subset). Such a set can still be
- * larger than needed (S3, S4 and S5 when S1 and S5 alone conflict), so a
- * smaller one is looked for among the pairs and then the triples.
+ * Deletion filter: drop each constraint if the rest still conflict, leaving an
+ * irreducible inconsistent subset. It can still be larger than needed, so
+ * pairs and then triples are tried.
  */
 export function minimalConflict(constraints, center = { x: 0, y: 0 }) {
   let keep = constraints.map((_, i) => i);

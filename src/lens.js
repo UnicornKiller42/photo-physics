@@ -1,18 +1,16 @@
 // Lens distortion from long straight edges.
 //
-// Wide-angle lenses bend straight lines: barrel distortion bows them
-// outwards, pincushion inwards. Bent lines move vanishing points and the
-// horizon, so the perspective check would judge a lens, not a scene.
+// Wide lenses bend straight lines (barrel outwards, pincushion inwards), which
+// moves vanishing points and the horizon: the perspective check would judge
+// the lens, not the scene.
 //
-// Method: detected segments that continue one another are linked into long
-// edge chains, and points along each chain are located on the real edge to a
-// fraction of a pixel. A one-parameter division model (Fitzgibbon 2001),
+// Segments are linked into long edge chains, located on the real edge to
+// sub-pixel accuracy, and the division model (Fitzgibbon 2001)
 //   p_u = c + (p_d - c) / (1 + k1 r_d^2),
-// with c the image centre and r_d measured in half-diagonals, is fitted by
-// searching for the k1 that makes the chains straightest. Barrel distortion
-// gives k1 < 0, pincushion k1 > 0. Each chain's misfit is capped, so edges
-// that are curved in the world (arches, cables, car bodies) cannot pull the
-// estimate far; a bootstrap over chains gives its uncertainty.
+// c the image centre, r_d in half-diagonals, is fitted by searching for the
+// k1 that makes chains straightest (barrel k1 < 0). Each chain's misfit is
+// capped so world curves (arches, cables) cannot pull it far; a bootstrap
+// over chains gives the uncertainty.
 //
 // Pure functions, no DOM.
 
@@ -33,8 +31,7 @@ export function undistort(p, k1, w, h) {
   return { x: cx + (x / f) * R, y: cy + (y / f) * R };
 }
 
-/** Undistorted point back to the image (inverse of undistort). Points that
- *  have no image (beyond the lens's field) come back as null. */
+/** Inverse of undistort; null beyond the lens's field. */
 export function distort(p, k1, w, h) {
   const { cx, cy, R } = frame(w, h);
   const x = (p.x - cx) / R, y = (p.y - cy) / R;
@@ -47,8 +44,8 @@ export function distort(p, k1, w, h) {
   return { x: cx + (x / ru) * rd * R, y: cy + (y / ru) * rd * R };
 }
 
-/** How far a straight edge running across the frame near its top bows, as a
- *  fraction of the image height, for a given k1. Positive is barrel. */
+/** How far a straight edge across the top of the frame bows, as a fraction
+ *  of the height, for k1. Positive is barrel. */
 export function bowFraction(k1, w, h) {
   const top = undistort({ x: w / 2, y: 0.1 * h }, k1, w, h);
   // Points on the undistorted horizontal line through `top`, mapped back.
@@ -60,8 +57,7 @@ export function bowFraction(k1, w, h) {
     best = d;
   }
   if (!best) return 0;
-  // The edge meets the side of the frame at `best`; the chord from there to
-  // its mirror image is horizontal, the edge's middle is at 0.1 h.
+  // The chord from `best` to its mirror is horizontal; the middle is at 0.1 h.
   return (best.y - 0.1 * h) / h;
 }
 
@@ -73,9 +69,8 @@ const dirOf = (s) => {
 };
 
 /**
- * Link segments that continue one another (end to end, nearly the same
- * direction, small sideways step) into chains. Only mutual best matches are
- * linked, so a chain never forks.
+ * Link segments that continue one another into chains. Only mutual best
+ * matches link, so a chain never forks.
  * @returns {Array<Array<{a,b,length}>>} chains, segments in order, each
  *   segment oriented along the chain
  */
@@ -84,12 +79,10 @@ export function linkChains(segs, w, h, opt = {}) {
   for (;;) { const r = steps.next(); if (r.done) return r.value; }
 }
 
-// Segment ends per step of linkChainSteps when matching ends: a few hundred
-// microseconds on a laptop.
+// Segment ends per step when matching: a few hundred microseconds.
 const END_STEP = 256;
 
-/** linkChains as a generator of short steps (matching the ends is the slow
- *  part); same result. */
+/** linkChains as a step generator; same result. */
 export function* linkChainSteps(segs, w, h, opt = {}) {
   const diag = Math.hypot(w, h);
   const maxGap = opt.maxGap ?? diag * 0.03;
@@ -176,11 +169,8 @@ function sampler(img, w, h) {
   };
 }
 
-/**
- * Points on the real edge along a segment, to sub-pixel accuracy: at steps
- * along the segment, the strongest step in brightness across it (with the
- * segment's own polarity), refined with a parabola.
- */
+/** Sub-pixel points on the real edge along a segment: the strongest
+ *  brightness step across it (same polarity), refined with a parabola. */
 export function edgePoints(at, seg, opt = {}) {
   const step = opt.step ?? 3;
   const reach = opt.reach ?? 3;
@@ -188,8 +178,8 @@ export function edgePoints(at, seg, opt = {}) {
   const d = dirOf(seg);
   const nx = -d.y, ny = d.x;
   const L = Math.hypot(seg.b.x - seg.a.x, seg.b.y - seg.a.y);
-  // Segment ends use edge coordinates, where pixel x covers x to x + 1; the
-  // sampler indexes pixel centres, which sit half a pixel further in.
+  // Segment ends use edge coordinates (pixel x covers x to x + 1); the
+  // sampler indexes pixel centres, half a pixel in.
   const ax = seg.a.x - 0.5, ay = seg.a.y - 0.5;
   const prof = (px, py) => {
     const v = [];
@@ -268,24 +258,20 @@ function rng(seed) {
  * @param {{kMax?:number, cap?:number}} [opt] cap: largest RMS misfit (px)
  *   a chain may contribute
  * @returns {{k1:number, sigma:number, used:number, chains:number, atBound:boolean, flat?:boolean}}
- *   flat: no k1 in the range fits any chain better than another, so there
- *   is no estimate (k1 0, sigma Infinity, used 0).
- *   atBound: the best k1 is the end of the range [-kMax, kMax], so the true
- *   value may lie beyond it; sigma is then Infinity, since the spread of
- *   fits pinned to the same end says nothing about how far beyond.
+ *   flat: no k1 fits better than another; no estimate (k1 0, sigma Infinity).
+ *   atBound: the best k1 is the end of [-kMax, kMax]; the true value may lie
+ *   beyond, so sigma is Infinity.
  */
 export function fitK1(chains, w, h, opt = {}) {
   const steps = fitK1Steps(chains, w, h, opt);
   for (;;) { const r = steps.next(); if (r.done) return r.value; }
 }
 
-// Chains per step of the misfit table, and bootstrap rounds per step, in
-// fitK1Steps: each is a few hundred microseconds at most on a laptop.
+// Chains per table step and bootstrap rounds per step in fitK1Steps.
 const TABLE_STEP = 4;
 const BOOT_STEP = 4;
 
-/** fitK1 as a generator of short steps (the misfit table and the bootstrap
- *  are the slow parts); same result. */
+/** fitK1 as a step generator; same result. */
 export function* fitK1Steps(chains, w, h, opt = {}) {
   const kMax = opt.kMax ?? 0.6;
   const steps = opt.steps ?? 120;
@@ -314,9 +300,8 @@ export function* fitK1Steps(chains, w, h, opt = {}) {
   };
   const all = chains.map((_, i) => i);
   if (!all.length) return { k1: 0, sigma: Infinity, used: 0, chains: 0, atBound: false };
-  // No chain's misfit changes over the range (each is capped everywhere:
-  // edges curved in the world, or bent past what the model can undo): the
-  // total has no minimum, and the first grid value would read as the bound.
+  // Every chain capped everywhere: no minimum, and the first grid value would
+  // read as the bound.
   let lo = Infinity, hi = -Infinity;
   for (let j = 0; j < ks.length; j++) {
     const t = all.reduce((a, c) => a + wts[c] * table[c][j], 0);
@@ -324,8 +309,7 @@ export function* fitK1Steps(chains, w, h, opt = {}) {
   }
   if (hi - lo <= 1e-12 * Math.max(1, hi)) return { k1: 0, sigma: Infinity, used: 0, chains: chains.length, atBound: false, flat: true };
   const k1 = argmin(all);
-  // An interior minimum is refined by the parabola, so it lies at least half
-  // a step inside; only a minimum on the end of the grid returns the end.
+  // A parabola-refined interior minimum lies inside; only a grid end returns the end.
   const atBound = Math.abs(k1) >= kMax;
   // Uncertainty: resample the chains (bootstrap) and fit again.
   const rand = rng(99);
@@ -347,26 +331,21 @@ export function* fitK1Steps(chains, w, h, opt = {}) {
  * @param {number} w
  * @param {number} h
  * @param {{gray?: Float32Array, minSpan?: number, minLines?: number, minK?: number}} [opt]
- *   gray: luminance used to locate edges precisely; without it, points are
- *   taken on the segments themselves
+ *   gray: luminance to locate edges precisely; else points on the segments
  * @returns {{status:'ok'|'info', measured:boolean, significant:boolean,
  *   k1:number|null, sigma:number|null, lines:number, chains:number,
  *   bow:number, reason:string, atBound?:boolean}}
- *   reason 'too-strong' (atBound: true): the fit reached the end of the
- *   model's range; k1 is that end, a limit rather than an estimate, and
- *   sigma is null.
+ *   reason 'too-strong' (atBound): k1 is the range end, a limit, sigma null.
  */
 export function measureDistortion(segs, w, h, opt = {}) {
   const steps = distortionSteps(segs, w, h, opt);
   for (;;) { const r = steps.next(); if (r.done) return r.value; }
 }
 
-// Chains per step of distortionSteps: locating edge points along a chain is
-// the slow part, a fraction of a millisecond each.
+// Chains per step of distortionSteps (edge points are the slow part).
 const CHAIN_STEP = 8;
 
-/** measureDistortion as a generator of steps of a few milliseconds, so a
- *  caller can hand the page back between them; same result. */
+/** measureDistortion as a step generator; same result. */
 export function* distortionSteps(segs, w, h, opt = {}) {
   const diag = Math.hypot(w, h);
   const minSpan = opt.minSpan ?? 0.15 * diag;
@@ -377,9 +356,8 @@ export function* distortionSteps(segs, w, h, opt = {}) {
   const chains = [];
   const linked = yield* linkChainSteps(segs, w, h, opt);
   yield;
-  // Keys to put the chains in a fixed order, so the result does not depend
-  // on the order or drawing direction of the segments (the bootstrap draws
-  // chains by their place in the list).
+  // Sort keys so the result ignores segment order and direction (the
+  // bootstrap draws chains by list position).
   const keys = [];
   let seen = 0;
   for (let ch of linked) {
@@ -393,8 +371,7 @@ export function* distortionSteps(segs, w, h, opt = {}) {
     // A chain that turns a lot is a curve, not a bent straight line.
     const d0 = dirOf(ch[0]), d1 = dirOf(ch[ch.length - 1]);
     if (d0.x * d1.x + d0.y * d1.y < Math.cos(35 * DEG)) continue;
-    // A line through the centre is not bent by radial distortion; it says
-    // nothing about k1 and only adds noise.
+    // A line through the centre is not bent radially: it only adds noise.
     const mx = (a.x + b.x) / 2 - fr.cx, my = (a.y + b.y) / 2 - fr.cy;
     const off = Math.abs(mx * (b.y - a.y) - my * (b.x - a.x)) / span;
     if (off < 0.08 * fr.R) continue;
@@ -434,9 +411,8 @@ export function* distortionSteps(segs, w, h, opt = {}) {
     return { ...base, status: 'info', measured: false, significant: false, k1, sigma: fit.sigma, lines: fit.used, bow, reason: 'inconsistent' };
   }
   const significant = Math.abs(k1) >= minK && Math.abs(k1) > 3 * fit.sigma;
-  // An estimate above minK that is too uncertain to correct with is not
-  // "straight": the edges disagree (e.g. an off-centre crop, whose lens
-  // centre is not the image centre the model assumes).
+  // Above minK but too uncertain is not "straight": the edges disagree (e.g.
+  // an off-centre crop, not centred on the lens).
   if (!significant && Math.abs(k1) >= minK) {
     return { ...base, status: 'info', measured: false, significant: false, k1, sigma: fit.sigma, lines: fit.used, bow, reason: 'inconsistent' };
   }
@@ -455,8 +431,7 @@ export function* distortionSteps(segs, w, h, opt = {}) {
 
 // ---------- using a measured k1 ----------
 
-/** Segments with undistorted ends for analysis; each keeps the detected
- *  segment as `orig` so results can be drawn where the edges really are. */
+/** Segments with undistorted ends; each keeps the detected one as `orig`. */
 export function undistortSegments(segs, k1, w, h) {
   const out = [];
   for (const s of segs) {
@@ -468,9 +443,8 @@ export function undistortSegments(segs, k1, w, h) {
   return out;
 }
 
-/** Points along a horizon given in undistorted, normalized coordinates (as
- *  perspective.js uses, scale max(w, h) / 2), mapped into the image: the
- *  straight horizon of the corrected scene is a curve in the photo. */
+/** A horizon in undistorted normalized coordinates (perspective.js, scale
+ *  max(w, h) / 2) mapped into the image, where it is a curve. */
 export function horizonPath(line, k1, w, h, n = 160) {
   if (!line) return null;
   const [a, b, c] = line;

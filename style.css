@@ -1,50 +1,43 @@
-/* Photo Physics: a calm, native-feeling tool. The photo comes first; bars
-   and the findings panel are translucent layers over or beside it. */
+/* Photo Physics: translucent bars and panel over or beside the photo. */
 
 :root {
-  /* light */
   --bg: #f2f2f7;            /* grouped background */
   --card: #ffffff;
   --card-press: #e9e9ee;
   --stage: #e7e7ec;         /* behind the photo */
   --text: #111113;
   --text-2: #5f5f66;        /* secondary, 6:1 on white */
-  --text-3: #898990;        /* glyphs and hints, not body text: 3:1 on the cards, their hover and a selected row */
+  --text-3: #898990;        /* glyphs and hints only: 3:1 on cards, hover, selected row */
   --sep: rgba(60, 60, 67, 0.18);
   --fill: rgba(120, 120, 128, 0.12);
   --fill-2: rgba(120, 120, 128, 0.2);
   --material: rgba(248, 248, 250, 0.76);
   --material-solid: #f8f8fa;
-  /* Bars and the Undo pill carry tint labels over the photo: 4.5:1 for
-     --tint-text even over a black photo (0.76 gives 3.9:1), and for the
-     file name in --text-2 (0.82 gives 3.9:1). */
+  /* 4.5:1 for --tint-text and --text-2 labels over any photo (0.76 and 0.82 give 3.9:1). */
   --bar-material: rgba(248, 248, 250, 0.88);
   --sheet: rgba(242, 242, 247, 0.9);
   --tint: #0a66e0;
   --tint-fill: rgba(10, 102, 224, 0.1);
-  /* Tint labels on a tint-fill button: 4.5:1 on the page, its hover, the
-     cards and the phone sheet (plain --tint is 4.1:1 on the page's fill). */
+  /* Tint labels on tint-fill: 4.5:1 everywhere (plain --tint is 4.1:1). */
   --tint-text: #0050b8;
   --red: #d92d20;
   --orange: #c26a00;
   --green: #1d8a4a;
-  --gray: #7b7b82;           /* 3:1 as a glyph on --gray-fill, on a card and its hover */
+  --gray: #7b7b82;           /* 3:1 as a glyph on --gray-fill */
   --red-fill: rgba(217, 45, 32, 0.1);
   --orange-fill: rgba(214, 125, 0, 0.13);
   --green-fill: rgba(29, 138, 74, 0.11);
   --gray-fill: rgba(120, 120, 128, 0.13);
-  /* Status colours for text: 4.5:1 on the cards, the page and the sheet.
-     The brighter ones above stay for dots, badges and tiles (3:1). */
+  /* Status text: 4.5:1. The brighter ones above are for dots and tiles (3:1). */
   --red-text: #b3180c;
   --orange-text: #8f4e00;
   --green-text: #146b38;
   /* Behind white button labels: 4.5:1 with white. */
   --tint-solid: var(--tint);
-  /* Controls drawn without a border: 3:1 against the card they sit on,
-     and the switch's white knob 3:1 against its track. */
+  /* Borderless controls: 3:1 against their card, and the knob against its track. */
   --switch-off: #8e8e93;
   --switch-on: var(--green);
-  --grip: #7b7b82;          /* the sheet's grabber, 3:1 on the sheet over any photo */
+  --grip: #7b7b82;          /* grabber, 3:1 on the sheet */
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05);
   --shadow-float: 0 2px 6px rgba(0, 0, 0, 0.06), 0 10px 30px rgba(0, 0, 0, 0.1);
 
@@ -55,7 +48,7 @@
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
   --bar-h: calc(52px + env(safe-area-inset-top, 0px));
-  /* Safe-area insets, read by the photo's fit and framing in src/app.js. */
+  /* Read by src/app.js for the photo's fit. */
   --sai-right: env(safe-area-inset-right, 0px);
   --sai-bottom: env(safe-area-inset-bottom, 0px);
   --sai-left: env(safe-area-inset-left, 0px);
@@ -73,8 +66,8 @@
     --card-press: #2c2c2e;
     --stage: #0c0c0d;
     --text: #f5f5f7;
-    --text-2: #a5a5ac;        /* 4.5:1 also on a selected row of the sheet's raised cards */
-    --text-3: #85858c;        /* 3:1 for glyphs on the sheet's raised cards, selected rows too */
+    --text-2: #a5a5ac;        /* 4.5:1 on the sheet's selected rows too */
+    --text-3: #85858c;        /* 3:1 glyphs on the sheet's cards too */
     --sep: rgba(84, 84, 88, 0.55);
     --fill: rgba(120, 120, 128, 0.22);
     --fill-2: rgba(120, 120, 128, 0.32);
@@ -124,15 +117,14 @@ html {
   overscroll-behavior: none;
 }
 
-/* Controls fire on tap without the double-tap wait, and long-press does not select their labels
-   (nor the bars' titles: the phone sheet's header is also its drag handle). */
+/* No double-tap wait; long-press selects no labels (the sheet's header is its drag handle). */
 button, a, label, summary { touch-action: manipulation; }
 button, label.btn, label.row, label.bar-btn, summary, .card, .row, .gflat, .topbar, .gal-bar, .panel-nav { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
-/* Form fields at 16px or more, so iOS does not zoom the page when one takes focus. */
+/* 16px+ so iOS does not zoom on focus. */
 input, select, textarea { font-size: max(16px, 1em); }
 
-/* Visually hidden but focusable, so the file pickers are reachable with Tab. */
+/* Visually hidden but focusable by Tab. */
 .vh {
   position: absolute;
   width: 1px;
@@ -156,7 +148,7 @@ body {
   height: 100dvh;
 }
 
-/* --tint-text: plain --tint is under 4.5:1 on the phone sheet over a photo. */
+/* Plain --tint is under 4.5:1 on the sheet. */
 a { color: var(--tint-text); text-decoration: none; }
 @media (hover: hover) and (pointer: fine) {
   a:hover { text-decoration: underline; text-underline-offset: 2px; }
@@ -172,11 +164,10 @@ kbd {
 
 .mono { font-family: var(--mono); font-size: 12px; }
 
-/* A solid ring: 3:1 or more against the page, the cards and the bars. */
+/* A solid ring, 3:1 on every surface. */
 :focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
 
-/* Links in running text: next to --text-2 the link blue is about 1.2:1 in
-   both schemes, so an underline marks them, not colour alone. */
+/* Link blue is ~1.2:1 against --text-2, so links are underlined. */
 .colophon a, .hero-foot a, .notes-credit a, .stats a, .doc-page .foot a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 
 .gl { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; display: block; }
@@ -209,7 +200,7 @@ a.wordmark { color: var(--text); }
   overflow: hidden;
   min-width: 0;
 }
-/* Cut long names in the middle: the start may shrink, the end always shows. */
+/* Long names: the start shrinks, the end always shows. */
 .fn-head { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .fn-tail { flex: none; }
 body.no-img .fname { display: none; }
@@ -235,7 +226,7 @@ body.no-img .fname { display: none; }
 .bar-btn.primary { background: var(--tint-solid); color: #fff; padding: 0 14px 0 12px; }
 .bar-btn:active { transform: scale(0.97); }
 @media (hover: hover) and (pointer: fine) {
-  /* The wash sits on solid material, so the label keeps 4.5:1 over any photo. */
+  /* On solid material: 4.5:1 over any photo. */
   .bar-btn:not(.primary):hover { background: linear-gradient(var(--tint-fill), var(--tint-fill)), var(--material-solid); }
   .bar-btn.primary:hover { background: color-mix(in srgb, var(--tint-solid) 88%, #000); }
 }
@@ -257,7 +248,7 @@ body.no-img .workspace { grid-template-columns: minmax(0, 1fr); }
   overflow: hidden;
   touch-action: none;
   min-height: 0;
-  /* Touch and hold aims the magnifier: no text selection or callout on the way. */
+  /* Touch and hold aims the magnifier: no selection or callout. */
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -272,7 +263,7 @@ body.no-img .workspace { grid-template-columns: minmax(0, 1fr); }
   padding: 24px;
   border: 2px dashed var(--tint);
   border-radius: var(--r-card);
-  /* Solid: the tint label keeps 4.5:1 over a black or white photo. */
+  /* Solid: 4.5:1 over any photo. */
   background: var(--material-solid);
   color: var(--tint);
   font-size: 17px;
@@ -280,17 +271,16 @@ body.no-img .workspace { grid-template-columns: minmax(0, 1fr); }
   text-align: center;
   pointer-events: none;
 }
-/* A drop then replaces marks changed by hand (see mayReplace in src/app.js). */
+/* A drop then replaces hand-changed marks (mayReplace). */
 .stage.drag.drag-replace::after { content: "Drop to open. Your marks will be replaced."; }
-/* On the compare page a dropped picture is the other copy (see src/app.js). */
+/* On the compare page a drop is the other copy. */
 .workspace:has(#panel[data-view="compare"]) .stage.drag::after { content: "Drop to compare it with this photo"; }
 
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
 body.marking canvas { cursor: crosshair; }
 canvas.grab { cursor: grabbing; }
 body.marking canvas.over-handle { cursor: move; }
-/* With keyboard focus the photo draws its own crosshair (see drawKeyCursor),
-   which is the focus indicator; a ring round the whole stage would only add noise. */
+/* The photo's own crosshair (drawKeyCursor) is the focus indicator. */
 #canvas:focus-visible { outline: none; }
 
 /* ---------- first screen ---------- */
@@ -414,12 +404,12 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), display 150ms allow-discrete;
 }
-/* Hiding fades out: display waits for the fade where allow-discrete is supported. */
+/* display waits for the fade where allow-discrete is supported. */
 .hint-pill[hidden] { display: none; opacity: 0; transform: translateY(-6px); transition-duration: 150ms; }
 @starting-style {
   .hint-pill { opacity: 0; transform: translateY(-6px); }
 }
-/* On the start page there is no photo to see through: a card, not glass. */
+/* No photo behind on the start page: a card, not glass. */
 .empty:not([hidden]) ~ .hint-pill { background: var(--card); }
 
 /* After "Clear all marks": a calm pill with Undo, just below the hint. */
@@ -432,8 +422,7 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   display: flex;
   align-items: center;
   gap: 4px;
-  /* As wide as its line up to max-width; past that the text wraps (see
-     .undo-text), so Undo stays inside the capsule on a 320px phone. */
+  /* Past max-width the text wraps, so Undo stays inside at 320px. */
   width: max-content;
   max-width: calc(100% - 24px - 2 * var(--sai-left));
   padding: 4px 4px 4px 16px;
@@ -453,7 +442,7 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 @starting-style {
   .undo-pill { opacity: 0; transform: translateY(-6px); }
 }
-/* "4 shadows, 6 lines, 2 reflections cleared" is wider than a small phone's pill. */
+/* Long counts are wider than a small phone's pill. */
 .undo-text { min-width: 0; white-space: normal; }
 .undo-btn {
   flex: none;
@@ -472,8 +461,7 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .undo-btn:active { background: linear-gradient(var(--fill-2), var(--fill-2)), var(--material-solid); }
 @media (pointer: coarse) {
   .undo-pill { font-size: 15px; }
-  /* 44px for the finger; the negative margin takes the pill's own 4px
-     padding back, so the visible capsule keeps its height. */
+  /* 44px target; the negative margin keeps the capsule's height. */
   .undo-btn { min-height: 44px; margin: -4px 0; }
 }
 
@@ -504,11 +492,11 @@ label.btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .zbtn + .zbtn { box-shadow: 0 -0.5px 0 var(--sep); }
 .zbtn .gl { width: 18px; height: 18px; }
 .zbtn:active { background: var(--fill); }
-/* The ring sits on the translucent material: --tint-text keeps 3:1 over any photo. */
+/* --tint-text keeps 3:1 over any photo. */
 .zbtn:focus-visible { outline-offset: -3px; outline-color: var(--tint-text); }
 @media (hover: hover) and (pointer: fine) { .zbtn:hover { background: var(--fill); } }
 body.no-img .zoom { display: none; }
-/* Undo and redo sit above the zoom buttons, only while marking. */
+/* Above the zoom buttons, only while marking. */
 .hist { display: none; bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 130px); }
 body.marking:not(.no-img) .hist { display: flex; }
 .zbtn:disabled { color: var(--text-3); cursor: default; background: none; }
@@ -577,8 +565,7 @@ body.no-img .panel { display: none; }
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) 16px;
-  /* pan-y alone also forbids pinch-zoom, and an installed app has no other
-     way to enlarge the page: the browser's own zoom menu is not there. */
+  /* pan-y alone forbids pinch-zoom, an installed app's only way to enlarge. */
   touch-action: pan-y pinch-zoom;
 }
 
@@ -597,7 +584,7 @@ body.no-img .panel { display: none; }
 }
 .label-hint { font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--text-2); }
 .group-label .text-btn { font-size: 13px; text-transform: none; }
-/* A heading with a button beside it, laid out as one label row. */
+/* A heading with a button beside it. */
 .label-row > h3 { margin: 0; font: inherit; }
 
 /* One answer first */
@@ -618,14 +605,13 @@ body.no-img .panel { display: none; }
   background: var(--gray);
 }
 .sum-glyph .gl { width: 26px; height: 26px; stroke-width: 2.4; }
-/* Nothing stood out is not a pass: no green, no tick. A level dash in ink
-   on the quiet grey fill, the same pair the plain tiles use. */
+/* Nothing stood out is not a pass: no green, no tick. */
 .sum-glyph.ok { color: var(--text-2); background: var(--gray-fill); }
 .sum-glyph.lead { background: var(--orange); }
 .sum-glyph.bad { background: var(--red); }
 @media (prefers-color-scheme: dark) { .sum-glyph.lead, .sum-glyph.bad { color: #000; } }
 .sum-title { overflow-wrap: anywhere; margin: 0 0 6px; font: 700 24px/1.15 var(--display); letter-spacing: -0.025em; text-wrap: balance; }
-/* The clean answer's limit, in ink right under it: part of the answer, not a footnote. */
+/* The clean answer's limit, part of the answer. */
 .sum-limit { margin: 0; color: var(--text); font-size: 15px; font-weight: 600; line-height: 1.4; text-wrap: pretty; }
 .sum-limit + .sum-sub { margin-top: 8px; }
 .sum-sub { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.4; text-wrap: pretty; }
@@ -707,7 +693,7 @@ body.no-img .panel { display: none; }
 .card-sub { color: var(--text-2); font-size: 14px; line-height: 1.35; text-wrap: pretty; }
 .card .chev { width: 16px; height: 16px; color: var(--text-3); stroke-width: 2.2; }
 .card-act { margin: -4px 14px 14px 64px; }
-/* "Download about 200 MB on mobile data?" wraps at 375px. */
+/* The mobile-data question wraps at 375px. */
 .card-act, .ai-box .btn { white-space: normal; text-align: center; line-height: 1.25; padding-block: 8px; }
 .badge { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
 .badge .gl { width: 14px; height: 14px; stroke-width: 2.6; }
@@ -805,14 +791,13 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 
 .colophon { padding: 18px 16px 0; color: var(--text-2); font-size: 12px; line-height: 1.5; }
 .colophon p { margin: 0 0 6px; }
-/* In dark mode the link blue is under 3:1 even against --text, so these
-   stay underlined there whatever the rule near the top says. */
+/* Dark link blue is under 3:1 against --text: keep the underline. */
 @media (prefers-color-scheme: dark) {
   .colophon a, .hero-foot a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 }
 .colophon .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-2); }
 .colophon .mono { font-size: 11px; }
-/* Links in running text: the tap highlight is cleared, so a press dims them. */
+/* The tap highlight is cleared, so a press dims links. */
 .colophon a:active, .hero-foot a:active, .notes-credit a:active, .stats a:active, a.wordmark:active { opacity: 0.5; }
 .local { display: inline-flex; align-items: center; gap: 6px; }
 .local::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
@@ -858,8 +843,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .d-body p { margin: 0 0 10px; font-size: 16px; line-height: 1.5; color: var(--text); text-wrap: pretty; }
 .d-body p.caveat { font-size: 14px; color: var(--text-2); }
 .d-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 4px 0; }
-/* The finding's text is not in a card, so its label lines up with the text
-   (4px in) instead of with a card's content. */
+/* Not in a card: the label lines up with the text. */
 #vDetail > .group-label { margin-left: 4px; margin-right: 4px; }
 .d-how { margin: 0 4px; font-size: 15px; line-height: 1.5; color: var(--text-2); text-wrap: pretty; }
 
@@ -950,7 +934,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 }
 .ai-box .btn { align-self: stretch; }
 .ai-cost { margin: 0; font-size: 13px; color: var(--text-2); align-self: center; }
-/* Check the watermark: plain links out, set off by a hairline. Nothing loads until one is followed. */
+/* Watermark sites: plain links; nothing loads until one is followed. */
 .ai-mark { align-self: stretch; margin-top: 4px; padding-top: 14px; box-shadow: inset 0 0.5px 0 var(--sep); }
 .ai-mark-title { margin: 0 0 4px; font: 600 15px/1.3 var(--sans); color: var(--text); }
 .ai-mark-text { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.45; text-wrap: pretty; }
@@ -967,14 +951,13 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .ai-prog { align-self: stretch; }
 .ai-bar { position: relative; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
 .ai-bar span { position: absolute; inset: 0 auto 0 0; width: 100%; background: var(--tint); border-radius: 2px; transform-origin: left; transform: scaleX(0); transition: transform 200ms linear; }
-/* Entering the sweep jumps to it; leaving it is handled in aiProgress(). */
+/* Leaving the sweep is handled in aiProgress(). */
 .ai-bar.indet span { width: 30%; animation: sweep 1.2s linear infinite; transition: none; }
 .ai-prog-text { margin: 8px 0 0; color: var(--text-2); font-size: 13px; font-variant-numeric: tabular-nums; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
 
 /* ---------- compare with another copy ---------- */
-/* The page reuses the summary, .fthumbs, .seg, .list rows, .stats and the
-   finding's text styles; only these are its own. */
+/* Reuses the main styles; only these are its own. */
 .cmp-seg { margin-top: 14px; }
 .cmp-card {
   background: var(--card);
@@ -986,7 +969,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .cmp-card .stats + .note { margin-top: 12px; }
 .stats .cmp-v { display: block; }
 .stats .cmp-v + .cmp-v { color: var(--text-2); }
-/* A differing area's tag, as the photo labels it, in the row's icon place. */
+/* A differing area's tag, in the row's icon place. */
 .cmp-id {
   width: 32px;
   height: 32px;
@@ -1083,11 +1066,10 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   text-align: left;
 }
 .gswatch { width: 12px; height: 12px; border-radius: 4px; background: var(--g); flex: none; }
-/* Detected groups are drawn dashed and thin, so their swatch is an outline. */
+/* Detected groups are dashed: an outline swatch. */
 #autoGroups .gswatch { background: none; box-shadow: inset 0 0 0 2px var(--g); }
-/* From the seventh group the colours repeat, drawn dotted: so is the swatch. */
+/* From the seventh group colours repeat, dotted. */
 .gswatch.dots { background: radial-gradient(circle, var(--g) 1.75px, transparent 2.25px) center / 6px 6px; }
-/* Remove the selected line: a second line across its group's row. */
 .rows li.group .del-line { grid-column: 1 / -1; justify-self: start; margin: -6px 0 4px -8px; }
 .del-line {
   font: inherit;
@@ -1104,7 +1086,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   cursor: pointer;
 }
 .del-line .x { font-size: 20px; line-height: 1; color: var(--text-3); }
-/* Its words take the text shade (--red is under 4.5:1 on --red-fill); the × glyph keeps --red. */
+/* --red is under 4.5:1 on --red-fill; the × keeps --red. */
 .del-line:active { background: var(--red-fill); color: var(--red-text); }
 .del-line:active .x { color: var(--red); }
 @media (hover: hover) and (pointer: fine) { .del-line:hover { background: var(--red-fill); color: var(--red-text); } .del-line:hover .x { color: var(--red); } }
@@ -1181,9 +1163,9 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .gal-inner { max-width: 1120px; margin: 0 auto; padding: 8px max(20px, env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left)); }
 .large-title { margin: 8px 0 6px; font: 700 34px/1.1 var(--display); letter-spacing: -0.03em; }
 .gal-sub { margin: 0 0 22px; color: var(--text-2); font-size: 15px; max-width: 60ch; text-wrap: pretty; }
-/* Changed marks held before an example replaces them (see mayReplace). */
+/* See mayReplace. */
 .gal-note { margin: -10px 0 22px; font-size: 15px; font-weight: 500; max-width: 60ch; text-wrap: pretty; }
-/* Empty between messages takes no room, but stays in the page (not display: none) so screen readers hear the next one. */
+/* Not display: none, so screen readers hear the next message. */
 .gal-note:empty { margin: 0; }
 .gal-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
 .case {
@@ -1247,7 +1229,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .bar-btn span { font-size: 16px; }
   .bar-btn:not(.primary) { padding: 0 8px; }
   .bar-btn:not(.primary) .gl { display: none; }
-  /* Equal halves, so Back stays put as Next's label changes width. */
+  /* Equal halves keep Back still. */
   .notes-nav .btn { flex: 1 1 0; }
 
   .panel {
@@ -1266,11 +1248,11 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
     will-change: transform;
     transform: translate3d(0, 100%, 0);
   }
-  /* In dark mode the sheet is a raised surface, so its cards step up once more. */
+  /* Dark: the sheet is raised, so its cards step up. */
   @media (prefers-color-scheme: dark) {
     .panel { --card: #2c2c2e; --card-press: #3a3a3c; }
   }
-  /* Fills the gap below the sheet when a fling overshoots the top detent. */
+  /* Fills the gap when a fling overshoots. */
   .panel::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 160px; background: var(--sheet); }
   .grip-wrap {
     display: flex;
@@ -1280,7 +1262,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
     touch-action: none;
     cursor: grab;
   }
-  /* A 96 x 44 target on the 22px strip, 11px past each edge; the pill drawn in it stays 36 x 5. */
+  /* A 96 x 44 target; the drawn pill stays 36 x 5. */
   .grip {
     width: 96px;
     height: 44px;
@@ -1309,12 +1291,10 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .grip:focus-visible::before { background: var(--tint); }
   .panel-nav { background: transparent; box-shadow: none; padding-top: 0; padding-left: max(4px, env(safe-area-inset-left, 0px)); min-height: 44px; touch-action: none; }
   .panel-scroll { padding-top: 6px; padding-left: max(16px, env(safe-area-inset-left, 0px)); }
-  /* At half height the sheet's lower part is below the screen. This much
-     room at the list's end lets its last rows scroll up into view there
-     (src/sheet.js sets --sheet-hidden). */
+  /* Lets the last rows scroll into view at half height (src/sheet.js sets --sheet-hidden). */
   .panel[data-detent="half"] .panel-scroll::after { content: ""; display: block; height: var(--sheet-hidden, 0px); }
   .panel[data-detent="full"] .panel-nav { box-shadow: 0 0.5px 0 var(--sep); }
-  /* A mouse drag must not select text on its way, and shows it holds the sheet. */
+  /* A mouse drag selects no text. */
   .panel.dragging { -webkit-user-select: none; user-select: none; }
   .panel.dragging, .panel.dragging * { cursor: grabbing; }
 
@@ -1322,12 +1302,11 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .hist { top: calc(var(--bar-h) + 152px); bottom: auto; }
   .hint-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); font-size: 15px; }
   .undo-pill { max-width: calc(100% - 88px); left: calc(50% - 26px); }
-  /* Restore offer: text on one row, both buttons under it on the right. */
+  /* Restore offer: text, then both buttons on the right. */
   .keep-pill { flex-wrap: wrap; justify-content: flex-end; border-radius: 18px; padding-top: 10px; }
   .keep-pill .undo-text { flex-basis: 100%; padding-right: 12px; }
   body.sheet-on .workspace:has(> .panel[data-detent="full"]) .keep-pill { position: fixed; z-index: 35; top: auto !important; bottom: calc(var(--sai-bottom) + 20px); left: 50%; max-width: calc(100% - 32px); }
-  /* A full sheet covers the photo: its messages (Report saved) show low, above
-     it. While marking the pill stays on the photo (hintReach in src/app.js). */
+  /* A full sheet covers the photo, so messages show above it; not while marking (hintReach). */
   body.sheet-on:not(.marking) .workspace:has(> .panel[data-detent="full"]) .hint-pill {
     position: fixed;
     z-index: 35;
@@ -1348,7 +1327,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .row-title { font-size: 17px; }
   .d-body p { font-size: 17px; }
   .d-how, .notes-text { font-size: 16px; }
-  /* Room for five lines keeps Back and Next still as walkthrough steps change. */
+  /* Five lines keep Back and Next still. */
   .notes:has(.notes-count:not(:empty)) .notes-text { min-height: calc(1.45em * 5); }
   @media (max-width: 389px) {
     .notes:has(.notes-count:not(:empty)) .notes-text { min-height: calc(1.45em * 6); }
@@ -1357,14 +1336,14 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .large-title { font-size: 32px; }
 }
 
-/* 320px: the bar needs 340px, so Open drops its icon, as Examples does, and gaps tighten. */
+/* 320px: the bar needs 340px, so Open drops its icon. */
 @media (max-width: 359px) {
   .topbar { gap: 8px; padding-left: max(12px, env(safe-area-inset-left)); }
   .bar-btn.primary { padding: 0 14px; }
   .bar-btn.primary .gl { display: none; }
 }
 
-/* Very short screens: give the sheet every pixel it can have. */
+/* Very short screens. */
 @media (max-width: 759px) and (max-height: 520px) {
   .panel { height: calc(100% - var(--bar-h)); height: calc(100dvh - var(--bar-h)); border-radius: 12px 12px 0 0; }
   .grip-wrap { height: 18px; }
@@ -1380,7 +1359,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .d-head .tile { width: 40px; height: 40px; border-radius: 11px; }
   .d-title { font-size: 22px; }
   .d-summary { font-size: 17px; }
-  /* The zoom buttons lie in a row so the sheet's peek does not cover them. */
+  /* A row, clear of the sheet's peek. */
   .zoom { flex-direction: row; top: calc(var(--bar-h) + 8px); }
   .hist { top: calc(var(--bar-h) + 56px); }
   .zbtn + .zbtn { box-shadow: -0.5px 0 0 var(--sep); }
@@ -1394,16 +1373,13 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .btn.small { min-height: 44px; }
   .seg button { min-height: 44px; }
   .seg.small button { min-height: 44px; }
-  /* Small links in running text: a 44px target that does not open up the
-     line (the negative margins take the extra height back out of it). */
+  /* 44px links; negative margins keep the line height. */
   /* A phone can neither drop nor paste an image onto the page. */
   .hero-drop { display: none; }
   .hero-foot a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; margin: -13px -6px; }
   .colophon a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 6px; margin: -13px -6px; }
-  /* The wordmark (back to the start) fills the bar's height. */
   a.wordmark { display: inline-flex; align-items: center; min-height: 44px; }
-  /* The case notes' photo credit may wrap, so it stays inline: the vertical
-     padding widens the target without opening up the line. */
+  /* Inline, as it may wrap; padding widens the target. */
   .notes-credit a, .stats a { padding: 15px 0; margin: -15px 0; }
   .zbtn { width: 44px; height: 44px; }
   .del { width: 44px; height: 44px; }
@@ -1423,8 +1399,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 
 @media (prefers-reduced-motion: reduce) {
   .btn:active, .bar-btn:active, .case:active, .icon-btn:active, .btn:active:not(:disabled) { transform: none; }
-  /* (The last selector matches the specificity of the scale it undoes.)
-     Without the scale these would show nothing on press: dim them instead. */
+  /* The last selector matches the scale's specificity. Without the scale, dim on press. */
   .btn:active:not(:disabled), .bar-btn:active, .case:active, .icon-btn:active { opacity: 0.7; }
   .cards li:has(.card:active) { transform: none; }
   .checklist li.active .step-mark::after { animation: none; border-color: var(--tint); opacity: 0.5; }
@@ -1508,8 +1483,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 
 /* ---------- update pill (src/pwa.js) ---------- */
 
-/* It lives in the top bar, next to the name, so it never covers the photo,
-   never meets the hint or the sheet, and never moves once it is there. */
+/* In the top bar, so it never covers the photo or moves. */
 .pwa-pill {
   flex: none;
   align-self: center;
@@ -1520,7 +1494,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   padding: 0 12px;
   border: 0;
   border-radius: 999px;
-  /* The wash sits on solid material: 4.5:1 for its label over any photo. */
+  /* On solid material: 4.5:1 over any photo. */
   background: linear-gradient(var(--tint-fill), var(--tint-fill)), var(--material-solid);
   color: var(--text);
   font: 500 14px/1 var(--sans);
@@ -1538,13 +1512,12 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 @media (hover: hover) and (pointer: fine) {
   .pwa-pill:hover { background: color-mix(in srgb, var(--tint) 16%, var(--material-solid)); }
 }
-/* Fingers get 44px; the transparent border keeps the visible capsule at 30. */
+/* 44px target; a transparent border keeps the capsule at 30. */
 @media (pointer: coarse) {
   .pwa-pill { height: 44px; border: 7px solid transparent; border-left: 0; border-right: 0; background-clip: padding-box; }
 }
-/* A phone's bar has no room for both: the pill stands in for the name until
-   the reload. Only the link's text is clipped (as .vh), so the page keeps its
-   heading and the way back to the start for screen readers and the keyboard. */
+/* On phones the pill replaces the name; the text is clipped as .vh, so the
+   heading stays for screen readers. */
 @media (max-width: 759px) {
   .brand:has(.pwa-pill) a.wordmark:not(:focus-visible) {
     position: absolute;
@@ -1568,8 +1541,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 }
 
 /* ---------- print ----------
-   The report is the PNG; Cmd+P only gets the light palette, as dark text
-   would print near-white. Last, to win over the dark and contrast blocks. */
+   Light palette only. Last, to win over the dark and contrast blocks. */
 @media print {
   :root {
     color-scheme: light;
@@ -1586,11 +1558,9 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   }
   /* The phone sheet's raised cards (dark mode only) step back down. */
   .panel { --card: #ffffff; --card-press: #e9e9ee; }
-  /* White glyphs and labels on a coloured disc or button: the disc prints, or
-     the glyph would be white on white paper in either theme. */
+  /* Discs behind white glyphs print. */
   .sum-glyph, .badge, .step-mark, .row.primary .row-icon, .local::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  /* Floating controls and transient hints say nothing on paper. */
+  /* Floating controls and hints. */
   .hint-pill, .undo-pill, .zoom, .pwa-pill { display: none !important; }
-  /* Buttons do nothing on paper either. */
   .topbar .actions, .hero-actions, .notes-nav, #aiRun { display: none !important; }
 }

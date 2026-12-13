@@ -1,52 +1,36 @@
 // Experimental AI signal: Community Forensics ViT-S/384 (Park & Owens, CVPR 2025,
-// MIT) features, scored by a small logistic-regression probe we trained on 2026
-// generators (models/commfor-384-probe/probe.json). A second model, SigLIP 2
-// B/16 (Google, Apache-2.0), scores the centre view with a probe of its own,
-// and the two scores are averaged; that part lives in src/siglip.js, which
-// only the worker loads.
+// MIT) features scored by our logistic-regression probe, averaged with a second
+// model (SigLIP 2 B/16, Apache-2.0) in src/siglip.js, which only the worker loads.
 //
-// One module, three roles:
-//  - pure preprocessing (resize, crop, tiles, normalise) and scoring, shared with the Node tests;
-//  - the page-side wrapper `runAiSignal`, which talks to a worker;
-//  - the worker itself (this same file, started with `new Worker(..., {type: 'module'})`).
+// One module, three roles: pure preprocessing and scoring (shared with the Node
+// tests), the page-side wrapper `runAiSignal`, and the module worker itself.
 //
-// The pixel chain follows research/ship/PREPROCESS.md bit for bit (Pillow 13
-// libImaging/Resample.c): from the decoded image at native size,
-//  - centre view: Pillow LANCZOS to a 1024 long side when larger (never up),
-//    then BILINEAR (reducing_gap=None) to a 440 short side, then a 384 centre
-//    crop with floor offsets;
-//  - four 384 corner tiles of the native image, row-major (0,0), (w-384,0),
-//    (0,h-384), (w-384,h-384); an image with a short side under 384 is first
-//    scaled up BILINEAR so that side is 384.
-// Each resize is two passes (horizontal, then vertical) with 22-bit fixed-point
-// weights and an 8-bit intermediate; new sizes use Python's round-half-even.
-// Every view is normalised with ImageNet mean/std, RGB, NCHW, and run through
-// the model once (it takes batch 1). The feature vector is centre
-// [cls6, cls9, cls12, logit] then the mean of the same over the four tiles,
-// 2,306 numbers; score = coef · ((x - mean) / scale) + intercept, flagged at
-// score >= threshold. The threshold comes from the weights file only.
+// Pixels follow research/ship/PREPROCESS.md bit for bit (Pillow 13 Resample.c):
+//  - centre view: LANCZOS to a 1024 long side when larger, BILINEAR
+//    (reducing_gap=None) to a 440 short side, then a 384 crop with floor offsets;
+//  - four 384 corner tiles of the native image, row-major; a short side under
+//    384 is first scaled up BILINEAR to 384.
+// Each resize is two passes with 22-bit fixed-point weights and an 8-bit
+// intermediate; new sizes use round-half-even. Views are normalised with
+// ImageNet mean/std, NCHW, batch 1. Features: centre [cls6, cls9, cls12, logit]
+// then the tile mean, 2,306 numbers. The threshold comes from the weights file only.
 //
-// The runtime (onnxruntime-web, wasm only), the model and the probe weights
-// are served from this site and kept in the Cache API, so later runs do not
-// download them again. Every file is checked against its known size, and the
-// model, the probe and the wasm binary against their SHA-256, before they are
-// used; failures reach the page as a code whose plain wording lives in
-// plain.js (AI_ERRORS), or below (AI_NOTES).
+// The runtime (onnxruntime-web, wasm only), models and probes are served from
+// this site and kept in the Cache API. Each file is checked by size, and the
+// models, probes and wasm by SHA-256, before use.
 
 import { fitCanvas } from './canvas.js';
 import { AI_ERRORS, AI_SMALL } from './plain.js';
 
-// The startup facts (aiSupport, ACCURACY) live in src/support.js, so the page
-// can use them without loading this module.
+// In src/support.js, so the page can use them without loading this module.
 export { aiSupport, ACCURACY } from './support.js';
 
-// Shown with a result when the model ran but could not be kept on this device
-// (here, not in src/plain.js, as only a finished run shows them).
+// Shown with a result when the model ran but could not be kept on this device.
 export const AI_NOTES = {
   quota: "There wasn't room to keep the model on this device, so it downloads again on your next visit.",
   nocache: "This browser doesn't let the page keep the model (private browsing often does this), so it downloads again on your next visit.",
 };
-// When only the first model ran, by why. Here, as src/siglip.js may have failed to load.
+// When only the first model ran, by why (here, as src/siglip.js may fail to load).
 const ALONE = 'This result is the first model\'s alone, against its own threshold, and that model misses more AI images.';
 export const SECOND_NOTES = {
   memory: `Only the first of the two models ran, because the second didn't fit in this device's memory. ${ALONE}`,
@@ -81,9 +65,8 @@ export const SECOND = {
   bytes: 96036482,
   sha256: '805c82f2a75a499ff5644df4f31481f15d5a1096f64fbce80f94f91e20c3b815',
   probe: { path: 'models/siglip2-b16-probe/probe.json', bytes: 49889, sha256: '1d5f7e4aae082b06a9600bd1236af3d3e1cc221136695eafe1424b11db129bdd' },
-  // Its code, not precached: imported only from these exact bytes, so it always
-  // matches this file. Written by scripts/shell-version.js --write.
-  code: { path: 'src/siglip.js', bytes: 7775, sha256: '265b547f750e7b18ee35d9dec3c313138b928ba654fa6262d86be8788c0c227f' },
+  // Imported only from these exact bytes. Written by scripts/shell-version.js --write.
+  code: { path: 'src/siglip.js', bytes: 6093, sha256: 'c881a4ccb51eaf0d3204ee492348288ccb36165a49f39f54b0a228c4822ff682' },
 };
 export const RUNTIME = {
   module: 'vendor/onnxruntime-web/ort.wasm.bundle.min.mjs',
@@ -94,22 +77,16 @@ export const RUNTIME = {
   moduleBytes: 76975,
   moduleSha256: '559822fa5b39375700ecf8014314c9d7cee64380a35b9ee80384a51a6f870ae0',
 };
-// v2: the probe model; the second model joins it there. Caches of earlier
-// releases are deleted when a download starts, so a phone never holds two copies.
+// Earlier caches are deleted when a download starts, so a phone never holds two copies.
 export const CACHE_NAME = 'photo-physics-ai-v2';
 export const OLD_CACHES = ['photo-physics-ai-v1'];
-// A note kept with the files once they passed their checks, naming the release
-// they belong to: files from an older release or an unchecked download don't count.
+// A note naming the release whose files passed their checks; anything else doesn't count.
 const CHECKED = 'models/checked';
 const one = (M) => (M ? `${M.sha256} ${M.bytes} ${M.probe ? `${M.probe.sha256} ${M.probe.bytes} ` : ''}` : '');
 const stamp = (M, R, S) => `${one(M)}${R.sha256 || ''} ${R.bytes}${S ? ` ${one(S)}` : ''}`;
 const filesOf = (...ms) => ms.flatMap((M) => (M ? [...(M.parts || [M.wasm]), ...(M.probe ? [M.probe.path] : [])] : []));
 
-/**
- * True when running the models costs no download: the worker already holds
- * them, or the runtime, both models' parts and probes are in the Cache API.
- * Never throws. `env` defaults to the global scope and can be swapped for a stub in tests.
- */
+/** True when running the models costs no download (held or fully cached). Never throws. */
 export async function modelCached(base = new URL('../', import.meta.url).href, env = globalThis, files = { model: MODEL, runtime: RUNTIME, second: SECOND }) {
   if (ready) return true;
   try {
@@ -126,11 +103,7 @@ export async function modelCached(base = new URL('../', import.meta.url).href, e
   }
 }
 
-/**
- * When part of the download is already on this device (an earlier release's
- * first model and runtime, say), the megabytes still to come; otherwise 0, and
- * the full size applies. Never throws.
- */
+/** The megabytes still to come when part of the download is cached, else 0. Never throws. */
 export async function missingMB(base = new URL('../', import.meta.url).href, env = globalThis, files = { model: MODEL, runtime: RUNTIME, second: SECOND }) {
   try {
     if (!env.caches || !(await env.caches.has(CACHE_NAME))) return 0;
@@ -150,10 +123,7 @@ export async function missingMB(base = new URL('../', import.meta.url).href, env
   }
 }
 
-/**
- * Whether two models should not stay in memory together: on iPhone and iPad
- * (iOS closes tabs that use too much), or where the browser reports at most 4 GB.
- */
+/** Whether two models should not share memory: iOS (closes greedy tabs) or at most 4 GB. */
 export function memoryTight(nav = globalThis.navigator) {
   if (!nav) return true;
   const ios = /iPhone|iPad|iPod/.test(nav.userAgent || '') || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
@@ -185,10 +155,7 @@ const sinc = (x) => {
 export const BILINEAR = { support: 1, k: (x) => { const t = x < 0 ? -x : x; return t < 1 ? 1 - t : 0; } };
 export const LANCZOS = { support: 3, k: (x) => (x >= -3 && x < 3 ? sinc(x) * sinc(x / 3) : 0) };
 
-/**
- * Pillow's precompute_coeffs() for `filter`, normalised to 8-bit fixed point.
- * Returns, for each output index, the first source index, the tap count and the integer weights.
- */
+/** Pillow's precompute_coeffs() for `filter`: per output, first source index, tap count and integer weights. */
 export function resampleCoeffs(inSize, outSize, filter = BILINEAR) {
   const scale = inSize / outSize;
   const filterscale = Math.max(scale, 1);
@@ -222,16 +189,15 @@ export function resampleCoeffs(inSize, outSize, filter = BILINEAR) {
   return { start, count, kk, ksize };
 }
 
-/** The bilinear coefficients, as before the Lanczos step was added. */
+/** The bilinear coefficients. */
 export const bilinearCoeffs = (inSize, outSize) => resampleCoeffs(inSize, outSize, BILINEAR);
 
 // Pillow: arithmetic shift (floor), then clamp to 0..255.
 const clip8 = (v) => (v >= ONE * 256 ? 255 : v <= 0 ? 0 : Math.floor(v / ONE));
 
 /**
- * Pillow's Image.resize((ow, oh), filter, reducing_gap=None) followed by crop((l, t, l + cw, t + ch)),
- * computing only the cropped pixels (each output pixel depends only on its own taps, so this is exact).
- * `src` has `bpp` bytes per pixel (4 for canvas RGBA, 3 for RGB); returns RGB bytes, 3 per pixel.
+ * Pillow's resize((ow, oh), filter, reducing_gap=None) then crop, computing only
+ * the cropped pixels (exact). `src` has `bpp` bytes per pixel; returns RGB bytes.
  */
 export function resizeCropRGB(src, w, h, ow, oh, l, t, cw, ch, bpp = 4, filter = BILINEAR) {
   const needH = ow !== w;
@@ -324,7 +290,7 @@ export function cropBox(w, h, resize = RESIZE, crop = CROP) {
   return { ow, oh, l: Math.floor((ow - crop) / 2), t: Math.floor((oh - crop) / 2), size: crop };
 }
 
-/** The image at a 1024 long side (Lanczos, only when larger): {img, w, h, bpp}. Both models' centre views start here. */
+/** The image at a 1024 long side (Lanczos, only when larger); both models start here. */
 export function longImage(src, w, h, bpp = 4) {
   const L = longSize(w, h);
   if (L.w === w && L.h === h) return { img: src, w, h, bpp };
@@ -337,10 +303,7 @@ export function centreRGB(src, w, h, bpp = 4, L = longImage(src, w, h, bpp)) {
   return resizeCropRGB(L.img, L.w, L.h, c.ow, c.oh, c.l, c.t, CROP, CROP, L.bpp, BILINEAR);
 }
 
-/**
- * The tiles' geometry: the size the native image is brought to (scaled up
- * BILINEAR when its short side is under 384) and the four corners, row-major.
- */
+/** The tiles' geometry: the image size (scaled up under 384) and four corners, row-major. */
 export function tileBoxes(w, h, crop = CROP) {
   let sw = w;
   let sh = h;
@@ -435,11 +398,9 @@ export function probeScore(x, probe) {
 let worker = null;
 let nextId = 1;
 const pending = new Map();
-// True while the worker holds a loaded model, so the next check costs no
-// download even when the model could not be stored on this device.
+// True while the worker holds a loaded model, so the next check needs no download.
 let ready = false;
-// Set while the second model runs, cleared after a result from both: on
-// iPhone a model too large for memory ends the worker or tab without an error.
+// Set while the second model runs: on iPhone running out of memory ends the tab silently.
 const RUNNING_SECOND = 'photo-physics-ai-second';
 function runningSecond(on) {
   try {
@@ -447,8 +408,7 @@ function runningSecond(on) {
     else globalThis.sessionStorage?.removeItem(RUNNING_SECOND);
   } catch { /* storage refused: only this page remembers */ }
 }
-// Why the second model could not run in this page ('memory', 'runtime' or
-// 'storage'), once it failed: later workers then run the first model alone.
+// Why the second model failed in this page; later workers then run the first alone.
 let skipSecond = (() => {
   try { return globalThis.sessionStorage?.getItem(RUNNING_SECOND) ? 'memory' : ''; } catch { return ''; }
 })();
@@ -463,11 +423,9 @@ export function aiError(code) {
   return err;
 }
 
-// A worker can stop without an error event: iOS may end it under memory
-// pressure, or a step may hang. Seconds without any message before the check
-// is given up, by the last stage heard. Downloads report every chunk, so only
-// a stalled one trips this. Counted only while the page is visible, so a tab
-// frozen in the background never does.
+// A worker can stop without an error event (iOS memory pressure, a hang).
+// Seconds of silence, by stage, before the check is given up; counted only
+// while the page is visible, so a frozen background tab never trips it.
 export const QUIET_LIMIT = { start: 120, runtime: 120, model: 120, prepare: 180, infer: 180 };
 const TICK = 5000;
 let watch = null;
@@ -490,9 +448,8 @@ function stopWatch() {
 }
 
 /**
- * Ends the worker, which frees the runtime and the model with it. One that
- * `died` (crashed or went silent) while the second model ran is taken to be
- * out of memory: a check with the first model's result ends with that alone.
+ * Ends the worker, freeing its memory. One that `died` while the second model
+ * ran is taken as out of memory, and the first model's result is used alone.
  */
 function dropWorker(err, died = false) {
   stopWatch();
@@ -540,8 +497,7 @@ function getWorker() {
       if (d.type === 'result') { ready = true; p.resolve(d); }
       else p.reject(aiError(d.code));
       if (!pending.size) stopWatch();
-      // The second model failed in this worker, which may have left the
-      // runtime broken: the next check starts a fresh one.
+      // The second model may have broken the runtime: the next check starts a fresh worker.
       if (d.restart && !pending.size) dropWorker(null);
     }
   };
@@ -551,21 +507,16 @@ function getWorker() {
 }
 
 /**
- * Score one image. `blob` is the image file; `onProgress` receives
- * {stage: 'runtime'|'model'|'prepare'|'infer', loaded, total, cached}.
- * Resolves to {score, threshold, flagged, logit, timings: {load, infer},
- * cached, saved, note}: `score` is the probe's score (not a probability),
- * `flagged` is score >= threshold, both from the weights file; `note` is
- * plain text for the person when the model could not be kept on this device.
- * Rejects with an Error whose message is plain text and whose `code` is a key
- * of AI_ERRORS.
+ * Score one image file. `onProgress` gets {stage, loaded, total, cached}.
+ * Resolves to {score, threshold, flagged, logit, timings, cached, saved, note};
+ * `score` is the probe's score, not a probability. Rejects with an Error whose
+ * `code` is a key of AI_ERRORS.
  */
 export function runAiSignal(blob, onProgress) {
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject, onProgress });
-    // The Worker constructor can throw (a blocked or missing worker); the
-    // request must not stay pending then, and the reason stays plain.
+    // The Worker constructor can throw; the request must not stay pending then.
     try {
       const w = getWorker();
       w.postMessage({ id, blob, base: new URL('../', import.meta.url).href, skip: skipSecond, tight: memoryTight() });
@@ -592,11 +543,7 @@ class AiError extends Error {
   }
 }
 
-/**
- * Streams a response body straight into `dest` from `offset`, so a file is
- * never held twice. Returns the number of bytes written; throws 'incomplete'
- * when the body runs past `end`.
- */
+/** Streams a body into `dest` at `offset`, so a file is never held twice; throws 'incomplete' past `end`. */
 async function readInto(res, dest, offset, end, onBytes) {
   let o = offset;
   const put = (c) => {
@@ -624,16 +571,13 @@ async function readInto(res, dest, offset, end, onBytes) {
 }
 
 /**
- * Where the files are kept between visits. `cache` is null when the browser
- * has no Cache API (some private modes, plain http); `why` then says
- * 'nocache'. It turns to 'quota' when the cache refuses a file (storage full,
- * common on iPhone); nothing more is stored after that.
+ * Where the files are kept between visits. `why` is 'nocache' without a Cache
+ * API, or 'quota' once the cache refuses a file (common on iPhone).
  */
 async function openStore(env) {
   try {
     if (!env.caches) return { cache: null, why: 'nocache' };
-    // An earlier release's model is of no use any more: free its space
-    // before this one downloads (iPhone storage quotas are tight).
+    // Free an earlier release's space first (iPhone quotas are tight).
     for (const old of OLD_CACHES) {
       try { await env.caches.delete(old); } catch { /* nothing to free */ }
     }
@@ -656,10 +600,7 @@ async function keep(store, url, bytes) {
   }
 }
 
-/**
- * Downloads into `dest` (readInto); a connection that fails or breaks off is
- * 'network', a server refusal 'http': the errors worth trying again.
- */
+/** Downloads into `dest`; failures are 'network' or 'http', the errors worth retrying. */
 async function fetchInto(env, url, dest, offset, size, onBytes) {
   try {
     const res = await env.fetch(url);
@@ -672,11 +613,8 @@ async function fetchInto(env, url, dest, offset, size, onBytes) {
 }
 
 /**
- * Reads one file of `size` bytes into `dest` at `offset`: from the cache when
- * it holds a copy of exactly that size, else from the network. A cached copy
- * of the wrong size is deleted and the file downloaded again. A download of
- * the wrong size throws 'incomplete' and stores nothing. Returns whether the
- * bytes came from the cache.
+ * Reads one file into `dest` from a cached copy of exactly `size` bytes, else
+ * the network. Returns whether it came from the cache.
  */
 async function loadFile(env, store, url, dest, offset, size, useCache, onBytes) {
   if (store.cache && useCache) {
@@ -702,11 +640,8 @@ async function loadFile(env, store, url, dest, offset, size, useCache, onBytes) 
 }
 
 /**
- * Imports the runtime module (or src/siglip.js) from exactly the bytes that
- * passed the size and hash check, through a blob: URL that is revoked once
- * imported. A module of the wrong size or hash is refused and never run. The
- * service worker answers network first, so a second fetch would only get the
- * same copy.
+ * Imports a module (the runtime or src/siglip.js) from exactly the bytes that
+ * passed the size and hash check, through a blob: URL.
  */
 async function importChecked(env, url, R) {
   if (!R.moduleBytes) return env.importRuntime(url);
@@ -728,7 +663,7 @@ const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart
 
 async function sha256Hex(bytes) {
   const subtle = globalThis.crypto?.subtle;
-  // Missing outside secure contexts (plain http); the sizes are still checked.
+  // Missing outside secure contexts; the sizes are still checked.
   if (!subtle) return null;
   return hex(await subtle.digest('SHA-256', bytes));
 }
@@ -747,11 +682,8 @@ async function loadChecked(env, store, url, P) {
 }
 
 /**
- * Reads a model's parts straight into one buffer of its size: no part is kept
- * separately, so the model is held once (iOS closes tabs that use too much
- * memory). The cache keeps the parts under their own names. The whole is
- * checked against its SHA-256, except a copy this worker has checked before
- * that comes back whole from the cache (`trusted`). Resolves to {bytes, cached}.
+ * Reads a model's parts into one buffer, so it is held once (iOS closes greedy
+ * tabs), and checks its SHA-256 unless `trusted` and wholly cached.
  */
 async function loadModel(env, store, url, M, onBytes, trusted = false) {
   const bytes = new Uint8Array(M.bytes);
@@ -780,20 +712,15 @@ async function loadModel(env, store, url, M, onBytes, trusted = false) {
 const OPTIONS = { executionProviders: ['wasm'], graphOptimizationLevel: 'all', enableCpuMemArena: false };
 
 /**
- * Loads the runtime, both probes and both models, and starts the first
- * model's session. `deps` swaps the browser pieces (fetch, caches,
- * importRuntime, importSecond, URL, digest, model, second, runtime, threads)
- * for stubs in tests; `second: null` runs the first model alone, and `skip`
- * (a reason) never starts the second, and `tight` (short of memory) has
- * src/siglip.js release each model before the other starts. The second model
- * is stored here but started only when it runs; `reopen` reads either back. Where nothing can be stored,
- * both start now and stay. Resolves to {ort, session, probe, second, reopen,
- * cached, saved, note}; rejects with an error whose `code` is a key of AI_ERRORS.
+ * Loads the runtime, probes and models, and starts the first model. `deps`
+ * swaps browser pieces for test stubs; `second: null` runs the first alone,
+ * `skip` never starts the second, and `tight` releases each model before the
+ * other starts. Where nothing can be stored, both start now and stay.
+ * Rejects with an error whose `code` is a key of AI_ERRORS.
  */
 export async function loadSession(base, progress, deps = {}) {
   const env = {
-    // no-cache: ask the server (a cheap 304 when unchanged) rather than reuse
-    // the browser's own copy, which GitHub Pages keeps for ten minutes.
+    // no-cache: revalidate (a cheap 304) instead of GitHub Pages' ten-minute cache.
     fetch: (u) => fetch(u, { cache: 'no-cache' }),
     caches: globalThis.caches,
     importRuntime: (u) => import(u),
@@ -803,9 +730,7 @@ export async function loadSession(base, progress, deps = {}) {
     model: MODEL,
     second: SECOND,
     runtime: RUNTIME,
-    // One thread, always. Without cross-origin isolation (GitHub Pages) the
-    // runtime is single-threaded anyway; with it, extra threads would put
-    // several cores at full load for one image and spin laptop fans up.
+    // One thread: GitHub Pages has no cross-origin isolation, and more would spin fans up.
     threads: 1,
     skip: '',
     tight: true,
@@ -827,11 +752,9 @@ export async function loadSession(base, progress, deps = {}) {
     progress({ stage: 'runtime', loaded: 0, total: 0 });
     ort = await importChecked(env, url(R.module), R);
     wasm = new Uint8Array(R.bytes);
-    // Its bytes are reported too, so the page knows a slow download still moves.
     const wasmBytes = (k) => progress({ stage: 'runtime', loaded: k, total: R.bytes });
     let wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, true, wasmBytes);
-    // The binary is checked like the model: a damaged copy on this device is
-    // dropped and fetched again once; a damaged download is refused.
+    // A damaged cached binary is fetched again once; a damaged download is refused.
     if (R.sha256) {
       for (let attempt = 0; ; attempt++) {
         const sum = await env.digest(wasm);
@@ -841,8 +764,7 @@ export async function loadSession(base, progress, deps = {}) {
         wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, false, wasmBytes);
       }
     }
-    // The probes' weights (37 and 49 KB), checked the same way. Loaded only
-    // here, never with the page.
+    // The probes' weights, checked the same way; never loaded with the page.
     let probe = null;
     if (M.probe) {
       const p = await loadChecked(env, store, url(M.probe.path), M.probe);
@@ -857,7 +779,7 @@ export async function loadSession(base, progress, deps = {}) {
     let checked = !S;
     if (S) {
       second = { sg: null, probe: null, session: null, failed: env.skip, here: false };
-      // Short of memory with nowhere to keep it, it would have to stay in memory beside the first.
+      // Short of memory with nowhere to keep it, it would have to stay beside the first.
       if (!second.failed && env.tight && store.why) second.failed = 'storage';
       if (!second.failed) {
         try {
@@ -925,9 +847,8 @@ export async function loadSession(base, progress, deps = {}) {
         if (err instanceof AiError) throw err;
         throw new AiError(isOutOfMemory(err) ? 'memory' : step === 'download' ? 'network' : 'runtime');
       } finally {
-        // The cache lost the model and could not take it back: nothing is kept
-        // now, so a device short of memory runs the first model alone and keeps
-        // it started, rather than download both again for every photo.
+        // The cache lost the model for good: a tight device runs the first
+        // alone rather than download both for every photo.
         if (store.why && out.saved) {
           Object.assign(out, { saved: false, note: AI_NOTES[store.why] });
           if (second && !second.failed && env.tight) second.failed = 'storage';
@@ -941,8 +862,7 @@ export async function loadSession(base, progress, deps = {}) {
     if (isOutOfMemory(err)) throw new AiError('memory');
     throw new AiError(stage === 'download' ? 'network' : 'runtime');
   } finally {
-    // The runtime has copied the model and its binary into its own memory, or
-    // failed: either way drop ours.
+    // The runtime has its own copies now (or failed): drop ours.
     model = null;
     wasm = null;
     held = null;
@@ -956,11 +876,7 @@ export async function loadSession(base, progress, deps = {}) {
 
 let sessionPromise = null;
 
-/**
- * The one session of this worker. A request that comes while a load runs
- * waits for that load instead of starting a second download; a failed load
- * is forgotten so the next request tries again.
- */
+/** The worker's one session: requests share a running load; a failed load is forgotten. */
 export function sharedSession(base, progress, deps) {
   if (sessionPromise) return { fresh: false, ready: sessionPromise };
   const p = loadSession(base, progress, deps);
@@ -973,42 +889,30 @@ export async function pixels(blob, env = globalThis) {
   const bmp = await env.createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   let cv = null;
   try {
-    // Decoded at native size, pixel for pixel, as PREPROCESS.md asks, up to
-    // the app's large-photo cap (MAX_CANVAS_PIXELS, 16 MP, under Safari's
-    // canvas limit; it also bounds this buffer at 64 MB). PREPROCESS.md does
-    // not cover larger photos: those are drawn reduced to 16 MP by the
-    // browser's own filter, and both the centre view and the four tiles come
-    // from that reduced copy, so their tiles see a wider area at less detail
-    // than in training.
+    // Decoded at native size up to the app's 16 MP cap (MAX_CANVAS_PIXELS, under
+    // Safari's canvas limit). Larger photos are reduced by the browser, so their
+    // tiles see a wider area than in training.
     const fit = fitCanvas(bmp.width, bmp.height);
     cv = new env.OffscreenCanvas(fit.w, fit.h);
     const cx = cv.getContext('2d', { willReadFrequently: true });
     if (!cx) throw new Error('This browser cannot draw the image for the check.');
     cx.imageSmoothingQuality = 'high';
-    // Transparent pixels go on white, as in training (degrade.py composites
-    // alpha on white before re-saving); left transparent they would read as
-    // black or as whatever colour the file hid under them.
+    // Transparent pixels go on white, as in training.
     cx.fillStyle = '#ffffff';
     cx.fillRect(0, 0, fit.w, fit.h);
     cx.drawImage(bmp, 0, 0, fit.w, fit.h);
     return { data: cx.getImageData(0, 0, fit.w, fit.h).data, w: fit.w, h: fit.h, ow: bmp.width, oh: bmp.height };
   } finally {
-    // Free the decoded photo and the canvas backing store now, also when
-    // drawing failed: Safari counts canvas memory per page and is slow to
-    // collect it, and the worker lives on for the next photo.
+    // Free the photo and canvas now: Safari counts canvas memory per page and is slow to collect it.
     bmp.close();
     if (cv) { cv.width = 0; cv.height = 0; }
   }
 }
 
 /**
- * Runs the model on the five views (centre first, then the four tiles) one
- * after another, as it takes batch 1, and scores the features with `probe`.
- * Each view's RGB and tensor are dropped as soon as it has run, and only the
- * four 1,153-number blocks of the outputs are kept, so at most one input and
- * one set of outputs is alive at a time. `rgbViews` is emptied as it goes.
- * Resolves to {score, threshold, flagged, logit}; `logit` is the plain
- * Community Forensics logit of the centre view, kept only as a feature.
+ * Runs the model on the five views one at a time and scores them with `probe`.
+ * Each view is dropped once run, so `rgbViews` is emptied as it goes.
+ * Resolves to {score, threshold, flagged, logit}.
  */
 export async function scoreViews(ort, session, probe, rgbViews, onView = () => {}) {
   const name = session.inputNames[0];
@@ -1075,9 +979,7 @@ async function handle({ id, blob, base, skip, tight }) {
     self.postMessage({ id, type: 'result', ...r, ...extra, saved: s.saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
   } catch (err) {
     const code = err instanceof AiError ? err.code : isOutOfMemory(err) ? 'memory' : stage === 'image' ? 'image' : 'runtime';
-    // Anything but an unreadable photo may leave the runtime unusable: the
-    // page then ends this worker, which frees its memory, and the next try
-    // starts clean (without the second model, if that one failed here).
+    // Anything but an unreadable photo may break the runtime: the page then ends this worker.
     const failed = err?.onlyFirst || (s?.second?.here ? s.second.failed : '');
     self.postMessage({ id, type: 'error', code, fatal: stage !== 'image' || code === 'memory', onlyFirst: failed });
   }

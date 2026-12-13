@@ -13,8 +13,8 @@ import { createHistory, snapshotMarks, sameMarks } from './history.js';
 import { APP_VERSION } from './version.js';
 
 // ---------- modules loaded on demand ----------
-// Fetched when first wanted. Each import starts once; a failed one is
-// forgotten. Safari keeps a failed module, so MODULE_ERROR asks for a reload.
+// Each import starts once; a failed one is forgotten. Safari keeps a failed
+// module, so MODULE_ERROR asks for a reload.
 function once(load) {
   let p = null;
   return () => {
@@ -27,27 +27,21 @@ const loadReport = once(() => import('./report.js'));
 const loadMetadata = once(() => import('./metadata.js'));
 const loadDemo = once(() => import('./demo.js'));
 const loadDetector = once(() => import('./detector.js'));
-// src/lens.js (with src/segments.js) is needed only with a photo: it comes with the photo modules.
 const loadLens = once(() => import('./lens.js'));
-// src/vanish.js comes in with auto.js anyway; the app uses it directly to
-// work the automatic horizon out again when a detected group is removed.
+// Also used directly to redo the automatic horizon when a detected group goes.
 const loadVanish = once(() => import('./vanish.js'));
-// src/solver.js and src/perspective.js work on marks, so they come with the photo modules too.
 const loadSolver = once(() => import('./solver.js'));
 const loadPerspective = once(() => import('./perspective.js'));
-// src/cards.js (the plain wording on each check's card) only has cards to
-// word once a photo is open, so it comes with the photo modules too.
 const loadCards = once(() => import('./cards.js'));
-// src/compare.js only when another copy is first compared with the photo.
 const loadCompare = once(() => import('./compare.js'));
-// Marks kept in this browser, the crash notice and shared photos (src/keep.js).
+// Marks kept in this browser, the crash notice and shared photos.
 const loadKeep = once(() => import('./keep.js'));
 let keepMod = null;
 let touched = false; // the user changed the marks of the photo on screen
 const keepMarks = () => keepMod?.saveKept(state, reportMod?.serialize, touched);
 // '~' marks a note made or left while the tab was hidden: a discard, no crash.
 const opening = (v) => { try { if (v) sessionStorage.setItem('pp-opening', (document.hidden ? '~' : '') + v); else sessionStorage.removeItem('pp-opening'); } catch {} };
-// Set once the photo modules are in; every photo waits for them before it shows.
+// Set once the photo modules are in; every photo waits for them.
 let autoMod = null;
 let reportMod = null;
 let metaMod = null;
@@ -66,7 +60,7 @@ const loadPhotoModules = once(() => Promise.all([loadAuto(), loadReport(), loadM
   perspMod = p;
   cardsMod = c;
 }));
-// Starts the photo modules early, for example while the file picker is open.
+// E.g. while the file picker is open.
 const warmPhotoModules = () => { loadPhotoModules().catch(() => {}); };
 
 // iOS Safari counts canvas memory against a limit: a canvas done with is shrunk to nothing.
@@ -78,10 +72,10 @@ hydrateGlyphs();
 
 const $ = (id) => document.getElementById(id);
 
-// One polite live region speaks results and short messages. Messages close
-// together are read as one; `first` puts an action ahead of its result.
+// One polite live region. Messages close together are read as one; `first`
+// puts an action ahead of its result.
 let sayQueue = [];
-let sayLead = 0; // where the next action goes: after earlier tasks' messages
+let sayLead = 0; // where the next `first` message goes
 let sayTimer = 0;
 let sayTask = false;
 function announce(text, first = false) {
@@ -98,7 +92,7 @@ function announce(text, first = false) {
   }, 150);
 }
 const canvas = $('canvas');
-// The keyboard cursor, in photo pixels: where Enter or Space puts the next point.
+// Keyboard cursor, in photo pixels: where Enter or Space puts the next point.
 let keyCursor = null;
 let keyCursorShown = false;
 let ctx = canvas.getContext('2d');
@@ -118,14 +112,14 @@ const COLORS = {
   ink: '#0d0e10',
 };
 const GROUP_COLORS = ['#b48cff', '#4fd1c5', '#f0a35e', '#e57aa8', '#a3cf6a', '#7cb4ff'];
-// Past six groups the colours come round again, dotted (round caps on a
-// zero-length dash). Detected groups are dashed.
+// Past six groups the colours repeat, dotted (round caps on a zero-length
+// dash). Detected groups are dashed.
 const GROUP_DOTS = [0, 5];
 const MONO = '500 11px ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace';
 
 const state = {
   img: null,
-  preview: null, // reduced copies of a large photo, smallest first, for drawing on screen
+  preview: null, // reduced copies of a large photo, smallest first
   src: '', // URL of the opened file, for the AI signal
   name: '',
   hash: null, // SHA-256 of the opened file
@@ -138,8 +132,8 @@ const state = {
   constraints: [], // shadow matches: {s, o, deg}
   groups: [], // {name, color, flat, segments: [{a, b, deg}]}
   reflections: [], // {a: object point, b: its reflection, deg}
-  baseMarks: '', // marksKey() of the marks as opened or last saved, to tell when they were changed
-  notesMarks: '', // marksKey() of the marks the photo or example came with: what its notes describe
+  baseMarks: '', // marksKey() as opened or last saved
+  notesMarks: '', // marksKey() the photo or example came with: what its notes describe
   activeGroup: 0,
   pending: null, // first click of a new shadow match or line
   selected: null, // {kind:'shadow', i} | {kind:'line', g, i}
@@ -164,15 +158,15 @@ const state = {
   pendingAnalysis: null, // an analysis File that waits for the next photo to open
   pendingCompare: null, // { file, seq }: the second of two photos dropped together
   loadingOwn: false, // the photo on its way is the user's own, not an example
-  cmp: null, // another copy compared with the photo: {name, busy, result, ...} (see loadCompareFile)
-  cmpRun: 0, // the newest comparison asked for; a run behind it is stale
-  fileInfo: null, // a promise of this photo's file info while it is read (see loadImage)
+  cmp: null, // another copy compared with the photo (see loadCompareFile)
+  cmpRun: 0, // the newest comparison asked for; older runs are stale
+  fileInfo: null, // a promise of this photo's file info while it is read
 };
 
 // AI signal state; flagged: score >= threshold (from the weights file).
 const ai = { running: false, img: null, status: 'idle', score: null, threshold: null, flagged: false, error: '', cached: false, stage: '', note: '', ask: 0 };
-// Checked once, before anything downloads: old browsers (iOS before 16.4)
-// get a plain "can't run here" instead of a 200 MB download that then fails.
+// Old browsers (iOS before 16.4) get "can't run here" instead of a 200 MB
+// download that then fails.
 const aiOk = aiSupport().ok;
 const MB = (n) => Math.round(n / 1e6);
 const aiSize = () => (ai.more ? `about ${ai.more} MB more` : 'about 200 MB once');
@@ -193,26 +187,22 @@ const stageRect = () => rectOverride || stage.getBoundingClientRect();
 
 // True while the view is the automatic fit; zooming or panning ends it.
 let autoFit = true;
-// The box of the finding the view is framed on (see zoomToBox), while the
-// user has not panned or zoomed since. A sheet moved to another detent, by
-// the grip, a drag or the app, frames it again in the space it leaves.
+// The box the view is framed on (see zoomToBox) until the user pans or
+// zooms. A sheet moved to another detent frames it again.
 let framedBox = null;
-// The user moved the view by hand: it is neither the fit nor a framing now.
 function viewMoved() {
   autoFit = false;
   framedBox = null;
 }
-// What a sheet move frames again: while the finding's page is open, its box
-// as the marks stand now (they may have been added, moved or deleted since it
-// opened; no box left means the fit), else the box last framed.
+// What a sheet move frames again: an open finding's box as the marks stand
+// now (none means the fit), else the box last framed.
 function reframeBox() {
   const f = ui.view === 'detail' && ui.focus && !ui.focus.tour ? ui.focus : null;
   const c = f && ui.cards.find((x) => x.id === f.check);
   return c ? c.box : framedBox;
 }
 
-// The safe-area insets (notch, rounded corners, home indicator), read from a
-// hidden probe that style.css sizes with the --sai-* properties.
+// Safe-area insets, read from a hidden probe style.css sizes with --sai-*.
 const safeProbe = Object.assign(document.createElement('div'), { className: 'safe-probe' });
 document.body.append(safeProbe);
 const safeBottom = () => safeProbe.offsetHeight;
@@ -222,32 +212,26 @@ function safeSides() {
 }
 
 /** The part of the stage not covered by the bars, the sheet or the notch.
- * With `buttons` it also leaves out the column of zoom (and undo) buttons at
- * the right edge: by default only on phones, where marks and labels keep
- * clear of it. Framing a finding asks for the stage without it, and keeps
- * the marks clear of the buttons' own rects instead (see zoomToBox). */
+ * `buttons` also leaves out the zoom column (by default only on phones). */
 function visibleRect(buttons = !!sheet?.enabled) {
   const r = stageRect();
   if (rectOverride) return { x: 0, y: 0, w: r.width, h: r.height };
-  // While marking on a phone the hint pill stands over the top of the photo.
   const top = Math.max($('topbar').offsetHeight, sheet?.enabled ? hintReach(r) : 0);
-  // How far the unsafe edges of the screen reach into the stage. The user
-  // may still pan the photo there; only the automatic framing avoids them.
+  // Unsafe screen edges: only the automatic framing avoids them.
   const sides = safeSides();
   const left = Math.max(0, sides.left - r.left);
-  // The layout viewport, not window.innerWidth/innerHeight: on WebKit those
-  // follow the visual viewport and shrink while the page is pinch-zoomed.
+  // Not innerWidth/innerHeight: on WebKit those shrink while pinch-zoomed.
   const root = document.documentElement;
   const right = Math.max(0, r.right - (root.clientWidth - sides.right));
   const under = Math.max(0, r.bottom - (root.clientHeight - safeBottom()));
-  // The space the sheet will leave once it settles, at most half the screen.
+  // The space the sheet leaves once settled, at most half the screen.
   const bottom = Math.max(under, sheet?.enabled ? sheet.visibleOf(sheet.detent === 'full' ? 'half' : sheet.detent) : 0);
   const w = Math.max(80, r.width - left - Math.max(right, buttons ? buttonColumn(r) : 0));
   return { x: left, y: top, w, h: Math.max(80, r.height - top - bottom) };
 }
 
-// How far the zoom column reaches in from the right edge of the photo; in
-// the row layout of very short screens it sits above the photo instead.
+// How far the zoom column reaches in from the right (a row, on very short
+// screens, doesn't count).
 function buttonColumn(r) {
   let reach = 0;
   for (const el of stage.querySelectorAll('.zoom')) {
@@ -258,8 +242,7 @@ function buttonColumn(r) {
   return reach;
 }
 
-// How far the marking hint pill reaches down into the stage; on phones the
-// automatic framing starts below it, so it covers no marks.
+// How far the marking hint pill reaches into the stage; framing starts below it.
 function hintReach(r) {
   const h = $('hint');
   if (!ui.mark || h.hidden) return 0;
@@ -270,13 +253,10 @@ function hintReach(r) {
 function fitTarget() {
   const r = stageRect();
   const vr = visibleRect(false);
-  // Keep the photo out from under the zoom buttons wherever they stand over
-  // it: the column on phones and narrow stages, the row on very short
-  // screens. The edges come from the buttons' measured rects.
+  // Keep the photo out from under the zoom buttons (column or row).
   const reserve = !rectOverride && (!!sheet?.enabled || r.width < 600);
   const edges = reserve ? buttonEdges(r, [...stage.querySelectorAll('.zoom')].map((el) => el.getBoundingClientRect())) : null;
-  // The margin follows the stage's size, not the safe part of it, so the
-  // notch does not also swap in the tighter phone margin.
+  // Margin from the whole stage, so the notch doesn't trigger the phone margin.
   return fitPhoto(state.w, state.h, vr, fitMargin(r.width), edges);
 }
 
@@ -289,7 +269,6 @@ function fit() {
   draw();
 }
 
-// Zoom to a finding with a spring, from wherever the view is now.
 let viewAnim = null;
 // Where the + and − buttons are heading, so quick taps add up.
 let zoomGoal = null;
@@ -305,7 +284,7 @@ function animateViewTo(t, animate = true, { response = 0.55 } = {}) {
   if (!animate || reducedMotion.matches) {
     Object.assign(state.view, t);
     draw();
-    // With reduced motion the jump is softened by a short fade, not a zoom.
+    // Reduced motion: a short fade instead of a zoom.
     if (animate) {
       for (const a of canvas.getAnimations()) a.cancel();
       canvas.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
@@ -316,8 +295,7 @@ function animateViewTo(t, animate = true, { response = 0.55 } = {}) {
   const cx = vr.x + vr.w / 2;
   const cy = vr.y + vr.h / 2;
   const v = state.view;
-  // Spring the image point at the centre and the log of the scale, so the
-  // zoom feels even and the target stays put on screen.
+  // Spring the centre's image point and log(scale), so the zoom feels even.
   const from = [(cx - v.tx) / v.scale, (cy - v.ty) / v.scale, Math.log(v.scale)];
   const to = [(cx - t.tx) / t.scale, (cy - t.ty) / t.scale, Math.log(t.scale)];
   const px = 0.3 / t.scale;
@@ -337,15 +315,14 @@ function fitView(animate = true) {
   animateViewTo(fitTarget(), animate);
 }
 
-// Zooming out stops at half the fit. A view already past the limits is left
-// as it is: zoomAt and zoomStep never clamp past where the view is.
+// Zooming out stops at half the fit; a view already past it is not clamped.
 function zoomFloor() {
   const t = state.img && fitTarget();
   return t ? t.scale / 2 : 0.02;
 }
 
 function zoomAt(sx, sy, f) {
-  // No factor to scale by (two fingers on one spot): the view stays as it is.
+  // No factor (two fingers on one spot): leave the view.
   if (!Number.isFinite(f) || f <= 0) return;
   stopViewAnim();
   const v = state.view;
@@ -358,9 +335,8 @@ function zoomAt(sx, sy, f) {
   draw();
 }
 
-// The + and − buttons: the same zoom as zoomAt around the middle of the
-// visible part of the photo, sprung, and based on where a running zoom is
-// heading so rapid taps compound.
+// The + and − buttons: zoomAt around the visible middle, sprung, from where a
+// running zoom is heading so rapid taps compound.
 function zoomStep(f) {
   const vr = visibleRect();
   const cx = vr.x + vr.w / 2;
@@ -382,11 +358,8 @@ const REFL_BETWEEN = 'in one flat surface that point lies beyond every reflectio
 const betweenOf = (bw) => (bw.length === 1 ? `between R${bw[0] + 1}\u2019s object and its reflection`
   : `between the objects and reflections of ${joinList(bw.map((i) => `R${i + 1}`))}`);
 
-/** Reflection pairs that head the other way (rev, by index) among the
- * `directed` pairs long enough to show which way they run (see orient in
- * perspective.js): "R3's reflection lies on the wrong side of its object".
- * When they are half of those, neither half is the wrong one, not even one
- * pair against one. */
+/** Reflection pairs that head the other way (rev) among the `directed` ones.
+ * When they are half of those, neither half is called wrong. */
 function wrongSide(rev, directed) {
   const ids = rev.map((i) => `R${i + 1}`);
   if (2 * rev.length >= directed) {
@@ -397,8 +370,7 @@ function wrongSide(rev, directed) {
 }
 
 // One group of lines or reflection pairs, analysed; `dead` lists marks with
-// coincident points. Unchanged groups get their last result back (cached on
-// the function), since a drag changes one group and a fit can take 25 ms.
+// coincident points. Cached: a drag changes one group and a fit takes ~25 ms.
 function fitGroup(segs) {
   let key = `${state.w},${state.h},${segs === state.reflections}`;
   for (const sg of segs) key += `;${sg.a.x},${sg.a.y},${sg.b.x},${sg.b.y},${sg.deg}`;
@@ -416,13 +388,12 @@ function fitGroup(segs) {
   return r;
 }
 
-// With more shadow marks than this, a drag's quick reanalysis leaves the
-// conflict search (half a second at 500) for the release.
+// Past this many shadows a drag leaves the conflict search for the release.
 const QUICK_SHADOWS = 100;
 let quickRun = false;
 // A tolerance slider held between its first move and its release.
 let sliding = false;
-let fullShadowKey = ''; // the shadow marks of the last full run (many marks only)
+let fullShadowKey = ''; // shadow marks of the last full run (many marks only)
 
 // Any release ends a slide, and says a tick note held for the drop.
 for (const type of ['pointerup', 'pointercancel', 'blur']) {
@@ -431,8 +402,8 @@ for (const type of ['pointerup', 'pointercancel', 'blur']) {
     setTimeout(() => { settleQuick(); sayHeldTick(); });
   }, true);
 }
-// iOS can cancel a slider's pointer before its input events: a slide with no
-// input for a second ends as a release would.
+// iOS can cancel a slider's pointer before its input events: a second with
+// no input ends the slide.
 const SLIDE_IDLE_MS = 1000;
 let slideIdle = 0;
 function armSlideIdle() {
@@ -451,19 +422,16 @@ function dropSlideIdle() {
   clearTimeout(slideIdle);
   slideIdle = 0;
 }
-// Both after the slider's own handlers: input sets sliding (not for a slide
-// refused mid point drag), change clears it.
+// After the slider's own handlers, which set and clear sliding.
 window.addEventListener('input', (e) => { if (sliding && e.target?.type === 'range') armSlideIdle(); });
 window.addEventListener('change', dropSlideIdle);
 window.addEventListener('pointermove', (e) => { if (slideIdle && e.buttons) armSlideIdle(); }, { capture: true, passive: true });
 for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, dropSlideIdle, true);
-// A context menu that ends a mouse drag (see abandonGesture) swallows the
-// release: a tick note held for the drop is said once the drag is gone.
+// A context menu that ends a mouse drag (see abandonGesture) swallows the release.
 window.addEventListener('contextmenu', () => setTimeout(sayHeldTick), true);
 
-// A quick result must not outlive the move: a slider let go where it began
-// sends no change event, and a list rebuilt mid-slide loses its slider. Any
-// release or blur settles it with a full run.
+// A quick result must not outlive the move (a slider let go where it began
+// sends no change), so any release or blur settles it with a full run.
 function settleQuick() {
   if (drag || !state.shadowResult?.quick) return;
   dropSlideFrame();
@@ -482,8 +450,7 @@ function compute() {
   const center = { x: state.w / 2, y: state.h / 2 };
   const prev = state.shadowResult;
   const quick = quickRun === true && state.constraints.length > QUICK_SHADOWS;
-  // Shadows untouched since the last full run (a line or reflection moves)
-  // keep that run's result whole.
+  // Shadows untouched since the last full run keep its result.
   const key = state.constraints.length > QUICK_SHADOWS ? JSON.stringify(state.constraints) : '';
   state.shadowResult = !state.constraints.length ? null
     : quick && prev && !prev.quick && key === fullShadowKey ? prev
@@ -492,8 +459,7 @@ function compute() {
   if (!quick) fullShadowKey = key;
   state.reflResult = state.reflections.length ? fitGroup(state.reflections) : null;
   state.groupResults = state.groups.map((g) => (g.segments.length ? fitGroup(g.segments) : null));
-  // A bad group's point counts only when the lines that agree set it (refit);
-  // otherwise it is a least-squares guess between lines that don't meet.
+  // A bad group's point counts only when refit by the lines that agree.
   const vphOf = (r) => (r?.vph && (r.status !== 'bad' || r.refit) ? r.vph : null);
   const flat = state.groups
     .map((g, i) => ({ g, i, r: state.groupResults[i] }))
@@ -502,13 +468,12 @@ function compute() {
   if (flat.length >= 2) {
     const vphs = flat.map((x) => x.r.vph);
     const hr = perspMod.analyzeHorizon(vphs, state.w, state.h);
-    // Draw the horizon the trustworthy groups agree on, when one stands out.
+    // Draw the horizon without the worst outlier.
     hr.drawLine = hr.line;
     if (hr.outliers.length) {
       hr.drawLine = perspMod.analyzeHorizon(vphs.filter((_, j) => j !== hr.outliers[0]), state.w, state.h).line;
     }
-    // Groups ticked On ground whose lines don't fix a vanishing point yet
-    // (too few, along one line, or not meeting): named, so the card doesn't ask for them.
+    // On ground groups with no vanishing point yet, so the card doesn't ask for them.
     const waiting = state.groups.map((g, i) => (g.flat && !vphOf(state.groupResults[i]) ? i : -1)).filter((i) => i >= 0);
     state.horizonResult = { ...hr, groups: flat.map((x) => x.i), waiting };
   }
@@ -524,7 +489,7 @@ function compute() {
 
 const AUTO_VERTICAL = '#8c8f95';
 
-// A detection's tick note that comes mid point drag waits for the drop.
+// A tick note that comes mid point drag waits for the drop.
 let heldTick = '';
 function sayHeldTick() {
   if (!heldTick || drag?.kind === 'point') return;
@@ -537,14 +502,12 @@ function startAuto() {
   // Detect again says its result even when it reads as before.
   summarySaid = '';
   heldTick = '';
-  // On ground ticks on the groups found so far wait for the new run, as an
-  // opened analysis's do, and go back on the groups found again.
+  // Current On ground ticks wait for the new run and go back on matching groups.
   if (!state.autoPending && state.auto?.groups) {
     state.autoPending = state.auto.groups.filter((g) => g.flat && !g.vertical && g.vph)
       .map((g) => ({ name: g.name, vph: Array.from(g.vph), kept: true }));
   }
   state.auto = { running: true };
-  // The old groups' rows and highlight go until the new ones come.
   if (state.selected?.kind === 'auto') state.selected = null;
   ui.progress = 0;
   document.body.classList.add('analysing');
@@ -553,22 +516,19 @@ function startAuto() {
   draw();
   autoMod.runAuto(state.img, state.w, state.h, (step) => {
     if (run !== state.autoRun) return;
-    // runAuto reports: straight edges, then lens and grouping, then grain.
     ui.progress = /grain/i.test(step) ? 3 : /lens|group/i.test(step) ? 1 : 0;
     renderSummary([]);
   }, () => run !== state.autoRun)
     .then((res) => {
       if (run !== state.autoRun) return;
-      // Ticks an opened analysis left waiting are part of what was opened:
-      // unchanged marks stay unchanged once they go on.
+      // Waiting ticks are part of what was opened: unchanged marks stay unchanged.
       const same = marksKey() === state.baseMarks;
       const waiting = state.autoPending && JSON.stringify(state.autoPending.map((t) => t.name));
       let c = 0;
       res.groups = res.groups.map((g, i) => ({
         ...g,
         name: autoGroupName(i),
-        // From the end of the palette, so detected groups don't take the
-        // colours of the user's first groups (A, B, C).
+        // From the palette's end, away from the user's first groups.
         color: g.vertical ? AUTO_VERTICAL : GROUP_COLORS[GROUP_COLORS.length - 1 - (c++ % GROUP_COLORS.length)],
         flat: false,
         flagged: res.horizon.flagged.includes(i),
@@ -577,8 +537,7 @@ function startAuto() {
       const tickNote = applyAutoTicks();
       if (same) state.baseMarks = marksKey();
       else if (waiting) {
-        // Marks were changed meanwhile: a baseline that held these waiting
-        // ticks takes them as they went on, so taking the change back is unchanged.
+        // Marks changed meanwhile: the baseline takes the ticks as they went on.
         try {
           const base = JSON.parse(state.baseMarks);
           if (JSON.stringify(base[3]) === waiting) {
@@ -600,10 +559,8 @@ function startAuto() {
       if (run !== state.autoRun) return;
       opening();
       document.body.classList.remove('analysing');
-      // The lists are rebuilt: focus in a row stays in that row.
       const back = listFocus();
-      // Mid point drag, nothing is said and the snapshot from before the
-      // drag stays, so the drop says the whole change.
+      // Mid point drag stay quiet, so the drop says the whole change.
       if (drag?.kind === 'point' && drag.moved) {
         const seen = markSeen;
         markQuiet = true;
@@ -619,11 +576,8 @@ function startAuto() {
 const REGION_WHY = 'Often its edges are not really straight or level, the lens bends them, or the surface curves or slopes, like a box lying on a slope. Less often, an object there comes from another photo or another camera angle.';
 const PATCH_WHY = 'has far less fine variation (grain) than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. The area may also have been retouched, pasted or generated.';
 
-/** A detected group removed with × is left out of the test: autoHorizon
- * reruns on the groups still shown (straightened edges if the lens was
- * corrected), its indices mapped back to a.found. With every group shown the
- * detection's own result returns. Regions stay: removing a group does not
- * change the edges no group explains. */
+/** Reruns autoHorizon on the detected groups still shown (indices mapped
+ * back to a.found). Regions stay as they were. */
 function syncAutoHorizon() {
   const a = state.auto;
   if (!a?.found || !a.groups || !a.horizon) return;
@@ -650,7 +604,7 @@ function autoItems() {
   const groups = a.groups;
   const level = groups.filter((g) => !g.vertical);
   if (a.linesFailed) {
-    // The line pass failed on its own; the Perspective card says so.
+    // The Perspective card says so.
   } else if (!groups.length) {
     items.push({ check: 'perspective', key: 'none', status: 'info', text: 'Perspective (automatic): no straight-line structure found. This check needs buildings, roads, furniture or other straight edges.' });
   } else {
@@ -664,8 +618,7 @@ function autoItems() {
         items.push({ check: 'perspective', key: 'strict-bad', status: 'bad', text: t, box: groupBox(groups[strict.groups[strict.outliers[0] ?? 0]]) });
       }
     } else {
-      // The horizon's indices refer to the detection's own list; a group
-      // removed since (×) is not named.
+      // Indices refer to a.found; a group removed since (×) is not named.
       const hz = a.horizon;
       const found = a.found || groups;
       const shown = (i) => found[i] && groups.includes(found[i]);
@@ -679,8 +632,7 @@ function autoItems() {
           text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${joinList(others.map((i) => found[i].name))} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick On ground for the groups on the ground to test this strictly.`,
         });
       } else if (hz.status === 'ok') {
-        // A large group left out of the test is named, with the reason, so
-        // the pass does not claim that no large group misses the horizon.
+        // A large group left out is named, with the reason.
         const ex = (hz.excused || []).filter((x) => shown(x.group)).sort((p, q) => (p.deg == null) - (q.deg == null) || (p.why === 'not-square') - (q.why === 'not-square') || q.deg - p.deg);
         const x = ex[0];
         const small = 'Small groups of a few edges are not judged; they can meet by chance.';
@@ -707,8 +659,7 @@ function autoItems() {
             : 'it needs three level directions.';
         items.push({ check: 'perspective', key: 'nohz', status: 'info', text: `Perspective (automatic): found ${groups.length} line group${groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. No horizon test: ${why}` });
       }
-      // The ticked groups point (nearly) the same way, so they fix no
-      // horizon of their own, or too few directions to test one.
+      // The ticked groups point (nearly) the same way: too few directions.
       if (strict?.close) {
         items.push({
           check: 'perspective', key: 'strict-close', status: 'info', data: { line: !!strict.line },
@@ -737,12 +688,11 @@ function autoItems() {
   });
 
   const gr = a.grain;
-  if (!gr) return items; // the grain pass failed on its own; the Grain card says so
+  if (!gr) return items; // the Grain card says the pass failed
   const sig = gr.median == null ? '' : sigmaText(gr.median);
   if (gr.level === 'none') {
-    // Blocks that are mostly black, blown out or clipped in a channel are not
-    // measured; when they are most of the grid, the larger kind is the reason,
-    // or both when neither is twice the other. grainResult's why comes first.
+    // Clipped blocks aren't measured; when they are most of the grid the
+    // larger kind is the reason, or both when neither is twice the other.
     const all = gr.cols * gr.rows, skipped = all - gr.total;
     const colour = gr.colour || 0, tone = skipped - colour;
     const why = all < 8 ? 'small' : gr.why === 'flat' || gr.why === 'pattern' ? gr.why : skipped <= gr.total ? 'texture'
@@ -754,12 +704,10 @@ function autoItems() {
       : why === 'pattern' ? 'Grain: the smooth areas hold a fine pixel pattern, such as dithering, so there is no grain to measure.'
       : why === 'mixed' ? 'Grain: most of the photo is too dark, too bright or too strongly coloured to measure, as no grain survives in black shadows, blown highlights or a colour channel at 0 or 255.'
       : 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.';
-    // drawGrain still paints the measured blocks below 1 blue (perfectly
-    // flat ones brightest), so the card can say what they are.
+    // The blue squares drawGrain paints (sigma below 1).
     const squares = gr.blocks.filter((b) => b.sigma < 1).length;
     items.push({ check: 'grain', key: 'level-none', status: 'info', data: { why, squares }, text });
   } else if (gr.level === 'grainy') {
-    // The blue squares drawGrain puts on the photo.
     const squares = gr.blocks.filter((b) => b.sigma < 1).length;
     items.push({ check: 'grain', key: 'level-grainy', status: 'info', data: { squares }, text: `Grain: smooth areas show grain like a camera's (grain strength σ ${sig}).` });
   } else {
@@ -771,8 +719,7 @@ function autoItems() {
         + (shrunk ? ` This large photo was measured at ${shrunk}% size, which smooths some grain away.` : ''),
     });
   }
-  // Every odd area is outlined and is a lead of its own, largest first; with
-  // no measurable grain there is nothing to compare, so none is.
+  // Each odd area is a lead, largest first; none without measurable grain.
   const odd = gr.level === 'none' ? [] : gr.patches;
   const many = odd.length > 1;
   odd.forEach((p, i) => {
@@ -787,8 +734,7 @@ function autoItems() {
   return items;
 }
 
-// Lens distortion is a property of the camera, not a sign of editing, so it
-// is always a note: it says how far the perspective leads can be trusted.
+// Lens distortion is a camera property, not editing, so it is always a note.
 function lensItem(a) {
   const L = a.lens;
   if (!L || !a.groups.length) return null;
@@ -805,7 +751,7 @@ function lensItem(a) {
   if (L.measured) {
     return { check: 'perspective', key: 'lens', data: { measured: true }, status: 'info', text: `Lens: ${L.lines} long edges are straight within measurement (lens bend ${k}). No lens distortion large enough to affect the perspective check.` };
   }
-  // Not measurable: only worth saying when perspective raised a lead.
+  // Not measurable: only said when perspective raised a lead.
   const leads = (a.horizon?.flagged?.length || 0) + (a.horizon?.regions?.length || 0);
   if (!leads) return null;
   return {
@@ -855,7 +801,7 @@ function analyze() {
   if (!markQuiet) sayMarkChange(was, markSeen);
 }
 
-// Quick update while dragging or sliding: no list rebuild (keeps focus).
+// While dragging or sliding: no list rebuild (keeps focus).
 function reanalyze() {
   compute();
   renderVerdict();
@@ -865,7 +811,7 @@ function reanalyze() {
 }
 
 const label = (n) => `S${n + 1}`;
-// At most `max` names: a finding about 150 groups names 8 and counts the rest.
+// At most `max` names; the rest are counted.
 function joinList(a, max = 8) {
   if (a.length > max) return `${a.slice(0, max).join(', ')} and ${a.length - max} more`;
   if (a.length <= 1) return a.join('');
@@ -880,7 +826,7 @@ function verdictItems() {
   const aiIt = checking() ? null : aiItem();
   if (aiIt) items.push(aiIt);
   const sr = state.shadowResult;
-  // Pairs with both points on one spot, which the analysis does not count.
+  // Pairs with both points on one spot don't count.
   const dead = sr?.dead || [];
   const n = state.constraints.length - dead.length;
   const why = !dead.length ? ''
@@ -891,8 +837,7 @@ function verdictItems() {
   } else if (n === 1) {
     items.push({ check: 'shadows', key: 'one', status: 'info', data: { more: 2 }, text: `Shadows: one pair cannot contradict itself.${why} Add at least two more.` });
   } else if (n >= 2 && sr.consistent) {
-    // Behind the camera the green area is where the shadows point, which
-    // lies opposite the light, so the words say so.
+    // Behind the camera the green area is where the shadows point.
     const behind = !sr.front.length;
     let t = behind
       ? `Shadows: all ${n} can come from one light source behind the camera. The green area marks where the shadows point, opposite the light.`
@@ -900,8 +845,7 @@ function verdictItems() {
     if (n === 2) t += `${why} Two seldom disagree, so add a third for a real test.`;
     // Pairs along one line count once (see sameLine in src/solver.js).
     const same = sr.why === 'same-line';
-    // "Two" only when it is exactly two; with four or more, pairs may share
-    // two different lines, so the next one goes on a line of its own.
+    // "Two" only when exactly two; with more, pairs may share two lines.
     if (same) t += `${why} ${n === 3 && sr.more === 1 ? 'Two' : 'Some'} of these pairs lie along the same line, so they count once. Mark ${sr.more !== 1 ? 'two more pairs away from that line' : n === 3 ? 'one more pair away from that line' : 'one more pair on a line of its own'} for a real test.`;
     const it = { check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: n >= 3 ? { behind } : { behind, more: 1 }, box: shadowLightBox(sr) };
     if (same) Object.assign(it, { key: 'two', status: 'info', data: { behind, more: sr.more, same } });
@@ -941,7 +885,6 @@ function verdictItems() {
   const rr = state.reflResult;
   if (rr) {
     const k = state.reflections.length;
-    // Pairs with both points on one spot, which the analysis does not count.
     const dead = rr.dead || [];
     if (rr.status === 'need-more' && rr.together) {
       items.push({ check: 'reflections', key: 'need', status: 'info', data: { together: true }, text: `Reflections: the ${k - dead.length} lines lie too close to one line to show where they meet. Add pairs farther apart.` });
@@ -958,15 +901,13 @@ function verdictItems() {
       const meet = parallel ? 'run parallel, so they meet at one point infinitely far away' : 'meet at one point';
       items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), data: { parallel }, text: `Reflections: all ${k - dead.length} lines from objects to their reflections ${meet}, as one flat surface requires.` });
     } else if (rr.reversed?.length) {
-      // Every pair meets the point as a line, but some head the other way:
-      // their error is near 180\u00b0, which says nothing useful as a number.
+      // Some pairs head the other way (error near 180\u00b0, meaningless as a number).
       const rev = rr.reversed;
       const bw = rr.between || [];
       const off = rr.bad.filter((i) => !rev.includes(i) && !bw.includes(i));
-      // Only pairs long enough to show their direction count here.
+      // Only pairs long enough to show their direction.
       const directed = rr.directed ?? k - dead.length;
       let t = `${wrongSide(rev, directed)}: ${REFL_SIDE}`;
-      // Half against half: neither side is named as the wrong one.
       const tie = 2 * rev.length >= directed;
       t += tie ? (directed <= 2 ? ' Either of them may have been marked reflection first, or belong to another surface.'
         : ' Either side may have been marked reflection first, or belong to another surface.')
@@ -974,13 +915,12 @@ function verdictItems() {
           : ' It may have been marked reflection first, or it belongs to another surface.';
       if (off.length) t += ` Separately, ${joinList(off.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.`;
       if (bw.length) t += ` Separately, the lines meet ${betweenOf(bw)}, which one flat surface can\u2019t do.`;
-      // The pairs that miss, counted for the card as well as named in text.
       const data = { outliers: rr.outliers.length, reversed: rev.length, tie };
       if (off.length) data.misses = off.length;
       if (bw.length) data.between = bw.length;
       items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox((tie ? state.reflections.filter((_, i) => !dead.includes(i)) : rr.bad.map((i) => state.reflections[i]))), data });
     } else if (rr.between?.length) {
-      // Every pair meets the point and heads one way, but a pair straddles it.
+      // A pair straddles the meeting point.
       const bw = rr.between;
       const off = rr.bad.filter((i) => !bw.includes(i));
       let t = `The lines meet ${betweenOf(bw)}: ${REFL_BETWEEN} ${bw.length === 1 ? 'A point of that pair may be misplaced, or it' : 'A point may be misplaced, or they'} may belong to another surface.`;
@@ -1015,7 +955,6 @@ function verdictItems() {
       const waiting = (hr.waiting || []).map((i) => state.groups[i].name);
       const wait = `${joinList(waiting)} ${waiting.length === 1 ? 'is' : 'are'} On ground but ${waiting.length === 1 ? 'doesn\u2019t' : 'don\u2019t'} fix a vanishing point yet.`;
       if (hr.close && !hr.line) {
-        // No line is drawn: groups that point the same way fix no horizon.
         const t = `Horizon: groups ${joinList(names)} point the same way, so they can\u2019t fix a horizon.`;
         items.push({ check: 'lines', key: 'hz-need', status: 'info', data: { close: true, line: false }, text: `${t} ${waiting.length ? wait : 'Tick On ground for a group that runs in another direction.'}` });
       } else if (hr.close) {
@@ -1031,7 +970,7 @@ function verdictItems() {
 }
 
 // ---------- findings UI: one answer, then cards ----------
-// Grouped by check, in plain words first (src/plain.js); the expert wording is under Details.
+// Plain words first (src/plain.js); the expert wording is under Details.
 
 let sheet = null; // the phone's bottom sheet (src/sheet.js), set up at the end
 
@@ -1061,10 +1000,8 @@ function shadowBox(ix) {
   const ks = ix ? ix.map((i) => state.constraints[i]) : state.constraints;
   return bboxOf(ks.flatMap((k) => (k.type === 'attached' ? [k.p, k.n] : [k.s, k.o])));
 }
-/** The light area's point nearest the shadows, or null when there is none
- * or it lies far off the photo. The area is the union of non-overlapping
- * pieces (frontAll or behindAll); front and behind are only the largest, so
- * every piece is searched. */
+/** The light area's point nearest the shadows, or null when none or far off
+ * the photo. front/behind are only the largest pieces, so all are searched. */
 function shadowLightPoint(sr, box = shadowBox()) {
   const front = sr.front?.length;
   const pieces = (front ? sr.frontAll : sr.behindAll) || [front ? sr.front : sr.behind];
@@ -1080,9 +1017,8 @@ function shadowLightPoint(sr, box = shadowBox()) {
   const far = 0.5 * Math.max(state.w, state.h);
   return p && p.x > -far && p.y > -far && p.x < state.w + far && p.y < state.h + far ? p : null;
 }
-/** The shadows and the nearest part of the green light area, so zooming to
- * the finding shows both. A light far off the photo is left out: the
- * finding then frames the shadows, and an arrow points to the light. */
+/** The shadows plus the nearest light point, unless that is far off the
+ * photo (an arrow points to it then). */
 function shadowLightBox(sr) {
   const box = shadowBox();
   const p = box && shadowLightPoint(sr, box);
@@ -1111,8 +1047,7 @@ function cardsModel() {
     if ((id === 'perspective' || id === 'grain') && !a) continue;
     if (id === 'file' && !state.img) continue;
     if (['shadows', 'lines', 'reflections', 'ai'].includes(id) && !its.length) continue;
-    // Every card here needs an open photo (or its automatic pass), and a
-    // photo only shows once the photo modules, src/cards.js among them, are in.
+    // A photo only shows once the photo modules (cardsMod among them) are in.
     const pc = cardsMod.plainCard(id, its, {
       running: !!a?.running,
       failed: !!a?.failed || (id === 'perspective' && !!a?.linesFailed) || (id === 'grain' && !!a?.grainFailed),
@@ -1124,7 +1059,6 @@ function cardsModel() {
       reading: id === 'file' && !state.file && state.fileFailed !== state.fileRun,
       unreadable: id === 'file' && !state.file && state.fileFailed === state.fileRun,
     });
-    // Zoom to the strongest finding that has an area.
     const boxed = its.filter((x) => x.box).sort((x, y) => CHECK_RANK[x.status] - CHECK_RANK[y.status]);
     cards.push({ id, ...CHECKS[id], ...pc, items: its, box: boxed[0]?.box || null });
   }
@@ -1142,9 +1076,7 @@ function renderVerdict() {
   sheet?.refresh(true);
 }
 
-// The photo and its marks are pixels on a canvas, so it says in words what
-// it shows. The marks themselves are listed as text (IDs like S1, A2) in the
-// finding's Details and under Mark it yourself.
+// The canvas says in words what it shows; the marks are listed as text elsewhere.
 function labelCanvas() {
   if (!state.img) {
     canvas.setAttribute('aria-hidden', 'true');
@@ -1156,14 +1088,12 @@ function labelCanvas() {
   const c = ui.view === 'detail' ? ui.cards.find((x) => x.id === ui.check) : null;
   let t = state.name || 'The photo';
   if (c) t += `, showing the ${c.title} finding${c.box ? ', zoomed to where it applies' : ''}. Its marks are listed under Details.`;
-  // The compare page draws the comparison, not the marks.
   else if (ui.view === 'compare' && state.cmp) t += compareCanvasText ? compareCanvasText(state.cmp) : ', while it is compared with the other copy.';
-  // The calm photo draws no marks until marking, a finding or the notes show them.
+  // The calm photo draws no marks until something shows them.
   else if (n && (ui.mark || ui.focus)) t += `, with ${n === 1 ? '1 mark' : `${n} marks`} drawn on it. They are listed under Mark it yourself.`;
   else if (n) t += `. It has ${n === 1 ? '1 mark' : `${n} marks`}, not drawn until shown. They are listed under Mark it yourself.`;
   else t += '.';
-  // While marking, the photo takes arrow keys (see the keyboard cursor), so
-  // screen readers pass them through instead of reading on.
+  // While marking the photo takes arrow keys: role application.
   if (ui.mark) t += ' Arrow keys move a cursor on the photo, with Shift to go further and Option or Alt for fine steps. Enter or Space places a point there, or picks up the point of a mark under the cursor so the arrow keys can move it.';
   const role = ui.mark ? 'application' : 'img';
   if (canvas.getAttribute('role') !== role) canvas.setAttribute('role', role);
@@ -1197,16 +1127,13 @@ function stepState(id) {
   return 'wait';
 }
 
-// What the summary last said, so the same answer stays quiet; answers that
-// replace each other within half a second are not read.
+// The same answer stays quiet; answers replaced within 0.5 s are not read.
 let summarySaid = '';
 let summaryNext = '';
 let summaryTimer = 0;
-// An AI run that started on its own, or an analysis file being applied,
-// holds the summary until its result is in (15 s at most for the AI).
+// An automatic AI run or an analysis being applied holds the summary (15 s max).
 let summaryHold = null;
 let summaryHoldTimer = 0;
-// The summary and the cards wait: the checks run, or an analysis is applied.
 const checking = () => !!state.auto?.running || !!summaryHold?.analysis;
 function holdSummary(owner) {
   if (summaryHold?.analysis && !owner.analysis) { summaryHold.next = owner; return; }
@@ -1215,18 +1142,16 @@ function holdSummary(owner) {
   clearTimeout(summaryHoldTimer);
   summaryHoldTimer = setTimeout(() => {
     releaseSummary(owner);
-    // An analysis that ran out of time: the summary and cards are drawn again.
     if (owner.analysis && state.fileRun === owner.analysis) renderVerdict();
   }, 15000);
 }
-// With no owner given (a new photo opens), any hold goes.
+// No owner (a new photo opens): any hold goes.
 function releaseSummary(owner = summaryHold) {
-  // A queued AI run that ends lets go of its place behind the analysis.
   if (owner && summaryHold?.next === owner) { summaryHold.next = null; return; }
   if (summaryHold !== owner) return;
   summaryHold = null;
   clearTimeout(summaryHoldTimer);
-  // The AI run queued behind an analysis holds on its own, if it still runs.
+  // An AI run queued behind the analysis holds on its own if still running.
   const n = owner?.next;
   if (n && (!n.img || (ai.running && ai.img === n.img && state.img === n.img))) holdSummary(n);
 }
@@ -1235,8 +1160,7 @@ function sayResult(text) {
   clearTimeout(summaryTimer);
   summaryTimer = setTimeout(speakSummary, 500);
 }
-// Mid point drag or slide the answer is still moving, and the drop or the
-// change says the one it settles on; it is asked again until then.
+// Mid drag or slide the answer is still moving: retry until it settles.
 function speakSummary() {
   if (drag?.kind === 'point' || sliding || quickRun || summaryHold) {
     summaryTimer = setTimeout(speakSummary, 500);
@@ -1246,8 +1170,7 @@ function speakSummary() {
   summarySaid = summaryNext;
   announce(summaryNext);
 }
-// A mark's result was just said in the marking hint: the summary that came
-// with it counts as said, so the same news is not read twice.
+// The marking hint just said the news, so the summary counts as said.
 function summaryHeard() {
   if (ui.mark) summarySaid = summaryNext;
 }
@@ -1259,16 +1182,15 @@ function summaryOf(items) {
   if (a?.failed && !items.some((x) => x.status !== 'info')) {
     return { status: 'info', title: "Couldn't analyse this photo", sub: 'The automatic checks could not run on this photo. You can still mark it yourself.', print: 'The automatic checks could not run on this photo.' };
   }
-  // Part of the automatic pass failed: the summary must not blame the photo.
+  // A failed pass must not be blamed on the photo.
   return overall(items, { manual, failed: !!(a?.failed || a?.linesFailed || a?.grainFailed) });
 }
 
-/** The next step under a summary that says little, from what the
- * automatic pass found (see nextStep), or null. Screen only. */
+/** The next step under a summary that says little, or null. Screen only. */
 function summaryStep(o) {
   const groups = state.auto?.groups || [];
   const manual = !!(state.constraints.length || state.groups.some((g) => g.segments.length) || state.reflections.length);
-  // One or two ticks start no test: Lines stays the step until it ran.
+  // Lines stays the step until the strict test ran.
   const ran = !!state.autoStrict && state.autoStrict.status !== 'need-more';
   return nextStep(o, { manual, level: groups.filter((g) => !g.vertical).length, ground: groups.filter((g) => g.flat).length, ran });
 }
@@ -1279,12 +1201,11 @@ function renderSummary(items) {
   el.dataset.peek = '';
   el.setAttribute('aria-busy', String(running));
   if (!state.img) { el.replaceChildren(); clearTimeout(summaryTimer); summarySaid = ''; return; }
-  // Focus in the summary would drop to the page as it is rebuilt: it goes
-  // to the new title instead, unless the next step's button takes it.
+  // Focus in the summary moves to the new title (or the next step's button).
   const held = el.contains(document.activeElement);
   if (running) {
     sayResult('Checking the photo.');
-    // A short, honest progress moment: each check ticks off as it finishes.
+    // Each check ticks off as it finishes.
     let list = el.querySelector('.checklist');
     if (!list) {
       const h = document.createElement('h2');
@@ -1307,7 +1228,6 @@ function renderSummary(items) {
         t.textContent = s.label;
         const note = document.createElement('span');
         note.className = 'step-note';
-        // The tick is drawn; screen readers get the state as words.
         const said = document.createElement('span');
         said.className = 'vh';
         li.append(mark, t, said, note);
@@ -1335,8 +1255,7 @@ function renderSummary(items) {
   const sub = document.createElement('p');
   sub.className = 'sum-sub';
   sub.textContent = o.sub;
-  // Right under a clean answer, its limit in plain words. It takes the place
-  // of the summary's own "doesn't prove" sentence, so that is not said twice.
+  // A clean answer's limit, replacing the summary's "doesn't prove" sentence.
   let limit = null;
   if (o.status === 'ok') {
     const aiClean = items.some((x) => x.check === 'ai' && x.key === 'clean');
@@ -1348,15 +1267,14 @@ function renderSummary(items) {
     });
     sub.textContent = String(o.sub || '').replace("That doesn't prove the photo is genuine.", '').replace(/\s{2,}/g, ' ').trim();
   }
-  // Leaving "Checking the photo" for the answer settles it in, once; later re-renders do not move.
+  // Leaving "Checking the photo" animates the answer in, once.
   const arrived = String(el.className).split(' ').includes('running');
   el.className = `summary ${o.status}`;
-  // A re-render keeps focus on the next step's button.
   const onStep = !!document.activeElement?.dataset?.next && el.contains(document.activeElement);
   el.replaceChildren(tile, h, ...(limit ? [limit] : []), ...(sub.textContent ? [sub] : []));
   const step = summaryStep(o);
   if (step) {
-    // sum-step: the peek ends above it (see peekEnd).
+    // The peek ends above sum-step (see peekEnd).
     const p = Object.assign(document.createElement('p'), { className: 'sum-sub sum-step', textContent: step.text });
     const acts = Object.assign(document.createElement('div'), { className: 'd-actions' });
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn tint', textContent: step.action });
@@ -1381,8 +1299,7 @@ function focusTitle(h) {
 function renderCards(cards) {
   const ul = $('cards');
   const running = checking();
-    // Focus on a row comes back to the same row (its button, else the card), or
-    // to its place in the list. Read before the list hides.
+    // Focus returns to the same row, or its place. Read before the list hides.
   const a = document.activeElement;
   const row = a?.closest?.('#cards li');
   const focused = row?.querySelector('[data-check]')?.dataset.check;
@@ -1409,14 +1326,13 @@ function renderCards(cards) {
     text.append(t, s);
     const badge = document.createElement('span');
     badge.className = `badge ${c.status}`;
-    // Looks consistent is a dash, not a tick: one check passing proves nothing.
+    // A dash, not a tick: one check passing proves nothing.
     badge.append(glyph(c.status === 'ok' ? 'minus' : c.status));
     badge.setAttribute('role', 'img');
     badge.setAttribute('aria-label', STATUS_WORD[c.status]);
     b.append(statusTile(c.status, c.glyph), text, badge, glyph('chevron', 'chev'));
     b.addEventListener('click', (e) => openDetail(c.id, { animate: e.detail !== 0 }));
     li.append(b);
-    // The AI check runs only when asked, so its row carries the button.
     const act = c.items.find((x) => x.action)?.action;
     if (c.id === 'ai' && act) {
       const ab = document.createElement('button');
@@ -1432,7 +1348,6 @@ function renderCards(cards) {
     ul.append(li);
   }
   if (!focused) return;
-  // The list hides while the checks run: focus waits on the summary.
   if (ul.hidden) { if ($('sumTitle')) focusTitle($('sumTitle')); return; }
   const li = ul.querySelector(`[data-check="${focused}"]`)?.closest('li');
   const el = li ? (onAct && li.querySelector('.card-act')) || li.querySelector('[data-check]')
@@ -1443,15 +1358,12 @@ function renderCards(cards) {
 function renderDetail() {
   const c = ui.cards.find((x) => x.id === ui.check);
   if (!c) {
-    // Still checking, or a dropped analysis is being read: the finding may
-    // come back once the marks are in, so the page stays open until then.
+    // The finding may come back once the checks finish: stay open.
     if (checking()) return;
     goHome({ animate: false });
     return;
   }
-  // The marks may have changed under the open page (an analysis dropped on
-  // it, say): the photo dims around the finding's area as it stands now, as
-  // the sheet's reframing does (reframeBox), not the one it opened with.
+  // The marks may have changed under the page: dim around the box as it is now.
   if (ui.focus && !ui.focus.tour && ui.focus.check === c.id) ui.focus.box = c.box;
   $('dTile').replaceWith(Object.assign(statusTile(c.status, c.glyph), { id: 'dTile' }));
   $('dTitle').textContent = c.title;
@@ -1461,7 +1373,7 @@ function renderDetail() {
   $('dSummary').textContent = c.summary;
   const body = $('dBody');
   body.replaceChildren(...c.body.map((t) => Object.assign(document.createElement('p'), { textContent: t })));
-  // Only picture checks point at an area; the AI card says "not proof" itself.
+  // The AI card says "not proof" itself.
   const leadNote = c.id === 'perspective' || c.id === 'grain' ? 'A lead shows where to look.' : 'A lead is something to look into.';
   if (c.status === 'lead' && c.id !== 'ai') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: `${leadNote} It is not proof.` }));
   if (c.status === 'bad') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: badCaveat(c.id) }));
@@ -1481,7 +1393,6 @@ function renderDetail() {
   if (c.id === 'file') acts.append(compareButton());
   acts.hidden = !acts.children.length;
 
-  // The original, technical wording.
   const ol = $('dTech');
   ol.replaceChildren();
   const ids = reportMod ? reportMod.chipIds(c.id, currentIds()) : new Set();
@@ -1489,7 +1400,6 @@ function renderDetail() {
     const li = document.createElement('li');
     li.className = it.status;
     const p = document.createElement('p');
-    // The dot's colour is said in words too, for screen readers.
     if (STATUS_WORD[it.status]) p.append(Object.assign(document.createElement('span'), { className: 'vh', textContent: `${STATUS_WORD[it.status]}: ` }));
     appendWithIds(p, it.text, ids);
     if (it.progress != null) {
@@ -1509,26 +1419,25 @@ function renderDetail() {
 
 const VIEWS = { home: 'vHome', detail: 'vDetail', mark: 'vMark', compare: 'vCompare' };
 
-// The browser's Back leaves a finding page or the Examples page, as the
-// in-app Back does, instead of leaving the app. One history entry covers them.
+// The browser's Back leaves a finding page or the Examples page, not the app.
+// One history entry covers them.
 let popSkip = 0; // our own history.back() calls still to arrive
 let pushed = false; // whether our entry is on top of the history
 let galleryOpen = false; // the Examples page, open or on its way out
-let galleryTok = 0; // each open: an older open's animation adds nothing
+let galleryTok = 0; // bumped on each open, to drop stale animations
 function syncHistory() {
   const away = ui.view !== 'home' || galleryOpen;
   if (away && !pushed) {
     history.pushState({ ppView: 'sub' }, '');
     pushed = true;
   } else if (!away && pushed) {
-    // Every back() pairs with one pushState, so this never leaves the app.
     pushed = false;
     popSkip++;
     history.back();
   }
 }
-// ?examples is dropped once a photo is open, so a reload does not cover it
-// with the gallery; while our own entry is on top, it waits for popstate.
+// ?examples is dropped once a photo is open (after our entry pops), so a
+// reload doesn't show the gallery.
 let dropExamples = false;
 function settleUrl() {
   if (!dropExamples || pushed || popSkip) return;
@@ -1549,10 +1458,10 @@ window.addEventListener('popstate', () => {
     return;
   }
   pushed = false;
-  // Back closes the top layer only: the Examples page first, then a finding.
+  // Back closes the top layer only.
   if (galleryOpen) {
     hideGallery();
-    syncHistory(); // still on a finding page: keep one entry for it
+    syncHistory(); // still on a finding page
   } else if (ui.view !== 'home') goHome();
   settleUrl();
 });
@@ -1563,7 +1472,7 @@ function showView(name, { animate = true, dir = 1 } = {}) {
   for (const [k, id] of Object.entries(VIEWS)) $(id).hidden = k !== name;
   $('panelNav').hidden = name === 'home';
   $('navTitle').textContent = name === 'mark' ? 'Mark it yourself' : name === 'compare' ? 'Compare' : '';
-  // An empty title would still be read as a heading; hide it, keep its space.
+  // An empty title is still read as a heading; hide it, keep its space.
   $('navTitle').style.visibility = name === 'mark' || name === 'compare' ? '' : 'hidden';
   $('navDone').hidden = name !== 'mark';
   $('navBack').style.visibility = name === 'mark' ? 'hidden' : '';
@@ -1572,19 +1481,16 @@ function showView(name, { animate = true, dir = 1 } = {}) {
   sheet?.sync();
   labelCanvas();
   if (animate && !reducedMotion.matches) {
-    // A short push: the new page slides in a little from the side it comes from.
     $(VIEWS[name]).animate(
       [{ transform: `translateX(${dir * 28}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
       { duration: 240, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
     );
   } else if (animate) {
-    // Reduced motion: a plain cross-fade, no movement.
     $(VIEWS[name]).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: 'ease-out' });
   }
 }
 
-// Move focus to where the user's attention went. At the lowest detent the
-// findings are inert, so focus goes to the grip that raises them.
+// At the lowest detent the findings are inert, so focus goes to the grip.
 function moveFocus(el) {
   const a = document.activeElement;
   const inPanel = !a || a === document.body || a === canvas || $('panel').contains(a) || a.closest?.('.zoom, .topbar');
@@ -1606,9 +1512,7 @@ function openDetail(check, { animate = true } = {}) {
   showView('detail', { animate, dir: from === 'home' ? 1 : -1 });
   renderDetail();
   $('dDetails').open = false;
-  // A finding is read at half height, beside the part of the photo it is
-  // about: a lower sheet rises to it, and one raised to full comes down,
-  // as in the walkthrough (tourGo).
+  // A finding is read at half height, beside its part of the photo.
   if (sheet?.enabled && sheet.detent !== 'half') sheet.to('half', { animate });
   if (c.box) zoomToBox(c.box, animate);
   else fitView(animate);
@@ -1629,20 +1533,17 @@ function goHome({ animate = true } = {}) {
   fitView(animate);
   setHint(null);
   draw();
-  // Return focus to what opened the page: the finding's card, or the row.
-  // A finding whose marks went while it was open (an analysis dropped on it)
-  // has no card left: focus goes to Mark it yourself, not to the page.
+  // Focus returns to what opened the page; a finding with no card left
+  // sends it to Mark it yourself.
   const card = back && $('cards').querySelector(`[data-check="${back}"]`);
   moveFocus(card || (fromMark || back ? $('markBtn') : fromCompare ? $('cmpFile') : null));
 }
 
 function setMarking(on) {
-  // Leaving marking (Back, a new photo) lets go of a point held from the
-  // keyboard: removing the photo's tabindex need not fire blur.
+  // Drop a keyboard-held point: removing tabindex need not fire blur.
   if (!on && drag?.keys) { cancelPointDrag(); sayHeldTick(); }
   ui.mark = on;
   document.body.classList.toggle('marking', on);
-  // The photo joins the tab order only while it can be marked.
   if (on && state.img) canvas.tabIndex = 0;
   else { canvas.removeAttribute('tabindex'); keyCursor = null; keyCursorShown = false; }
   labelCanvas();
@@ -1653,8 +1554,7 @@ function openMark(mode, { animate = true } = {}) {
   if (!state.img) return;
   ui.check = null;
   ui.focus = null;
-  // Marking keeps the view where it is: a finding left for it is not framed
-  // again when the sheet moves (the fit still follows it).
+  // A finding left for marking is not framed again when the sheet moves.
   framedBox = null;
   if (tourStep >= 0) { tourApplied = false; renderTour(); }
   setMarking(true);
@@ -1662,14 +1562,12 @@ function openMark(mode, { animate = true } = {}) {
   setMode(['shadow', 'lines', 'reflect'].includes(mode) ? mode : 'shadow');
   sheet?.to('peek', { animate });
   setHint(null);
-  // Switching checks from the photo (S, L, R) keeps marking there.
+  // Switching checks from the photo (S, L, R) keeps focus there.
   if (document.activeElement !== canvas) moveFocus($('navTitle'));
 }
 
-/** Item IDs of the current analysis: shadows S1, reflections R1, lines A1,
- * automatic groups V1 and perspective areas P1. Only these become chips.
- * User groups skip the letters G, P, R, S and V (see groupName), so no two
- * kinds of item can share an ID. */
+/** Item IDs that become chips: S1, R1, A1, V1, P1. User groups skip
+ * G, P, R, S and V (see groupName), so IDs never clash. */
 function currentIds() {
   const ids = new Set();
   state.constraints.forEach((_, i) => ids.add(label(i)));
@@ -1779,7 +1677,6 @@ function renderFileCard() {
     const u = k === 'GPS' && metaMod.mapUrl(info.exif?.gps);
     if (u) {
       const a = Object.assign(document.createElement('a'), { href: u, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open in map' });
-      // On its own line, said as leaving for a new tab, as the case credit is.
       a.append(Object.assign(document.createElement('span'), { className: 'vh', textContent: ' (opens in a new tab)' }));
       dd.append(document.createElement('br'), a);
     }
@@ -1800,7 +1697,7 @@ function renderFileCard() {
     thumbs.classList.toggle('differs', !!tc.differs);
   }
 
-  // Readable text from the metadata: generator settings, comments, history.
+  // Readable text: generator settings, comments, history.
   const ul = $('fileTextList');
   ul.textContent = '';
   const lines = [];
@@ -1827,7 +1724,6 @@ function renderFileCard() {
     li.append(b, p);
     ul.append(li);
   }
-  // A long editing history is cut, and says so (as the report's lists do).
   // The parser keeps 50 history steps; past that the count is a floor.
   const more = unique.length - FILE_TEXT_MAX;
   if (more > 0 || info.xmp?.historyMore) {
@@ -1903,7 +1799,6 @@ function failCompare(text) {
       renderCompare();
       fitView(false);
       draw();
-      // The busy page hid what had focus.
       if (document.activeElement === document.body) moveFocus($('navTitle'));
     } else goHome({ animate: false });
   }
@@ -1923,11 +1818,10 @@ async function loadCompareFile(file) {
   }
   const run = ++state.cmpRun;
   const stale = () => run !== state.cmpRun || !state.img;
-  // Where the run started: the result opens there only if the user is still
-  // on that page (home, or the File finding) and not in the middle of a mark.
+  // The result opens only if the user is still where the run started.
   const fromView = ui.view;
   const fromCheck = ui.check;
-  // The last finished comparison stays on hand until this one has its result.
+  // The last finished comparison stays until this one has a result.
   const prev = state.cmp?.busy ? state.cmp.prev : state.cmp?.result ? state.cmp : null;
   if (state.cmp?.busy) { state.cmp.prev = null; dropCompare(state.cmp); }
   if (prev) prev.prev = null;
@@ -1935,7 +1829,6 @@ async function loadCompareFile(file) {
   renderCompareRow();
   if (ui.view === 'compare') {
     renderCompare();
-    // The old outlines go, and focus leaves the buttons the busy page hides.
     draw();
     moveFocus($('navTitle'));
   }
@@ -1948,7 +1841,7 @@ async function loadCompareFile(file) {
   }
   ({ compareCard, compareAreaText, compareMetaMore, compareCanvasText } = mod);
   if (stale()) return;
-  // An <img> shows the picture upright, as the photo itself is shown.
+  // An <img> shows the picture upright, like the photo.
   const url = URL.createObjectURL(file);
   const img = new Image();
   img.src = url;
@@ -1966,7 +1859,7 @@ async function loadCompareFile(file) {
     if (!stale()) failCompare(NO_SIZE);
     return;
   }
-  // Canvases can fail under memory pressure (iOS): say so rather than stay on Comparing.
+  // Canvases can fail under memory pressure (iOS).
   const made = {};
   const failed = () => {
     dropCompare(made);
@@ -1981,7 +1874,7 @@ async function loadCompareFile(file) {
     URL.revokeObjectURL(url);
   }
   const pixels = (cv) => cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height);
-  // This photo's file info may still be being read (state.fileInfo, see loadImage).
+  // This photo's file info may still be being read.
   const [infoA, infoB] = await Promise.all([
     state.file || state.fileInfo || null,
     Promise.all([file.arrayBuffer(), loadMetadata()]).then(([b, m]) => m.readFileInfo(b)).catch(() => null),
@@ -2020,7 +1913,7 @@ async function loadCompareFile(file) {
     if (document.activeElement === document.body) moveFocus($('navTitle'));
   } else if (stayed) openCompare();
   else {
-    // The user moved on: the home row has the result, and they stay put.
+    // The user moved on: the home row has the result.
     announce(`Comparison ready. ${card.title}`);
     return;
   }
@@ -2272,8 +2165,7 @@ function renderReflList() {
   markLists();
 }
 
-// A list row selects its mark when the mouse moves over it, not on
-// mouseenter, which fires when rows slide under a still mouse.
+// Rows select on mousemove, not mouseenter (which fires as rows slide under a still mouse).
 let mouseAt = null; // where the mouse last moved, in screen pixels
 window.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') mouseAt = { x: e.screenX, y: e.screenY };
@@ -2300,9 +2192,7 @@ function renderShadowList() {
     const li = document.createElement('li');
     const id = document.createElement('span');
     id.className = 'tid';
-    // Named like a cast shadow, with the word the shadow-kind switch uses
-    // under it. In the 52px label column the word only fits in the smaller
-    // sans face, not in the monospace one.
+    // The word under it only fits the 52px column in the smaller sans face.
     id.textContent = `S${i + 1}`;
     if (k.type === 'attached') {
       id.title = 'Attached shadow';
@@ -2379,8 +2269,7 @@ function renderAutoGroups() {
     const txt = document.createElement('span');
     txt.className = 'gtxt';
     txt.textContent = `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}${g.vertical ? ' · vertical' : ''}`;
-    // The name is the visible words, so speech and voice control match what
-    // is shown; hidden words say whose they are and what pressing does.
+    // The name is the visible words, so voice control matches what is shown.
     const vh = (t) => Object.assign(document.createElement('span'), { className: 'vh', textContent: t });
     pick.append(sw, vh('Group '), nm, vh(', '), txt, vh(': highlight'));
     pick.addEventListener('click', () => {
@@ -2438,9 +2327,7 @@ function renderGrainCard() {
   const gr = state.auto?.grain;
   const el = $('grainStats');
   el.textContent = '';
-  // The colour key below the rows lists only what the Grain view draws:
-  // blue for measured blocks under σ 1, brighter under 0.3, red outlines
-  // for odd areas. With nothing drawn it is hidden.
+  // The colour key lists only what the Grain view draws; hidden if nothing.
   const legend = el.parentElement?.querySelector('.legend');
   if (legend) {
     const odd = gr && gr.level !== 'none' ? gr.patches.length : 0;
@@ -2531,8 +2418,7 @@ function renderGroupList() {
     flat.append(cb, document.createTextNode('On ground'));
 
     const del = deleteButton(`Remove group ${g.name}`, () => removeGroup(gi));
-    // Lines have no rows of their own, so the group's row offers to remove
-    // its selected line, for fingers that have no Delete key (markLists shows it).
+    // The group's row can remove its selected line, for touch (no Delete key).
     const rm = document.createElement('button');
     rm.type = 'button';
     rm.className = 'del-line';
@@ -2549,8 +2435,8 @@ function renderGroupList() {
   markLists();
 }
 
-// A row's × rebuilds its list; focus moves to the row taking its place, the
-// row above, or the section. onClick returns what to announce.
+// A row's ×: focus moves to the row taking its place, the row above, or the
+// section. onClick returns what to announce.
 function deleteButton(aria, onClick) {
   const b = document.createElement('button');
   b.className = 'del';
@@ -2604,8 +2490,7 @@ function markLists() {
   });
 }
 
-// The group buttons' pressed state follows the active and highlighted groups
-// however they changed; written only on change (markLists runs every frame).
+// Written only on change (markLists runs every frame).
 function syncGroupPressed() {
   const set = (list, on) => [...(list?.children || [])].forEach((li, gi) => {
     const pick = li.querySelector('.gpick');
@@ -2616,8 +2501,7 @@ function syncGroupPressed() {
   set($('autoGroups'), (gi) => state.selected?.kind === 'auto' && state.selected.g === gi);
 }
 
-// The selected line's Remove button in its group's row: the Delete key's path,
-// so it is one undo step. The rebuilt row keeps focus, on its group button.
+// The row's Remove line button takes the Delete key's path (one undo step).
 function removeLine(gi) {
   const s = state.selected;
   if (s?.kind !== 'line' || s.g !== gi) return;
@@ -2650,9 +2534,8 @@ function removeSelected(sel = state.selected) {
   return `${id} removed.`;
 }
 
-// One of the user's groups, by its row's ×. The group lines are drawn into
-// stays the same group, wherever its row moves; when that is the one removed,
-// the next row's group takes over and a half-made line is dropped.
+// One of the user's groups, by its row's ×. The active group stays the same;
+// if it is the one removed, the next takes over and a half-made line goes.
 function removeGroup(gi) {
   const g = state.groups[gi];
   // Not while a point is being dragged: the drag holds the group's index.
@@ -2673,8 +2556,7 @@ function removeGroup(gi) {
 
 function addGroup() {
   const i = state.groups.length;
-  // The first name no group has: after B is removed, or a saved analysis
-  // brought back A, C and D, the next group is B, never a second D.
+  // The first free name: with A, C and D the next group is B.
   const names = new Set(state.groups.map((g) => g.name));
   let n = 0;
   while (names.has(groupName(n))) n++;
@@ -2687,8 +2569,7 @@ function addGroup() {
   state.activeGroup = i;
 }
 
-// The first colour and pattern no group has yet: the six colours solid, then
-// dotted. A removed group's look is free again; past twelve they repeat.
+// The first free look: six colours solid, then dotted; past twelve they repeat.
 function groupLook(groups) {
   const n = GROUP_COLORS.length;
   const taken = new Set(groups.map((g) => `${g.color}${g.dots ? '.' : ''}`));
@@ -2700,8 +2581,7 @@ function groupLook(groups) {
 
 // ---------- mode ----------
 
-// The marks each check selects. A mark selected in another check is let go
-// on a switch, so Delete never removes a mark the open check does not show.
+// A switch lets go of marks the open check doesn't show, so Delete can't hit them.
 const MODE_KINDS = { shadow: ['shadow'], lines: ['line', 'auto'], reflect: ['refl'] };
 
 function setMode(mode) {
@@ -2756,9 +2636,7 @@ function setLinesHint() {
   setHint(null);
 }
 
-// On a phone, a sheet raised to full comes down to half once a group is
-// picked or added, so the photo to draw on shows (as in tourGo). From the
-// keyboard it moves at once.
+// On a phone a full sheet comes down to half once a group is picked or added.
 function lowerSheet(animate) {
   if (sheet?.enabled && sheet.detent === 'full') sheet.to('half', { animate });
 }
@@ -2771,9 +2649,8 @@ function resize() {
   canvas.width = Math.round(r.width * dpr);
   canvas.height = Math.round(r.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // A finding the view is framed on is framed again in the new stage, as the
-  // fit is: kept at the old offsets, a rotate can push its marks off screen.
-  // With no box left (its marks deleted), zoomToBox fits, as the sheet does.
+  // A framed finding is framed again in the new stage; a rotate could push
+  // its marks off screen otherwise.
   const framed = state.img && !autoFit && framedBox;
   if (state.img && autoFit) fit();
   else if (framed) zoomToBox(reframeBox(), false);
@@ -2850,9 +2727,8 @@ const PREVIEW_PIXELS = 8e6;
 // About a phone screen's worth (2048 x 1536 at 4:3), made for photos of
 // more than twice that.
 const SCREEN_PIXELS = 3e6;
-/** A reduced copy's size: at most `max` pixels, and no side past what
- * browsers allow a canvas (a 40000 x 500 panorama would otherwise get one
- * about 25000 wide, which fails), keeping the aspect ratio. */
+/** A reduced copy's size: at most `max` pixels and no side past the canvas
+ * limit (wide panoramas), keeping the aspect ratio. */
 function previewSize(w, h, max) {
   const f = fitCanvas(w, h, max);
   const k = Math.min(1, MAX_CANVAS_SIDE / Math.max(f.w, f.h));
@@ -2910,8 +2786,7 @@ function draw() {
     if (zoom !== zoomText) $('zoomPct').textContent = zoomText = zoom;
     const v = state.view;
     ctx.imageSmoothingQuality = 'high';
-    // A checkerboard under the photo, so transparent parts of a PNG don't
-    // vanish into the dark stage. Opaque photos cover it completely.
+    // A checkerboard shows transparent parts of a PNG.
     ctx.fillStyle = checkerPattern();
     ctx.fillRect(v.tx, v.ty, state.w * v.scale, state.h * v.scale);
     ctx.drawImage(photoFor(state.w * v.scale * (window.devicePixelRatio || 1)), v.tx, v.ty, state.w * v.scale, state.h * v.scale);
@@ -3138,8 +3013,7 @@ function drawAttached(k, i, bad, sel, behind, base) {
   tag(p, `S${i + 1}`, color);
 }
 
-// Long dashed lines are cut to the stage (plus a margin for line caps) before
-// they are stroked, or a zoomed view would lay millions of dashes.
+// Long dashed lines are cut to the stage first, or a zoomed view lays millions of dashes.
 const CLIP_MARGIN = 16;
 
 /** Liang–Barsky: the part of segment p–q inside the box, as [p, q, t0] (t0
@@ -3197,8 +3071,7 @@ function drawAuto() {
       ctx.setLineDash([10, 6]);
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = COLORS.horizon;
-      // Piece by piece, each cut to the view (a straight horizon is one
-      // piece, a lens-bent one many).
+      // Piece by piece, each cut to the view.
       const pts = path.map(toScreen);
       for (let i = 1; i < pts.length; i++) {
         ctx.beginPath();
@@ -3462,8 +3335,7 @@ function drawPending() {
   handle(s, state.mode === 'shadow' ? 'square' : 'circle', color, true, false);
 }
 
-// The keyboard cursor: a small crosshair with a gap at the centre, like the
-// loupe's, so the pixel it points at stays visible.
+// The keyboard cursor: a crosshair with a gap, so its pixel stays visible.
 function drawKeyCursor() {
   if (!keyCursorShown || !keyCursor || !ui.mark || rectOverride || document.activeElement !== canvas) return;
   const c = toScreen(keyCursor);
@@ -3566,23 +3438,20 @@ function tag(p, text, color) {
   const below = Math.round(p.y + 6);
   let x = right;
   let y = above;
-  // A label that would go under the buttons or off screen moves to the left
-  // of its point, and one that would go under the top bar moves below it.
+  // Off screen or under the buttons: left of the point; under the top bar: below it.
   const b = tagBounds;
   if (b) {
     if (x + w > b.x + b.w && p.x - 9 - w >= b.x) x = left;
     if (y < b.y && p.y + 6 + 15 <= b.y + b.h) y = below;
   }
-  // While placing a frame's labels, one that would cover another label or a
-  // mark tries the other sides of its point, and keeps its place if none is
-  // free. Its own mark (within 8 px of p) never blocks it.
+  // A label covering another label or mark tries the other sides of its
+  // point. Its own mark (within 8 px of p) never blocks it.
   if (tagTaken) {
     tagSkip = p;
     if (tagHits(x, y, w, 15)) {
       const fits = (cx, cy) => !b || (cx >= b.x && cx + w <= b.x + b.w && cy >= b.y && cy + 15 <= b.y + b.h);
       const sides = [[right, above], [left, above], [right, below], [left, below]];
-      // Failing that, a side that covers only marks: text over text, such as
-      // the horizon's label, can't be read.
+      // Failing that, a side that covers only marks: text over text is unreadable.
       const spot = sides.find(([cx, cy]) => fits(cx, cy) && !tagHits(cx, cy, w, 15))
         || (tagHits(x, y, w, 15, undefined, true) ? sides.find(([cx, cy]) => fits(cx, cy) && !tagHits(cx, cy, w, 15, undefined, true)) : null);
       if (spot) [x, y] = spot;
@@ -3609,12 +3478,8 @@ function blockAt(x, y, w, h) {
   if (tagQueue) tagQueue.push({ block: { x, y, w, h } });
 }
 
-/**
- * Set down the labels queued while drawing, in a fixed order: the tags on
- * the marks first, in drawing order, then the off-screen arrow labels. Each
- * takes the first of its places that covers no label set down before it and
- * no other mark, and its usual place when none is free.
- */
+/** Place the queued labels: mark tags first, then arrow labels. Each takes
+ * its first free place, else its usual one. */
 function placeLabels() {
   const q = tagQueue;
   tagQueue = null;
@@ -3667,8 +3532,7 @@ function nearestTo(poly, c) {
   return best;
 }
 
-/** The point nearest c over every piece of an area given as several
- * polygons, such as the light area's frontAll; null with no piece. */
+/** The point nearest c over several polygons (e.g. frontAll); null if none. */
 function nearestToAll(pieces, c) {
   let best = null;
   let bd = Infinity;
@@ -3681,9 +3545,8 @@ function nearestToAll(pieces, c) {
   return best;
 }
 
-/** When a target point is off screen, point towards it from the edge. */
-// With `later` (the frame's label queue) the arrow is drawn now and its label
-// is queued, to be placed clear of the marks' labels; without it, both now.
+/** Point from the edge towards an off-screen target. With `later` (the
+ * label queue) the label is queued rather than drawn now. */
 function offscreenArrow(target, text, color, later) {
   if (!target) return;
   // What is under the bars or the phone's sheet counts as off screen.
@@ -3715,11 +3578,9 @@ function offscreenArrow(target, text, color, later) {
   const lo = { x: 8, y: vr.y + 14 };
   const hi = { x: r.width - tw - 8, y: vr.y + vr.h - 8 };
   const lx = Math.min(hi.x, Math.max(lo.x, ax - tw / 2 - Math.cos(ang) * 40));
-  // Keep clear of the top bar and the hint pill, which visibleRect() leaves
-  // out at the top; the baseline sits a line below its edge.
+  // visibleRect() already leaves out the top bar and hint pill.
   const ly = Math.min(hi.y, Math.max(lo.y, ay - Math.sin(ang) * 26));
-  // On the same dark plate as the labels on the marks (tag), so it reads
-  // on a busy photo too.
+  // The same dark plate as tag(), to read on a busy photo.
   const draw = (x, y) => {
     ctx.font = MONO;
     ctx.fillStyle = 'rgba(13, 14, 16, 0.86)';
@@ -3774,8 +3635,7 @@ function pointRef(hit) {
 }
 
 let drag = null;
-// The step of a slide still held, closed when a point drag starts, so the
-// slide and the drag stay two steps.
+// The step of a slide still held; a point drag closes it first.
 let endSlide = null;
 const pointers = new Map(); // for pinch zoom
 
@@ -3808,8 +3668,7 @@ function dropDragFrame() {
   frameAnalyse = false;
 }
 
-// A reanalysis while a point or a slider moves: with many shadows, the
-// conflict search is left for the full analysis at the end (see compute).
+// Quick reanalysis while dragging: the conflict search waits for the full one.
 function reanalyzeQuick() {
   quickRun = true;
   try {
@@ -3819,9 +3678,8 @@ function reanalyzeQuick() {
   }
 }
 
-// A tolerance slider sends many input events a frame too: one quick
-// reanalysis per frame, and the full one at its change event. A slider no
-// longer on the page (its mark removed, the list rebuilt) runs nothing.
+// Tolerance sliders: one quick reanalysis per frame, the full one on change.
+// A slider no longer on the page runs nothing.
 let slideFrame = 0;
 let slideFor = null; // the slider the frame is for
 function slideSoon(range) {
@@ -3846,16 +3704,13 @@ function local(e) {
   return { x: e.clientX - r.left, y: e.clientY - r.top };
 }
 
-// Fingers are less precise than a mouse: a wider grab radius, and touch and
-// hold to aim with the loupe before a point is placed.
+// Touch: a wider grab radius, and touch-and-hold aims with the loupe.
 const isTouch = (e) => e.pointerType === 'touch' || e.pointerType === 'pen';
 const HOLD_MS = 350;
-// How far a press may wander and still be a tap (or a hold): a finger rolls
-// a few pixels, a mouse hardly moves.
+// How far a press may wander and still be a tap or hold.
 const slopFor = (e) => (e.pointerType === 'mouse' ? 4 : 10);
 
-// Whether a screen point is over the photo's canvas, not under a bar, the
-// sheet or a button. What is on top there decides, not the framing area.
+// Whether a screen point is on the canvas itself (hit-tested, not by framing area).
 function inView(p) {
   const r = canvas.getBoundingClientRect();
   if (typeof document === 'undefined' || !document.elementFromPoint) return true;
@@ -3869,9 +3724,8 @@ function startPinch() {
   drag = { kind: 'pinch', ids: [ia, ib], dist: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
 }
 
-// A press the page loses track of (a context menu opened, the window lost
-// focus, the release went elsewhere) ends here: a moved point goes back where
-// it was with no step saved, nothing else happens, and no point is placed.
+// A press whose release was lost (context menu, blur): a moved point goes
+// back, no step is saved and no point is placed.
 function abandonGesture() {
   clearTimeout(holdTimer);
   dropDragFrame();
@@ -3884,8 +3738,7 @@ function abandonGesture() {
   if (d) draw();
 }
 
-// Another photo opening ends a press without finishing it, so nothing from
-// the old photo moves or places a mark on the new one.
+// Another photo opening abandons any press on the old one.
 function dropGesture() {
   heldTick = '';
   clearTimeout(holdTimer);
@@ -3899,8 +3752,7 @@ function dropGesture() {
 
 canvas.addEventListener('pointerdown', (e) => {
   if (!state.img) return;
-  // Only the main button: a right or middle press (Ctrl+click on a Mac too)
-  // opens a menu or nothing, and its release may never reach the page.
+  // Main button only: other presses (and Mac Ctrl+click) may never release here.
   if (e.button !== 0 || (e.ctrlKey && e.pointerType === 'mouse')) return;
   // The same pointer pressed again: its release was lost, start afresh.
   if (pointers.has(e.pointerId)) abandonGesture();
@@ -3913,8 +3765,7 @@ canvas.addEventListener('pointerdown', (e) => {
   pointers.set(e.pointerId, p);
   clearTimeout(holdTimer);
   if (pointers.size === 2) {
-    // A second finger ends a point drag first, so the move is kept as one
-    // step; a point not yet dragged past the slop stays put and saves nothing.
+    // A second finger ends a point drag first, as one step.
     dropDragFrame();
     if (drag?.kind === 'point') finishPointDrag(drag);
     startPinch();
@@ -3929,13 +3780,10 @@ canvas.addEventListener('pointerdown', (e) => {
   const hit = ui.mark ? hitTest(p.x, p.y, isTouch(e) ? 22 : 12) : null;
   if (hit && !state.pending) {
     state.selected = hit.kind === 'line' ? { kind: 'line', g: hit.g, i: hit.i } : { kind: hit.kind, i: hit.i };
-    // A tap on another group's point only selects it: the next line still
-    // goes into the group the hint names. Dragging the point makes its
-    // group the active one (pointermove).
-    // Keep the grab offset, so the point does not jump to the centre of the finger.
+    // A tap only selects; dragging makes its group active (pointermove).
+    // The grab offset keeps the point from jumping under the finger.
     const q = toScreen(pointRef(hit)[hit.which]);
-    // The marks before the drag: the whole drag is one undo step.
-    // Where it started, so a drop onto its partner can put it back.
+    // `from` lets a drop onto its partner put it back; `before` makes the drag one undo step.
     const from = { ...pointRef(hit)[hit.which] };
     endSlide?.();
     drag = { kind: 'point', id, mouse, slop, hit, moved: false, start: p, from, off: { x: q.x - p.x, y: q.y - p.y }, before: takeMarks() };
@@ -3962,8 +3810,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (!state.img) return;
   const p = local(e);
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p);
-  // A mouse moving with no button held: the release never arrived (a context
-  // menu or another window took it). The press is over.
+  // A mouse moving with no button held: the release was lost.
   if (drag && e.pointerType === 'mouse' && e.buttons === 0 && pointers.has(e.pointerId)) abandonGesture();
   state.mouse = toImage(p.x, p.y);
   const inside = state.mouse.x >= 0 && state.mouse.y >= 0 && state.mouse.x <= state.w && state.mouse.y <= state.h;
@@ -3995,8 +3842,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (drag?.kind === 'pan') {
     if (!drag.moved && Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > drag.slop) drag.moved = true;
     if (drag.moved) {
-      // By the step since the last move, so a zoom or reframe during the pan
-      // is kept; a running zoom gives way to the hand.
+      // By the step since the last move, so a zoom mid-pan is kept.
       stopViewAnim();
       const prev = { ...state.view };
       state.view.tx += p.x - drag.last.x;
@@ -4016,16 +3862,14 @@ canvas.addEventListener('pointermove', (e) => {
     return;
   }
   if (drag?.kind === 'point') {
-    // A tap only selects: the point stays put until the press passes the
-    // slop. Then it moves, keeping the grab offset, and takes its group.
+    // The point moves only past the slop, and then takes its group.
     if (!drag.took) {
       if (Math.hypot(p.x - drag.start.x, p.y - drag.start.y) <= drag.slop) return;
       drag.took = true;
       drag.moved = true;
       takeGroupOf(drag.hit);
     }
-    // The closest the two ends may be at the zoom of the drop: 2 screen
-    // pixels, as placePoint allows.
+    // The ends may be 2 screen px apart at most, as placePoint allows.
     drag.min = 2 / state.view.scale;
     const q = { x: p.x + drag.off.x, y: p.y + drag.off.y };
     pointRef(drag.hit)[drag.hit.which] = toImage(q.x, q.y);
@@ -4051,9 +3895,8 @@ function takeGroupOf(hit) {
   if (state.mode === 'lines') setLinesHint();
 }
 
-/** A moved point snaps to the edge under it and becomes one undo step.
- * Dropped onto the other end of its mark, as placing it there is refused, it
- * goes back where it started and no step is saved. */
+/** Snap a moved point and save one undo step. Dropped onto its mark's other
+ * end, it goes back with no step. */
 function finishPointDrag(d) {
   if (!d.moved) return;
   const ref = pointRef(d.hit);
@@ -4107,8 +3950,7 @@ function endPointer(e) {
   if (loupe) { loupe = null; draw(); }
   drag = null;
   canvas.classList.remove('grab');
-  // Lifted off the photo (over the sheet or a bar): an aim places nothing,
-  // which is how a finger cancels it, and a dragged point goes back.
+  // Lifted off the photo: an aim places nothing and a dragged point goes back.
   if (d.kind === 'aim') {
     if (e.type === 'pointerup' && inView(d.at)) addPoint(toImage(d.at.x, d.at.y));
     return;
@@ -4125,20 +3967,18 @@ function endPointer(e) {
 }
 canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
-// Capture lost without a release (the browser took the pointer): as a cancel,
-// so no point is placed. After a normal release the pointer is already gone.
+// Lost capture without a release counts as a cancel.
 canvas.addEventListener('lostpointercapture', endPointer);
-// A context menu swallows the mouse release on a Mac, and a long press would
-// open it on Android: none during a touch press. Right click keeps it.
+// A context menu swallows the release on a Mac, and long press opens one on
+// Android: none during a touch press. Right click keeps it.
 canvas.addEventListener('contextmenu', (e) => {
   if (state.img && drag && !drag.mouse) e.preventDefault();
   if (drag?.mouse) abandonGesture();
 });
 window.addEventListener('blur', () => { if (drag || pointers.size) abandonGesture(); });
 
-// Esc in the middle of a point drag puts the mark back where it was, with
-// its group, and saves no step. The press goes on as nothing: its release
-// places no point. A drag that ended another way (`d`) goes back the same way.
+// Esc mid-drag puts the mark and its group back with no step; the release
+// then places nothing. `d`: a drag that ended another way.
 function cancelPointDrag(d = drag) {
   if (d?.kind !== 'point') return false;
   clearTimeout(holdTimer);
@@ -4163,12 +4003,10 @@ canvas.addEventListener('pointerleave', () => {
   draw();
 });
 
-/** Whether a wheel event zooms rather than pans. Pinch (ctrlKey) and ⌘ or
- * Ctrl + scroll zoom; a trackpad scroll pans; a mouse wheel zooms. The device
- * is guessed from what a trackpad rarely sends: lines or pages, or one axis in
- * a whole step of 50 px or more (whole after multiplying by a fractional
- * `dpr`, as browser zoom divides the notch). Mid-scroll (`panning`) a fast
- * flick keeps panning. A wrong guess pans, which ⌘ or Ctrl turns to zoom. */
+/** Whether a wheel event zooms. Pinch (ctrlKey) and ⌘/Ctrl + scroll zoom;
+ * a trackpad scroll pans; a mouse wheel zooms. A mouse is guessed from lines
+ * or pages, or one axis in whole steps of 50 px or more (after multiplying by
+ * a fractional `dpr`). Mid-scroll (`panning`) keeps panning. */
 function wheelZooms(e, panning = false, dpr = 1) {
   if (e.ctrlKey || e.metaKey) return true;
   if (panning) return false;
@@ -4184,9 +4022,8 @@ function wheelPx(e, page) {
   return { x: e.deltaX * k, y: e.deltaY * k };
 }
 
-/** The view moved so at least `keep` px of the photo (or all of it, if it is
- * smaller on screen) stays inside `vr` on each axis. A view `prev` already
- * outside (a drag took it there) may stay where it was, but not go further. */
+/** Keep at least `keep` px of the photo inside `vr` on each axis. A view
+ * `prev` already outside may stay but not go further. */
 function keepInView(view, w, h, vr, prev = null, keep = 80) {
   const axis = (t, size, from, span, was) => {
     const k = Math.min(keep, size, span);
@@ -4207,8 +4044,7 @@ canvas.addEventListener('wheel', (e) => {
   if (!state.img) return;
   e.preventDefault();
   const now = performance.now();
-  // A Safari that sends a pinch as gesture events and as a ctrl wheel too
-  // would zoom twice. The gesture handlers below zoom; this one waits.
+  // Safari may send a pinch as gesture events and a ctrl wheel: zoom once.
   if ((e.ctrlKey || e.metaKey) && gestureOn && now - gestureAt < 1000) return;
   const d = wheelPx(e, stageRect().height);
   const v = state.view;
@@ -4232,8 +4068,8 @@ canvas.addEventListener('wheel', (e) => {
   draw();
 }, { passive: false });
 
-// Safari on a Mac sends a trackpad pinch as gesture events; one with fingers
-// down is left to the pointer pinch. It stops a second after the last change.
+// Safari on a Mac sends a trackpad pinch as gesture events; with fingers
+// down the pointer pinch handles it.
 let gestureScale = 1;
 let gestureOn = false;
 let gestureAt = -Infinity;
@@ -4256,8 +4092,7 @@ canvas.addEventListener('gesturechange', (e) => {
 });
 canvas.addEventListener('gestureend', () => { gestureOn = false; });
 
-// Marking from the keyboard: with focus, the photo shows a crosshair the
-// arrows move, and Enter or Space places a point as a click would.
+// Keyboard marking: arrows move a crosshair, Enter or Space places a point.
 function showKeyCursor() {
   if (!ui.mark || !state.img) return;
   const vr = visibleRect();
@@ -4276,16 +4111,14 @@ function hideKeyCursor() {
   draw();
 }
 
-// The rubber band from a half-made mark and the coordinates follow the
-// cursor, as they follow the mouse.
 function followKeyCursor() {
   state.mouse = keyCursor;
   $('coords').textContent = `x ${Math.round(keyCursor.x)}  y ${Math.round(keyCursor.y)}`;
   draw();
 }
 
-// Moving a point from the keyboard: Enter or Space picks it up and puts it
-// down as one step; Esc, leaving the photo or a press puts it back.
+// Keyboard move: Enter or Space picks up and puts down (one step); Esc,
+// blur or a press puts it back.
 const POINT_WORD = { s: 'shadow point', o: 'object point', p: 'shade point', n: 'lit point' };
 function keyPointName(hit) {
   const pt = POINT_WORD[hit.which] || (hit.kind === 'line' ? (hit.which === 'a' ? 'first end' : 'second end') : (hit.which === 'a' ? 'object point' : 'reflection point'));
@@ -4324,8 +4157,7 @@ function dropKeyPoint() {
     if (now && (now.x !== d.from.x || now.y !== d.from.y)) announce(`${markId(d.hit)} moved.`, true);
     else if (!said) announce(`${markId(d.hit)} put down where it was.`, true);
   }
-  // A detection note held back while the point was carried: no pointerup
-  // comes after a keyboard move to show it.
+  // No pointerup follows a keyboard move to show a held detection note.
   sayHeldTick();
 }
 
@@ -4348,7 +4180,7 @@ canvas.addEventListener('keydown', (e) => {
   if (drag?.keys && !dir && !place && e.key !== 'Tab') { e.preventDefault(); return; }
   if (!dir && !place) return;
   e.preventDefault(); // no page scroll, and the window's shortcuts skip it
-  // After a click gave the photo focus, the first key only shows the cursor.
+  // After a click focused the photo, the first key only shows the cursor.
   if (!keyCursorShown) { showKeyCursor(); return; }
   if (place) {
     if (e.repeat) return;
@@ -4374,8 +4206,8 @@ canvas.addEventListener('keydown', (e) => {
   followKeyCursor();
 });
 
-// Snapping reads only the pixels around the point, at full resolution: a
-// canvas the size of the photo fails in Safari above about 16.7 MP.
+// Snapping reads only the pixels near the point: a full-size canvas fails in
+// Safari above about 16.7 MP.
 let snapCanvas = null;
 function refine(p) {
   const r = snapRadius(state.view.scale);
@@ -4395,8 +4227,7 @@ function refine(p) {
 
 // A keyboard placement says its own, shorter text instead of the hint.
 let hintQuiet = false;
-// Why a finished mark left the check waiting (same line, too close to one
-// line), as the hint shows it, so the keyboard can say the same words.
+// Why a finished mark left the check waiting, in the hint's words.
 let markNote = '';
 
 /** Place a point where a click or Enter landed; from the keyboard, say what happened. */
@@ -4411,8 +4242,7 @@ function addPoint(p, { keys = false } = {}) {
   let done;
   try { done = placePoint(p); } finally { hintQuiet = false; }
   if (!keys || !done) return;
-  // The horizon's news when the mark was analysed and no result carried it:
-  // the hint shows it (see placePoint), but it is quiet from the keyboard.
+  // Horizon news no result carried: the hint shows it but says nothing.
   const horizonSaid = state.horizonResult !== hr && !done.result && hzNews ? ` ${horizonHint()}` : '';
   if (done.full) announce(done.full);
   else if (done.tooClose) announce('Too close to the first point. Move the cursor a little further.');
@@ -4436,9 +4266,8 @@ function markDisagrees(sel) {
   return false;
 }
 
-// Where the check being marked stands: 'need' (too few to test), 'ok' or 'bad'.
-// markSeen keeps it as of the last full analysis; hzNews is what the horizon
-// of the groups On ground did then, in a few words, or ''.
+// Where the check being marked stands: 'need', 'ok' or 'bad', as of the last
+// full analysis (markSeen); hzNews is the horizon's news then, or ''.
 let markSeen = null;
 let markQuiet = false;
 let hzNews = '';
@@ -4461,8 +4290,7 @@ function markNow() {
   return { mode: state.mode, g: state.activeGroup, status: markStatus(), hz, cf };
 }
 
-// The horizon result once three groups On ground test it, and whenever it
-// changes; nothing when it goes away.
+// The horizon result once testable, and whenever it changes.
 function horizonNews(was, now) {
   if (!was || now.mode !== 'lines' || was.mode !== 'lines' || was.hz === now.hz) return '';
   const hr = state.horizonResult;
@@ -4478,10 +4306,8 @@ function horizonNews(was, now) {
   return horizonWaitText(hr) || 'Mark a third group On ground to test the horizon.';
 }
 
-/** What a horizon of groups On ground that point (nearly) the same way
- * needs: analyzeHorizon's need-more with `close`. With no line, no two
- * groups are far enough apart to fix one; with a line, only two directions
- * are, and a test needs three. */
+/** What a horizon of near-parallel On ground groups needs: analyzeHorizon's
+ * need-more with `close`. */
 function horizonCloseText(hr) {
   const names = joinList(hr.groups.map((i) => state.groups[i].name));
   const wait = horizonWaitText(hr);
@@ -4490,16 +4316,14 @@ function horizonCloseText(hr) {
     : `${names} point the same way, so they can\u2019t fix a horizon. ${wait || 'Tick On ground for a group that runs in another direction.'}`;
 }
 
-// Groups On ground whose lines fix no point yet, in the Horizon finding's
-// words, or ''. They are On ground already, so they are not asked for.
+// On ground groups whose lines fix no point yet, in the finding's words, or ''.
 function horizonWaitText(hr) {
   const w = (hr.waiting || []).map((i) => state.groups[i].name);
   if (!w.length) return '';
   return `${joinList(w)} ${w.length === 1 ? 'is' : 'are'} On ground but ${w.length === 1 ? 'doesn\u2019t' : 'don\u2019t'} fix a vanishing point yet.`;
 }
 
-// After a mark is moved or removed, or a group put On ground: the result when
-// it changed, or the usual instruction once there is none to give.
+// After a mark changes: the result if it changed, else the usual instruction.
 function sayMarkChange(was, now) {
   if (!ui.mark || !state.img || !was || was.mode !== now.mode) return;
   const shadowNews = now.mode !== 'reflect' && now.mode !== 'lines' && now.status === 'bad' && was.cf !== now.cf;
@@ -4535,9 +4359,8 @@ function markStatus() {
   return n >= 3 && sr.why !== 'same-line' ? 'ok' : 'need';
 }
 
-// The result in a few words, for the hint once a mark makes the check
-// testable or changes its answer. A disagreement names its ordinary causes
-// first, so a beginner checks the marks before reading anything into it.
+// The result in a few words, for the hint. A disagreement names its ordinary
+// causes first, so a beginner checks the marks.
 function markResultText(status) {
   const end = ' Add more, or click Done.';
   if (state.mode === 'reflect') {
@@ -4573,13 +4396,11 @@ function waitNote() {
     : 'Some of these run along the same line, so they count once. Mark the next one on a line of its own.';
 }
 
-// The most marks of each kind, as an opened analysis may hold. They must
-// match LIMITS in report.js (a test checks), so the app never saves a file
-// it would refuse to open.
+// The most marks of each kind. Must match LIMITS in report.js (a test checks).
 const MARK_LIMITS = { shadows: 500, reflections: 40, lineGroups: 200, linesPerGroup: 30, lines: 300 };
 
 /** Why the open check takes no more marks, or ''. Asked before a first
- * point is placed, so no half-made mark is lost. */
+ * point, so no half-made mark is lost. */
 function markLimit() {
   const L = MARK_LIMITS;
   if (state.mode === 'reflect') {
@@ -4621,8 +4442,7 @@ function placePoint(p) {
   const before = takeMarks();
   const was = markStatus();
   let more = false;
-  // Marks with both points on one spot don't count towards three. The new
-  // one can't be such a mark (see tooClose), so the last analysis has them all.
+  // Marks with both points on one spot don't count; the new one never is (tooClose).
   if (state.mode === 'reflect') {
     state.reflections.push({ a: state.pending, b: p, deg: REFL_DEG });
     state.selected = { kind: 'refl', i: state.reflections.length - 1 };
@@ -4658,9 +4478,7 @@ function placePoint(p) {
   try { analyze(); } finally { markQuiet = false; }
   // Enough marks, but along one line: they can't be tested until spread out.
   const fit = state.mode === 'reflect' ? state.reflResult : state.mode === 'lines' ? state.groupResults?.[state.activeGroup] : state.shadowResult;
-  // Say how the check came out as soon as it can be tested, and whenever
-  // its answer changes, with the horizon's when that changed too; otherwise
-  // the next instruction stays.
+  // Say the result once testable and whenever it changes; else the next instruction.
   const now = markStatus();
   const result = now !== 'need' && now !== was ? markResultText(now) : '';
   if (result) {
@@ -4693,9 +4511,8 @@ function setSnap(on) {
 $('snap').addEventListener('change', () => setSnap($('snap').checked));
 { let v = '1'; try { v = localStorage.getItem('pp-snap') ?? '1'; } catch {} state.snap = v === '1'; $('snap').checked = state.snap; }
 
-// The hint pill over the photo: instructions while marking, otherwise
-// messages ("Report saved") that fade on their own, or on the empty screen
-// stay until the next action.
+// The hint pill: instructions while marking, else messages that fade (or stay
+// on the empty screen).
 const coarse = window.matchMedia('(pointer: coarse)');
 // On a touch screen the instructions say tap, not click.
 const touchWords = (t) => (coarse.matches ? t.replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap') : t);
@@ -4712,9 +4529,8 @@ function setHint(text, said = '') {
   el.textContent = t;
   el.hidden = false;
   refitForHint(was);
-  // The pill appears and disappears, which live regions miss, so the
-  // message goes to the shared one. The standing marking hint stays quiet.
-  // `said` is a shorter text to read out than the one shown.
+  // Live regions miss a pill that appears, so the shared one says it; the
+  // standing hint stays quiet. `said`: shorter spoken text.
   if (text && !hintQuiet) announce(said ? touchWords(said) : t);
   // Long enough to read: at least 3.6 s, about 65 ms a character.
   if (!state.img) hintWaits = true;
@@ -4723,8 +4539,7 @@ function setHint(text, said = '') {
   }
 }
 
-// The phone framing leaves room for the marking hint (see hintReach), so a
-// fitted view follows the pill as it comes and goes.
+// A fitted phone view follows the pill as it comes and goes (hintReach).
 function refitForHint(wasHidden) {
   const h = $('hint');
   // The start page's hero (Open with it) moves down clear of the pill.
@@ -4734,9 +4549,8 @@ function refitForHint(wasHidden) {
 
 function defaultHint() {
   if (!state.img) return 'Open a photo to begin.';
-  // A half-made mark: say which point comes next, as placePoint does, so a
-  // message in between never brings back the first step. A second shadow
-  // tip clicked now would be taken as the object, a wrong pairing.
+  // A half-made mark: say which point comes next, as placePoint does, or a
+  // second shadow tip would be taken as the object, a wrong pairing.
   if (state.pending) {
     if (state.mode === 'lines') return 'Now click the other end of the edge.';
     if (state.mode === 'reflect') return 'Now click the same point in the reflection.';
@@ -4753,8 +4567,7 @@ function defaultHint() {
 }
 
 const keysDialog = $('keys');
-// Not every browser puts focus back when a modal dialog closes (older Safari
-// leaves it on the page), so it goes back to what opened the list.
+// Older Safari doesn't restore focus when a modal closes: do it here.
 let keysReturn = null;
 function showKeys() {
   if (keysDialog.open) return;
@@ -4779,28 +4592,24 @@ const NOT_TEXT = new Set(['checkbox', 'radio', 'range', 'button', 'submit', 'res
 // Keyboard actions are never animated: they are repeated often and should feel instant.
 window.addEventListener('keydown', (e) => {
   const t = e.target;
-  // A slider keeps its arrows, Home/End and Page keys, but has no use for
-  // Esc, so Esc there cancels or goes back as it does from a checkbox.
+  // A slider has no use for Esc, so Esc there works as from a checkbox.
   const typing = (t instanceof HTMLInputElement && t.type !== 'checkbox' && !(t.type === 'range' && e.key === 'Escape')) || t instanceof HTMLTextAreaElement ||
     t instanceof HTMLSelectElement || t.isContentEditable;
-  // Cmd/Ctrl+Z undoes the last change to the marks; Shift+Cmd/Ctrl+Z and
-  // Ctrl+Y redo. A text field keeps them for its own text.
+  // Cmd/Ctrl+Z undoes; Shift+Cmd/Ctrl+Z and Ctrl+Y redo. Text fields keep them.
   const textEntry = (t instanceof HTMLInputElement && !NOT_TEXT.has(t.type)) || t instanceof HTMLTextAreaElement || t.isContentEditable;
   const k = e.key.toLowerCase();
   const undoKey = (e.metaKey || e.ctrlKey) && !e.altKey && k === 'z';
   const redoY = e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && k === 'y';
   // Not behind an open dialog: the shortcuts or the examples.
   if ((undoKey || redoY) && !textEntry && !e.defaultPrevented && !keysDialog.open && $('gallery').hidden) {
-    // A slider still held saves its step first, so Undo takes back the
-    // slide and not the change before it too.
+    // A held slider saves its step first, so Undo takes back only the slide.
     endSlide?.();
     if (stepHistory(redoY || e.shiftKey ? 1 : -1)) e.preventDefault();
     return;
   }
   // Leave browser and system shortcuts (Cmd+R, Ctrl+S) and text fields alone.
   if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-  // A slider has no text, so Delete or Backspace there removes its mark
-  // (focusing a tolerance slider selects that mark). Text fields keep them.
+  // Delete or Backspace on a slider removes its mark. Text fields keep them.
   const sliderDelete = (e.key === 'Delete' || e.key === 'Backspace') && t instanceof HTMLInputElement && t.type === 'range';
   if (typing && !sliderDelete) return;
   // A slider deletes its own mark, even if the mouse rests on another row.
@@ -4815,8 +4624,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   const quiet = { animate: false };
-  // The arrows step the walkthrough only from the notes themselves or from
-  // nowhere in particular; elsewhere they belong to what has focus.
+  // The arrows step the walkthrough only from the notes or with no focus.
   const tourKeys = t === document.body || $('tour').contains(t);
   if (tourStep >= 0 && !state.pending && ui.view === 'home' && tourKeys) {
     if (e.key === 'ArrowRight') { e.preventDefault(); tourNext(false, { refocus: t === document.body }); sayTourStep(); return; }
@@ -4918,18 +4726,15 @@ let tourStep = -1;
 let pendingTour = false;
 let pendingTourFocus = null; // where the gallery put focus back, if it did
 
-/** The view that frames a (padded) box of the photo. `full`: the visible
- * stage; `buttons`: rects of the button groups over it (default: the strip
- * right of `vr`); `content`: marks and light point (photo pixels, default the
- * box), kept `margin` screen pixels clear of the buttons.
- *  1. Scale: fit the box, not past the fit, nor so far in it loses context;
- *     down to half the fit when the box reaches past the photo.
- *  2. Centre the box, then pan only so far that content larger than the
- *     screen covers it and smaller content stays whole.
- *  3. Nudge content out from under a button by the smallest move keeping 2.
- *  4. Also try a step or two out, one in, and the photo's cover scale; the
- *     first with no empty canvas wins, else the least, giving up on 2 rather
- *     than leave a mark under a button. */
+/** The view that frames a padded box of the photo. `full`: the visible stage;
+ * `buttons`: button rects over it; `content`: marks and light point in photo
+ * px, kept `margin` screen px clear of the buttons.
+ *  1. Scale to fit the box (down to half when it reaches past the photo).
+ *  2. Centre the box; pan only so content larger than the screen covers it
+ *     and smaller content stays whole.
+ *  3. Nudge content out from under buttons by the smallest move keeping 2.
+ *  4. Also try smaller, larger and cover scales; the first with
+ *     no empty canvas wins, else the least, dropping 2 before covering a mark. */
 function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = null, buttons = null, margin = null) {
   const btns = buttons || (vr.x + vr.w < full.x + full.w - 0.5
     ? [{ x0: vr.x + vr.w, y0: full.y, x1: full.x + full.w, y1: full.y + full.h }]
@@ -4943,20 +4748,14 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
   const floor = outside ? Math.min(fitS, Math.max(fitS * 0.5, boxS)) : fitS;
   const s0 = Math.max(floor, Math.min(4, fitS * 2.4, boxS));
   const clamp = (t, lo, hi) => Math.min(hi, Math.max(lo, t));
-  // Per axis, with b0..b1 the box, e0..e1 the content and f0..f0+fl the full
-  // visible area: the centred pan and the range rule 2 allows around it.
+  // Per axis (box b0..b1, content e0..e1, visible f0..f0+fl): the centred pan
+  // and the range rule 2 allows.
   const axis = (s, b0, b1, e0, e1, n, f0, fl) => {
-    // Where the content's far edge meets the screen's far edge, and its near
-    // edge the near edge.
     const a = f0 + fl - e1 * s;
     const b = f0 - e0 * s;
-    // A box too long for the screen even at the floor is centred on its part
-    // on the photo; the arrow points on to the light.
+    // A box too long even at the floor centres on its part on the photo.
     const long = (b1 - b0) * s > fl - pad * 2 + 0.5;
     const [c0, c1] = long ? [Math.max(0, b0), Math.min(n, b1)] : [b0, b1];
-    // Content that fits is centred, and only moves as far as it must to stay
-    // whole; larger content is centred on the box and then covers the screen
-    // edge to edge.
     const t = a >= b
       ? clamp(f0 + fl / 2 - ((e0 + e1) / 2) * s, b, a)
       : clamp(f0 + fl / 2 - ((c0 + c1) / 2) * s, a, b);
@@ -4966,13 +4765,11 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
   // Content rects on screen under a pan, dot and label margin included.
   const rects = (s, tx, ty) => items.map(([a0, a1, a2, a3]) => [a0 * s + tx - m.l, a1 * s + ty - m.t, a2 * s + tx + m.r, a3 * s + ty + m.b]);
   const hits = (r, q) => r[0] < q.x1 && r[2] > q.x0 && r[1] < q.y1 && r[3] > q.y0;
-  // On screen, given how much of the margin `d` may stick out: all of it
-  // (`m`) for the mark itself, or less for the mark with its dot.
+  // On screen, with up to `d` of the margin sticking out.
   const SLACK = 0.5;
   const within = (r, d) => r[0] + d.l >= full.x - SLACK && r[1] + d.t >= full.y - SLACK &&
     r[2] - d.r <= full.x + full.w + SLACK && r[3] - d.b <= full.y + full.h + SLACK;
-  // The room a dot needs from each screen edge (labels flip at the right and
-  // top), capped by the photo's own margin; returned for within().
+  // The room a dot needs from each screen edge, capped by the photo's margin.
   const room = (s) => items.map(([a0, a1, a2, a3]) => {
     const l = Math.min(m.l, Math.max(0, (a0 - E[0]) * s));
     const t = Math.min(m.t, m.b, Math.max(0, (a1 - E[1]) * s));
@@ -4980,8 +4777,7 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
     const b = Math.min(m.b, Math.max(0, (E[3] - a3) * s));
     return { l: m.l - l, t: m.t - t, r: m.r - r, b: m.b - b };
   });
-  // The centred pan moved the least within the ranges of rule 2 so that
-  // every mark is on screen with room for its dot; null if no pan does.
+  // The least move within rule 2 that shows every mark and dot, or null.
   const panOnScreen = (s, X, Y) => {
     const dots = room(s);
     let [xlo, xhi, ylo, yhi] = [X.lo, X.hi, Y.lo, Y.hi];
@@ -4995,9 +4791,8 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
     if (xlo > xhi || ylo > yhi) return null;
     return [{ ...X, t: clamp(X.t, xlo, xhi) }, { ...Y, t: clamp(Y.t, ylo, yhi) }];
   };
-  // The smallest move of (tx, ty) within the ranges (anywhere if `free`)
-  // that clears every button and keeps on screen the marks that were, with
-  // room for their dots; null if there is none.
+  // The smallest move (anywhere if `free`) that clears every button and keeps
+  // visible marks visible, or null.
   const clear = (s, X, Y, free) => {
     const rs = rects(s, X.t, Y.t);
     if (!rs.some((r) => btns.some((q) => hits(r, q)))) return { tx: X.t, ty: Y.t };
@@ -5026,16 +4821,12 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
     }
     return best && { tx: best.tx, ty: best.ty };
   };
-  // The scale as it fits the box, then up to two smaller steps (not below
-  // the floor), then one larger as long as the box without its padding still
-  // fits.
+  // The fit scale, up to two smaller steps, then one larger if the unpadded box fits.
   const scales = [s0];
   while (scales.length < 3 && scales[scales.length - 1] * 0.9 >= floor - 1e-9) scales.push(scales[scales.length - 1] * 0.9);
   const tight = Math.min(4, fitS * 2.4, full.w / (x1 - x0), full.h / (y1 - y0));
   if (s0 / 0.9 <= tight + 1e-9) scales.push(s0 / 0.9);
-  // A photo that leaves empty canvas beside it at the box's scale (the zoom
-  // cap keeps it small) may zoom in until it covers the screen, as long as
-  // some pan keeps every mark on screen with room for its dot.
+  // A photo leaving empty canvas may zoom to cover the screen if every mark stays shown.
   const cover = Math.min(4, Math.max(full.w / (E[2] - E[0]), full.h / (E[3] - E[1])));
   if (cover > s0 + 1e-9 && !scales.some((s) => Math.abs(s - cover) < 1e-9)) scales.push(cover);
   // Empty canvas on screen beyond the content, in square pixels.
@@ -5061,8 +4852,7 @@ function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = nu
   return { scale: s0, tx: X.t, ty: Y.t };
 }
 
-// A finding's marks inside its box, as rects in photo pixels: the mark points
-// and the nearest corner points of the light area.
+// A finding's marks in its box as photo-px rects, light area corners included.
 function framingContent(box) {
   const [x0, y0, x1, y1] = box;
   const pts = [];
@@ -5076,8 +4866,7 @@ function framingContent(box) {
   if (light) pts.push(light);
   const tol = 1;
   const inBox = pts.filter((p) => p && p.x >= x0 - tol && p.x <= x1 + tol && p.y >= y0 - tol && p.y <= y1 + tol);
-  // The green light area is drawn beyond its nearest point: its corners near
-  // that point count too, so the area does not end under the buttons.
+  // The light area's corners near its nearest point count too.
   if (light && inBox.includes(light)) {
     const near = 0.25 * Math.max(x1 - x0, y1 - y0);
     // Every piece of the area: the light point may lie on any of them.
@@ -5107,12 +4896,9 @@ function zoomToBox(box, animate = true) {
   const pad = r.width < 600 ? 20 : 40;
   autoFit = false;
   framedBox = box;
-  // A dot and its label: labels sit up and to the right of their point, and
-  // flip to its left at the edge of visibleRect() (see tag()), which on
-  // phones stops at the buttons; on desktop the label's width stays clear.
+  // Labels sit up-right of their point and flip left at visibleRect()'s edge
+  // (tag()); on desktop the label's width stays clear.
   const margin = { l: 10, t: 22, r: sheet?.enabled ? 10 : 48, b: 10 };
-  // The marks keep clear of the real button rects, so the photo may fill the
-  // stage behind them.
   const full = visibleRect(false);
   const t = frameBox(padBox(box, false), full, pad, fitTarget().scale, state.w, state.h, full,
     framingContent(box), buttonRects(r), margin);
@@ -5142,8 +4928,7 @@ function tourGo(i, animate = true) {
   const onBack = tourStep === 0 && document.activeElement === $('tourBack');
   renderTour();
   if (onBack) $('tourNext').focus({ preventScroll: true });
-  // The notes are read at half height; a sheet raised to full would keep
-  // covering the photo, so it comes down to show it. (Its move refits too.)
+  // A sheet raised to full comes down to half so the photo shows.
   if (sheet?.enabled && sheet.detent === 'full') sheet.to('half', { animate });
   if (st.box) zoomToBox(st.box, animate);
   else fitView(animate);
@@ -5182,9 +4967,8 @@ function closeTour(animate = true, { refocus = false } = {}) {
   }
 }
 
-// After the notes close, focus goes to the first finding, or the findings
-// heading, or the summary, whichever shows; at the sheet's lowest detent,
-// where they are inert, to the grip.
+// After the notes close, focus goes to the first finding, heading or summary;
+// at the lowest detent, to the grip.
 function focusAfterTour() {
   const cards = $('cards');
   let el = cards.hidden ? null : cards.querySelector('button.card');
@@ -5203,9 +4987,8 @@ function sayTourStep({ scroll = true } = {}) {
   if (scroll) $('tour').scrollIntoView({ block: 'nearest' });
 }
 
-// A walkthrough that opens with a new photo takes focus when focus was lost
-// with the page that started it, or went back to the Examples button as the
-// gallery closed (`back`); elsewhere focus stays where it is.
+// A walkthrough opening with a new photo takes focus only if focus was lost or
+// went back to the Examples button as the gallery closed (`back`).
 function offerTour(back) {
   const a = document.activeElement;
   const lost = !a || a === document.body || (back && a === back) || !!a.closest?.('[hidden], [inert]');
@@ -5247,8 +5030,7 @@ function renderTour() {
   $('tourTitle').textContent = st.title;
   const body = $('tourText');
   body.textContent = '';
-  // A case opens on the calm photo (see loadImage), so notes that name marks
-  // say first where those marks are, before naming ones not drawn yet.
+  // A case opens on the calm photo, so notes say first where named marks are.
   if (!multi && !tourApplied && MARKED_NOTE.has(st.mode)) body.append(NOTES_UNSHOWN + ' ');
   appendWithIds(body, st.text);
   renderTourStale();
@@ -5259,20 +5041,17 @@ function renderTour() {
   else next.textContent = walkthroughEnd() ? 'Open a photo' : tourStep === steps.length - 1 ? 'Done' : 'Next';
 }
 
-// The walkthrough's last step, "Your turn", leads on to the user's own
-// photo. The notes' close button still ends it, and so does the Right arrow.
+// The last step, "Your turn", leads to the user's own photo.
 function walkthroughEnd() {
   return steps === TOUR && tourStep === TOUR.length - 1;
 }
 
-// The notes describe the marks the example came with. Once those are changed
-// the notes may no longer match the findings, so they say so.
+// Notes describe the example's own marks; once changed, they say so.
 const STALE_NOTE = 'You’ve changed the marks since these notes were written.';
 function renderTourStale() {
   const body = $('tourText');
   let p = body.parentNode.querySelector('.notes-stale');
-  // Against the marks the notes came with: loading or saving an analysis
-  // moves baseMarks, but the notes still describe the example's own marks.
+  // Not baseMarks: loading or saving an analysis moves those.
   const stale = tourStep >= 0 && !!state.img && marksKey() !== state.notesMarks;
   if (!stale) { p?.remove(); return; }
   if (p) return;
@@ -5301,14 +5080,11 @@ function tourNext(animate, opts) {
 const RANK = { bad: 0, lead: 1, ok: 2, info: 3 };
 
 /** The image with the given checks' overlays, sized for the report. Marks are
- * drawn as on a photo about 520 px wide (z): large enough to read when the
- * report is shared to a phone, small enough that tags on a busy photo do not
- * crowd each other or the photo. */
+ * drawn as on a photo about 520 px wide (z), readable on a phone. */
 function renderFigure(show) {
   // A camera spring still running would keep writing to the view this replaces.
   stopViewAnim();
-  // Drawn at the report's width, capped by area (Safari, about 16.7 MP) and by
-  // long side (32,767 px in Chrome and Firefox).
+  // Capped by area (Safari, about 16.7 MP) and long side (32,767 px in Chrome and Firefox).
   const kw = reportMod.FIGURE_WIDTH / state.w;
   const k = Math.min(kw * fitCanvas(state.w * kw, state.h * kw).scale, MAX_CANVAS_SIDE / Math.max(state.w, state.h));
   const fw = Math.max(1, Math.round(state.w * k));
@@ -5325,15 +5101,13 @@ function renderFigure(show) {
   state.selected = null;
   state.hover = null;
   state.pending = null;
-  // Labels flip against the figure's own edges, not the screen's bars and
-  // sheet: this is what visibleRect() gives under rectOverride.
+  // Labels flip at the figure's own edges (visibleRect() under rectOverride).
   tagBounds = { x: 0, y: 0, w: fw / z, h: fh / z };
   tagArea = null;
   try {
     // As on screen: labels wait for every mark, then are placed clear of each other.
     tagQueue = [];
-    // Smooth when scaling down; a photo enlarged more than 2x keeps its
-    // pixels sharp instead of a blur, as the loupe shows them.
+    // Smooth when scaling down; enlarged more than 2x, pixels stay sharp.
     ctx.imageSmoothingEnabled = k <= 2;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(photoFor(fw), 0, 0, fw / z, fh / z);
@@ -5360,10 +5134,8 @@ function renderFigure(show) {
 }
 
 /** What a built report shows, to tell later whether it still matches the
- * screen: the photo, the automatic pass, the marks with their tolerances,
- * ticks and group names, the AI result, and the verdict and findings as the
- * report prints them. A copy kept for a second Share tap goes out only while
- * this is unchanged (sameReport). */
+ * screen. A copy kept for a second Share tap goes out only while this is
+ * unchanged (sameReport). */
 function reportKey(cards, summary) {
   return {
     img: state.img,
@@ -5414,12 +5186,11 @@ async function buildReport() {
   return { img, blob, filename: `${baseName(state.name)}-photo-physics-report.png`, headline: summary.title, at: Date.now(), key };
 }
 
-// Building the report takes about a second. Meanwhile the row says so, and
-// a second press does not start a second download.
+// Building takes about a second; a second press meanwhile does nothing.
 let savingReport = false;
 async function exportReport() {
   if (!state.img || savingReport) return;
-  // Mid-pass the cards are half filled in, and the report would say so as a verdict.
+  // Mid-pass the cards are half filled in.
   if (checking()) { setHint('Wait for the checks to finish, then save the report.'); return; }
   savingReport = true;
   const row = $('expPng');
@@ -5442,8 +5213,7 @@ async function exportReport() {
 }
 
 // ---------- share ----------
-// Where the browser can share files, Share opens the system share sheet with
-// the report PNG; Save report stays below it.
+// Share sends the report PNG to the system share sheet where files can be shared.
 
 /** Whether this browser's share sheet takes a PNG file. */
 function canShareFiles() {
@@ -5455,8 +5225,8 @@ function canShareFiles() {
   }
 }
 
-// A report built for a share the browser refused for lack of a fresh tap;
-// the next tap shares it at once unless the screen changed (sameReport).
+// A report built for a share the browser refused (no fresh tap); the next
+// tap shares it unless the screen changed.
 let readyShare = null;
 let sharing = false;
 
@@ -5469,8 +5239,7 @@ async function shareReport() {
     readyShare = null;
     if (!r) r = await buildReport();
     if (!r) { setHint('The report could not be created.'); return; }
-    // Only the file: WebKit drops the file, or the "Save Image" option, when
-    // text or a title comes with it. The headline and link are in the PNG.
+    // Only the file: WebKit drops it, or "Save Image", when text or a title comes too.
     const data = { files: [new File([r.blob], r.filename, { type: 'image/png' })] };
     if (!navigator.canShare?.(data)) {
       reportMod.download(r.blob, r.filename);
@@ -5521,8 +5290,7 @@ async function copyReportText() {
   copyingText = true;
   try {
     const run = state.fileRun;
-        // Safari allows clipboard writes only during the tap, so the text is made
-        // at once when hashing has finished (it usually has).
+        // Safari allows clipboard writes only during the tap.
     const hash = state.hashDone ? state.hash : await state.hashPromise;
     if (run !== state.fileRun) { setHint('The photo changed before the report was copied. Copy it again.'); return; }
     if (checking()) { setHint('Wait for the checks to finish, then copy the report.'); return; }
@@ -5546,26 +5314,23 @@ async function exportAnalysis() {
   if (!state.img) return;
   const run = state.fileRun;
   const hash = await state.hashPromise;
-  // Another photo opened meanwhile: its marks must not go out under this one's fingerprint.
+  // Another photo opened meanwhile.
   if (run !== state.fileRun) {
     setHint('The photo changed before the analysis was saved. Save it again.');
     return;
   }
   const { serialize, download, baseName } = reportMod;
-  // Ticks on detected groups; while an opened analysis's ticks still wait
-  // for the detection, those are kept as they were.
+  // Ticks on detected groups, or an opened analysis's ticks still waiting.
   const autoGround = state.auto?.groups ? state.auto.groups.filter((g) => g.flat && !g.vertical && g.vph).map((g) => ({ name: g.name, vph: g.vph }))
     : state.autoPending;
   const data = serialize({ name: state.name, w: state.w, h: state.h, hash, constraints: state.constraints, groups: state.groups, reflections: state.reflections, autoGround });
   download(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `${baseName(state.name)}-analysis.json`);
-  // Saved marks are safe to leave: the wordmark and the update pill no longer hold them.
+  // Saved marks no longer hold the wordmark or update pill.
   state.baseMarks = marksKey();
   setHint('Analysis saved. Open the same photo later, then Open a saved analysis.');
 }
 
-/** A saved analysis with every point scaled by sx and sy. */
-// Null when a mark would land past the 1e6 pixels parseAnalysis allows
-// (MAX_COORD in report.js): the marks then stay as saved.
+/** A saved analysis scaled by sx and sy; null past MAX_COORD (report.js). */
 function scalePreset(preset, sx, sy) {
   let far = false;
   const sc = (p) => {
@@ -5586,8 +5351,7 @@ async function loadAnalysisFile(file) {
   // Only the newest pick counts, and only on the photo it was picked for.
   const pick = ++state.anaRun;
   let run = state.fileRun;
-  // With no photo open (an analysis dropped on the start page) the file is
-  // read now, to name its photo, and kept until a photo opens.
+  // With no photo open the file is read now and kept until one opens.
   const held = !state.img;
   // The newest pick replaces one still kept for the next photo.
   state.pendingAnalysis = null;
@@ -5596,15 +5360,12 @@ async function loadAnalysisFile(file) {
     setHint('That file is too large to be a Photo Physics analysis (over 5 MB), so it was not read.');
     return;
   }
-  // The user's own photo is still opening: the file is kept for it, and still
-  // read now, so a broken file is said at once.
+  // The user's photo is still opening: keep the file but read it now.
   if (held && settledSeq !== loadSeq && state.loadingOwn) state.pendingAnalysis = file;
-  // While the checks run, or another pick for this photo holds it, the
-  // summary waits for the marks: an unmarked result is never drawn or said.
+  // The summary waits for the marks: an unmarked result is never shown or said.
   let hold = !held && state.auto && (state.auto.running || summaryHold?.analysis === run) ? { analysis: run } : null;
   if (hold) holdSummary(hold);
-  // Not applied: the summary goes back to what it would say without it
-  // (or to Checking, if a newer pick for this photo holds it now).
+  // Not applied: release the summary (unless a newer pick holds it).
   const letGo = () => {
     if (!hold) return;
     releaseSummary(hold);
@@ -5618,8 +5379,7 @@ async function loadAnalysisFile(file) {
     if (state.pendingAnalysis === file) state.pendingAnalysis = null;
     letGo();
     if (pick !== state.anaRun) return;
-    // parseAnalysis throws plain Errors with readable messages; anything else
-    // (a TypeError, a read failure) is the engine talking, not for the user.
+    // Only parseAnalysis's plain Errors are for the user.
     setHint(err instanceof SyntaxError ? 'That file is not valid JSON.'
       : err?.constructor === Error && err.message ? err.message
         : 'That file could not be read as a Photo Physics analysis.');
@@ -5627,8 +5387,7 @@ async function loadAnalysisFile(file) {
   }
   if (pick !== state.anaRun) { letGo(); return; }
   if (held) {
-    // loadImage hands it back to this function once the next photo has opened.
-    // An example or the sample that opened meanwhile keeps it waiting too.
+    // loadImage hands it back once the user's next photo has opened.
     if (!state.img || settledSeq !== loadSeq || !state.loadingOwn) {
       state.pendingAnalysis = file;
       // While the user's first photo is on its way, it is applied without a word.
@@ -5637,8 +5396,7 @@ async function loadAnalysisFile(file) {
       setHint(`Analysis kept. Now open the photo it was made on${name ? `: ${isolate(name)}` : ''}.`);
       return;
     }
-    // A photo opened while the file was read: it goes on that one, and
-    // holds the summary from now on if its checks still run.
+    // A photo opened while the file was read: it goes on that one.
     run = state.fileRun;
     if (state.auto?.running) holdSummary(hold = { analysis: run });
   }
@@ -5650,9 +5408,8 @@ async function loadAnalysisFile(file) {
     setHint('The photo changed while the analysis was read, so it was not applied. Load it again on its own photo.');
     return;
   }
-  // The same photo re-saved at another size (by a messenger, say): its
-  // marks are scaled to this copy. A photo of another shape keeps them as
-  // saved, and so does the very file the analysis names by its fingerprint.
+  // The same photo at another size: marks are scaled to it. Another shape, or
+  // the fingerprinted file itself, keeps them as saved.
   const from = preset.image || {};
   const sx = state.w / from.width, sy = state.h / from.height;
   const same = !!(from.sha256 && hash && from.sha256 === hash);
@@ -5662,29 +5419,23 @@ async function loadAnalysisFile(file) {
     if (s) preset = s;
     else scaled = false;
   }
-  // One step in the history, like any other change: Undo brings back the
-  // marks that were there before, and the steps before them stay.
-  // A point drag holds an index into the old marks: it is cancelled first.
+  // One history step. A point drag holds an index into the old marks: cancel it first.
   cancelPointDrag();
   const before = takeMarks();
   applyMarks(preset);
-  // Saved ticks on detected groups go on now if the detection has finished,
-  // else when it does; either way they are part of this one step.
+  // Saved ticks go on when the detection finishes, within this step.
   const tickNote = state.auto?.groups ? applyAutoTicks() : '';
   state.baseMarks = marksKey();
-  // Lines go into the active group: marking lines needs one, as after Undo.
+  // Marking lines needs an active group.
   if (state.mode === 'lines' && !state.groups.length) addGroup();
   state.activeGroup = 0;
   state.selected = null;
   state.pending = null;
   commit(before, 'analysis loaded');
-  // The marks are in: the summary below is this photo's own.
   if (hold) releaseSummary(hold);
-  // The message below says what changed: no mark result goes ahead of it.
   markQuiet = true;
   try { analyze(); } finally { markQuiet = false; }
-  // A match is only claimed when the fingerprint, or failing that the
-  // image size, was actually compared.
+  // A match is claimed only if the fingerprint or size was compared.
   const img = preset.image || {};
   const name = img.name ? clipText(cleanText(img.name).trim(), 48) : '';
   const named = name ? ` (${isolate(name)})` : '';
@@ -5707,9 +5458,8 @@ async function loadAnalysisFile(file) {
   setHint(tickNote ? `${msg} ${tickNote}` : msg, tickNote ? `${msg} ${tickSaid}` : '');
 }
 
-/** Put the On ground ticks an opened analysis saved on the detected groups
- * of the finished detection, matched by vanishing direction. Returns a
- * sentence naming the ticks no group matched, or ''. */
+/** Put saved On ground ticks on detected groups, matched by vanishing
+ * direction. Returns a sentence naming unmatched ticks, or ''. */
 let tickMissed = 0; // how many ticks the last applyAutoTicks left off
 function applyAutoTicks() {
   const saved = state.autoPending;
@@ -5733,13 +5483,12 @@ function applyAutoTicks() {
 }
 
 // ---------- AI signal (experimental) ----------
-// Two trained models score the image (src/detector.js). The first run is the
-// user's choice; then it runs after every automatic pass.
+// Two trained models score the image (src/detector.js). After the user's
+// first run it runs after every automatic pass.
 
 
 function resetAi(img) {
-  // Only the latest reset's answer counts: a slow one for an earlier photo
-  // must not change the button for this one.
+  // Only the latest reset's answer counts.
   const ask = ++ai.ask;
   ai.img = img;
   ai.status = 'idle';
@@ -5763,8 +5512,7 @@ function resetAi(img) {
   });
 }
 
-// Runs the model on its own once it is cached, after the automatic pass so
-// the two do not compete for the processor.
+// Once cached, the model runs on its own after the automatic pass.
 function maybeAutoAi() {
   if (!aiOk || !ai.cached || !state.img || ai.img !== state.img || ai.status !== 'idle') return;
   if (!state.auto || state.auto.running) return;
@@ -5783,8 +5531,7 @@ function aiProgress(p) {
   const bar = $('aiBar');
   const track = $('aiBarTrack');
   const determinate = p.stage === 'model' && p.total;
-  // Leaving the sweep for a value jumps there: easing from the sweep's 30%
-  // would slide backwards (CSS covers the other direction).
+  // Leaving the sweep jumps: easing from its 30% would slide backwards.
   const jump = determinate && track.classList.contains('indet');
   if (jump) bar.style.transition = 'none';
   track.classList.toggle('indet', !determinate);
@@ -5806,8 +5553,7 @@ function aiProgress(p) {
   for (const el of document.querySelectorAll('[data-ai-summary]')) el.textContent = `Checking… ${ai.stage}`;
 }
 
-// How far the probe's score is from its threshold. Below it, rounded up, so
-// it never reads "0.00 below"; at or above, "0.00 above" still means a hit.
+// The probe's distance from its threshold; below it rounds up, never "0.00 below".
 const fmtScore = (s, t) => (s >= t ? `${(s - t).toFixed(2)} above its threshold` : `${(Math.ceil((t - s) * 100) / 100).toFixed(2)} below its threshold`);
 
 /** The findings line for the AI signal, or null when no image is open. */
@@ -5872,8 +5618,7 @@ function renderAiCard() {
     return;
   }
   if (ai.status !== 'done') { el.replaceChildren(); return; }
-  // No number here: the probe's score is not a probability, and how far it
-  // is from the threshold is under Details.
+  // No number: the probe's score is not a probability (see Details).
   const res = document.createElement('p');
   const b = document.createElement('strong');
   const sub = document.createElement('p');
@@ -5918,14 +5663,12 @@ async function runAi() {
   ai.error = '';
   ai.stage = '';
   $('aiResult').replaceChildren();
-  // A run the user asked for says each stage; one that starts on its own
-  // only says its result.
+  // A requested run says each stage; an automatic one only its result.
   ai.saidStage = auto ? 'quiet' : '';
   $('aiCard').setAttribute('aria-busy', 'true');
   $('aiProg').hidden = false;
   aiProgress({ stage: 'runtime' });
-  // The button is disabled while the check runs and hidden once it is done,
-  // so focus on it goes to the finding's title, not to the page.
+  // The button disables then hides, so focus on it goes to the finding's title.
   const onRun = document.activeElement === $('aiRun');
   renderAiCard();
   if (onRun) moveFocus($('dTitle'));
@@ -5954,8 +5697,7 @@ async function runAi() {
   } catch (err) {
     if (state.img !== img) return;
     ai.status = 'error';
-    // Only the plain wording from src/detector.js; a raw engine message
-    // ("Load failed") from fetch or the Worker constructor reads as noise.
+    // Only the plain wording from src/detector.js, not raw engine messages.
     ai.error = Object.prototype.hasOwnProperty.call(AI_ERRORS, err?.code) ? err.message : AI_ERRORS.failed;
     setHint('The AI check could not run.');
   } finally {
@@ -5969,9 +5711,8 @@ async function runAi() {
       renderAiCard();
       renderVerdict();
     } else if (state.img) {
-      // The user opened another image meanwhile: check it too if the model is
-      // now cached. resetAi() has usually claimed it already, but its own
-      // auto-run found this run still busy and gave up.
+      // Another image opened meanwhile: check it too if the model is now
+      // cached (resetAi()'s auto-run gave up while this one was busy).
       if (ai.img !== state.img) {
         ai.img = state.img;
         ai.status = 'idle';
@@ -6005,28 +5746,24 @@ function applyMarks(preset) {
   for (const g of preset?.groups || []) {
     addGroup();
     const ng = state.groups[state.groups.length - 1];
-    // A saved analysis keeps its groups' names and looks (parseAnalysis
-    // passes on only names the app gives); a colour not in the palette is not used.
+    // A saved analysis keeps group names and looks; off-palette colours are ignored.
     if (g.name) ng.name = g.name;
     if (GROUP_COLORS.includes(g.color)) Object.assign(ng, { color: g.color, dots: !!g.dots });
     ng.flat = !!g.flat;
     ng.segments = g.segments.map((sg) => ({ a: copy(sg.a), b: copy(sg.b), deg: sg.deg ?? perspMod.LINE_DEG }));
   }
   state.reflections = (preset?.reflections || []).map((k) => ({ a: copy(k.a), b: copy(k.b), deg: k.deg ?? REFL_DEG }));
-  // Ticks on detected groups wait for the detection (a file from before
-  // they were saved has none and leaves the ticks alone).
+  // Ticks on detected groups wait for the detection.
   state.autoPending = preset?.autoGround ? preset.autoGround.map((t) => ({ name: t.name, vph: t.vph.slice() })) : null;
 }
 
 // Each open request gets a number. Only the newest may take over the screen,
-// and only once it has decoded: a file that fails, or a slow one overtaken by
-// a newer pick, leaves the photo on screen and its findings untouched.
+// and only once decoded; a failed or overtaken one leaves the screen as is.
 let loadSeq = 0;
 // The newest request that has opened or failed; behind loadSeq while one is on its way.
 let settledSeq = 0;
 
-// Long names are cut in the middle, so the end that tells files apart
-// (IMG_4021-final-v12.jpg) stays readable. The full name is in the tooltip.
+// Long names are cut in the middle, keeping the end that tells files apart.
 function setFileName(name) {
   const el = $('fname');
   const [head, tail] = splitName(name);
@@ -6038,8 +5775,7 @@ function setFileName(name) {
 let ownedUrl = null; // object URL of the opened file, revoked when replaced
 const NO_SIZE = 'This picture has no size of its own in pixels (an SVG without a width and height), so it cannot be checked.';
 
-/** This photo's file info could not be read (no info): the File card says
- * so instead of reading forever (an info state, never a lead). */
+/** The file info could not be read: the File card says so (never a lead). */
 function fileFail(run, info) {
   if (info || run !== state.fileRun) return;
   state.fileFailed = run;
@@ -6058,9 +5794,8 @@ function readPhotoBytes(bytes) {
   ];
 }
 
-// A load request that did not open: its object URL goes. If it is still the
-// latest request, it settles, drops its notes and says why (when given).
-// True when it was the latest.
+// A request that did not open: free its URL; if latest, settle, drop its notes
+// and say why. True when it was the latest.
 function failLoad(seq, url, owned, tour = false, why = null) {
   if (owned) URL.revokeObjectURL(url);
   if (seq !== loadSeq) return false;
@@ -6071,9 +5806,8 @@ function failLoad(seq, url, owned, tour = false, why = null) {
   return true;
 }
 
-// A new photo hides the finding, mark and compare pages and takes the photo
-// out of the tab order. Focus that was there and is lost goes to the summary
-// title (call the returned function once it shows); elsewhere it stays.
+// A new photo hides the finding, mark and compare pages. Focus lost there goes
+// to the summary title (call the returned function once it shows).
 function pageFocus() {
   const a = document.activeElement;
   const on = a === canvas || (!!a && $('panel').contains(a) && !$('vHome').contains(a));
@@ -6090,24 +5824,19 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   const img = new Image();
   const seq = ++loadSeq;
   keepMod?.hide?.();
-  // A photo of the user's own, not an example: an analysis dropped while it
-  // loads goes on it.
+  // The user's own photo: an analysis dropped while it loads goes on it.
   state.loadingOwn = !preset;
-  // The sample's walkthrough or a case's notes belong to this request only:
-  // a request that fails or is overtaken must not leave them for the next photo.
+  // The walkthrough or case notes belong to this request only.
   const tour = pendingTour;
   const tourBack = pendingTourFocus;
   pendingTour = false;
   pendingTourFocus = null;
-  // Start reading the bytes now; the results are only used if the image opens.
-  // The photo modules were usually started when the file was picked; the
-  // photo shows once they are in.
+  // Read the bytes now; the results are used only if the image opens.
   const modsP = loadPhotoModules();
   modsP.catch(() => {});
   const [hashP, infoP] = readPhotoBytes(bytes);
   img.onload = async () => {
-    // The image stays as state.img: drop the error handler, whose closure
-    // holds the file's bytes, so the buffer can be freed.
+    // Drop the error handler: its closure holds the file's bytes.
     img.onerror = null;
     bytes = null;
     if (seq !== loadSeq) return failLoad(seq, url, owned);
@@ -6189,8 +5918,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     forgetExamplesParam();
     const rose = layout(true);
     sheet?.to('peek', { animate: rose });
-    // The name comes from the file: no control or bidi characters on screen,
-    // tabs and newlines as one space, and the tab title cut to 80 characters.
+    // No control or bidi characters from the file name; tab title cut to 80.
     state.name = cleanText(name).replace(/\s+/g, ' ').trim();
     const tn = Array.from(state.name);
     document.title = state.name ? `${tn.length > 80 ? `${tn.slice(0, 79).join('')}…` : state.name} – Photo Physics` : 'Photo Physics';
@@ -6216,8 +5944,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
       closeTour(false);
       refocus();
     }
-    // An analysis dropped with this photo, or before it, goes on it now.
-    // An example or the sample keeps it waiting for the user's own photo.
+    // An analysis dropped with or before this photo goes on it (not on examples).
     const kept = preset ? null : state.pendingAnalysis;
     if (kept) {
       state.pendingAnalysis = null;
@@ -6229,8 +5956,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   };
   img.onerror = async () => {
     if (!failLoad(seq, url, owned, tour)) return;
-    // Say why from the bytes: empty, not a picture, a format this browser
-    // lacks, or a damaged picture. Without them openError gives a general reason.
+    // Say why from the bytes (empty, not a picture, a format this browser lacks, damaged).
     const head = bytes ? await Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.sniffFormat(b)).catch(() => null) : null;
     const info = infoP ? await infoP : null;
     if (seq !== loadSeq) return;
@@ -6239,8 +5965,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   img.src = url;
 }
 
-// A failed request leaves no photo of the user's on its way, and puts the
-// walkthrough back as the notes on hand.
+// A failed request clears the pending user photo and restores the walkthrough notes.
 function dropNotes(tour) {
   state.loadingOwn = false;
   if (!tour) return;
@@ -6253,9 +5978,7 @@ function dropNotes(tour) {
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|hei[cf])$/i;
 
 function loadFile(file) {
-  // The gallery goes now, so the hint over the photo is seen if the file is
-  // refused or fails (a PDF dropped on the Examples page would otherwise say
-  // nothing); the notes stay with the photo on screen until the new one opens.
+  // Hide the gallery now so the hint shows if the file is refused or fails.
   hideGallery();
   // No type (some shares): the browser tries.
   if (!file || !(file.type.startsWith('image/') || !file.type || IMAGE_EXT.test(file.name))) {
@@ -6268,25 +5991,22 @@ function loadFile(file) {
 
 $('file').addEventListener('change', (e) => {
   const f = e.target.files[0];
-  // Cleared, so picking the same file again (after a failed open, or to start
-  // over) still fires change.
+  // Cleared, so picking the same file again still fires change.
   e.target.value = '';
   if (f) loadFile(f);
 });
 // Clicking Open (or its label) starts the photo modules while the picker is up.
 $('file').addEventListener('click', warmPhotoModules);
-// Changed marks are held before the picker opens, not after a file is chosen:
-// the label's click reaches the input, and cancelling it keeps the picker shut.
+// Changed marks are held before the picker opens; cancelling keeps it shut.
 $('file').addEventListener('click', (e) => { if (!mayReplace('Open it again')) e.preventDefault(); });
 $('anaFile').addEventListener('change', (e) => { if (e.target.files[0]) loadAnalysisFile(e.target.files[0]); e.target.value = ''; });
 $('expShare').addEventListener('click', shareReport);
 updateExportButtons();
 $('expPng').addEventListener('click', exportReport);
 $('expText').addEventListener('click', copyReportText);
-// Next and Back keep focus while the notes change around them, so the new
-// step is said, as with the arrow keys (the notes are already in view).
+// Next and Back keep focus, so the new step is said, as with the arrow keys.
 $('tourNext').addEventListener('click', (e) => {
-  // The notes stay until the new photo opens, so a cancelled picker leaves them be.
+  // The notes stay until the new photo opens.
   if (walkthroughEnd()) $('file').click();
   else { tourNext(e.detail !== 0); sayTourStep({ scroll: false }); }
 });
@@ -6296,8 +6016,7 @@ $('tourCompare').addEventListener('click', compareUntouched);
 for (const b of document.querySelectorAll('[data-tour]')) b.addEventListener('click', () => { if (mayReplace('Press it again')) demo(); });
 $('expJson').addEventListener('click', exportAnalysis);
 
-// The drawn sample is named as in the gallery, and so are its report and
-// analysis files.
+// The drawn sample's name, as in the gallery and its files.
 const sampleName = () => EXAMPLES.find((c) => c.id === 'sample')?.title;
 async function demo() {
   const back = hideGallery();
@@ -6328,8 +6047,7 @@ async function demo() {
 // ---------- example gallery ----------
 
 // The words under each example, as the summary puts them. Generated examples
-// carry no marks, so their result is the automatic checks'; measured on the
-// files in examples/, the tailor's shop and the lakeside city show no lead.
+// carry no marks, so their result is the automatic checks'.
 const AUTO_VERDICT = { 'generated-tailor': 'clear', 'generated-lake': 'clear' };
 const VERDICT_WORD = { ok: 'Nothing stood out', bad: "Doesn't add up", lead: 'Worth a closer look', clear: 'Nothing stood out', auto: 'Automatic checks' };
 const caseVerdict = (c) => (c.verdict === 'auto' && AUTO_VERDICT[c.id]) || c.verdict;
@@ -6354,7 +6072,7 @@ function buildGallery() {
       img.decoding = 'async';
       img.src = thumbUrl(c);
     }
-    // Short name (title and verdict); the rest is read as its description.
+    // Short name; the rest is read as its description.
     const title = document.createElement('span');
     title.className = 'case-title';
     title.id = `case-${c.id}-title`;
@@ -6384,9 +6102,8 @@ function buildGallery() {
 // The examples open as a full-screen page over everything, rising from the bottom.
 let galleryReturn = null;
 
-// While the examples are open the page behind them is inert, so a screen
-// reader's browse mode stays in the dialog as Tab does. Only what was set
-// here is undone: parts already inert (the sheet's) keep their state.
+// The page behind the examples is inert, for screen readers' browse mode.
+// Only what was set here is undone.
 let galleryInert = [];
 function inertBehindGallery(on) {
   for (const n of galleryInert) n.inert = false;
@@ -6408,8 +6125,7 @@ function showGallery(e) {
   galleryOpen = true;
   syncHistory();
   g.scrollTop = 0;
-  // The page behind is hidden only once the gallery covers it, so the
-  // fade-in never shows an empty stage.
+  // Hide the page only once the gallery covers it.
   const tok = ++galleryTok;
   const browse = () => { if (tok === galleryTok && galleryOpen && !g.hidden) document.body.classList.add('browsing'); };
   if (e?.detail !== 0 && !reducedMotion.matches && e && typeof g.animate === 'function') {
@@ -6428,8 +6144,8 @@ function hideGallery(e) {
   if (g.hidden) return null;
   // The page comes back first, so the fade-out reveals it rather than a gap.
   document.body.classList.remove('browsing');
-  // Focus inside, or fallen to the page, goes back; the opener only if it was
-  // a control (Safari does not focus a tapped button).
+  // Focus inside or lost goes back to the opener if it is a control (Safari
+  // does not focus a tapped button).
   const a = document.activeElement;
   const hadFocus = !a || a === document.body || g.contains(a);
   const opener = galleryReturn?.isConnected && galleryReturn !== document.body ? galleryReturn : null;
@@ -6467,8 +6183,7 @@ async function openCase(c) {
   let preset, blob;
   const reportP = loadReport();
   reportP.catch(() => {});
-  // The photo is fetched once, alongside its analysis: the same bytes give
-  // the hash and the metadata and, through an object URL, the image itself.
+  // The photo is fetched once: the same bytes give hash, metadata and image.
   const photoP = fetch(imageUrl(c)).then((r) => {
     if (!r.ok) throw new Error(r.statusText);
     return r.blob();
@@ -6495,8 +6210,7 @@ async function openCase(c) {
   loadImage(URL.createObjectURL(blob), c.title, preset, blob.arrayBuffer(), null, { owned: true, mode: exampleMode(c) });
 }
 
-// A doctored example's notes offer its untouched original as the other copy;
-// offline it may not be cached yet, and the hint says so.
+// A doctored example's notes offer its original as the other copy (maybe uncached offline).
 async function compareUntouched() {
   const id = stepsMeta.original;
   if (!id || !state.img) return;
@@ -6521,8 +6235,8 @@ function exampleMode(c) {
   return m === 'shadow' || m === 'lines' || m === 'reflect' ? m : null;
 }
 
-// The wordmark reloads the start page. Marks changed by hand are not dropped
-// on the first tap: it points to Save analysis, and a second tap starts over.
+// The wordmark reloads the start page. With changed marks the first tap
+// points to Save analysis; a second starts over.
 const homeLink = document.querySelector('a.wordmark') || Object.assign(document.createElement('a'), { className: 'wordmark', href: './' });
 if (!homeLink.isConnected) {
   // The heading keeps its level and wraps the link.
@@ -6547,8 +6261,7 @@ homeLink.addEventListener('click', (e) => {
   }
 });
 
-// The update pill (src/pwa.js) reloads the page too, so it holds changed
-// marks the same way: it asks first with a cancelable event.
+// The update pill (src/pwa.js) holds changed marks the same way, via a cancelable event.
 let reloadUntil = 0;
 window.addEventListener('pwa-reload', (e) => {
   if (marksChanged() && Date.now() > reloadUntil) {
@@ -6562,8 +6275,8 @@ window.addEventListener('pwa-shown', () => {
   announce('A new version of Photo Physics is ready. Press Updated in the top bar to reload and use it.');
 });
 
-// Opening another photo resets the history, so marks changed by hand are held
-// as the wordmark holds them: the first try warns, a second within seconds goes.
+// Opening another photo resets the history, so changed marks are held as by
+// the wordmark: the first try warns, a second within seconds goes.
 let replaceUntil = 0;
 let noteTimer = 0;
 function mayReplace(again) {
@@ -6578,9 +6291,8 @@ function mayReplace(again) {
     setHint(text);
     return false;
   }
-  // The status note stays on the page, empty when it has nothing to say: a
-  // live region that appears with its text in it may not be read. The text
-  // comes a moment after it is cleared, so a repeat is read again too.
+  // The live status note stays on the page (one appearing with text may not be
+  // read); text comes a moment after clearing, so repeats are read.
   const note = $('galNote');
   note.textContent = '';
   clearTimeout(noteTimer);
@@ -6591,8 +6303,7 @@ function mayReplace(again) {
   return false;
 }
 
-// Closing the tab or reloading it some other way: the browser asks. The
-// wordmark and the update pill have asked already when pressed twice.
+// Closing or reloading the tab: the browser asks.
 window.addEventListener('beforeunload', (e) => {
   if (!marksChanged() || Date.now() <= Math.max(leaveUntil, reloadUntil)) return;
   e.preventDefault();
@@ -6631,8 +6342,7 @@ $('summary').addEventListener('click', (e) => {
 });
 $('navBack').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
 
-// Disclosures announce their state. Browsers map <details> natively; the
-// explicit attribute keeps older screen readers and our tests in step.
+// Explicit aria-expanded on each <summary> helps older screen readers.
 for (const d of document.querySelectorAll('details')) {
   const sum = d.querySelector(':scope > summary');
   if (!sum) continue;
@@ -6643,12 +6353,10 @@ for (const d of document.querySelectorAll('details')) {
 $('navDone').addEventListener('click', (e) => goHome({ animate: e.detail !== 0 }));
 
 // ---------- undo and redo ----------
-// Every change to the marks first saves how they were (src/history.js). A drag,
-// a slide or an opened analysis is one step. Another image starts afresh.
+// Every change to the marks first saves how they were (src/history.js).
 const marksHistory = createHistory();
 // On ground ticks and removed detected groups go through the history too,
-// kept by name with their detection run: after Detect again or another photo
-// an older step changes only the marks. A step that changes nothing is skipped.
+// keyed by name and detection run; older runs' steps change only the marks.
 const autoTicks = () => {
   const a = state.auto;
   const shown = a?.groups || [];
@@ -6660,9 +6368,8 @@ const autoTicks = () => {
   };
 };
 const takeMarks = () => ({ ...snapshotMarks(state), auto: autoTicks() });
-// Ticks from an earlier detection do not count: restoring them changes
-// nothing on screen. Set on the history so Undo, Redo and their buttons all
-// skip the same steps.
+// Ticks from an earlier detection change nothing on screen, so steps of
+// only those are skipped by Undo, Redo and their buttons alike.
 marksHistory.idle = (m, now) => (m.auto?.run === now.auto?.run ? sameMarks(m, now)
   : sameMarks({ ...m, auto: null }, { ...now, auto: null }));
 
@@ -6707,9 +6414,8 @@ function restoreMarks(m) {
   setHint(tickNote || null);
 }
 
-/** Undo (dir -1) or redo (dir 1) one step. A half-made mark is undone first.
- * Outside marking only the pill's Clear all can be undone, as before there was
- * a history; never in the middle of a point drag. */
+/** Undo (dir -1) or redo (dir 1) one step; a half-made mark goes first.
+ * Outside marking only the pill's Clear all; never mid-drag. */
 function stepHistory(dir) {
   if (!state.img || drag?.kind === 'point') return false;
   if (!ui.mark && !(dir < 0 && cleared && undoPill && !undoPill.hidden && marksHistory.top() === cleared)) return false;
@@ -6721,8 +6427,7 @@ function stepHistory(dir) {
     announce('Undone: first point.');
     return true;
   }
-  // Steps that would change nothing (marksHistory.idle) are dropped, so
-  // every Undo or Redo does something.
+  // Steps that would change nothing (marksHistory.idle) are dropped.
   const now = takeMarks();
   const step = dir < 0 ? marksHistory.undo(now) : marksHistory.redo(now);
   if (!step) { updateHistoryButtons(); return false; }
@@ -6739,8 +6444,8 @@ function stepHistory(dir) {
   return true;
 }
 
-// After an undo or a removal, focus in a side list goes back to the same
-// control in the same row, or the row above; with no rows, to the section.
+// After an undo or removal, focus goes to the same control in the same row
+// (or the row above, or the section).
 const SECTION_FOCUS = { groups: 'newGroup', autoGroups: 'redetect' };
 function listFocus(a = document.activeElement, inSection = false) {
   const ul = a?.closest?.('#panel ul.rows[id]');
@@ -6754,8 +6459,7 @@ function listFocus(a = document.activeElement, inSection = false) {
     if (a.isConnected) return;
     const list = $(ul.id);
     const r = list?.children[Math.min(row, list.children.length - 1)];
-    // Rows differ (a vertical detected group has no checkbox), so the same
-    // kind of control is matched before the same position.
+    // Rows differ, so match the kind of control before its position.
     const same = r && controls(r).find((c) => c.className === a.className && c.type === a.type);
     let el = r && (same || controls(r)[k] || controls(r)[0]);
     if (!el && inSection && section && !section.hidden) {
@@ -6793,18 +6497,15 @@ function updateHistoryButtons() {
   if (focused === u && u.disabled && !r.disabled) r.focus({ preventScroll: true });
   else if (focused === r && r.disabled && !u.disabled) u.focus({ preventScroll: true });
 }
-// A slider still held saves its step first (as in the keys' handler), so
-// Undo takes back the slide and not the change before it too.
+// A held slider saves its step first, as in the keys' handler.
 for (const [id, dir] of [['undo', -1], ['redo', 1]]) $(id).addEventListener('click', () => { endSlide?.(); stepHistory(dir); });
 
-// Clearing is immediate, with no confirm dialog. It is one step in the
-// history like any other, and a pill offers Undo for a few seconds too.
+// Clearing needs no confirm: it is one step, and a pill offers Undo.
 let cleared = null; // the history step of the last clear, while its pill can undo it
 let undoTimer = 0;
 const UNDO_MS = 6000;
 
-// The marks as they bear on the findings: points, tolerances and On ground
-// ticks, those on detected groups too, picked as Save analysis keeps them.
+// The marks as they bear on the findings, as Save analysis keeps them.
 // Empty groups, names and the active group do not count.
 function marksKey() {
   const pts = (o) => JSON.stringify(o);
@@ -6818,9 +6519,7 @@ const marksChanged = () => !!state.img && marksKey() !== state.baseMarks;
 function clearMarks() {
   // Not while a point is being dragged: the drag holds the mark's index.
   if (drag?.kind === 'point') return;
-  // Empty groups count too; commit leaves out a clear that changed nothing.
-  // Outside Lines they are not on screen, so clearing only those would save
-  // a step whose Undo shows no change.
+  // Empty groups count too, but not outside Lines, where they are hidden.
   const before = takeMarks();
   state.constraints = [];
   if (state.mode === 'lines' || state.groups.some((g) => g.segments.length)) state.groups = [];
@@ -6869,8 +6568,7 @@ function showUndo() {
   undoPill.style.top = h.hidden ? '' : `${h.offsetTop + h.offsetHeight + 8}px`;
   undoPill.hidden = false;
   clearTimeout(undoTimer);
-  // It stays while its Undo has focus or a mouse rests on it, and looks again
-  // a few seconds later, so a keyboard user is never left on a vanished button.
+  // It stays while its Undo has focus or hover, and checks again later.
   const later = () => {
     const kept = undoPill.contains(document.activeElement) ||
       (!!undoPill.matches?.(':hover') && matchMedia('(hover: hover)').matches);
@@ -6879,8 +6577,7 @@ function showUndo() {
   };
   undoTimer = setTimeout(later, UNDO_MS);
 }
-// The pill hides once its clear is undone, so focus on its button moves to
-// what is on screen: Clear all while marking, else the open page's own start.
+// When the pill hides, focus on it moves to Clear all, or the open page's start.
 const UNDO_FOCUS = { mark: 'clear', home: 'markBtn', detail: 'dTitle' };
 function focusAfterUndoPill() {
   let el = $(UNDO_FOCUS[ui.view]);
@@ -6900,8 +6597,7 @@ function dropUndo() {
   hideUndo();
 }
 
-// Clear all is disabled once the marks are gone, so focus on it moves to the
-// pill's Undo; focusAfterUndoPill moves it on when the pill hides.
+// Clear all is disabled once the marks are gone, so focus moves to the pill's Undo.
 $('clear').addEventListener('click', () => {
   const held = document.activeElement === $('clear');
   clearMarks();
@@ -6936,8 +6632,7 @@ for (const b of document.querySelectorAll('[data-mode]')) {
 function setShadowKind(kind) {
   state.shadowKind = kind;
   state.pending = null;
-  // Buttons only: the tolerance sliders carry data-kind too (the mark they
-  // belong to), and a slider has no pressed state.
+  // Buttons only: sliders carry data-kind too, and a slider has no pressed state.
   for (const b of document.querySelectorAll('button[data-kind]')) b.setAttribute('aria-pressed', String(b.dataset.kind === kind));
   setHint(null);
   // Dropping a first point changes the Undo label and can disable Clear all.
@@ -6959,16 +6654,13 @@ $('zout').addEventListener('click', (e) => {
 });
 $('zfit').addEventListener('click', (e) => fitView(e.detail !== 0));
 
-// The photo modules start once per drag, when it enters the stage: dragover
-// fires many times a second and would restart a failing import each time.
+// The photo modules start once per drag, on enter, not on every dragover.
 stage.addEventListener('dragenter', warmPhotoModules);
-// Moving over the photo's own parts leaves one and enters the next, so the
-// highlight goes only once every enter is matched by a leave.
+// The highlight goes only once every enter is matched by a leave.
 let dragDepth = 0;
 const endDrag = () => { dragDepth = 0; stage.classList.remove('drag'); };
 stage.addEventListener('dragenter', () => { dragDepth += 1; });
-// Every drag over the photo may drop, so text gets a reason it is refused,
-// but only files light up the stage, with a word on what a drop does.
+// Any drag may drop (text is refused with a reason); only files light the stage.
 stage.addEventListener('dragover', (e) => {
   e.preventDefault();
   if (!dragsFiles(e)) return;
@@ -6980,8 +6672,7 @@ stage.addEventListener('dragleave', () => {
   if (!dragDepth) stage.classList.remove('drag');
 });
 window.addEventListener('dragend', endDrag);
-// A file dropped beside the photo (on the panel, the top bar) is taken too:
-// left to the browser, it would open in the tab and drop the marks.
+// A file dropped beside the photo is taken too, so the browser doesn't open it.
 const dragsFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 window.addEventListener('dragover', (e) => { if (dragsFiles(e)) e.preventDefault(); });
 const isJson = (f) => f.type === 'application/json' || /\.json$/i.test(f.name);
@@ -7002,8 +6693,7 @@ window.addEventListener('drop', (e) => {
   if (photo) {
     if (!mayReplace('Drop it again')) return;
     loadFile(photo);
-    // Applied by loadImage once this photo has opened. A newer pick: an
-    // older analysis still being read no longer takes the photo's place.
+    // Applied by loadImage once this photo has opened; supersedes older reads.
     if (json && isPhoto(photo)) { ++state.anaRun; state.pendingAnalysis = json; }
     // Two photos: the second is compared with the first once it has opened.
     const pics = files.filter(isPhoto);
@@ -7016,8 +6706,8 @@ window.addEventListener('drop', (e) => {
 window.addEventListener('paste', (e) => {
   const item = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));
   if (!item || !mayReplace('Paste it again')) return;
-  // Two copied files (not one picture in two formats): the first opens and
-  // the second is compared. The first image item may be the second file.
+  // Two copied files (not one picture in two formats): the first opens and the
+  // second is compared. The first image item may be the second file.
   const pics = [...(e.clipboardData.files || [])].filter(isPhoto);
   const stem = (f) => f.name.replace(/\.[^.]*$/, '');
   const two = pics.length === 2 && stem(pics[0]) !== stem(pics[1]);

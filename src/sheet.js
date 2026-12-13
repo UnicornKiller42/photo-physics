@@ -1,7 +1,6 @@
-// The phone's bottom sheet: three detents (peek, half, full), 1:1 tracking
-// while the finger is down, rubber-banding past the ends, and on release a
-// spring seeded with the finger's velocity towards the detent the fling
-// projects to. Only active while `enabled` (the desktop shows a sidebar).
+// The phone's bottom sheet: detents peek, half and full, 1:1 tracking,
+// rubber-banding past the ends, and on release a spring seeded with the
+// finger's velocity towards the projected detent. Only while `enabled`.
 
 import { spring, rubberband, project, reducedMotion } from './spring.js';
 
@@ -22,8 +21,7 @@ export function createSheet(el, o) {
   let drag = null;
 
   const full = () => el.offsetHeight;
-  // Detents stay in order (peek <= half <= full) even on very short screens,
-  // where the peek's minimum can exceed half the window.
+  // Keep peek <= half <= full even when the peek's minimum exceeds half.
   const visibleOf = (d) => {
     const H = full();
     if (d === 'full') return H;
@@ -43,9 +41,8 @@ export function createSheet(el, o) {
     if (anim) { anim.stop(); anim = null; }
   }
 
-  // The grip is a real button: its name says what pressing it will do. The
-  // panel holds the findings or, while marking, the marking tools, so the
-  // names speak only of the panel.
+  // The grip is a real button named for what pressing it does. The panel may
+  // hold findings or marking tools, so names speak only of the panel.
   const gripBtn = o.grip.querySelector('button') || o.grip;
   const GRIP_LABEL = { peek: 'Raise the panel', half: 'Raise the panel to full height', full: 'Lower the panel' };
   function labelGrip() {
@@ -53,17 +50,13 @@ export function createSheet(el, o) {
     gripBtn.setAttribute('aria-label', GRIP_LABEL[detent]);
     gripBtn.setAttribute('aria-expanded', String(detent === 'full'));
   }
-  // After the grip is used, say where the panel went: the button's new name
-  // alone is not always read out again.
+  // Announce where the panel went: the new name is not always re-read.
   const SAID = { peek: 'Panel lowered', half: 'Panel at half height', full: 'Panel fully open' };
   const say = (d) => o.announce?.(SAID[d]);
 
-  // At the lowest detent only the top of the page shows (up to `peekEnd`,
-  // the answer or the finding's title). Everything after it sits below the
-  // screen, so it is made inert: a screen reader cannot swipe into it and Tab
-  // skips it. The grip is the way in: raising the panel brings it back. At
-  // half and full height content below the screen stays reachable, and
-  // focusing it opens the panel fully (see focusin below).
+  // At the lowest detent only up to `peekEnd` shows; the rest is off-screen,
+  // so it is made inert (no swipe or Tab into it) and the grip is the way in.
+  // At half and full, focusing off-screen content opens the panel (focusin).
   let shut = [];
   function sync() {
     const anchor = enabled && detent === 'peek' ? o.peekEnd?.() : null;
@@ -71,8 +64,7 @@ export function createSheet(el, o) {
     for (let n = anchor; n && n !== o.scroller && o.scroller.contains(n); n = n.parentElement) {
       for (let s = n.nextElementSibling; s; s = s.nextElementSibling) next.push(s);
     }
-    // Focus inside what is about to go inert would be dropped on the body;
-    // keep it in the panel, on the grip.
+    // Focus in what goes inert would drop to the body: move it to the grip.
     const a = document.activeElement;
     if (a && next.some((n) => n.contains(a))) gripBtn.focus({ preventScroll: true });
     for (const n of shut) if (!next.includes(n)) n.inert = false;
@@ -80,9 +72,8 @@ export function createSheet(el, o) {
     shut = next;
   }
 
-  // `drag`: a drag let go here. onTarget hears where the sheet is heading,
-  // where it was and whether a finger sent it, so the photo can reframe
-  // the same way after a drag as after a tap on the grip or a move by the app.
+  // `drag`: a drag let go here. onTarget hears the target, the start and
+  // whether a finger sent it, so the photo reframes the same either way.
   function settle(d, { animate = true, velocity = 0, drag: dragged = false } = {}) {
     if (!enabled) return;
     const from = detent;
@@ -90,10 +81,9 @@ export function createSheet(el, o) {
     el.dataset.detent = d;
     labelGrip();
     sync();
-    // The list scrolls at half and full height. At half the sheet's lower
-    // part is below the screen, so the list gets that much room at its end
-    // (--sheet-hidden, a spacer in style.css): its last row can then scroll
-    // up into view. At the lowest detent the list rests at its top.
+    // At half the sheet's lower part is off-screen, so the list gets that much
+    // end room (--sheet-hidden spacer) to scroll its last row into view. At
+    // the lowest detent the list rests at its top.
     o.scroller.style.overflowY = d === 'peek' ? 'hidden' : 'auto';
     el.style.setProperty('--sheet-hidden', `${d === 'half' ? Math.max(0, yOf('half')) : 0}px`);
     if (d === 'peek') o.scroller.scrollTop = 0;
@@ -118,10 +108,9 @@ export function createSheet(el, o) {
 
   // ---------- tracking ----------
 
-  // `t`: when the finger was at clientY. A drag that starts once the finger
-  // has crossed the slop passes the time it went down, so its first moves
-  // are not read as covering the slop in no time (a flick that lifts after
-  // one move would carry no speed, a longer one far too much).
+  // `t`: when the finger was at clientY. A drag past the slop passes the
+  // touch-down time, so its first move is not read as crossing the slop in
+  // no time (which gives no speed or far too much).
   function begin(clientY, t = performance.now()) {
     stopAnim();
     drag = { startY: clientY, startPos: y, samples: [{ t, y: clientY }] };
@@ -149,12 +138,11 @@ export function createSheet(el, o) {
     const a = s[0];
     const b = s[s.length - 1];
     const dt = (b.t - a.t) / 1000;
-    // A pointer that stopped before letting go carries no fling, however
-    // fast its last moves were (no events arrive while it holds still).
+    // A pointer that stopped before letting go carries no fling (no events
+    // arrive while it holds still).
     const still = performance.now() - b.t > 80;
-    // Two coalesced events a millisecond apart (a jumpy mouse, a dropped
-    // frame) would read as an impossible fling and throw the sheet far past
-    // its end, so cap it near the fastest real flick.
+    // Coalesced events a millisecond apart read as an impossible fling: cap
+    // near the fastest real flick.
     const MAX_V = 6000;
     const raw = dt > 0 && !still ? (b.y - a.y) / dt : 0; // px/s, down is positive
     const velocity = Math.max(-MAX_V, Math.min(MAX_V, raw));
@@ -168,18 +156,15 @@ export function createSheet(el, o) {
     settle(best, { velocity, drag: true });
   }
 
-  // Who gets a vertical gesture, the sheet or the list. The grip and the
-  // header always move the sheet. Elsewhere the list keeps the gesture
-  // whenever it can scroll (always at full height; at half height when its
-  // rows run past the bottom of the screen), and only a pull down from its
-  // top moves the sheet. A list with nothing to scroll leaves every drag to
-  // the sheet, as at the lowest detent.
+  // Who gets a vertical gesture. The grip and header always move the sheet.
+  // Elsewhere the list keeps the gesture whenever it can scroll, and only a
+  // pull down from its top moves the sheet. A list with nothing to scroll
+  // leaves every drag to the sheet.
   const listScrolls = () => detent === 'full' ||
     (detent === 'half' && o.scroller.scrollHeight > o.scroller.clientHeight + 1);
   const sheetTakes = (dy, inHeader) => inHeader || !listScrolls() || (o.scroller.scrollTop <= 0 && dy > 0);
 
-  // A box inside the list that scrolls on its own (the File card's details):
-  // the nearest one above the finger, if any.
+  // The nearest scrolling box inside the list above the finger, if any.
   function innerScroller(n) {
     if (typeof getComputedStyle !== 'function') return null;
     for (; n && n !== o.scroller && n !== el; n = n.parentElement) {
@@ -187,21 +172,18 @@ export function createSheet(el, o) {
     }
     return null;
   }
-  // Whether that box can still scroll the way the finger goes (dy > 0: down,
-  // so its content moves back towards its top).
+  // Whether that box can still scroll the finger's way (dy > 0: down).
   const canScroll = (n, dy) => (dy > 0 ? n.scrollTop > 0 : n.scrollTop + n.clientHeight < n.scrollHeight - 1);
 
-  // Touch: the gesture is decided once, after 6px of movement (see sheetTakes).
-  // A second finger ends the gesture: a drag under way settles at the nearest
-  // detent instead of freezing between two. A pencil on an iPad also sends
-  // pen pointer events, so it is left to the pointer path below.
+  // Touch: decided once after 6px (sheetTakes). A second finger ends it,
+  // settling at the nearest detent. An iPad pencil also sends pen pointer
+  // events, so it is left to the pointer path.
   let t0 = null;
   el.addEventListener('touchstart', (e) => {
     const t = e.touches[0];
     if (t?.touchType === 'stylus') return;
-    // A mouse or pen press already owns the sheet (a palm resting on an
-    // iPad while the pencil drags): a finger must not start a second drag
-    // from its own position, which would make the sheet jump.
+    // A pen press already owns the sheet (palm resting on an iPad): a finger
+    // must not start a second drag, which would make the sheet jump.
     if (p0) { t0 = null; return; }
     if (!enabled || e.touches.length !== 1) {
       if (drag && !p0) end();
@@ -215,8 +197,8 @@ export function createSheet(el, o) {
 
   el.addEventListener('touchmove', (e) => {
     if (!t0) return;
-    // A second finger that landed outside the sheet (on the photo) sends no
-    // touchstart here, but `touches` counts it: end the gesture as above.
+    // A second finger on the photo sends no touchstart here, but `touches`
+    // counts it: end the gesture as above.
     if (e.touches.length !== 1) {
       if (drag && !p0) end();
       t0 = null;
@@ -236,9 +218,8 @@ export function createSheet(el, o) {
       if (t0.dragging) begin(t0.y, t0.t);
     } else if (t0.scrolling && detent !== 'peek' && o.scroller.scrollTop <= 0 && t.clientY > t0.lastY &&
         !(t0.inner && t0.inner.scrollTop > 0)) {
-      // The list was scrolled back to its top and the finger keeps pulling
-      // down (an inner box too, if the finger is in one): the same gesture
-      // hands over to the sheet, from where the finger is now, so nothing jumps.
+      // Back at the list's top and still pulling down: the gesture hands over
+      // to the sheet from where the finger is, so nothing jumps.
       t0.scrolling = false;
       t0.dragging = true;
       begin(t.clientY);
@@ -250,8 +231,7 @@ export function createSheet(el, o) {
     }
   }, { passive: false });
 
-  // Whatever started it, a touch drag ends when the fingers lift (one
-  // driven by a pointer ends with that pointer).
+  // A touch drag ends when the fingers lift.
   const touchEnd = () => {
     if (drag && !p0) end();
     t0 = null;
@@ -259,13 +239,10 @@ export function createSheet(el, o) {
   el.addEventListener('touchend', touchEnd);
   el.addEventListener('touchcancel', touchEnd);
 
-  // Mouse and pen: the same gesture as a finger. The whole sheet drags and
-  // follows the pointer 1:1, with the same rule for a list that scrolls. Until
-  // the pointer has moved past the slop, moves are watched on the window (the
-  // grip is a thin strip, so the pointer leaves it at once); once the drag
-  // starts, the sheet captures the pointer so the photo's canvas below never
-  // sees it. Capturing only then keeps plain clicks on rows and buttons
-  // working.
+  // Mouse and pen: the same gesture as a finger. Until past the slop, moves
+  // are watched on the window (the grip is a thin strip); once the drag
+  // starts the sheet captures the pointer so the canvas never sees it.
+  // Capturing only then keeps plain clicks working.
   let p0 = null;
   const FIELD = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
   const startPointerDrag = (e) => {
@@ -276,8 +253,7 @@ export function createSheet(el, o) {
   };
   const onPointerMove = (e) => {
     if (!p0 || e.pointerId !== p0.id) return;
-    // No button held: the release never arrived (a context menu or another
-    // window took it). Treat this move as the release.
+    // No button held: the release was lost. Treat this move as the release.
     if (e.buttons === 0) { onPointerUp(e); return; }
     if (!p0.dragging) {
       if (p0.decided) return;
@@ -301,8 +277,7 @@ export function createSheet(el, o) {
     window.removeEventListener('pointercancel', onPointerUp, true);
     return dragging;
   };
-  // A press the page loses track of (a context menu opened, the window lost
-  // focus) ends here: no pointerup may ever come for it.
+  // A lost press (context menu, window blur) ends here: no pointerup comes.
   const abandon = () => {
     if (!p0) return;
     if (release() && drag) end();
@@ -345,10 +320,9 @@ export function createSheet(el, o) {
     say(next);
   });
 
-  // At the lowest detent a tap on what shows (the answer, or the finding's
-  // title) raises the panel to half height, where the rest can be read.
-  // Controls keep their own meaning. No focus stop is added for this: from
-  // the keyboard and a screen reader, the grip already raises the panel.
+  // At the lowest detent a tap on what shows raises the panel to half.
+  // Controls keep their meaning. No focus stop: the grip already does this
+  // for keyboard and screen reader.
   const CONTROL = 'a, button, input, select, textarea, summary, label, [role="button"], [tabindex]:not([tabindex="-1"])';
   o.scroller.addEventListener('click', (e) => {
     if (!enabled || detent !== 'peek' || drag || e.defaultPrevented) return;
@@ -369,10 +343,8 @@ export function createSheet(el, o) {
     if (d !== detent) { settle(d, { animate: false }); say(d); }
   });
 
-  // At half height, tabbing (or a screen reader) into content below the
-  // screen opens the panel fully and scrolls that content into view, so
-  // nothing is reachable only by dragging. (At the lowest detent that content
-  // is inert, see sync; the grip raises the panel.)
+  // At half, focus moving into off-screen content opens the panel fully and
+  // scrolls it into view, so nothing needs a drag (at peek it is inert).
   el.addEventListener('focusin', (e) => {
     if (!enabled || drag || !o.scroller.contains(e.target)) return;
     // Focus that follows a tap (no ring) must not throw the sheet open.
@@ -389,8 +361,7 @@ export function createSheet(el, o) {
     }
   });
 
-  // A rotation or window resize changes every detent; the panel's own size
-  // tells us first (the photo stage may not change size, e.g. at full).
+  // A rotation or resize changes every detent; the panel's size tells first.
   if (typeof ResizeObserver === 'function') {
     let lastH = 0;
     new ResizeObserver(() => {
@@ -416,8 +387,7 @@ export function createSheet(el, o) {
         if (animate && !reducedMotion.matches) write(full());
         settle(detent, { animate });
       } else {
-        // A drag under way (a phone rotated mid-drag) is dropped: its later
-        // moves and lift must write nothing onto the sidebar.
+        // Drop a drag under way: later moves must not write onto the sidebar.
         drag = null;
         t0 = null;
         if (p0) release();

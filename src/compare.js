@@ -1,12 +1,9 @@
-// Compare with another copy. Lines this photo up with another copy of it
-// (an earlier one found by a reverse image search, say), then says which
-// areas differ by more than re-saving explains, what the two files say
-// differently, and which copy looks earlier. Pure: pixels and file info in,
-// a plain result out. src/app.js decodes both copies upright to at most SIDE
-// pixels on the long side and runs compareCopies a slice at a time
-// (runSliced), so the page stays responsive. The words for the result are
-// at the end of this file (compareCard). Loaded only when a copy is first
-// compared.
+// Compare with another copy. Lines this photo up with another copy (say from
+// a reverse image search), then says which areas differ beyond re-saving,
+// what the files say differently, and which copy looks earlier. Pure.
+// src/app.js decodes both upright to at most SIDE pixels and runs
+// compareCopies in slices (runSliced). The words are at the end
+// (compareCard). Loaded on first use.
 
 import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText } from './metadata.js';
 import { cleanText, clipText, isolate, joinNames } from './plain.js';
@@ -37,10 +34,9 @@ export const ALIGN = {
 // max(floor, median + k * 1.4826 * MAD) of all blocks.
 export const DIFF = { grid: 256, block: 8, floor: 4, k: 6, global: 0.3, maxAreas: 9 };
 
-// Pictures the check can't compare: under MIN_SIDE pixels on the short side
-// (as compared), or with a spread of colour (the root of the summed variance
-// of Y, Cb and Cr, in levels) under FLAT: a flat picture lines up with
-// anything, or with nothing.
+// Pictures the check can't compare: under MIN_SIDE pixels on the short side,
+// or a colour spread (root of summed Y, Cb, Cr variance) under FLAT: a flat
+// picture lines up with anything, or nothing.
 export const MIN_SIDE = 16;
 export const FLAT = 2;
 
@@ -72,11 +68,8 @@ const yieldTask = () => new Promise((resolve) => {
   ch.port2.postMessage(0);
 });
 
-/**
- * Runs a generator of steps to its end, handing the page back whenever
- * `sliceMs` have gone by. Resolves to its result, or to null once `stale()`
- * says the work is no longer wanted.
- */
+/** Runs a step generator, yielding every `sliceMs`; its result, or null once
+ *  `stale()`. */
 export async function runSliced(steps, stale = () => false, sliceMs = 8) {
   let start = now();
   for (;;) {
@@ -142,11 +135,8 @@ function taps(start, size, n, limit) {
   return { idx, wt, sum };
 }
 
-/**
- * Area-average a rectangle of a plane down (or up) to ow x oh: the same
- * numbers as resampleArea in src/metadata.js, in two passes (rows, then
- * columns), which is several times faster for the larger grids here.
- */
+/** Area-average a plane's rectangle to ow x oh: resampleArea's numbers
+ *  (src/metadata.js) in two faster passes. */
 export function resample(plane, w, h, rect, ow, oh) {
   const X = taps(rect.x, rect.w, ow, w);
   const Y = taps(rect.y, rect.h, oh, h);
@@ -340,8 +330,8 @@ const scaleList = () => Array.from({ length: ALIGN.scales }, (_, i) => ALIGN.min
  */
 export function* nccSearch(big, small, scales = scaleList(), { long = ALIGN.grid, near = null } = {}) {
   const grid = gridOf(big, long);
-  // Each scale is drawn from a copy twice the grid's size, not from the full
-  // pixels: area-averaging all of them again for every scale costs more than the search.
+  // Each scale comes from a copy twice the grid's size: re-averaging the full
+  // pixels per scale costs more than the search.
   const src = Math.max(small.w, small.h) > 2 * long ? gridOf(small, 2 * long) : { g: small.y, w: small.w, h: small.h };
   let best = null;
   for (const s of scales) {
@@ -408,8 +398,8 @@ export function* alignSteps(a, b) {
   yield;
   if (rect) {
     const rb = { x: rect.x / b.w, y: rect.y / b.h, w: rect.w / b.w, h: rect.h / b.h };
-    // A slight, even crop passes the coarse test as the same picture; the
-    // fine grid tells: a crop that fits clearly better than the whole wins.
+    // A slight crop passes the coarse test; on the fine grid a clearly better
+    // crop wins.
     const id = { kind: 'same', mirror: false, ncc: 1, scale: 1, ra: WHOLE, rb, frame: { x: -rb.x / rb.w, y: -rb.y / rb.h, w: 1 / rb.w, h: 1 / rb.h } };
     if (rb.w < 0.99 || rb.h < 0.99) return id; // padding bars were trimmed
     id.rb = WHOLE;
@@ -445,8 +435,8 @@ export function* alignSteps(a, b) {
   pick = { ...(yield* refine(pick.bigIsA ? a : b, pick.bigIsA ? b : a, pick, DIFF.grid, 1)), bigIsA: pick.bigIsA };
   const p = placed(pick, pick.bigIsA);
   if (pick.ncc < ALIGN.crop) {
-    // Between the two: the match's own cells decide. Unrelated pictures still
-    // find a window whose broad light and dark agree, but hardly a cell that does.
+    // In between, the cells decide: unrelated pictures may agree broadly but
+    // hardly cell by cell.
     const agree = cellsAgree(a, b, pixelRect(p.rb, b), pixelRect(p.ra, a));
     yield;
     if (agree <= ALIGN.fewCells) return { kind: 'none', mirror: false, ncc: pick.ncc, scale: null, ra: null, rb: null, frame: null };
@@ -491,11 +481,8 @@ function fitLevels(a, b, use = null) {
   return [g, ma - g * mb];
 }
 
-/**
- * Fit b's levels to a's (a brightness, contrast or levels change), in place.
- * An edit is no levels change, and a large one would pull a plain fit off,
- * so the fit is made again without the pixels the first one left far out.
- */
+/** Fit b's levels to a's in place, refitting without pixels the first fit
+ *  left far out (a large edit would pull it off). */
 function matchLevels(a, b) {
   let [g, o] = fitLevels(a, b);
   // The typical misfit, from a histogram of quarter levels.
@@ -519,10 +506,9 @@ const median = (arr) => {
 };
 
 /**
- * Block residuals of two copies already resampled onto one w x h grid
- * (A and B: [Y, Cb, Cr] planes; B's levels fitted to A's). Per pixel the
- * smallest difference over B moved by up to one pixel, which absorbs what
- * misalignment is left; per block its mean. Returns {res, T, flagged, bw, bh}.
+ * Block residuals of two copies on one w x h grid ([Y, Cb, Cr] planes, B's
+ * levels fitted). Per pixel the smallest difference over B shifted up to one
+ * pixel (absorbs misalignment); per block its mean. Returns {res, T, flagged, bw, bh}.
  */
 export function* diffSteps(A, B, w, h, { block = DIFF.block } = {}) {
   const e = new Float32Array(w * h);
@@ -761,9 +747,8 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
   // Too small or too plain: not lined up, and no areas.
   let al = out.small || out.flat ? { kind: out.small ? 'small' : 'unsure', mirror: false, ncc: null, scale: null, frame: null }
     : yield* alignSteps(a, b);
-  // No good match: the other copy may be turned (its EXIF orientation lost,
-  // or turned and saved again). Try it turned each way; the first that lines
-  // up wins, and the rest of the comparison works on the turned copy.
+  // No good match: the other copy may be turned (EXIF orientation lost). Try
+  // each turn; the first that lines up wins and is used from here on.
   let turn = 0;
   if (!out.small && !out.flat && (al.kind === 'none' || al.kind === 'unsure')) {
     let weak = null;
@@ -779,8 +764,7 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
       }
       if (tal.kind === 'unsure' && !weak) weak = tal;
     }
-    // A weak match seen only turned is unsure, as it would be upright. Its
-    // place belongs to the turned copy, so none is kept.
+    // A weak match seen only turned is unsure; its place is not kept.
     if (weak && al.kind === 'none') al = { ...weak, ra: null, rb: null, frame: null };
   }
   // Pixel sizes as lined up: a quarter turn swaps the other copy's sides.
@@ -801,10 +785,9 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
 
 // ---------- the result in words ----------
 
-// Like the findings, these are leads: copies that match don't make either one
-// genuine, and the one that looks earlier is a hint from its size and
-// metadata, never a verdict. src/app.js takes them from this module once it
-// has loaded (loadCompareFile).
+// Like the findings, these are leads: a match doesn't make either copy
+// genuine, and "looks earlier" is a hint, never a verdict. src/app.js takes
+// them from here once loaded (loadCompareFile).
 
 /** Under every result. */
 export const COMPARE_CAVEAT = 'Edits smaller than about 3% of the width, and edits made to both copies, don’t show here. Copies that match are not proof that either one is unedited.';

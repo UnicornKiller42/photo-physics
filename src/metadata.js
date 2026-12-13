@@ -1,12 +1,6 @@
-// File check: reads what an image file says about itself, from its own bytes.
-//
-// JPEG: quantization tables (estimated quality, standard IJG tables or not),
-// EXIF basics, the embedded EXIF thumbnail, XMP, comments and C2PA/JUMBF
-// content credentials. PNG: text chunks (tEXt, zTXt, iTXt), eXIf, caBX.
-// WebP: EXIF, XMP and C2PA chunks. No libraries; everything runs locally.
-//
-// Metadata is easy to edit and is stripped by most platforms, so nothing
-// here is ever more than a lead, and missing metadata is only a note.
+// File check: reads what an image file says about itself (quantization
+// tables, EXIF, the EXIF thumbnail, XMP, text chunks, content credentials).
+// Metadata is easy to edit or strip, so nothing here is more than a lead.
 
 import { cleanText, clipText, isolate, blankText } from './plain.js';
 
@@ -47,10 +41,8 @@ export function ijgTable(base, quality) {
 }
 
 /**
- * Estimate JPEG quality from the luma (and chroma) tables, natural order.
- * Returns {quality, standard, error}: standard means the tables are exactly
- * libjpeg's scaled Annex K tables (what most software libraries write);
- * error is the mean absolute difference to the closest such table.
+ * Estimate JPEG quality from natural-order tables. standard: exactly libjpeg's
+ * scaled tables; error: mean absolute difference to the closest one.
  */
 export function estimateQuality(luma, chroma = null) {
   if (!luma || luma.length !== 64) return null;
@@ -78,8 +70,7 @@ export function estimateQuality(luma, chroma = null) {
     if (err < best.error) best = { quality: q, error: err, standard: max === 0 };
   }
   best.error = Math.round(best.error * 100) / 100;
-  // At 98 and above nearly every entry is 1 or 2, so any encoder's tables
-  // look alike: the match says nothing about which software wrote them.
+  // At 98+ every encoder's tables look alike (entries of 1 or 2).
   best.ambiguous = best.quality >= 98;
   return best;
 }
@@ -97,7 +88,7 @@ function tablesQuality(tables, components) {
 // ---------- byte helpers ----------
 
 const ascii = (u8, a, b) => {
-  // In pieces: a byte-at-a-time += on a long run costs far more memory.
+  // In pieces: byte-at-a-time += costs far more memory.
   const end = Math.min(b, u8.length);
   let s = '';
   for (let i = a; i < end; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, Math.min(end, i + 8192)));
@@ -105,9 +96,7 @@ const ascii = (u8, a, b) => {
 };
 const latin1 = ascii;
 const utf8 = (u8, a = 0, b = u8.length) => new TextDecoder('utf-8', { fatal: false }).decode(u8.subarray(a, b));
-/** EXIF text: UTF-8 when the bytes are valid UTF-8, else Latin-1. EXIF says
- * ASCII, but older cameras and editors write Latin-1 ("Caf\xe9"), which
- * UTF-8 would turn into U+FFFD. */
+/** EXIF text: UTF-8 if valid, else Latin-1, which older cameras write. */
 const exifText = (u8, a = 0, b = u8.length) => {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(u8.subarray(a, b));
@@ -130,15 +119,14 @@ function indexOf(u8, needle, from = 0, to = u8.length) {
   return -1;
 }
 
-/** s without trailing NUL characters. A loop, not /\0+$/: on a long run of
- * NULs followed by text that regex retries at every NUL (quadratic). */
+/** s without trailing NULs. A loop, as /\0+$/ is quadratic on long NUL runs. */
 function trimNulls(s) {
   let e = s.length;
   while (e > 0 && s.charCodeAt(e - 1) === 0) e--;
   return e === s.length ? s : s.slice(0, e);
 }
 
-// trim() drops the same whitespace as \s, without /\s+$/'s quadratic retries.
+// trim(), not /\s+$/, which is quadratic.
 const clean = (s) => (s == null ? null : trimNulls(String(s)).trim() || null);
 
 function toU8(input) {
@@ -153,17 +141,13 @@ function toU8(input) {
 /** Most bytes kept from an EXIF tag of a byte type (UNDEFINED, BYTE, ...). */
 const EXIF_BYTES_LIMIT = 64 * 1024;
 
-// 13 is IFD, an offset like LONG: some TIFF writers type the EXIF pointer so.
-// 16, 17 and 18 (LONG8, SLONG8, IFD8) are BigTIFF's 8-byte types.
+// 13 is IFD (an offset, like LONG); 16-18 are BigTIFF's 8-byte types.
 const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8 };
 
 /**
- * Readers over a TIFF structure (an EXIF block or a whole TIFF file), or null
- * when the header is not a TIFF one: classic (version 42) or BigTIFF (43,
- * 8-byte offsets and counts, 20-byte IFD entries). Never throws on damaged
- * data. first is IFD0's offset. readIfd(off) gives { tags, next, cut, past }:
- * cut when the IFD itself runs past the end, past the tags whose values do.
- * Each IFD is read once.
+ * Readers over a classic or BigTIFF structure, or null for another header.
+ * Never throws. readIfd(off) gives { tags, next, cut, past }: cut when the IFD
+ * runs past the end, past the tags whose values do. Each IFD is read once.
  */
 function tiffReader(u8) {
   if (u8.length < 8) return null;
@@ -171,14 +155,13 @@ function tiffReader(u8) {
   if (!le && !(u8[0] === 0x4d && u8[1] === 0x4d)) return null;
   const r16 = (o) => (le ? u8[o] | (u8[o + 1] << 8) : u16be(u8, o));
   const r32 = (o) => (le ? u32le(u8, o) : u32be(u8, o));
-  /** An unsigned 8-byte value from two 32-bit halves; Infinity past 2^53,
-   * where a number is no longer exact: as an offset that is past any file. */
+  /** An unsigned 8-byte value; Infinity past 2^53 (past any file). */
   const r64 = (o) => {
     const hi = le ? r32(o + 4) : r32(o);
     const lo = le ? r32(o) : r32(o + 4);
     return hi >= 0x200000 ? Infinity : hi * 0x100000000 + lo;
   };
-  /** A signed 8-byte value (SLONG8), from two halves as well. */
+  /** A signed 8-byte value (SLONG8). */
   const s64 = (o) => {
     const hi = (le ? r32(o + 4) : r32(o)) | 0;
     const lo = le ? r32(o) : r32(o + 4);
@@ -224,7 +207,7 @@ function tiffReader(u8) {
     const end = nx + inline > u8.length;
     return { tags, next: end ? 0 : rOff(nx), cut: end, past };
   }
-  /** Element i of an integer tag; the 8-byte types read from two halves. */
+  /** Element i of an integer tag. */
   function num(type, at, i) {
     if (type === 3) return r16(at + 2 * i);
     if (type === 4 || type === 9 || type === 13) return r32(at + 4 * i);
@@ -236,8 +219,7 @@ function tiffReader(u8) {
     if (!t) return null;
     const { type, count, at } = t;
     if (type === 2) {
-      // Cut at the first NUL before decoding: padding after it is not text and
-      // must not decide between UTF-8 and Latin-1.
+      // Cut at the first NUL: padding must not decide UTF-8 versus Latin-1.
       let end = at;
       while (end < at + count && u8[end] !== 0) end++;
       return clean(exifText(u8, at, end));
@@ -247,15 +229,14 @@ function tiffReader(u8) {
       const d = r32(at + 4);
       return d ? r32(at) / d : null;
     }
-    // A copy, capped: a view would keep the whole file's buffer alive with the info.
+    // A copy: a view would keep the file's buffer alive.
     return u8.slice(at, at + Math.min(count, EXIF_BYTES_LIMIT));
   }
-  /** Element i of a SHORT or LONG (or IFD, LONG8, IFD8) tag, or null for other types. */
+  /** Element i of an offset-like integer tag, else null. */
   function item(t, i) {
     return [3, 4, 13, 16, 18].includes(t.type) ? num(t.type, t.at, i) : null;
   }
-  /** The first n elements of a RATIONAL or SRATIONAL tag, each null where its
-   * denominator is zero; null for any other type or too few elements. */
+  /** First n elements of a (S)RATIONAL tag, null where the denominator is 0. */
   function rationals(t, n) {
     if (!t || (t.type !== 5 && t.type !== 10) || t.count < n) return null;
     return Array.from({ length: n }, (_, i) => {
@@ -267,13 +248,12 @@ function tiffReader(u8) {
   return { le, big, first, readIfd, value, item, rationals };
 }
 
-/** Parse a TIFF/EXIF block. Never throws on damaged data; skips what it cannot read. */
+/** Parse a TIFF/EXIF block. Never throws on damaged data. */
 export function parseExif(u8) {
   const rd = tiffReader(u8);
   if (!rd) return null;
   const { le, first, readIfd, value } = rd;
-  /** A byte-type tag's bytes as a view, only for decoding to text on the
-   * spot; never stored. Capped at the text limit (UCS-2 plus the 8-byte code). */
+  /** A byte-type tag's bytes as a view, for decoding on the spot; never stored. */
   function view(t) {
     if (!t || [2, 3, 4, 5, 9, 10, 13, 16, 17, 18].includes(t.type)) return null;
     return u8.subarray(t.at, t.at + Math.min(t.count, 8 + 2 * TEXT_LIMIT));
@@ -285,10 +265,8 @@ export function parseExif(u8) {
   const ve = (tag) => value(exifIfd.tags.get(tag));
   const ifd1 = readIfd(ifd0.next);
   const v1 = (tag) => value(ifd1.tags.get(tag));
-  // Text fields only as text: a damaged entry's type can make them numbers
-  // or bytes. BYTE and UNDEFINED bytes are read as text, as some writers
-  // store it so; any other type is damage and gives nothing.
-  // Sizes and orientation only as whole numbers: a fraction is damage.
+  // Damaged types: text fields accept strings, or BYTE/UNDEFINED bytes as
+  // some writers use; sizes and orientation only whole numbers.
   const text = (t) => {
     const x = value(t);
     if (typeof x === 'string') return x;
@@ -322,33 +300,28 @@ export function parseExif(u8) {
   const tOff = v1(0x0201);
   const tLen = v1(0x0202);
   if (typeof tOff === 'number' && typeof tLen === 'number' && tLen > 0 && tOff + tLen <= u8.length) {
-    // A copy: a view would keep the whole file's buffer alive with the info.
     out.thumb = { bytes: u8.slice(tOff, tOff + tLen) };
   }
-  // Read after IFD1, so a GPS pointer at another IFD cannot hide that one.
+  // After IFD1, so a GPS pointer at another IFD cannot hide it.
   if (ifd0.tags.has(0x8825)) out.gps = parseGps(rd, readIfd(v0(0x8825)));
   return out;
 }
 
 /**
- * The GPS IFD's position: { lat, lon, alt, time }. lat and lon are signed
- * decimal degrees (south and west negative), both set or both null; alt is
- * metres (below sea level negative) or null; time is the UTC fix time as
- * "YYYY:MM:DD HH:MM:SS" or null. A missing reference, a zero denominator or
- * a value out of range leaves lat and lon null: the file then only says GPS
- * is present. 0° N, 0° E counts as no fix, as devices write zeros when they
- * have none. Never throws.
+ * The GPS position: { lat, lon, alt, time }, signed degrees (S and W
+ * negative), metres, and UTC "YYYY:MM:DD HH:MM:SS". A missing reference, a
+ * zero denominator or a value out of range leaves lat and lon null; so does
+ * 0° N, 0° E, which devices write without a fix. Never throws.
  */
 function parseGps(rd, g) {
   const out = { lat: null, lon: null, alt: null, time: null };
   const tag = (n) => g.tags.get(n);
-  // N, S, E or W: ASCII as the spec says, or a byte some writers use.
+  // ASCII as specified, or a byte as some writers use.
   const ref = (t) => {
     const x = rd.value(t);
     const c = typeof x === 'string' ? x.trim()[0] : x instanceof Uint8Array && x.length ? String.fromCharCode(x[0]) : '';
     return (c || '').toUpperCase();
   };
-  // Degrees, minutes and seconds as three rationals.
   const coord = (refTag, valTag, pos, neg, max) => {
     const r = ref(tag(refTag));
     const sign = r === pos ? 1 : r === neg ? -1 : 0;
@@ -364,13 +337,11 @@ function parseGps(rd, g) {
   if (lat == null || lon == null || (lat === 0 && lon === 0)) return out;
   out.lat = lat;
   out.lon = lon;
-  // Altitude: reference 0 above sea level (also when missing), 1 below; EXIF
-  // 3.0 adds 2 and 3 for the same over the ellipsoid. Others are damage.
+  // Altitude ref: 0 above (or missing), 1 below; EXIF 3.0's 2 and 3 are the same over the ellipsoid.
   const a = rd.rationals(tag(0x0006), 1)?.[0];
   const rv = tag(0x0005) ? rd.value(tag(0x0005)) : 0;
   const aref = rv instanceof Uint8Array ? rv[0] : rv;
   if (a != null && Number.isFinite(a) && a >= 0 && a < 100000 && [0, 1, 2, 3].includes(aref)) out.alt = aref % 2 ? -a : a;
-  // Date and time of the fix, in UTC.
   const day = rd.value(tag(0x001d));
   const hms = rd.rationals(tag(0x0007), 3);
   const dm = typeof day === 'string' ? /^(\d{4})[:-](\d{2})[:-](\d{2})$/.exec(day.trim()) : null;
@@ -388,7 +359,7 @@ function decodeUserComment(raw, le) {
   const body = raw.subarray(8);
   let s;
   if (head.startsWith('UNICODE')) {
-    // UCS-2; byte order is not reliable in the wild, so guess from the zeros.
+    // UCS-2 in an unreliable byte order: guess from the zeros.
     let zEven = 0;
     let zOdd = 0;
     for (let i = 0; i < Math.min(body.length, 200); i++) if (!body[i]) (i % 2 ? zOdd++ : zEven++);
@@ -410,11 +381,10 @@ function xmlDecode(s) {
   return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&');
 }
 
-// XMP is file text: every search below is indexOf-based and linear. Lazy
-// regexes such as <tag>([\s\S]*?)</tag> rescan to the end of the text for
-// each unclosed open tag, which a hostile file turns into a frozen tab.
+// Every XMP search is indexOf-based and linear: lazy regexes rescan to the
+// end for each unclosed tag, which a hostile file turns into a frozen tab.
 
-/** Longest XMP text read, in characters. Real packets are a few KB to ~100 KB. */
+/** Longest XMP text read, in characters. */
 export const XMP_LIMIT = 512 * 1024;
 
 const isWord = (c) => c !== undefined && /\w/.test(c);
@@ -440,8 +410,7 @@ function xmpAttr(xml, name) {
   return null;
 }
 
-/** Inner text of the first <name ...>...</name> (open tag followed by
- * whitespace or '>'); null if there is none. */
+/** Inner text of the first <name ...>...</name>, or null. */
 function xmpElement(xml, name) {
   const open = `<${name}`;
   const close = `</${name}>`;
@@ -458,8 +427,7 @@ function xmpElement(xml, name) {
   return null;
 }
 
-/** rdf:resource of the first self-closing <name rdf:resource="..."/>, as
- * IPTC writes a URI value; null if there is none. */
+/** rdf:resource of the first self-closing <name rdf:resource="..."/> (IPTC URIs), or null. */
 function xmpResource(xml, name) {
   const open = `<${name}`;
   for (let i = xml.indexOf(open); i >= 0; i = xml.indexOf(open, i + 1)) {
@@ -485,7 +453,7 @@ function firstLi(xml) {
   return end < 0 ? null : xml.slice(gt + 1, end);
 }
 
-/** Text with <...> tags removed (like replace(/<[^>]+>/g, ''), but linear). */
+/** Text with <...> tags removed, in linear time. */
 function stripTags(s) {
   let out = '';
   let i = 0;
@@ -499,7 +467,7 @@ function stripTags(s) {
   }
 }
 
-/** Read a property written either as an attribute or as a (possibly rdf:Alt) element. */
+/** A property written as an attribute or a (possibly rdf:Alt) element. */
 function xmpProp(xml, name) {
   const a = xmpAttr(xml, name);
   if (a != null) return clean(xmlDecode(a));
@@ -518,12 +486,9 @@ function stepsText(xmp) {
   return xmp.historyMore ? `more than ${n} steps` : `${n} step${n === 1 ? '' : 's'}`;
 }
 
-// China's mandatory label for AI-generated content (GB 45438-2025): the
-// TC260 guide puts it in an XMP namespace with Label (1 AI-generated, 2
-// possibly, 3 suspected) and ContentProducer. Any prefix may be bound to the
-// namespace, so it is found by its URI. Each field is read as an attribute
-// or an element, and some writers put the fields in one JSON value instead.
-/** What each AIGC Label value says, in the guide's own cautious steps. */
+// China's AI-content label (GB 45438-2025, TC260 guide): an XMP namespace,
+// found by its URI as any prefix may be bound, with Label and ContentProducer
+// as attributes, elements or one JSON value.
 const AIGC_MEANING = { 1: 'AI-generated', 2: 'possibly AI-generated', 3: 'suspected to be AI-generated' };
 const AIGC_NS = 'www.tc260.org.cn/ns/AIGC/1.0';
 const AIGC_DECL_RE = /xmlns(?::([A-Za-z_][\w.-]{0,40}))?\s*=\s*["']https?:\/\/$/;
@@ -537,7 +502,6 @@ function xmpAigc(xml) {
     const decl = AIGC_DECL_RE.exec(xml.slice(Math.max(0, i - 80), i));
     if (!decl) continue;
     const p = decl[1];
-    // A default namespace applies to unprefixed elements after it.
     const read = (k) => {
       if (p) return xmpProp(xml, `${p}:${k}`);
       const inner = xmpElement(xml.slice(i), k);
@@ -574,15 +538,13 @@ export function parseXmp(xml) {
   };
   const hist = xmpElement(xml, 'xmpMM:History');
   if (hist != null) {
-    // Each <rdf:li ...> is self-closing or runs to its </rdf:li>.
     let noClose = -1; // from here on there is no </rdf:li>
     let lastGt = -2; // the last '>' searched for (-1: none left)
     let i = hist.indexOf('<rdf:li');
-    // Read one step past the limit to know whether there are more.
+    // One step past the limit tells whether there are more.
     while (i >= 0 && out.history.length <= HISTORY_MAX) {
       const k = i + 7;
-      // The last '>' found is reused while it is still ahead: thousands of
-      // unclosed '<rdf:li ' would otherwise each search to the same '>'.
+      // Reuse the last '>' while ahead: else many unclosed '<rdf:li ' each search to it.
       if (!isWord(hist[k]) && lastGt !== -1 && lastGt < k) lastGt = hist.indexOf('>', k);
       const gt = isWord(hist[k]) ? -2 : lastGt;
       if (gt === -1) break;
@@ -622,7 +584,7 @@ export function parseXmp(xml) {
 
 // ---------- C2PA / JUMBF ----------
 
-/** Look inside a JUMBF/C2PA payload for readable, unverified hints. */
+/** Unverified hints readable in a JUMBF/C2PA payload. */
 function c2paHints(u8) {
   const out = { label: indexOf(u8, 'c2pa') >= 0 ? 'c2pa' : 'jumbf', generator: null, aiSource: null };
   // CBOR: "claim_generator" key, then a text string header.
@@ -668,35 +630,29 @@ const GENERATOR_RE = /\b(stable[\s-]?diffusion|sdxl|midjourney|dall[\s·-]?e|ope
 
 const EDITOR_RE = /\b(photoshop|lightroom|camera raw|gimp|affinity|pixelmator|snapseed|capture one|darktable|rawtherapee|luminar|paint\.net|picsart|facetune|canva|acdsee|photoscape|krita|corel|paintshop|paint shop pro|dxo|on1 photo|photopea|vsco|polarr|fotor|picmonkey|meitu|photodirector|photo editor|lightroom mobile|apple photos|photos \d|preview|faceapp|remini|lensa|airbrush|youcam|inpaint|photoroom|luminar neo)\b/i;
 
-// Generator names that are also everyday words (an airport runway, Spanish
-// "imagen", a star sign, a first name). In a caption or comment they say
-// nothing; in a Software or CreatorTool field they name the tool.
+// Generator names that are also everyday words: they count only in a
+// Software or CreatorTool field, never in prose.
 const EVERYDAY_RE = /^(runway|imagen|gemini|sora|firefly|flux)$/i;
 
-// In prose a name counts only as the tool that made the image: "made with
-// Midjourney", "Midjourney v6", "FLUX.1 dev, seed 42". News captions name
-// the companies too ("OpenAI CEO Sam Altman", "a student uses ChatGPT").
+// In prose a name counts only as the maker: "made with Midjourney",
+// "FLUX.1 dev, seed 42"; news captions name the companies too.
 const GEN_BEFORE_RE = /\b(?:made|generated|created|rendered|drawn|painted|produced|imagined|upscaled)\s+(?:with|by|using|in|on|via)\s+(?:the\s+)?$/i;
 const GEN_AFTER_RE = /^[\s,:;(-]*(?:v\s?\d|\d|version|seed|steps|render|prompt|model|gen-?\d|xl\b|turbo|ultra|dev\b|schnell)/i;
 const proseGen = (text, m) => /^(?:composite)?with|^trained/i.test(m[1])
   || !EVERYDAY_RE.test(m[1]) && (/\d/.test(m[1]) || GEN_BEFORE_RE.test(text.slice(Math.max(0, m.index - 40), m.index)) || GEN_AFTER_RE.test(text.slice(m.index + m[1].length, m.index + m[1].length + 24)));
 
 /**
- * A generator name or AI-settings signature in a piece of metadata text.
- * With prose set (captions, comments), a name counts only with a generation
- * phrase before it or a version or settings token after it, and names that
- * are everyday words not even then.
+ * A generator name or AI-settings signature in metadata text. With prose
+ * set, a name needs a generation phrase or a version token (see proseGen).
  */
 export function generatorIn(text, { prose = false } = {}) {
   if (!text) return null;
-  // Only the start is read: names and settings come first, and every search
-  // below then costs a bounded time whatever the file holds.
+  // Only the start: names come first, and the searches stay bounded.
   if (text.length > GEN_SCAN) text = text.slice(0, GEN_SCAN);
   const re = new RegExp(GENERATOR_RE.source, 'gi');
   for (let m = re.exec(text); m; m = re.exec(text)) if (!prose || proseGen(text, m)) return m[1];
-  // Stable Diffusion WebUI / Forge settings line: "Steps: N" and, later,
-  // "Sampler:". Two linear searches, not /Steps:\s*\d+.*Sampler:/s, which
-  // rescans the rest of the text for every "Steps:".
+  // SD WebUI settings: "Steps: N", later "Sampler:". Two linear searches, as
+  // /Steps:\s*\d+.*Sampler:/s rescans for every "Steps:".
   if (hasStepsThenSampler(text) || /\bCFG scale:\s*[\d.]+/i.test(text)) return 'Stable Diffusion settings';
   if (/"class_type"\s*:\s*"(KSampler|CheckpointLoaderSimple|CLIPTextEncode)/.test(text)) return 'ComfyUI workflow';
   return null;
@@ -720,7 +676,7 @@ function hasStepsThenSampler(text) {
   return false;
 }
 
-/** An image editor named in a Software or CreatorTool field. Camera firmware and plain converters do not count. */
+/** An image editor named in a Software or CreatorTool field. */
 export function editorIn(text) {
   if (!text) return null;
   const m = EDITOR_RE.exec(text);
@@ -742,7 +698,7 @@ const PNG_GEN_KEYS = {
 
 function parseSof(u8, p, len, marker) {
   const comps = [];
-  // A damaged count must not read past the segment (8 bytes + 3 per component).
+  // A damaged count must not read past the segment.
   const nc = Math.min(u8[p + 9] || 0, Math.max(0, Math.floor((len - 8) / 3)));
   for (let c = 0; c < nc; c++) {
     const o = p + 10 + c * 3;
@@ -771,20 +727,11 @@ function subsampling(comps) {
 }
 
 /**
- * Whether this picture's own FF D9 (end of image) marker comes from `from` on.
- * Pictures embedded in metadata (the EXIF thumbnail, maker-note previews)
- * carry their own FF D8 ... FF D9, so a cut-off photo can still hold an end
- * marker: each start marker found on the way cancels the next end marker. A
- * real start marker is followed by another marker (FF D8 FF), which keeps
- * most stray bytes in binary metadata from counting. The first end marker
- * left over is the photo's; whatever follows it (an MPF second image, a
- * phone maker's trailer) is not read.
- *
- * An end marker only cancels a start marker when the bytes between them are
- * one whole picture (see onePicture). If they are not, because the thumbnail
- * has no end marker of its own or the start marker was a chance FF D8 FF in
- * maker-note or ICC bytes, that end marker is the photo's. A file cut after
- * a whole thumbnail still has no end marker left over and reads as cut off.
+ * Whether the photo's own FF D9 comes from `from` on. Embedded pictures (the
+ * EXIF thumbnail, maker-note previews) carry their own FF D8 FF ... FF D9, so
+ * each start marker cancels the next end marker, but only when the bytes
+ * between are one whole picture (see onePicture); otherwise that end marker
+ * is the photo's. The first end marker left over is the photo's.
  */
 function hasEnd(u8, from) {
   let depth = 0;
@@ -797,9 +744,7 @@ function hasEnd(u8, from) {
       start = i;
     } else if (m === 0xd9) {
       if (depth-- === 0) return true;
-      // The nearest start marker already closed by an earlier end marker,
-      // or bytes that are not one picture: this end marker is not the
-      // embedded picture's.
+      // Start already closed, or not one picture: this end is the photo's.
       if (start < prevEnd || !onePicture(u8, start, i)) return true;
       prevEnd = i;
     }
@@ -810,11 +755,9 @@ function hasEnd(u8, from) {
 const isFrame = (m) => m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc;
 
 /**
- * Whether u8[s..end] (FF D8 at s, FF D9 at end) is one whole JPEG: segments
- * chained by their lengths, scans running to the next marker other than a
- * stuffed FF 00 or a restart, exactly one frame header, and the end marker
- * landing exactly at `end`. Only spans already bounded by the caller are
- * walked, so the cost stays linear.
+ * Whether u8[s..end] is one whole JPEG: segments chained by length, exactly
+ * one frame header, ending exactly at `end`. Spans are caller-bounded, so the
+ * cost stays linear.
  */
 function onePicture(u8, s, end) {
   let p = s + 2;
@@ -853,18 +796,15 @@ export function parseJpeg(u8, { nested = false } = {}) {
   let lost = false; // a segment length did not end on a marker
   for (;;) {
     if (p + 4 > u8.length) {
-      // The file ended before the image data began: cut off in the headers
-      // (an end marker here would be a header-only file, not a cut one).
+      // Ended in the headers: cut off, unless an end marker makes it header-only.
       if (!nested) out.truncated = !(u8[p] === 0xff && u8[p + 1] === 0xd9);
       break;
     }
     if (u8[p] !== 0xff) { lost = true; p++; continue; } // tolerate padding
     const m = u8[p + 1];
     if (m === 0xff) { p++; continue; }
-    // Out of step after a damaged length, a start-of-image marker is an
-    // embedded picture (the EXIF thumbnail), not this one: stop rather than
-    // read its size and tables as the photo's. The file is still whole if
-    // the photo's own end marker comes after that picture's.
+    // Out of step after a damaged length, FF D8 is an embedded picture: stop
+    // rather than read its size and tables as the photo's.
     if (lost && m === 0xd8) {
       if (!nested) out.truncated = !hasEnd(u8, p);
       break;
@@ -874,7 +814,6 @@ export function parseJpeg(u8, { nested = false } = {}) {
     const len = u16be(u8, p + 2);
     if (len < 2) break;
     if (p + 2 + len > u8.length) {
-      // A segment longer than the file: cut off, or a damaged length.
       if (!nested) out.truncated = !hasEnd(u8, p + 4);
       break;
     }
@@ -899,9 +838,8 @@ export function parseJpeg(u8, { nested = false } = {}) {
       comps = sof.components;
       out.subsampling = subsampling(comps);
     } else if (m === 0xda) {
-      // Entropy-coded data follows; everything we read comes before it. A
-      // complete file has an end marker after it: inside the scan a 0xFF byte
-      // is always followed by 0x00 or a restart marker, so FF D9 is the end.
+      // Scan data follows. Inside it 0xFF is always followed by 0x00 or a
+      // restart marker, so FF D9 is the end.
       if (!nested) out.truncated = !hasEnd(u8, e);
       break;
     } else if (m === 0xe0 && ascii(u8, s, s + 5) === 'JFIF\0') {
@@ -920,7 +858,7 @@ export function parseJpeg(u8, { nested = false } = {}) {
         void desc;
       }
     } else if (m === 0xeb && !nested) {
-      // APP11: JPEG XT / JUMBF boxes ("JP" common identifier). C2PA lives here.
+      // APP11: JUMBF boxes ("JP"), where C2PA lives.
       if (u8[s] === 0x4a && u8[s + 1] === 0x50) out.jumbf.push(u8.subarray(s, e));
     } else if (m === 0xee && ascii(u8, s, s + 5) === 'Adobe') {
       out.adobe = true;
@@ -938,22 +876,17 @@ export function parseJpeg(u8, { nested = false } = {}) {
 
 const TEXT_LIMIT = 200_000;
 /** Most text pieces (PNG text chunks, JPEG comments) read from one file:
- * real files have a few. Each costs a decode (zTXt and iTXt an inflate), and
- * the File section compares every text line with every generator found. */
+ * each costs a decode or inflate and a compare with every generator. */
 const TEXT_ITEMS = 500;
-/** Most bytes a PNG without IEND may decompress to and still be checked
- * whole: larger pictures stay cut off rather than inflate a bomb in full. */
+/** Most bytes a PNG without IEND is inflated to when checked for wholeness. */
 const PNG_WHOLE_LIMIT = 256 * 1024 * 1024;
 
-/** Compressed bytes fed to the decompressor per step. Deflate expands at most
- * about 1032:1, so one step yields at most about 1 MB. */
+/** Compressed bytes per step; deflate's ~1032:1 caps a step's output near 1 MB. */
 const INFLATE_STEP = 1024;
 
 /**
- * Decompress zlib data, but at most `limit` bytes of output: a small zTXt or
- * iTXt chunk can hold hundreds of MB of zeros (a decompression bomb). The
- * input goes in small pieces, as the decompressor asks for them, and reading
- * stops once enough came out. Null if it cannot be read.
+ * Decompress zlib data to at most `limit` bytes, fed in small pieces so a
+ * decompression bomb stops early. Null if it cannot be read.
  */
 export async function inflate(bytes, limit = TEXT_LIMIT) {
   if (typeof DecompressionStream === 'undefined') return null;
@@ -993,9 +926,8 @@ export async function inflate(bytes, limit = TEXT_LIMIT) {
 }
 
 /**
- * Bytes that a zlib stream in several pieces decompresses to, counted and
- * not kept. Null unless the stream ends whole (checksum included) within
- * `limit` bytes of output, or when it cannot be checked here.
+ * Bytes a zlib stream in pieces decompresses to, counted, not kept. Null
+ * unless it ends whole (checksum included) within `limit`.
  */
 async function inflatedSize(pieces, limit) {
   if (typeof DecompressionStream === 'undefined') return null;
@@ -1030,11 +962,7 @@ const PNG_COLOUR = { 0: [1, [1, 2, 4, 8, 16]], 2: [3, [8, 16]], 3: [1, [1, 2, 4,
 /** Adam7 passes: first column and row, column and row steps. */
 const ADAM7 = [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]];
 
-/**
- * Bytes a PNG's picture data decompresses to: per row a filter byte and the
- * row's pixels; interlaced, the rows of the seven passes. Null when the
- * IHDR values are not ones PNG allows.
- */
+/** Bytes a PNG's picture data inflates to (rows with filter bytes, per Adam7 pass when interlaced); null for invalid IHDR values. */
 function pngDataSize(w, h, depth, colour, interlace) {
   const c = PNG_COLOUR[colour];
   if (!c || !c[1].includes(depth) || !(w > 0) || !(h > 0) || interlace > 1) return null;
@@ -1045,21 +973,15 @@ function pngDataSize(w, h, depth, colour, interlace) {
   return n;
 }
 
-/** Text read from all of a PNG's text chunks together, in characters: many
- * small compressed chunks must not add up to a bomb either. */
+/** Characters read from all of a PNG's text chunks together. */
 const PNG_TEXT_TOTAL = 2_000_000;
 
-/** PNG text keys that hold metadata blocks, not text. Most bytes kept of
- * each, before decoding: the hex profiles take two characters a byte. */
+/** PNG text keys holding metadata blocks; hex profiles take two characters a byte. */
 const PNG_XMP_KEY = 'XML:com.adobe.xmp';
 const PROFILE_RE = /^Raw profile type (exif|APP1|xmp)$/i;
 const PNG_BLOCK_LIMIT = 2 * XMP_LIMIT + 256;
 
-/**
- * Bytes of an ImageMagick "Raw profile" text chunk: a newline, the profile
- * name, its length in bytes, then the bytes in hex over many lines. Null if
- * it is damaged or shorter than it says.
- */
+/** Bytes of an ImageMagick "Raw profile" chunk (name, length, hex lines); null if damaged or short. */
 function rawProfile(b) {
   const m = /^\s*[A-Za-z0-9-]+[ \t]*\r?\n\s*(\d{1,9})\s/.exec(latin1(b, 0, 64));
   const n = m ? +m[1] : 0;
@@ -1112,8 +1034,7 @@ async function parsePng(u8) {
   const room = (key) => Math.min(key === PNG_XMP_KEY ? XMP_LIMIT : PROFILE_RE.test(key) ? PNG_BLOCK_LIMIT : TEXT_LIMIT, budget);
   const idat = []; // the IDAT chunks' data, in order (views, not copies)
   let ihdr = null;
-  // APNG: frames the acTL promises, frame headers (fcTL) seen, and the last
-  // frame's size and data (IDAT or fdAT pieces, views).
+  // APNG: acTL frame count, fcTL headers seen, and the last frame's size and data.
   let animFrames = -1;
   let fctls = 0;
   let last = null;
@@ -1178,14 +1099,10 @@ async function parsePng(u8) {
     }
     p = e + 4;
   }
-  // No IEND, but the last chunk (length and CRC) ends exactly at the end of
-  // the file after picture data. A file cut at an IDAT boundary looks just
-  // the same, so the picture data must also be a whole zlib stream holding
-  // every row: then only the empty end chunk is missing. The rows are
-  // counted as they come out, not kept. Cannot check: still cut off.
-  // An APNG (acTL) cut right after an fdAT chunk looks the same with whole
-  // IDAT data, so it also needs a frame header for every frame the acTL
-  // counts, and the last frame's data whole for that frame's size.
+  // No IEND, but the chunks end exactly at the file's end. A cut at an IDAT
+  // boundary looks the same, so the data must be a whole zlib stream with
+  // every row. An APNG also needs every frame header the acTL counts and
+  // the last frame's data whole.
   if (out.truncated && p === u8.length && idat.length && ihdr) {
     const need = pngDataSize(out.width, out.height, ihdr.depth, ihdr.colour, ihdr.interlace);
     let whole = need != null && need <= PNG_WHOLE_LIMIT && (await inflatedSize(idat, need)) === need;
@@ -1203,8 +1120,7 @@ async function parsePng(u8) {
   }
   out.exif = out.exif || textExif;
   out.xmpRaw = out.xmpRaw || textXmp;
-  // An APNG's frames: the frame headers that arrived (the acTL's own count
-  // can be anything). Without an acTL browsers show the default image only.
+  // Frame headers that arrived (the acTL count can be anything); no acTL: one image.
   out.frames = animFrames >= 0 ? fctls : 1;
   return out;
 }
@@ -1213,9 +1129,7 @@ async function parsePng(u8) {
 
 function parseWebp(u8) {
   const out = { format: 'webp', width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: false };
-  // The RIFF header says how long the file is. When fewer bytes arrived, the
-  // picture is cut off if its image data did not all arrive: EXIF and XMP
-  // chunks after a complete image are no loss to the picture.
+  // Shorter than the RIFF size: cut off only if image data is missing.
   const short = 8 + u32le(u8, 4) > u8.length;
   let image = false; // a complete image chunk was read
   let frames = false; // animated: later frames may be missing
@@ -1267,7 +1181,7 @@ const WEBP_IMAGE = { 'VP8 ': 1, VP8L: 1, ALPH: 1, ANMF: 1 };
 
 /** ftyp brands of HEIF still images (HEVC or AV1 coded); others stay unread. */
 const HEIF_BRANDS = { heic: 'heic', heix: 'heic', heim: 'heic', heis: 'heic', hevc: 'heic', mif1: 'heif', msf1: 'heif', avif: 'avif', avis: 'avif' };
-/** Boxes in a HEIF file, nesting depth: hostile files must not loop or nest without end. */
+/** Box count and nesting caps against hostile files. */
 const HEIF_BOXES = 20_000;
 const HEIF_DEPTH = 8;
 /** Items, extents and property associations read from one file. */
@@ -1290,10 +1204,9 @@ function uintBE(u8, o, n) {
 }
 
 /**
- * Read the boxes from `start` to `end` and call fn(type, s, e, p) for each:
- * payload start and end, box start. A box that runs past the file marks it
- * cut off and is read as far as it goes; one that runs past its parent (but
- * not the file) is damaged and ends the walk of that parent.
+ * Call fn(type, payloadStart, payloadEnd, boxStart) for each box in
+ * [start, end). Past the file: cut off, read as far as it goes. Past its
+ * parent only: damaged, and that parent's walk ends.
  */
 function heifBoxes(u8, start, end, st, fn) {
   let p = start;
@@ -1314,7 +1227,6 @@ function heifBoxes(u8, start, end, st, fn) {
     const e = p + size;
     if (e > end) {
       if (e > u8.length && end >= u8.length) {
-        // Past the file (and its parent ends there too): cut off. Read what arrived of it.
         st.truncated = true;
         if (p + head <= u8.length) fn(type, p + head, u8.length, p);
       } else {
@@ -1326,7 +1238,6 @@ function heifBoxes(u8, start, end, st, fn) {
     fn(type, p + head, e, p);
     p = e;
   }
-  // Fewer than 8 bytes left: a cut-off header when at the file's end.
   if (p < end && end >= u8.length) st.truncated = true;
 }
 
@@ -1341,8 +1252,7 @@ function cString(u8, s, e) {
 /** Parse the iloc box: item ID -> { method, extents: [{ off, len }] }. */
 function parseIloc(u8, s, e, st) {
   const items = new Map();
-  // Not read whole (unknown version or field sizes, damaged, or the cap):
-  // a missing item then says nothing about the file's end.
+  // Until read whole, a missing item says nothing about the file's end.
   st.ilocPartial = true;
   if (s + 8 > e) return items;
   const v = u8[s];
@@ -1387,10 +1297,7 @@ function parseIloc(u8, s, e, st) {
   return items;
 }
 
-/**
- * An item's bytes, its extents put together, at most `limit` of them. Null
- * when they are not all in the file (cut off) or cannot be read here.
- */
+/** An item's extents joined, at most `limit` bytes; null if not all in the file. */
 function itemBytes(u8, item, idat, limit) {
   if (!item || (item.method !== 0 && item.method !== 1)) return null;
   const src = item.method === 1 ? idat : u8;
@@ -1431,7 +1338,7 @@ function heifBrands(u8) {
   return brands;
 }
 
-/** Read a HEIC, HEIF or AVIF still image: size, EXIF, XMP and C2PA. Null when the brand is not one. */
+/** Read a HEIC, HEIF or AVIF still image; null for another brand. */
 function parseHeif(u8) {
   const brands = heifBrands(u8);
   if (!brands) return null;
@@ -1523,7 +1430,6 @@ function parseHeif(u8) {
     } else if (pr.type === 'irot' && pr.s < pr.e) out.rotation = (u8[pr.s] & 3) * 90;
     else if (pr.type === 'imir' && pr.s < pr.e) out.mirror = u8[pr.s] & 1 ? 'horizontal axis' : 'vertical axis';
   }
-  // Metadata items.
   let xmp = '';
   for (const [id, inf] of infos) {
     if (inf.type === 'Exif' && !out.exif) {
@@ -1558,9 +1464,7 @@ const TIFF_STRIPS = 1_000_000;
 /** C2PA manifest store in a TIFF (and DNG). */
 const TIFF_C2PA = 0xcd41;
 
-/** A TIFF file, classic or BigTIFF, is one TIFF structure: the EXIF reader
- * reads its IFD0 and EXIF IFD as they are. Offsets past the file (or past
- * 2^53 in a BigTIFF) mean cut off. */
+/** A TIFF file is one TIFF structure, read by the EXIF reader. Offsets past the file mean cut off. */
 function parseTiff(u8) {
   const big = u8[2] === 43 || u8[3] === 43;
   const out = { format: 'tiff', big, width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: false };
@@ -1568,7 +1472,6 @@ function parseTiff(u8) {
   if (!rd) {
     // A BigTIFF header whose offset size is not 8: named, not read.
     if (big && u8.length >= 16) return null;
-    // A TIFF header with nothing after it.
     out.truncated = true;
     return out;
   }
@@ -1577,7 +1480,7 @@ function parseTiff(u8) {
   let cut = false;
   let strips = TIFF_STRIPS;
   const pics = []; // { sub, w, h, child }: the IFDs that hold pictures
-  /** Read one IFD: note a cut and check its strips or tiles against the end. */
+  /** Read an IFD and check its strips or tiles against the end. */
   const visit = (off, child) => {
     const d = readIfd(off);
     if (d.cut) cut = true;
@@ -1613,8 +1516,7 @@ function parseTiff(u8) {
   if (typeof exifAt === 'number') { const d = readIfd(exifAt); if (d.cut) cut = true; }
   // Further pages: the IFD chain (the reader stops at loops).
   for (let next = ifd0.next; next && budget-- > 0;) next = visit(next, false).next;
-  // Size: IFD0, unless it is a preview (NewSubfileType bit 0, as in DNG)
-  // and a SubIFD holds the full picture.
+  // Size: IFD0, unless it is a preview (NewSubfileType bit 0) and a SubIFD holds the full picture.
   const main = (pics[0] && !pics[0].child && !(pics[0].sub & 1) ? pics[0] : null) || pics.find((x) => x.child && !(x.sub & 1)) || pics[0];
   if (main) { out.width = main.w; out.height = main.h; }
   // XMP: tag 700 (XMLPacket), BYTE or UNDEFINED by the spec.
@@ -1630,8 +1532,7 @@ function parseTiff(u8) {
 
 const GIF_XMP_ID = 'XMP DataXMP';
 
-/** Index after a run of GIF data sub-blocks starting at p (after the 0
- * terminator), or -1 when they run past the end of the file. */
+/** Index after GIF sub-blocks from p, or -1 past the end. */
 function gifSkip(u8, p) {
   while (p < u8.length) {
     const n = u8[p];
@@ -1664,9 +1565,8 @@ function parseGif(u8) {
       p += 2;
       if (label === 0xff && u8[p] === 11 && /^(NETSCAPE2\.0|ANIMEXTS1\.0)$/.test(ascii(u8, p + 1, p + 12))) looping = true;
       if (label === 0xff && u8[p] === 11 && ascii(u8, p + 1, p + 12) === GIF_XMP_ID && out.xmpRaw == null) {
-        // The XMP is stored raw, not as sub-blocks, and ends with a "magic
-        // trailer" (0x01, 0xFF down to 0x00) that lets a reader skip it as
-        // sub-blocks. Keep the packet, not the trailer.
+        // XMP is stored raw, then a "magic trailer" (0x01, 0xFF..0x00) for
+        // sub-block readers. Keep the packet, not the trailer.
         const s = p + 12;
         const lim = Math.min(u8.length, s + XMP_LIMIT + 300);
         let e = -1;
@@ -1696,12 +1596,9 @@ function parseGif(u8) {
       break;
     }
   }
-  // Every block ended exactly at the end of the file and the one frame is
-  // whole: only the closing 0x3B is missing, which many encoders and upload
-  // pipelines drop. A GIF holds no frame count, so an animation cut right
-  // after a whole frame looks the same: with more than one frame, or with a
-  // looping extension (NETSCAPE2.0, ANIMEXTS1.0) that marks an animation,
-  // cut off.
+  // Blocks end exactly at the file's end with one whole frame: only the 0x3B
+  // trailer is missing, which many pipelines drop. An animation cut after a
+  // whole frame looks the same, so more frames or a looping extension mean cut off.
   if (out.truncated && p === u8.length && frames === 1 && !looping) {
     out.truncated = false;
     out.noTrailer = true;
@@ -1719,9 +1616,7 @@ const hex = (u8, a, b) => {
 // ---------- entry point ----------
 
 /**
- * What kind of file the first bytes say this is, whatever its name: 'empty',
- * an image format (jpeg, png, webp, gif, bmp, tiff, heic, avif, svg), or
- * null for anything else (text, PDF, video, random data).
+ * The file kind its first bytes say: 'empty', an image format, or null.
  * @param {ArrayBuffer|Uint8Array} input
  */
 export function sniffFormat(input) {
@@ -1740,8 +1635,7 @@ export function sniffFormat(input) {
     if (/hei[cfsx]|hev[cx]|mif1|msf1/.test(brands)) return 'heic';
     return null; // MP4, MOV and other ISO media
   }
-  // SVG is text: look for the root element near the start, after an XML
-  // declaration, comments or a byte-order mark.
+  // SVG: the root element near the start, after any declaration, comments or BOM.
   const head = utf8(u8, 0, Math.min(u8.length, 1024));
   if (/<svg[\s>]/i.test(head) && /^\s*(\ufeff)?\s*(<\?xml|<!--|<!doctype svg|<svg)/i.test(head)) return 'svg';
   return null;
@@ -1844,11 +1738,9 @@ export async function readFileInfo(input) {
 const clip = (s, n = 140) => clipText(String(s).replace(/\s+/g, ' ').trim(), n);
 
 /**
- * Checks the signature of the file's content credentials in src/c2pa.js,
- * which is loaded only here, so only for a file that has them. Resolves once
- * info.c2pa.check holds the words for the result; null when there is
- * nothing to check. A module that cannot load (offline before its first
- * use) leaves the unverified reading, with a line that says why.
+ * Check the content credentials' signature with src/c2pa.js, loaded only
+ * here. Resolves once info.c2pa.check is set; null when there is nothing to
+ * check. If the module cannot load, the unverified reading stays.
  */
 export function verifyCredentials(info) {
   const c = info?.c2pa;
@@ -1873,9 +1765,7 @@ export function stopCredentials() {
   c2paMod?.cancelChecks();
 }
 
-/** Make every string the file supplied safe to show (see cleanText), in
- * place; bytes are left alone. Strings left empty, or showing nothing,
- * become null. */
+/** Clean every file-supplied string in place (see cleanText); blank ones become null. */
 function cleanStrings(o, depth = 0) {
   if (!o || typeof o !== 'object' || ArrayBuffer.isView(o) || depth > 6) return;
   for (const k of Object.keys(o)) {
@@ -1899,10 +1789,7 @@ function dedupe(list) {
 
 // ---------- thumbnail comparison (pure, on grey pixel arrays) ----------
 
-/**
- * Find the picture inside a thumbnail: cameras pad thumbnails of other
- * shapes to their fixed box (often 160 x 120) with black, grey or white bars.
- */
+/** The picture inside a thumbnail that a camera padded to its fixed box with bars. */
 export function trimBars(gray, w, h) {
   const rowStat = (y) => {
     let s = 0;
@@ -1918,9 +1805,8 @@ export function trimBars(gray, w, h) {
     const m = s / h;
     return { m, sd: Math.sqrt(Math.max(0, s2 / h - m * m)) };
   };
-  // Bars are flat rows or columns of one level (black, grey or white), the
-  // same level and about as thick on both sides (letterbox or pillarbox), so
-  // a plain sky or wall at one edge is not mistaken for one.
+  // Bars: flat, the same level and about as thick on both sides, so a plain
+  // sky at one edge is not mistaken for one.
   const flat = (st, level) => st.sd < 3 && Math.abs(st.m - level) < 8;
   const sides = (stat, n) => {
     const a = stat(0).m;
@@ -2011,9 +1897,7 @@ export const THUMB_LIMITS = { aspect: 0.04, score: 0.35, cell: 0.7 };
 export function compareThumb(thumb, main) {
   const aspectMain = main.w / main.h;
   const diffOf = (r) => Math.abs(Math.log(r.w / r.h / aspectMain));
-  // Flat margins only count as padding bars when trimming them makes the
-  // shapes agree better: a product shot on an even white (or black)
-  // backdrop keeps its margins, and a padded thumbnail loses its bars.
+  // Margins count as bars only if trimming them makes the shapes agree better.
   const whole = { x: 0, y: 0, w: thumb.w, h: thumb.h };
   const trimmed = trimBars(thumb.gray, thumb.w, thumb.h);
   const rect = diffOf(trimmed) < diffOf(whole) ? trimmed : whole;
@@ -2093,9 +1977,8 @@ export function fileFindings(info, ctx = {}) {
   const ex = info.exif;
   const fmt = formatName(info);
 
-  // Generators: strongest metadata lead. An AIGC label of 2 or 3 is the
-  // weakest kind, so any other generator hint is told first. A checked
-  // manifest speaks for the C2PA hints itself (see below).
+  // Generators. AIGC labels 2 and 3 are weakest, so other hints go first; a
+  // checked manifest speaks for the C2PA hints itself.
   const gens = info.c2pa?.check?.covers ? info.generators.filter((x) => !x.where.startsWith('C2PA')) : info.generators;
   if (gens.length) {
     const g = gens.find((x) => !x.aigc || x.aigc === '1') || gens[0];
@@ -2137,8 +2020,6 @@ export function fileFindings(info, ctx = {}) {
   const tc = ctx.thumb;
   const turned = tc?.differs === 'aspect' && Math.abs(Math.log(tc.aspectThumb * tc.aspectMain)) <= THUMB_LIMITS.aspect;
   if (turned) {
-    // The thumbnail is the image's shape turned a quarter: the pixels were
-    // turned upright after capture and the old thumbnail kept.
     items.push({
       status: 'info',
       text: `File: the embedded EXIF thumbnail is turned on its side compared with the image (${ratioName(tc.aspectThumb)} versus ${ratioName(tc.aspectMain)}). Software that turns photos upright often keeps the old thumbnail, so the image was saved again after capture. That is routine; compare the two in the File section.`,
@@ -2162,7 +2043,6 @@ export function fileFindings(info, ctx = {}) {
   const hasExif = ex && (ex.make || ex.model || ex.software || ex.dateTimeOriginal || ex.modifyDate);
   const unread = info.format === 'other' && UNREAD_KINDS[info.kind];
   if (unread) {
-    // These formats can hold EXIF and XMP; this tool just does not read them.
     items.push({
       status: 'info',
       text: `File: the metadata in ${unread} files is not read here, so camera data, dates and editing software are not checked. A copy converted to JPEG keeps most of it and can be checked.`,
@@ -2201,15 +2081,12 @@ export function fileFindings(info, ctx = {}) {
     const eh = rot ? ex.pixelX : ex.pixelY;
     const same = (ew === ctx.w && eh === ctx.h) || (ex.pixelX === ctx.w && ex.pixelY === ctx.h);
     if (!same) {
-      // Quote the EXIF size as the File row shows it. Most cameras store it
-      // as the pixels lie (sideways under Orientation 5-8); some phones store
-      // it upright, so either reading of the same shape counts as a resize.
+      // Most cameras store the size as the pixels lie (sideways under
+      // Orientation 5-8), some phones upright: either counts as a resize.
       const fits = (a, b) => Math.abs(Math.log((a / b) / (ctx.w / ctx.h))) <= 0.01;
       const asStored = rot && fits(ex.pixelX, ex.pixelY) && !fits(ew, eh);
       const says = `${ex.pixelX} × ${ex.pixelY} pixels${rot && !asStored ? ` (${ew} × ${eh} upright)` : ''}`;
       if (!rot && !fits(ew, eh) && fits(eh, ew)) {
-        // The image is the EXIF size turned a quarter: software that turns the
-        // pixels upright often leaves the EXIF size as it was.
         const resized = eh !== ctx.w || ew !== ctx.h ? ' and resized' : '';
         items.push({ status: 'info', text: `File: EXIF says ${says}; the image is ${ctx.w} × ${ctx.h}, the same picture turned on its side${resized}. Software that turns photos upright often leaves the EXIF size as it was.` });
       } else {
@@ -2227,9 +2104,8 @@ export function fileFindings(info, ctx = {}) {
     items.push({ status: 'info', text: `File: the image uses standard library tables (quality ${mq.quality}), but its EXIF thumbnail has different, non-standard tables, as cameras and some editors write. The image was probably re-saved by other software after the thumbnail was made.` });
   } else if (plainStd(mq) && (ex?.make || ex?.model) && !info.editors.length) {
     if (ijgPhone(ex)) {
-      // Many Android phones write libjpeg's tables straight from the camera,
-      // so here they are no sign of re-saving. Worded so that fileKey does
-      // not count it as 'resaved'.
+      // Many Android phones write libjpeg's tables at capture. Worded so that
+      // fileKey does not count it as 'resaved'.
       items.push({ status: 'info', text: `File: the image uses the common JPEG tables (quality ${mq.quality}). Many phones save their photos with these tables straight from the camera, so this says little on its own.` });
     } else {
       items.push({ status: 'info', text: `File: EXIF names a camera, but the image uses standard library tables (quality ${mq.quality}). Many cameras use their own tables, so it may have been re-saved by software or a platform.` });
@@ -2241,8 +2117,7 @@ export function fileFindings(info, ctx = {}) {
     items.push({ status: 'info', text: 'File: an SVG drawing (vector graphics), not a photo. The checks look at it as the browser draws it; grain and camera data do not apply.' });
   }
 
-  // An animation: the browser hands the checks one picture, the first frame
-  // (the default image), as canvas drawing does for animated images.
+  // Canvas drawing gives the checks only the first frame.
   if (info.frames > 1) {
     items.push({ status: 'info', text: `File: animated image (${info.frames} frames). The checks look at the first frame only.` });
   }
@@ -2269,10 +2144,7 @@ export function fileFindings(info, ctx = {}) {
   return items;
 }
 
-/** Formats that can carry EXIF or XMP but have no reader here. HEIC and
- * AVIF files whose brand is not one read here (a sequence, say) stay too;
- * the only TIFF files not read are BigTIFF ones whose header gives an
- * offset size other than 8. */
+/** Formats with metadata not read here: unread HEIC/AVIF brands, BigTIFF with offset size not 8. */
 const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'BigTIFF' };
 
 /** Names of the formats read here. */
@@ -2280,15 +2152,13 @@ const FORMAT_NAME = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif
 /** A read file's format name: a BigTIFF one is named BigTIFF. */
 const formatName = (info) => (info.format === 'tiff' && info.big ? 'BigTIFF' : FORMAT_NAME[info.format] || null);
 
-/** EXIF Make values (first word, any case) of phone makers whose camera
- * apps often write the plain libjpeg (IJG) tables at capture. */
+/** EXIF Make first words of phone makers that often write IJG tables at capture. */
 export const IJG_PHONE_MAKES = [
   'samsung', 'google', 'xiaomi', 'redmi', 'poco', 'oneplus', 'oppo', 'vivo', 'realme',
   'motorola', 'huawei', 'honor', 'nothing', 'lge', 'hmd', 'nokia', 'asus', 'fairphone',
 ];
 
-/** True when EXIF reads like a capture from such a phone: the maker is on
- * the list and the camera also wrote a model or a capture date. */
+/** True when EXIF names such a maker plus a model or capture date. */
 export function ijgPhone(ex) {
   if (!ex || typeof ex.make !== 'string') return false;
   const first = ex.make.trim().split(/\s+/)[0].toLowerCase();
@@ -2301,9 +2171,7 @@ const PHONE_ONLY_MAKES = [
   'honor', 'nothing', 'fairphone', 'hmd',
 ];
 
-/** True when Make and Model clearly name a phone: an iPhone, a Pixel, a
- * Samsung Galaxy (model SM-, GT- or Galaxy), or any model of a maker that
- * only makes phones. Cameras of makers that also make phones do not count. */
+/** True when Make and Model clearly name a phone (iPhone, Pixel, Galaxy, or a phone-only maker). */
 export function phonePhoto(ex) {
   if (!ex || typeof ex.make !== 'string' || typeof ex.model !== 'string' || !ex.model.trim()) return false;
   const first = ex.make.trim().split(/\s+/)[0].toLowerCase();
@@ -2342,10 +2210,8 @@ const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEI
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** An EXIF date ("2024:06:05 09:39:00") as "5 Jun 2024, 09:39", with the
- * offset ("+02:00") after it when the file has one. Fixed English month
- * names, so the text does not depend on the device's locale. Anything that
- * does not parse is shown as it is. */
+/** An EXIF date ("2024:06:05 09:39:00") as "5 Jun 2024, 09:39", plus any
+ * offset. Fixed English months, not the locale's; unparsed text as it is. */
 export function dateText(raw, offset) {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})/.exec(raw || '');
   if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59) return raw;

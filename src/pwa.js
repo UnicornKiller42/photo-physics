@@ -1,21 +1,16 @@
-// Installs the service worker (../sw.js) so the app opens offline, and shows
-// a small "Updated, reload" pill in the top bar when a newer version is ready.
-// Without a tap, the new version takes over the next time the app is opened.
+// Installs the service worker (../sw.js) for offline use, and shows an
+// "Updated, reload" pill in the top bar when a newer version is ready.
+// Without a tap, the new version takes over on the next open.
 //
-// The pill only reloads when tapped, and the app may hold that once while
-// marks changed by hand are unsaved (src/app.js, 'pwa-reload'). A page that
-// already runs the version a new worker brings (it came from the network
-// after a push) wakes that worker by itself, with no pill and no reload. A
-// page left on an older version, because another tab or window woke a newer
-// one, gets the pill; until it reloads, sw.js keeps serving it the modules of
-// the version it started with.
+// The app may hold the reload once while hand-made marks are unsaved
+// (src/app.js, 'pwa-reload'). A page already running the new worker's version
+// wakes it quietly, with no pill. A page left on an older version (another
+// tab woke a newer one) gets the pill; until it reloads, sw.js keeps serving
+// it the modules of its own version.
 //
-// A page back from the back/forward cache was not an open page to sw.js
-// while it was away, so a tidy-up may have dropped its pin, or its version's
-// cache. It names its version to the worker again; if that version's cache is
-// gone, it gets the pill, since its later modules could only come from
-// another version now. The worker looks again once the pin is in, and answers
-// 'lost' when a tidy-up dropped the cache just before: that also gets the pill.
+// A page back from the back/forward cache may have lost its pin or its
+// version's cache to a tidy-up while away. It names its version again; if
+// that cache is gone, or the worker answers 'lost', it gets the pill.
 
 import { SHELL_VERSION } from './version.js';
 
@@ -54,8 +49,8 @@ async function register() {
       if (next.state === 'installed' && sw.controller) offer(next, reg);
     });
   };
-  // The browser checks for a new sw.js on the navigation itself, so a new
-  // version is often already installing here, its updatefound long gone.
+  // The navigation itself checks for a new sw.js: it may already be
+  // installing, its updatefound long gone.
   watch(reg.installing);
   reg.addEventListener('updatefound', () => watch(reg.installing));
 
@@ -66,8 +61,7 @@ async function register() {
   });
 }
 
-// The newest version a worker has installed, as sw.js notes it in Cache
-// Storage; null when that cannot be read.
+// The newest installed version, as sw.js notes it in Cache Storage, or null.
 async function installedVersion() {
   try {
     const cache = await caches.open('photo-physics-meta');
@@ -79,10 +73,9 @@ async function installedVersion() {
 }
 const canAsk = () => typeof caches !== 'undefined' && !!caches;
 
-// Whether this page's own version is in Cache Storage: true, false, or null
-// when that cannot be read (private modes, a full or broken disk). Never throws.
-// It looks for a file in it, not just the name: a cache the browser evicted
-// can come back empty, and an empty cache is not this version.
+// Whether this page's version is in Cache Storage: true, false, or null when
+// unreadable (private modes, broken disk). Never throws. It checks for a file,
+// not the name: an evicted cache can come back empty.
 const OWN_CACHE = `photo-physics-shell-${SHELL_VERSION}`;
 const OWN_FILE = new URL('./version.js', import.meta.url).href;
 async function ownCacheThere() {
@@ -93,9 +86,8 @@ async function ownCacheThere() {
     return null;
   }
 }
-// Seen at least once: only a cache that was there and went away means this
-// page lost its version (one never stored, as while an install fails, does
-// not: then the page has always loaded its modules from the network).
+// Only a cache that was there and went away means the page lost its version;
+// one never stored (failed install) means modules came from the network.
 let hadCache = false;
 function noteCache() {
   ownCacheThere().then((there) => {
@@ -120,8 +112,7 @@ async function restored() {
 let reloading = false;
 let reloaded = false;
 let woke = false;
-// A page without a worker at first is taken over by the first install
-// (clients.claim()): that is not a new version.
+// The first install's clients.claim() is not a new version.
 let controlled = !!sw?.controller;
 sw?.addEventListener('controllerchange', () => {
   if (reloading) {
@@ -133,8 +124,8 @@ sw?.addEventListener('controllerchange', () => {
   noteCache();
   if (!controlled) {
     controlled = true;
-    // Its startup modules came from the network, past sw.js, so sw.js has
-    // no pin for it: name its version, or a later tidy-up drops its cache.
+    // Startup modules bypassed sw.js, so it has no pin: name the version, or
+    // a later tidy-up drops its cache.
     try {
       sw.controller?.postMessage({ type: 'pin', version: SHELL_VERSION });
     } catch { /* the worker is going away */ }
@@ -154,9 +145,8 @@ sw?.addEventListener('controllerchange', () => {
   });
 });
 
-// One pill, however many versions install while the app stays open. It
-// always wakes the newest waiting worker: an older one is redundant by then
-// and would ignore the message.
+// One pill however many versions install. It wakes the newest waiting
+// worker: an older one is redundant and would ignore the message.
 let pill = null;
 let offered = null;
 let offeredReg = null;
@@ -189,20 +179,17 @@ function show(worker, reg) {
   pill.setAttribute('aria-label', 'Updated. Reload to use the new version.');
   pill.innerHTML = 'Updated,<span>reload</span>';
   pill.addEventListener('click', () => {
-    // The app may hold the reload once, while marks changed by hand are
-    // unsaved (src/app.js): it says so, and a second tap reloads.
+    // The app may hold this once for unsaved marks; a second tap reloads.
     if (!window.dispatchEvent(new CustomEvent('pwa-reload', { cancelable: true }))) return;
     reloading = true;
     pill.disabled = true;
     const next = offeredReg?.waiting || (offered?.state === 'installed' ? offered : null);
-    // Nothing waits when another tab or window already woke this version: it
-    // controls this page too by now, so no controllerchange will come and a
-    // reload is all that is left.
+    // If another tab already woke this version, nothing waits and no
+    // controllerchange will come: just reload.
     if (next) next.postMessage({ type: 'skip-waiting' });
     else location.reload();
   });
-  // Its place is the top bar, after the app's name (style.css): never over
-  // the photo, the hint or the sheet.
+  // In the top bar after the app's name: never over the photo or sheet.
   (document.querySelector('.topbar .brand') || document.querySelector('.topbar') || document.body).append(pill);
   // The app says it once in its live region (src/app.js); focus stays put.
   window.dispatchEvent(new CustomEvent('pwa-shown'));

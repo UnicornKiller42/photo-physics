@@ -1,8 +1,7 @@
 // Straight line segment detection, after the region-growing idea of
 // LSD (Grompone von Gioi, Jakubowicz, Morel & Randall, IEEE TPAMI 2010):
-// pixels whose gradients point the same way and touch each other form a
-// thin region; a long, thin region is a line segment. This version skips
-// LSD's a-contrario validation and uses fixed thresholds instead.
+// touching pixels with aligned gradients form a region; a long, thin region
+// is a segment. Fixed thresholds replace LSD's a-contrario validation.
 
 const TAU = (22.5 * Math.PI) / 180; // angle tolerance for growing a region
 
@@ -20,8 +19,7 @@ export function blur(src, w, h, sigma) {
   return drain(blurSteps(src, w, h, sigma));
 }
 
-// Rows per step of the generators below: about a millisecond of work at the
-// working size of line detection on a laptop.
+// Rows per generator step: about a millisecond on a laptop.
 const BAND = 64;
 
 /** Runs a generator of steps to its end and returns its result. */
@@ -48,12 +46,9 @@ export function* blurSteps(src, w, h, sigma) {
   return out;
 }
 
-// Both passes add the same products in the same order as the plain loop
-// (a = 0; a += k[i + r] * pixel, for i from -r to r), in doubles, so the
-// output is identical to the bit. Edges are clamped (repeat the border
-// pixel); the interior needs no clamp. The sums of one row are kept in
-// `acc` and built tap by tap, which walks memory in order. Each pass does
-// the output rows from y0 up to y1.
+// Both passes add the same products in the same order as the plain loop, in
+// doubles, so the output is bit-identical. Edges repeat the border pixel. Row
+// sums build tap by tap in `acc` to walk memory in order. Rows y0 to y1.
 function blurRows(src, tmp, w, y0, y1, k, r, acc) {
   const xa = Math.min(r, w), xb = Math.max(xa, w - r);
   for (let y = y0; y < y1; y++) {
@@ -103,11 +98,7 @@ export function detectSegments(gray, w, h, opt = {}) {
   return drain(segmentSteps(gray, w, h, opt));
 }
 
-/**
- * detectSegments in steps of about a millisecond each on a laptop: a
- * generator that yields between steps and returns the segments, so a caller
- * can let the page respond in between. Same result, to the bit.
- */
+/** detectSegments as a generator yielding about every millisecond; same result. */
 export function* segmentSteps(gray, w, h, opt = {}) {
   const minLength = opt.minLength ?? Math.max(20, Math.round(Math.max(w, h) * 0.025));
   const minMag = opt.minMag ?? 5.2; // LSD's default: q = 2 at 22.5 degrees
@@ -118,8 +109,7 @@ export function* segmentSteps(gray, w, h, opt = {}) {
   const ang = new Float32Array(w * h);
   for (let y = 0; y < h - 1; y += BAND) { gradient(img, w, y, Math.min(h - 1, y + BAND), minMag, mag, ang); yield; }
 
-  // Seeds in order of decreasing gradient magnitude (coarse bucket sort,
-  // in increasing pixel order within a bucket).
+  // Seeds by decreasing magnitude (coarse bucket sort, pixel order within).
   const BINS = 1024;
   let maxMag = 0;
   for (let i0 = 0; i0 < mag.length; i0 += SORT_STEP) {
@@ -150,11 +140,8 @@ export function* segmentSteps(gray, w, h, opt = {}) {
   return segs;
 }
 
-/**
- * Grows a region of neighbours with a similar level-line angle from `seed`,
- * marking them in `used`. The region's pixels are region[0] to region[n - 1],
- * in the order they were taken; returns n.
- */
+/** Grows a region of similar level-line angle from `seed`, marking `used`;
+ *  fills region[0..n-1] in order taken and returns n. */
 function grow(seed, w, h, mag, ang, minMag, used, stack, region) {
   let top = 0, n = 0;
   stack[top++] = seed;
@@ -187,11 +174,8 @@ function grow(seed, w, h, mag, ang, minMag, used, stack, region) {
   return n;
 }
 
-/**
- * Gradient magnitude and level-line angle at the pixel corners. The angle is
- * only read where the magnitude is above minMag, so it is only computed
- * there (elsewhere it stays 0). Rows y0 up to y1 (at most h - 1).
- */
+/** Gradient magnitude and level-line angle at pixel corners; the angle only
+ *  where mag > minMag (else 0). Rows y0 to y1 (at most h - 1). */
 function gradient(img, w, y0, y1, minMag, mag, ang) {
   for (let y = y0; y < y1; y++) {
     for (let x = 0; x < w - 1; x++) {
@@ -207,11 +191,9 @@ function gradient(img, w, y0, y1, minMag, mag, ang) {
 }
 
 /**
- * Math.fround(Math.hypot(gx, gy)), the value mag holds, but cheaper: the
- * square root of the sum of squares is within a few double ulps of hypot,
- * so when both ends of a 1e-12 band around it round to the same float the
- * float is hypot's too. Otherwise (about 1 pixel in 20 000, and NaN) fall
- * back to hypot itself.
+ * Math.fround(Math.hypot(gx, gy)), cheaper: sqrt of the sum of squares is a
+ * few ulps from hypot, so if both ends of a 1e-12 band round to the same float
+ * it is hypot's too. Otherwise (about 1 in 20 000, and NaN) use hypot.
  */
 function magnitude(gx, gy) {
   const s = Math.sqrt(gx * gx + gy * gy);
@@ -225,8 +207,7 @@ function magnitude(gx, gy) {
 // Pixels per step of the seed sort: a few hundred microseconds on a laptop.
 const SORT_STEP = 1 << 17;
 
-/** The bucket sort of the seeds as a generator that yields every SORT_STEP
- *  pixels of each pass. */
+/** The seed bucket sort, yielding every SORT_STEP pixels. */
 function* bucketSortSteps(mag, minMag, maxMag, bins) {
   const n = mag.length;
   const bin = new Int16Array(n).fill(-1);

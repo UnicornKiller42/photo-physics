@@ -1,14 +1,11 @@
 // Geometry for perspective consistency checks.
 //
-// Lines that are parallel in the world meet at one vanishing point in the
-// image (or stay parallel if the vanishing point is at infinity). Vanishing
-// points of all directions that lie in one plane, such as the ground, fall on
-// one line: for the ground, that line is the horizon. An object pasted in from
-// another photo usually brings its own perspective, and generated images often
-// get these rules only roughly right (Farid 2022; Sarkar et al. 2024).
+// World-parallel lines meet at one vanishing point (possibly at infinity).
+// Vanishing points of directions in one plane fall on one line; for the
+// ground, the horizon. Pasted objects bring their own perspective, and
+// generated images get this only roughly right (Farid 2022; Sarkar et al. 2024).
 //
-// All fitting happens in normalized coordinates (centred, scaled so the image
-// spans about -1..1), which keeps the least-squares problems well conditioned.
+// Fitting uses normalized coordinates (centred, about -1..1) for conditioning.
 
 /** Default angular tolerance for a drawn line, in degrees. */
 export const LINE_DEG = 1;
@@ -21,8 +18,7 @@ export function normalizer(w, h) {
   return {
     cx, cy, s,
     to: (p) => [(p.x - cx) / s, (p.y - cy) / s, 1],
-    // Homogeneous normalized point back to the image. Returns
-    // {x, y} for a finite point or {dx, dy, infinite: true} for a direction.
+    // Homogeneous normalized point to {x, y}, or {dx, dy, infinite: true}.
     from: (v) => {
       const len = Math.hypot(v[0], v[1], v[2]) || 1;
       if (Math.abs(v[2]) / len < 1e-9) {
@@ -128,12 +124,10 @@ export function angleToVP(sg, vp) {
 /**
  * Check one group of segments that should be parallel in the world.
  * @param {Array<{a,b,deg?}>} segments
- * @param {{oriented?: boolean}} [opt] oriented: each segment runs from an
- *   object point (a) to its reflection (b), and all must head to the same
- *   side of the meeting point (see orient below)
+ * @param {{oriented?: boolean}} [opt] oriented: segments run object (a) to
+ *   reflection (b) and must all head the same way (see orient)
  * @returns {{status:'need-more'|'ok'|'bad', vp, vph, errors:number[], bad:number[], outliers:number[], reversed?:number[], why?:'same-line', more?:number}}
- *   why 'same-line': enough segments, but some lie along one line, so fewer
- *   than three distinct lines remain; more says how many are still missing
+ *   why 'same-line': fewer than three distinct lines; more: how many lack
  */
 export function analyzeGroup(segments, w, h, opt = {}) {
   const r = analyzeLines(segments, w, h);
@@ -145,22 +139,17 @@ const live = (sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9;
 
 function analyzeLines(segments, w, h) {
   const N = normalizer(w, h);
-  // A line whose two ends coincide has no direction: it fits any point, so
-  // it must not count towards the lines a test needs.
+  // A zero-length line fits any point, so it must not count.
   const realSegs = segments.filter((sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9);
   const real = realSegs.length;
-  // Pieces of one edge, or edges a few pixels apart, fit points far apart
-  // along their common line equally well: they cannot say where they meet,
-  // and a point picked among those would mislead the horizon test.
+  // Near-coincident edges fit any point along their common line equally: no
+  // meeting point, which would mislead the horizon test.
   if (real >= 2 && together(realSegs, N)) {
     return { status: 'need-more', together: true, vph: null, vp: null, errors: segments.map(() => 0), bad: [], outliers: [] };
   }
-  // Two pieces of one edge plus another line are only two lines, and any two
-  // lines meet, so their agreement proves nothing. Count each edge once.
-  // Judged at a drawn line's tolerance: at a wider one, as reflection pairs
-  // carry, two distinct pairs heading to a nearby point would pass as one.
-  // Distinct edges, counted up to four: the odd-one-out search below needs
-  // four, or leaving one out can leave two edges, which always meet.
+  // Any two lines meet, so count each edge once, at a drawn line's tolerance
+  // (a wider one would merge distinct pairs aimed at a nearby point). Up to
+  // four: leaving one out of fewer can leave two edges, which always meet.
   let distinct = real;
   if (real >= 3) {
     const one = (sg) => ({ a: sg.a, b: sg.b, deg: Math.min(tol(sg), LINE_DEG) });
@@ -190,9 +179,8 @@ function analyzeLines(segments, w, h) {
   const vp = N.from(vph);
   const errors = segments.map((sg) => angleToVP(sg, vp));
   const bad = errors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
-  // The least-squares point minimizes squared distances, not angles, so it
-  // can sit where a few honest lines miss by more than their tolerance while
-  // another point fits them all. The group is only off when no point does.
+  // Least squares minimizes distances, not angles, so honest lines can miss it
+  // while another point fits all. The group is off only when none does.
   if (bad.length) {
     const mm = minimaxPoint(realSegs, N, vph);
     if (mm) {
@@ -206,11 +194,8 @@ function analyzeLines(segments, w, h) {
       }
     }
   }
-  // Leave-one-out: fit without each line, then see how far that line misses.
-  // A line whose removal makes the rest agree is a candidate odd one out;
-  // candidates are ranked by how badly they miss the others' vanishing point.
-  // The others agree when some point fits them all: their least-squares
-  // point, or else their minimax point (the same rule as for the group).
+  // Leave-one-out: a line whose removal makes the rest agree (least-squares
+  // or minimax point, as for the group) is a candidate, ranked by its miss.
   let outliers = [];
   const looErrors = segments.map(() => 0);
   const looVph = segments.map(() => null);
@@ -239,23 +224,19 @@ function analyzeLines(segments, w, h) {
     outliers = cand.sort((p, q) => looErrors[q] - looErrors[p]);
   }
   if (outliers.length) {
-    // One bad line drags a least-squares fit and can make good lines look
-    // wrong. Re-judge every line against the point the others agree on.
+    // One bad line drags the fit: re-judge all against the others' point.
     const odd = outliers[0];
     const rvph = looVph[odd];
     const rvp = N.from(rvph);
     const rerrors = segments.map((sg) => angleToVP(sg, rvp));
     const rbad = rerrors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
-    // The odd one out can still fit the point the others meet at; then no
-    // line is off and the group passes.
+    // If the odd one out still fits the others' point, the group passes.
     if (!rbad.length) return { status: 'ok', vph: rvph, vp: rvp, errors: rerrors, bad: rbad, outliers: [], looErrors, refit: true };
     return { status: 'bad', vph: rvph, vp: rvp, errors: rerrors, bad: rbad, outliers, looErrors, refit: true };
   }
-  // No one line explains the miss. Two bad lines drag the least-squares
-  // point, and lines that do meet then look off while others like them do
-  // not. If leaving out exactly one pair lets the rest (three or more) meet,
-  // judge every line against that point instead. Nobody is named as the odd
-  // one out. Bounded: the pairs grow with the square of the lines.
+  // No one line explains the miss. Two bad lines drag the fit; if leaving out
+  // one pair lets three or more meet, judge all against that point, naming
+  // no odd one out. Pairs grow with the square of the lines.
   if (bad.length && real >= 5 && real <= 10) {
     const live2 = segments.map((sg, i) => (live(sg) ? i : -1)).filter((i) => i >= 0);
     let found = null;
@@ -292,10 +273,9 @@ function fitAll(segs, N) {
 }
 
 /**
- * Oriented angle in degrees, 0 to 180, between a segment run from a to b
- * and the direction from its midpoint to the homogeneous point v, with the
- * sign of v kept: v and -v are the same image point, but -v lies on the
- * other side (behind the camera, as a direction). 0 for a zero-length one.
+ * Oriented angle (0 to 180 degrees) between a segment a to b and the direction
+ * from its midpoint to v, keeping v's sign (-v is behind the camera). 0 for a
+ * zero-length one.
  */
 function orientedAngle(sg, v, N) {
   if (!live(sg)) return 0;
@@ -303,9 +283,8 @@ function orientedAngle(sg, v, N) {
   return (Math.atan2(Math.abs(dot(n, v)), dot(e, v)) * 180) / Math.PI;
 }
 
-/** The two linear forms of a segment used by the minimax search: n . v is
- *  the image distance of v across the line, e . v along it from the
- *  midpoint, both scaled by v's third coordinate. */
+/** A segment's linear forms: n . v is v's distance across the line, e . v
+ *  along it from the midpoint, both scaled by v[2]. */
 function sides(sg, N) {
   const a = N.to(sg.a);
   const b = N.to(sg.b);
@@ -317,22 +296,15 @@ function sides(sg, N) {
 }
 
 /**
- * Reflections in one flat surface. The reflection of a point lies on the
- * surface's normal through it, behind the surface: from object P to its
- * reflection P' is the direction -n into the surface, the same for every
- * pair, and both points lie in front of the camera. So in the image every
- * object-to-reflection line heads towards the same oriented vanishing point
- * of -n: all towards it, or (when -n points back towards the camera) all
- * away from it. A pair heading the other way round was marked with object
- * and reflection swapped, or does not belong to this surface, though as a
- * line it meets the point. r is an 'ok' result of analyzeLines.
+ * Reflections in one flat surface: object to reflection is always -n, so all
+ * pairs head towards the oriented vanishing point of -n (or all away). A pair
+ * the other way round was swapped or belongs elsewhere, though as a line it
+ * meets the point. r is an 'ok' result of analyzeLines.
  */
 function orient(r, segments, N) {
-  // Only pairs long enough to show their direction take part (see directed);
-  // the others count as lines through the point, as they did in r.
+  // Only directed pairs take part; the others count as lines, as in r.
   const idx = segments.map((sg, i) => (directed(sg) ? i : -1)).filter((i) => i >= 0);
-  // The error of each pair at v: oriented for a directed pair, as a line
-  // for one too short to have a direction.
+  // Each pair's error at v: oriented if directed, else as a line.
   const angles = (v) => {
     const p = N.from(v);
     return segments.map((sg) => (directed(sg) ? orientedAngle(sg, v, N) : angleToVP(sg, p)));
@@ -348,9 +320,8 @@ function orient(r, segments, N) {
   // How many pairs had a say, for the wording (see wrongSide in app.js).
   const directedN = idx.length;
   if (!reversed.length && !between.length) return { ...r, vph: v, directed: directedN };
-  // Another point may fit every pair with all heading the same way. The
-  // short pairs take part in the search as lines, so a point they all fit
-  // is not missed; zero-length ones say nothing and stay out.
+  // Another point may fit every pair heading one way. Short pairs join the
+  // search as lines; zero-length ones stay out.
   const use = segments.map((sg, i) => (live(sg) ? i : -1)).filter((i) => i >= 0);
   const mm = minimaxPoint(use.map((i) => segments[i]), N, v, use.map((i) => directed(segments[i])));
   if (mm) {
@@ -361,31 +332,25 @@ function orient(r, segments, N) {
   }
   const errors = angles(v);
   const bad = errors.map((e, i) => (e > tol(segments[i]) || between.includes(i) ? i : -1)).filter((i) => i >= 0);
-  // The others all fit the point and head one way, so a single reversed
-  // pair among four or more is the odd one out (with three, two against one
-  // is not a test, as for lines).
+  // A single reversed pair among four or more is the odd one out (with three,
+  // two against one is not a test).
   const outliers = idx.length >= 4 && reversed.length === 1 && !between.length ? reversed : [];
   return { status: 'bad', vph: v, vp: N.from(v), errors, bad, outliers, reversed, between, looErrors: segments.map(() => 0), directed: directedN };
 }
 
 /**
- * Pairs that already miss as lines skip orient, but one of them may also be
- * marked the wrong way round, which is a useful clue to why it misses. That
- * only means something if the pairs that do fit r's point clearly head one
- * way, so their direction is the one the others are measured against. A missing
- * pair counts only while its line still points within 45 degrees of the
- * point; further off, towards and away are a guess. The verdict (status,
- * bad, outliers) is left as the lines gave it; the names go in missReversed
- * and missBetween, kept apart from orient's reversed and between, whose
- * wording says the pairs do meet as lines.
+ * Pairs missing as lines skip orient, but one may also be reversed, a clue to
+ * why. That counts only if the fitting pairs clearly head one way, and for a
+ * missing pair within 45 degrees of the point. The verdict stays as the lines
+ * gave it; names go in missReversed and missBetween, apart from orient's
+ * reversed and between (whose wording says the pairs meet as lines).
  */
 function missHeadings(r, segments, N) {
   if (!r.vph) return r;
   const idx = segments.map((sg, i) => (directed(sg) ? i : -1)).filter((i) => i >= 0);
   const fit = idx.filter((i) => r.errors[i] <= tol(segments[i]));
-  // A reversed pair can still fit the point as a line, so the fitting pairs
-  // need not all agree. Two more heading one way than not is enough to say
-  // which way is right; a closer split leaves nothing to measure against.
+  // Fitting pairs need not agree (a reversed one fits as a line): a margin of
+  // two decides the direction; a closer split decides nothing.
   const neg = r.vph.map((c) => -c);
   const agree = (u) => fit.filter((i) => beyond(segments[i], u, N));
   const v = [r.vph, neg].find((u) => agree(u).length >= 2 && 2 * agree(u).length - fit.length >= 2);
@@ -404,49 +369,35 @@ function missHeadings(r, segments, N) {
 const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
 
 /**
- * Does the homogeneous point v lie ahead of both ends of a directed pair,
- * as seen along it from object to reflection? Both points lie in front of
- * the camera, so the meeting point never falls between them in the image:
- * a pair that straddles it fits it as a line, yet no flat surface made it.
- * Each end may be PLACE_PX off, so v may lie that far inside the pair. At
- * infinity this is just the pair's direction; the half length (from the
- * midpoint, as e measures) only counts for a finite point.
+ * Does v lie ahead of both ends of a directed pair, from object to reflection?
+ * The meeting point never falls between them: a straddling pair fits as a
+ * line but no flat surface made it. Each end may be PLACE_PX off. At infinity
+ * only the direction counts.
  */
 function beyond(sg, v, N) {
   const reach = (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) / 2 - PLACE_PX) / N.s;
   return dot(sides(sg, N).e, v) >= Math.abs(v[2]) * reach;
 }
 
-/** How far a marked point can sit from the spot it was meant for, in image
- *  pixels: a tap or click a pixel or two off, or a snap to a nearby edge. */
+/** How far a marked point can be off, in image pixels (tap slip, edge snap). */
 const PLACE_PX = 3;
 
 /**
- * Does a reflection pair show which way it runs? Its two points can each be
- * up to PLACE_PX off, so along the pair the error can reach 2 * PLACE_PX: a
- * pair no longer than that may come out the other way round from a slip of
- * the finger (an object right at the waterline, its reflection a pixel or
- * two below). Such a pair still says on which line the meeting point lies,
- * so it is checked as a line, but it is not counted as reversed and has no
- * say in which way the pairs head. Longer pairs keep the direction check:
- * reversing one takes a misplacement longer than the pair itself.
+ * Does a reflection pair show which way it runs? A pair no longer than
+ * 2 * PLACE_PX may flip from a slip (an object at the waterline), so it is
+ * checked only as a line: never reversed, no say in the heading.
  */
 const directed = (sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 2 * PLACE_PX;
 
 /**
- * A point every segment meets within its tolerance, chosen to minimize the
- * largest error relative to tolerance (minimax), or null if none exists.
+ * The minimax point every segment meets within tolerance, or null.
  *
- * Works on directions from the camera (normalized homogeneous points), so
- * points at infinity are ordinary. For a segment with midpoint m, unit
- * direction d and normal nu, a point v is within angle a when
- * |n . v| <= tan(a) * s * (e . v), with n = (nu, -nu.m), e = (d, -d.m) and
- * s = +-1 saying on which side of the midpoint the point lies. With the
- * sides fixed, every constraint is linear in v; v = v0 + x b1 + y b2 turns
- * them into half-planes in (x, y), whose intersection is clipped out of a
- * large square. Bisection on the scale of all tolerances gives the minimax
- * point. The sides are taken from a few starting points: the least-squares
- * point, each leave-one-out point and each pair's intersection.
+ * Uses homogeneous directions, so infinity is ordinary. v is within angle a of
+ * a segment (midpoint m, direction d, normal nu) when
+ * |n . v| <= tan(a) * s * (e . v), n = (nu, -nu.m), e = (d, -d.m), s = +-1 the
+ * side. With sides fixed this is linear; v = v0 + x b1 + y b2 gives half-planes
+ * clipped from a large square, and bisection on the tolerance scale finds the
+ * point. Sides come from the least-squares, leave-one-out and pair points.
  */
 function minimaxPoint(segments, N, vph, oriented = false) {
   const lines = segments.map((sg) => ({ ...sides(sg, N), deg: tol(sg), l: lineThrough(N.to(sg.a), N.to(sg.b)) }));
@@ -464,10 +415,8 @@ function minimaxPoint(segments, N, vph, oriented = false) {
     if (!(sl > 1e-12)) continue;
     let v0 = [st[0] / sl, st[1] / sl, st[2] / sl];
     let side = lines.map((ln) => (dot(ln.e, v0) < 0 ? -1 : 1));
-    // Oriented: every such segment heads towards the point (see orient), so
-    // its side is +1, and the start only picks the hemisphere searched (by a
-    // vote of the oriented ones). An unoriented segment keeps the side the
-    // start gives it, as a plain line.
+    // An oriented segment heads towards the point, so its side is +1 and the
+    // start only picks the hemisphere (by vote). Others keep the start's side.
     if (anyOri ? side.reduce((x, c, i) => x + (ori[i] ? c : 0), 0) < 0 : side[0] < 0) {
       v0 = v0.map((c) => -c);
       side = side.map((c) => -c);
@@ -492,8 +441,7 @@ function minimaxPoint(segments, N, vph, oriented = false) {
           poly = clip(poly, dot(c, v0), dot(c, b1), dot(c, b2));
           if (!poly.length) break;
         }
-        // An oriented pair must also have the point beyond both its ends
-        // (see beyond): e . v >= |v[2]| * reach, as two half-planes.
+        // Oriented pairs also need e . v >= |v[2]| * reach (see beyond).
         if (ori[i]) {
           const reach = (Math.hypot(segments[i].b.x - segments[i].a.x, segments[i].b.y - segments[i].a.y) / 2 - PLACE_PX) / N.s;
           for (const sgn of [-1, 1]) {
@@ -551,13 +499,10 @@ function clip(poly, c0, c1, c2) {
 }
 
 /**
- * Do the segments (all of non-zero length) fail to fix a vanishing point?
- * Lines that nearly coincide in the image fit every point along their common
- * line: the two best-fitting points of the least-squares problem span that
- * circle of directions from the camera. If the points on it that every
- * segment meets within its tolerance cover a quarter turn or more, the lines
- * do not say where they meet. (The least-squares point itself can then lie
- * off that arc, by several degrees, and call good lines bad.)
+ * Do the (non-zero) segments fail to fix a vanishing point? Near-coincident
+ * lines fit every point on the circle spanned by the two best least-squares
+ * directions; if the fitting arc covers a quarter turn or more, they do not
+ * say where they meet (and the least-squares point may call good lines bad).
  */
 function together(segments, N) {
   const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
@@ -584,9 +529,7 @@ function together(segments, N) {
  * @param {number[][]} vphs normalized homogeneous vanishing points
  * @param {number} [tolDeg] allowed angular miss, as seen from the image centre
  * @param {{outliers?: boolean}} [opt] outliers: false skips the odd-one-out
- *   search (the leave-one-out fits below only need status and line; running
- *   the search inside them too made the cost grow factorially with the
- *   number of groups, and froze the page at about 15)
+ *   search (nested in the leave-one-out fits it grows factorially)
  * @returns {{status:'need-more'|'ok'|'bad', line:number[]|null, errors:number[], outliers?: number[]}}
  */
 export function analyzeHorizon(vphs, w, h, tolDeg = 1.5, opt = {}) {
@@ -600,22 +543,18 @@ export function analyzeHorizon(vphs, w, h, tolDeg = 1.5, opt = {}) {
   else line = smallestNull(unit);
   const ln = Math.hypot(line[0], line[1]) || 1;
   line = [line[0] / ln, line[1] / ln, line[2] / ln];
-  // Angle between each vanishing point and the horizon, seen from the image
-  // centre (the origin of normalized coordinates) at unit focal length.
-  // Both are treated as directions from the camera: (x, y, 1) for a point and
-  // (dx, dy, 0) for a point at infinity. The horizon is a plane through the
-  // camera with normal (a, b, c); the angle to it is asin(|n . v| / |n||v|).
+  // Angle from each vanishing point to the horizon at unit focal length, as
+  // camera directions ((x, y, 1) or (dx, dy, 0)); the horizon is a plane with
+  // normal n, so the angle is asin(|n . v| / |n||v|).
   const nn = Math.hypot(line[0], line[1], line[2]) || 1;
   const errors = unit.map((v) => {
     const dot = Math.abs(line[0] * v[0] + line[1] * v[1] + line[2] * v[2]);
     return (Math.asin(Math.min(1, dot / nn)) * 180) / Math.PI;
   });
-  // Two vanishing points closer than twice the tolerance fix no horizon:
-  // every line through the point midway between them passes within the
-  // tolerance of both, so the tilt of the line through them is noise (two
-  // kerbs of one street marked as two groups), and a third point is not
-  // tested against them. The test needs three directions pairwise farther
-  // apart; drawing a line needs two.
+  // Two points closer than twice the tolerance fix no horizon (any line
+  // through their midpoint fits both, e.g. two kerbs of one street), so a
+  // third is not tested against them. The test needs three pairwise apart;
+  // drawing a line needs two.
   const apart = (p, q) => (Math.acos(Math.min(1, Math.abs(dot(unit[p], unit[q])))) * 180) / Math.PI > 2 * tolDeg;
   let two = false;
   let three = false;
@@ -629,9 +568,8 @@ export function analyzeHorizon(vphs, w, h, tolDeg = 1.5, opt = {}) {
   if (!two) return { status: 'need-more', line: null, errors: unit.map(() => 0), outliers: [], close: true };
   const status = !three ? 'need-more' : errors.some((e) => e > tolDeg) ? 'bad' : 'ok';
   const close = unit.length >= 3 && !three;
-  // With four or more groups, a group whose removal leaves the rest on one
-  // horizon is a candidate odd one out (three points can still disagree, so
-  // the test means something). Ranked by how far each misses the others' line.
+  // With four or more groups, one whose removal leaves the rest on one horizon
+  // is a candidate odd one out, ranked by its miss.
   let outliers = [];
   if (status === 'bad' && unit.length >= 4 && opt.outliers !== false) {
     const cand = [];
