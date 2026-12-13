@@ -8,9 +8,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolveObjectURL } from 'node:buffer';
-import { longImage, parseProbe, probeScore, loadSession, modelCached, missingMB, memoryTight, runAiSignal, MODEL, SECOND, RUNTIME } from '../src/detector.js';
+import { longImage, parseProbe, probeScore, loadSession, modelCached, missingMB, memoryTight, runAiSignal, isOutOfMemory, MODEL, SECOND, RUNTIME, SECOND_HELPERS, SECOND_NOTES } from '../src/detector.js';
 import * as sgModule from '../src/siglip.js';
-import { siglipBox, siglipRGB, siglipTensor, parseSecond, fuse, scoreBoth, SECOND_NOTES, SG_CROP, SG_DIM } from '../src/siglip.js';
+import { siglipTensor, fuse, secondModel, SG_CROP, SG_DIM } from '../src/siglip.js';
+
+const { siglipBox, siglipRGB, parseSecond, scoreBoth } = secondModel(SECOND_HELPERS);
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root));
@@ -121,10 +123,10 @@ test('the second model parts and weights match SECOND, under GitHub limits, with
   assert.match(read('models/siglip2-b16-probe/LICENSE').toString('utf8'), /Apache License\s+Version 2\.0/);
 });
 
-test('neither the second model nor its module is part of the offline shell', () => {
+test("the second model's code is precached with the worker; the model itself is not", () => {
   const sw = read('sw.js').toString('utf8');
   const shell = [...sw.match(/const SHELL = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
-  assert.ok(!shell.includes('src/siglip.js'));
+  assert.ok(shell.includes('src/siglip.js') && shell.includes('src/detector.js'));
   assert.ok(!shell.some((p) => p.startsWith('models/')));
   // Only the worker loads it, from bytes pinned in src/detector.js.
   assert.equal(SECOND.code.path, 'src/siglip.js');
@@ -156,25 +158,29 @@ function tiny() {
   };
 }
 
-function fakeCaches() {
+function fakeCaches({ putFails = () => false } = {}) {
   const store = new Map();
   let exists = false;
   const cache = {
     match: async (url) => (store.has(url) ? new Response(store.get(url).slice()) : undefined),
-    put: async (url, res) => { store.set(url, new Uint8Array(await res.arrayBuffer())); },
+    put: async (url, res) => {
+      const b = new Uint8Array(await res.arrayBuffer());
+      if (putFails(url)) throw new DOMException('Quota exceeded', 'QuotaExceededError');
+      store.set(url, b);
+    },
     delete: async (url) => store.delete(url),
   };
   return { store, has: async () => exists, open: async () => { exists = true; return cache; }, delete: async () => { exists = false; store.clear(); return true; } };
 }
 
-function fakeOrt({ failOn } = {}) {
+function fakeOrt({ failOn, failWith = 'RangeError: Out of memory' } = {}) {
   const ort = {
     env: { wasm: {} },
     created: [],
     InferenceSession: {
       create: async (bytes, opts) => {
         ort.created.push({ bytes: [...bytes], opts });
-        if (failOn && failOn(bytes)) throw new Error('Aborted(OOM)');
+        if (failOn && failOn(bytes)) throw new Error(failWith);
         return { bytes: [...bytes], inputNames: ['x'], release: async () => {} };
       },
     },
@@ -188,7 +194,7 @@ function setup(over = {}) {
   const calls = [];
   let digests = 0;
   const deps = {
-    fetch: async (url) => { calls.push(url); return new Response(t.files[url].slice()); },
+    fetch: async (url) => { calls.push(url); if (over.fail?.[url]) throw new TypeError('Load failed'); return new Response(t.files[url].slice()); },
     caches: fakeCaches(), importRuntime: async () => ort, digest: async (b) => { digests++; return hash(b); }, threads: 1,
     model: t.model, second: t.second, runtime: t.runtime, importSecond: async () => sgModule,
     ...over,
@@ -220,22 +226,22 @@ test('with storage, both models are checked and stored, but only the first is st
   assert.ok(seen.includes('model') && seen.includes('prepare'));
 });
 
-test('without storage, both sessions start at load; a second that does not fit leaves the first alone', async () => {
-  const both = setup({ caches: undefined });
+test('without storage and with memory to spare, both sessions start at load; a second that does not fit leaves the first alone', async () => {
+  const both = setup({ caches: undefined, tight: false });
   const r = await both.run();
   assert.equal(both.ort.created.length, 2);
   assert.ok(r.second.session, 'kept started, as it could not be read back');
   assert.equal(r.saved, false);
 
   const ort = fakeOrt({ failOn: (b) => b.length === 6 });
-  const tight = setup({ caches: undefined, ort, importRuntime: async () => ort });
+  const tight = setup({ caches: undefined, tight: false, ort, importRuntime: async () => ort });
   const t = await tight.run();
   assert.ok(t.session);
   assert.deepEqual({ failed: t.second.failed, here: t.second.here, session: t.second.session }, { failed: 'memory', here: true, session: null });
 
   // A page that saw the second fail asks a fresh worker to skip it: never started.
   const ort2 = fakeOrt();
-  const skip = setup({ caches: undefined, ort: ort2, importRuntime: async () => ort2, skip: 'memory' });
+  const skip = setup({ caches: undefined, tight: false, ort: ort2, importRuntime: async () => ort2, skip: 'memory' });
   const k = await skip.run();
   assert.equal(ort2.created.length, 1);
   assert.deepEqual({ failed: k.second.failed, here: k.second.here }, { failed: 'memory', here: false });
@@ -420,18 +426,18 @@ test('memory is short on iPhone and iPad, or at most 4 GB reported; otherwise bo
   assert.equal(memoryTight(null), true);
 });
 
-test('src/siglip.js is imported only from the bytes pinned in src/detector.js, so it always matches it', async () => {
+test('src/siglip.js is imported only from the bytes pinned in src/detector.js; any other copy leaves the first model alone', async () => {
   const body = read('src/siglip.js');
   assert.equal(SECOND.code.bytes, body.length, 'run node scripts/shell-version.js --write');
   assert.equal(SECOND.code.sha256, sha(body), 'run node scripts/shell-version.js --write');
-  assert.equal((body.toString('utf8').match(/from '\.\/detector\.js'/g) || []).length, 1, 'one import of src/detector.js, rewritten to its full URL');
+  assert.doesNotMatch(body.toString('utf8'), /^\s*import\s/m, 'it imports nothing: the helpers come as arguments');
   const run = async (served) => {
     const imported = [];
     const t = tiny();
     t.files[u('src/siglip.js')] = served;
     t.second.code = SECOND.code;
     const deps = {
-      fetch: async (url) => new Response(t.files[url].slice()), caches: undefined, digest: hash, threads: 1,
+      fetch: async (url) => new Response(t.files[url].slice()), caches: undefined, tight: false, digest: hash, threads: 1,
       model: t.model, second: t.second, runtime: t.runtime,
       URL: { createObjectURL: (b) => URL.createObjectURL(b), revokeObjectURL: (x) => URL.revokeObjectURL(x) },
       importRuntime: async (src) => {
@@ -445,13 +451,16 @@ test('src/siglip.js is imported only from the bytes pinned in src/detector.js, s
   };
   const ok = await run(body);
   assert.equal(ok.imported.length, 1);
-  assert.ok(ok.imported[0].includes(`from '${new URL('../src/detector.js', import.meta.url).href}'`), 'resolves the worker module by its full URL');
-  assert.ok(!ok.imported[0].includes("from './detector.js'"));
+  assert.equal(ok.imported[0], body.toString('utf8'), 'imported exactly as pinned, unchanged');
   assert.equal(ok.r.second.probe.threshold, second.threshold);
-  // A copy from another release (newer or older) is refused and never run.
-  const other = Buffer.concat([body.subarray(0, body.length - 1), Buffer.from(' ')]);
-  await assert.rejects(run(other), (err) => err.code === 'incomplete');
-  await assert.rejects(run(Buffer.concat([body, Buffer.from('\n')])), (err) => err.code === 'incomplete');
+  assert.equal(ok.r.second.failed, '');
+  // A copy from another release (newer or older) is never run, and the first model runs alone.
+  for (const other of [Buffer.concat([body.subarray(0, body.length - 1), Buffer.from(' ')]), Buffer.concat([body, Buffer.from('\n')])]) {
+    const r = await run(other);
+    assert.equal(r.imported.length, 0);
+    assert.ok(r.r.session, 'the first model still started');
+    assert.deepEqual({ failed: r.r.second.failed, sg: r.r.second.sg }, { failed: 'runtime', sg: null });
+  }
 });
 
 test('the consent text asks only for what is new when the first model and runtime are already here', async () => {
@@ -471,4 +480,149 @@ test('the consent text asks only for what is new when the first model and runtim
   assert.match(app, /d\.missingMB\(\)/);
   const { plainCard } = await import('../src/cards.js');
   assert.equal(plainCard('ai', [{ check: 'ai', key: 'off', status: 'info' }], { aiMore: 96 }).summary, 'Not checked. Needs about 96 MB more to download.');
+});
+
+// ---------- review fixes: falling back instead of failing ----------
+
+test('a second model that cannot be set up leaves the first to run alone; only a broken download is an error', async () => {
+  // Its probe damaged in the download, its module failing to load, or weights of another layout.
+  const bad = (t) => { t.files[u('s/p.json')] = Buffer.from(t.files[u('s/p.json')]).fill(32, 0, 10); };
+  const cases = [
+    ['probe', { prep: bad }],
+    ['module', { importSecond: async () => { throw new SyntaxError('Unexpected token'); } }],
+    ['parse', { prep: (t) => { t.second.probe = t.model.probe; } }],
+    ['model', { prep: (t) => { t.files[u('s/a')] = new Uint8Array(6); } }],
+  ];
+  for (const [what, { prep, ...over }] of cases) {
+    const s = setup(over);
+    prep?.(s.t);
+    const r = await s.run();
+    assert.ok(r.session, `${what}: the first model started`);
+    assert.deepEqual({ failed: r.second.failed, sg: r.second.sg, here: r.second.here }, { failed: 'runtime', sg: null, here: false }, what);
+    // Not recorded as checked, so the page does not take it for cached (a
+    // fresh page side: this one has seen a worker with a loaded model).
+    const { modelCached: cachedNow } = await import('../src/detector.js?cached');
+    assert.equal(await cachedNow(BASE, { caches: s.deps.caches }, { model: s.t.model, runtime: s.t.runtime, second: s.t.second }), false, what);
+  }
+  for (const url of [u('s/p.json'), u('s/a')]) {
+    const s = setup({ fail: { [url]: true } });
+    await assert.rejects(s.run(), (err) => err.code === 'network', url);
+  }
+});
+
+test('short of memory with nowhere to keep it, the second model is never downloaded or started', async () => {
+  const s = setup({ caches: undefined, tight: true });
+  const r = await s.run();
+  assert.equal(s.ort.created.length, 1);
+  assert.equal(r.second.failed, 'memory');
+  assert.ok(!s.calls.some((c) => c.includes('/s/')), 'nothing of the second model fetched');
+});
+
+test('a worker told to skip the second model does not load, hash or download any of it', async () => {
+  const s = setup({ skip: 'memory' });
+  const r = await s.run();
+  assert.ok(!s.calls.some((c) => c.includes('/s/')));
+  assert.deepEqual({ failed: r.second.failed, sg: r.second.sg, session: r.second.session }, { failed: 'memory', sg: null, session: null });
+});
+
+test('when storage gives out after the second model was stored, it is marked unavailable, not downloaded again mid-run', async () => {
+  const s = setup({ caches: fakeCaches({ putFails: (url) => url === u('m/b') }) });
+  const r = await s.run();
+  assert.equal(r.saved, false);
+  assert.equal(r.second.failed, 'storage');
+  assert.equal(s.ort.created.length, 1, 'the second is not started from a copy that is gone');
+  assert.equal(s.deps.caches.store.size, 0, 'half a release is not kept');
+  assert.match(SECOND_NOTES.storage, /^Only the first of the two models ran/);
+});
+
+test('memory errors include bad_alloc, a maximum memory size and aborts; an abort while both start fails the check cleanly', async () => {
+  for (const m of ['std::bad_alloc', 'RangeError: WebAssembly.Memory.grow(): Maximum memory size exceeded', 'Aborted(). Build with -sASSERTIONS for more info.']) assert.ok(isOutOfMemory(new Error(m)), m);
+  const ort = fakeOrt({ failOn: (b) => b.length === 6, failWith: 'Aborted(OOM)' });
+  const s = setup({ caches: undefined, tight: false, ort, importRuntime: async () => ort });
+  await assert.rejects(s.run(), (err) => err.code === 'memory' && err.onlyFirst === 'memory');
+});
+
+test('scoreBoth hands the first result over just before the second model starts', async () => {
+  const { s } = shared();
+  const got = [];
+  await scoreBoth(s, views(), crop(), () => {}, () => {}, (r) => got.push(r.score));
+  assert.deepEqual(got, [3]);
+});
+
+/** A fake worker that answers each request with `script(m, w)`. */
+function fakeWorkers(script) {
+  const made = [];
+  globalThis.Worker = class {
+    constructor() { this.posted = []; this.ended = false; made.push(this); }
+    postMessage(m) { this.posted.push(m); queueMicrotask(() => script(m, this)); }
+    terminate() { this.ended = true; }
+  };
+  return made;
+}
+
+function fakeSession(start = {}) {
+  const map = new Map(Object.entries(start));
+  return { map, getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k) };
+}
+
+async function withPage(store, fn) {
+  const had = Object.prototype.hasOwnProperty.call(globalThis, 'Worker');
+  const saved = globalThis.Worker;
+  const hadStore = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  Object.defineProperty(globalThis, 'sessionStorage', { value: store, configurable: true });
+  try {
+    // A fresh copy of the page side, as after a reload.
+    const det = await import(`../src/detector.js?page=${Math.random()}`);
+    await fn(det);
+  } finally {
+    if (hadStore) Object.defineProperty(globalThis, 'sessionStorage', hadStore);
+    else delete globalThis.sessionStorage;
+    if (had) globalThis.Worker = saved;
+    else delete globalThis.Worker;
+  }
+}
+
+const FIRST = { score: 3, threshold: 1, flagged: true, logit: 3, cached: true, saved: true, note: '', timings: { load: 1, infer: 2 } };
+
+test('a worker that dies while the second model runs gives the first result alone, and the next run skips the second', async () => {
+  const store = fakeSession();
+  await withPage(store, async (det) => {
+    const made = fakeWorkers((m, w) => {
+      if (made.length === 1) {
+        w.onmessage({ data: { id: m.id, type: 'progress', stage: 'infer', loaded: 5, total: 6, second: true, first: FIRST } });
+        assert.equal(store.getItem('photo-physics-ai-second'), '1', 'flagged before the second starts');
+        w.onerror({ message: 'Script error.' });
+      } else w.onmessage({ data: { id: m.id, type: 'result', ...FIRST, onlyFirst: 'memory' } });
+    });
+    const r = await det.runAiSignal(new Blob([]));
+    assert.deepEqual({ score: r.score, threshold: r.threshold, onlyFirst: r.onlyFirst, note: r.note }, { score: 3, threshold: 1, onlyFirst: 'memory', note: SECOND_NOTES.memory });
+    assert.equal(made[0].ended, true);
+    await det.runAiSignal(new Blob([]));
+    assert.equal(made[1].posted[0].skip, 'memory');
+  });
+  // The tab reloads (iOS ended it): the flag is still there, so the auto-run runs the first model alone.
+  await withPage(store, async (det) => {
+    const made = fakeWorkers((m, w) => w.onmessage({ data: { id: m.id, type: 'result', ...FIRST, onlyFirst: 'memory', note: SECOND_NOTES.memory } }));
+    const r = await det.runAiSignal(new Blob([]));
+    assert.equal(made[0].posted[0].skip, 'memory');
+    assert.equal(r.note, SECOND_NOTES.memory);
+  });
+});
+
+test('a result from both models clears the flag; a worker that dies before the second starts is an error as before', async () => {
+  const store = fakeSession();
+  await withPage(store, async (det) => {
+    fakeWorkers((m, w) => {
+      w.onmessage({ data: { id: m.id, type: 'progress', stage: 'infer', loaded: 5, total: 6, second: true, first: FIRST } });
+      w.onmessage({ data: { id: m.id, type: 'result', score: 4, threshold: 2, flagged: true, parts: { first: 3, second: 5 }, restart: true } });
+    });
+    const r = await det.runAiSignal(new Blob([]));
+    assert.equal(r.score, 4);
+    assert.equal(store.getItem('photo-physics-ai-second'), null);
+  });
+  await withPage(store, async (det) => {
+    fakeWorkers((m, w) => w.onerror({ message: 'Script error.' }));
+    await assert.rejects(det.runAiSignal(new Blob([])), (err) => err.code === 'failed');
+    assert.equal(store.getItem('photo-physics-ai-second'), null);
+  });
 });

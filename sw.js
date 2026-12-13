@@ -8,7 +8,8 @@
 // used, in one cache that outlives versions. The AI check's runtime and two
 // models (about 200 MB) are left alone here: src/detector.js already keeps them in
 // its own cache once downloaded, and storing them twice would double the space.
-// src/siglip.js, which only the AI check's worker loads, is cached on first use.
+// src/siglip.js, the second model's code, is precached like the other modules,
+// so a worker always gets the copy of its own version.
 // The same goes for the C2PA check's validator and trust lists. src/c2pa.js,
 // which runs that check only for a file with content credentials, is not
 // precached either: it is cached on first use, like the full example photos.
@@ -28,7 +29,7 @@
 // newer copy from the network or a newer worker's cache. Its version comes
 // from the src/version.js it loaded (SHELL_VERSION).
 
-const VERSION = 'ea47a3af2c53acfa';
+const VERSION = 'b90de219615106e8';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -67,6 +68,7 @@ const SHELL = [
   'src/report.js',
   'src/segments.js',
   'src/sheet.js',
+  'src/siglip.js',
   'src/snap.js',
   'src/solver.js',
   'src/spring.js',

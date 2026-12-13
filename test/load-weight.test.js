@@ -35,7 +35,11 @@ const BUDGET = {
   // worker (src/detector.js, precached) loads and releases two models now, and
   // the docs describe both. Measured then: about 1,303,000 raw, 637,100
   // gzipped; the model code itself (src/siglip.js) is loaded on demand.
-  shell: { raw: 1_310_000, gzip: 640_000 },
+  // Raised again later on 2026-12-13 by exactly src/siglip.js (7,775 bytes
+  // raw, 3,226 gzipped at level 9), now precached so that the worker always
+  // gets the copy of its own version. Measured then: 1,317,717 raw, 642,510
+  // gzipped. The critical path is unchanged.
+  shell: { raw: 1_317_775, gzip: 643_226 },
   thumb: 60_000,
   icon: 16_000,
 };

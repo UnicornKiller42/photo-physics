@@ -46,6 +46,13 @@ export const AI_NOTES = {
   quota: "There wasn't room to keep the model on this device, so it downloads again on your next visit.",
   nocache: "This browser doesn't let the page keep the model (private browsing often does this), so it downloads again on your next visit.",
 };
+// When only the first model ran, by why. Here, as src/siglip.js may have failed to load.
+const ALONE = 'This result is the first model\'s alone, against its own threshold, and that model misses more AI images.';
+export const SECOND_NOTES = {
+  memory: `Only the first of the two models ran, because the second didn't fit in this device's memory. ${ALONE}`,
+  runtime: `Only the first of the two models ran, because the second couldn't start in this browser. ${ALONE}`,
+  storage: `Only the first of the two models ran, because there wasn't room to keep the second on this device. ${ALONE}`,
+};
 
 export const CROP = 384;
 export const RESIZE = 440;
@@ -73,7 +80,7 @@ export const SECOND = {
   probe: { path: 'models/siglip2-b16-probe/probe.json', bytes: 49889, sha256: '1d5f7e4aae082b06a9600bd1236af3d3e1cc221136695eafe1424b11db129bdd' },
   // Its code, not precached: imported only from these exact bytes, so it always
   // matches this file. Written by scripts/shell-version.js --write.
-  code: { path: 'src/siglip.js', bytes: 7444, sha256: '970708bb53c39938ed15e0105847e43cc11d096e6c7dbba3984c7bc8dae7ff3c' },
+  code: { path: 'src/siglip.js', bytes: 7775, sha256: '265b547f750e7b18ee35d9dec3c313138b928ba654fa6262d86be8788c0c227f' },
 };
 export const RUNTIME = {
   module: 'vendor/onnxruntime-web/ort.wasm.bundle.min.mjs',
@@ -428,9 +435,22 @@ const pending = new Map();
 // True while the worker holds a loaded model, so the next check costs no
 // download even when the model could not be stored on this device.
 let ready = false;
-// Why the second model could not run in this page ('memory' or 'runtime'),
-// once it failed: later workers then run the first model alone.
-let skipSecond = '';
+// Set while the second model runs, cleared after a result from both: on
+// iPhone a model too large for memory ends the worker or tab without an error.
+const RUNNING_SECOND = 'photo-physics-ai-second';
+function runningSecond(on) {
+  try {
+    if (on) globalThis.sessionStorage?.setItem(RUNNING_SECOND, '1');
+    else globalThis.sessionStorage?.removeItem(RUNNING_SECOND);
+  } catch { /* storage refused: only this page remembers */ }
+}
+// Why the second model could not run in this page ('memory', 'runtime' or
+// 'storage'), once it failed: later workers then run the first model alone.
+let skipSecond = (() => {
+  try { return globalThis.sessionStorage?.getItem(RUNNING_SECOND) ? 'memory' : ''; } catch { return ''; }
+})();
+// True from the worker saying the second model starts until its result.
+let inSecond = false;
 
 /** An Error with the plain wording for `code` (see AI_ERRORS in plain.js). */
 export function aiError(code) {
@@ -456,7 +476,7 @@ function startWatch(w) {
     if (worker !== w || !pending.size) { stopWatch(); return; }
     if (globalThis.document?.hidden) return;
     wd.quiet += TICK / 1000;
-    if (wd.quiet >= (QUIET_LIMIT[wd.stage] || 180)) dropWorker(aiError('failed'));
+    if (wd.quiet >= (QUIET_LIMIT[wd.stage] || 180)) dropWorker(aiError('failed'), true);
   }, TICK);
   watch = wd;
 }
@@ -466,13 +486,23 @@ function stopWatch() {
   watch = null;
 }
 
-/** Ends the worker, which frees the runtime and the model with it. */
-function dropWorker(err) {
+/**
+ * Ends the worker, which frees the runtime and the model with it. One that
+ * `died` (crashed or went silent) while the second model ran is taken to be
+ * out of memory: a check with the first model's result ends with that alone.
+ */
+function dropWorker(err, died = false) {
   stopWatch();
   if (worker) worker.terminate();
   worker = null;
   ready = false;
-  for (const p of pending.values()) p.reject(err);
+  const lost = died && inSecond;
+  inSecond = false;
+  if (lost) skipSecond = 'memory';
+  for (const p of pending.values()) {
+    if (lost && p.first) p.resolve({ ...p.first, onlyFirst: 'memory', note: [p.first.note, SECOND_NOTES.memory].filter(Boolean).join(' ') });
+    else p.reject(err);
+  }
   pending.clear();
 }
 
@@ -488,6 +518,15 @@ function getWorker() {
       if (d.type === 'progress' && QUIET_LIMIT[d.stage]) watch.stage = d.stage;
     }
     if (d.onlyFirst) skipSecond = d.onlyFirst;
+    if (d.second) {
+      inSecond = true;
+      runningSecond(true);
+      const q = pending.get(d.id);
+      if (q) q.first = d.first;
+    } else if (d.type !== 'progress') {
+      inSecond = false;
+      if (d.parts) runningSecond(false);
+    }
     // A failed load can leave the runtime half set up: start over next time.
     if (d.type === 'error' && d.fatal) { dropWorker(aiError(d.code)); return; }
     const p = pending.get(d.id);
@@ -504,7 +543,7 @@ function getWorker() {
     }
   };
   // The worker itself crashed (on iPhone often for lack of memory).
-  w.onerror = (e) => { if (worker === w) dropWorker(aiError(isOutOfMemory(e) ? 'memory' : 'failed')); };
+  w.onerror = (e) => { if (worker === w) dropWorker(aiError(isOutOfMemory(e) ? 'memory' : 'failed'), true); };
   return w;
 }
 
@@ -540,7 +579,7 @@ export function runAiSignal(blob, onProgress) {
 /** True when an error reads like the device ran out of memory. */
 export function isOutOfMemory(err) {
   const m = `${err?.name || ''} ${err?.message ?? err ?? ''}`;
-  return /out of memory|allocat|enlarge memory|\boom\b/i.test(m);
+  return /out of memory|allocat|enlarge memory|\boom\b|bad_alloc|memory size exceeded|aborted\(/i.test(m);
 }
 
 class AiError extends Error {
@@ -615,6 +654,21 @@ async function keep(store, url, bytes) {
 }
 
 /**
+ * Downloads into `dest` (readInto); a connection that fails or breaks off is
+ * 'network', a server refusal 'http': the errors worth trying again.
+ */
+async function fetchInto(env, url, dest, offset, size, onBytes) {
+  try {
+    const res = await env.fetch(url);
+    if (!res.ok) throw new AiError('http');
+    return await readInto(res, dest, offset, offset + size, onBytes);
+  } catch (err) {
+    if (err instanceof AiError || isOutOfMemory(err)) throw err;
+    throw new AiError('network');
+  }
+}
+
+/**
  * Reads one file of `size` bytes into `dest` at `offset`: from the cache when
  * it holds a copy of exactly that size, else from the network. A cached copy
  * of the wrong size is deleted and the file downloaded again. A download of
@@ -638,9 +692,7 @@ async function loadFile(env, store, url, dest, offset, size, useCache, onBytes) 
   }
   // Whatever gets stored now is unchecked until the run checks it.
   await forget(store, store.checked);
-  const res = await env.fetch(url);
-  if (!res.ok) throw new AiError('http');
-  const n = await readInto(res, dest, offset, offset + size, (k) => onBytes(k, false));
+  const n = await fetchInto(env, url, dest, offset, size, (k) => onBytes(k, false));
   if (n !== size) throw new AiError('incomplete');
   await keep(store, url, dest.subarray(offset, offset + size));
   return false;
@@ -651,18 +703,16 @@ async function loadFile(env, store, url, dest, offset, size, useCache, onBytes) 
  * passed the size and hash check, through a blob: URL that is revoked once
  * imported. A module of the wrong size or hash is refused and never run. The
  * service worker answers network first, so a second fetch would only get the
- * same copy. `fix` may edit the checked text first.
+ * same copy.
  */
-async function importChecked(env, url, R, fix) {
+async function importChecked(env, url, R) {
   if (!R.moduleBytes) return env.importRuntime(url);
-  const res = await env.fetch(url);
-  if (!res.ok) throw new AiError('http');
   let bytes = new Uint8Array(R.moduleBytes);
-  const n = await readInto(res, bytes, 0, R.moduleBytes, () => {});
+  const n = await fetchInto(env, url, bytes, 0, R.moduleBytes, () => {});
   if (n !== R.moduleBytes) throw new AiError('incomplete');
   const sum = await env.digest(bytes);
   if (sum !== null && sum !== R.moduleSha256) throw new AiError('incomplete');
-  const src = env.URL.createObjectURL(new Blob([fix ? fix(new TextDecoder().decode(bytes)) : bytes], { type: 'text/javascript' }));
+  const src = env.URL.createObjectURL(new Blob([bytes], { type: 'text/javascript' }));
   bytes = null;
   try {
     return await env.importRuntime(src);
@@ -799,25 +849,41 @@ export async function loadSession(base, progress, deps = {}) {
       stage = 'download';
     }
     const total = M.bytes + (S ? S.bytes : 0);
+    // The second model: anything but a broken download leaves the first to run alone.
     let second = null;
+    let checked = !S;
     if (S) {
-      const p = await loadChecked(env, store, url(S.probe.path), S.probe);
-      wasmCached &&= p.cached;
-      // From the pinned bytes only; a blob: module resolves this module by its full URL.
-      const me = new URL('./detector.js', import.meta.url).href;
-      const sg = await (env.importSecond ? env.importSecond() : importChecked(env, url(S.code.path), { moduleBytes: S.code.bytes, moduleSha256: S.code.sha256 }, (t) => t.replace("from './detector.js'", `from '${me}'`)));
-      stage = 'start';
-      second = { sg, probe: sg.parseSecond(new TextDecoder().decode(p.buf)), session: null, failed: env.skip, here: false };
-      stage = 'download';
-      // Read before the first model, so its buffer is gone before that one's.
-      const m = await loadModel(env, store, url, S, (k, c) => progress({ stage: 'model', loaded: k, total, cached: c }));
-      wasmCached &&= m.cached;
-      if (store.why && !env.skip) held = m.bytes;
+      second = { sg: null, probe: null, session: null, failed: env.skip, here: false };
+      // Short of memory with nowhere to keep it, it would have to stay in memory beside the first.
+      if (!second.failed && env.tight && store.why) second.failed = 'memory';
+      if (!second.failed) {
+        try {
+          const p = await loadChecked(env, store, url(S.probe.path), S.probe);
+          wasmCached &&= p.cached;
+          // From the pinned bytes only (a copy of another release is refused).
+          const mod = await (env.importSecond ? env.importSecond() : importChecked(env, url(S.code.path), { moduleBytes: S.code.bytes, moduleSha256: S.code.sha256 }));
+          const sg = mod.secondModel(SECOND_HELPERS);
+          second.probe = sg.parseSecond(new TextDecoder().decode(p.buf));
+          second.sg = sg;
+          // Read before the first model, so its buffer is gone before that one's.
+          const m = await loadModel(env, store, url, S, (k, c) => progress({ stage: 'model', loaded: k, total, cached: c }));
+          wasmCached &&= m.cached;
+          checked = true;
+          if (store.why && env.tight) second.failed = 'memory';
+          else if (store.why) held = m.bytes;
+        } catch (err) {
+          if (err instanceof AiError && (err.code === 'network' || err.code === 'http')) throw err;
+          Object.assign(second, { sg: null, failed: isOutOfMemory(err) ? 'memory' : 'runtime', here: isOutOfMemory(err) });
+        }
+      }
     }
     const m = await loadModel(env, store, url, M, (k, c) => progress({ stage: 'model', loaded: (S ? S.bytes : 0) + k, total, cached: c }));
     model = m.bytes;
     const cached = wasmCached && m.cached;
-    await keep(store, store.checked, stamp(M, R, S));
+    // Only a release whose files were all checked here is recorded as such.
+    if (checked) await keep(store, store.checked, stamp(M, R, S));
+    // Storage gave out after the second was stored; its copy goes (below), and is not fetched mid-run.
+    if (second && !second.failed && !held && store.why) second.failed = 'storage';
     stage = 'start';
     progress({ stage: 'prepare', loaded: total, total });
     ort.env.wasm.wasmBinary = wasm;
@@ -835,6 +901,8 @@ export async function loadSession(base, progress, deps = {}) {
       } catch (err) {
         second.failed = isOutOfMemory(err) ? 'memory' : 'runtime';
         second.here = true;
+        // An abort takes the whole runtime: the next check starts a fresh worker without the second.
+        if (/aborted\(/i.test(`${err?.message ?? err}`)) throw Object.assign(new AiError(second.failed), { onlyFirst: second.failed });
       }
     }
     // Reads a model back (from the cache, or downloaded again if the cache lost
@@ -952,6 +1020,9 @@ export async function scoreViews(ort, session, probe, rgbViews, onView = () => {
   return { score, threshold: probe.threshold, flagged: score >= probe.threshold, logit: blocks[0][VIEW_DIM - 1] };
 }
 
+// For src/siglip.js, which imports nothing.
+export const SECOND_HELPERS = { BILINEAR, resizeCropRGB, roundHalfEven, unpack, probeScore, scoreViews, isOutOfMemory, SECOND_NOTES };
+
 async function handle({ id, blob, base, skip, tight }) {
   const progress = (p) => self.postMessage({ id, type: 'progress', ...p });
   let stage = 'load';
@@ -961,33 +1032,46 @@ async function handle({ id, blob, base, skip, tight }) {
     const { fresh, ready: loading } = sharedSession(base, progress, { skip: skip || '', tight: tight !== false });
     s = await loading;
     const t1 = performance.now();
-    const n = s.second ? 6 : 5;
+    const S = s.second;
+    const two = !!(S && S.sg && !S.failed);
+    const n = two ? 6 : 5;
+    const extra = { cached: !fresh || s.cached, saved: s.saved };
     progress({ stage: 'infer', loaded: 0, total: n });
     stage = 'image';
     let px = await pixels(blob);
     // The views are cut before the decoded photo (up to 64 MB) is let go.
     let L = longImage(px.data, px.w, px.h, 4);
     const rgb = [centreRGB(px.data, px.w, px.h, 4, L), ...tilesRGB(px.data, px.w, px.h, 4)];
-    const sg = s.second ? s.second.sg.siglipRGB(L) : null;
+    const sg = two ? S.sg.siglipRGB(L) : null;
     px = null;
     L = null;
     stage = 'run';
     const onView = (k) => progress({ stage: 'infer', loaded: k, total: n });
-    const r = s.second ? await s.second.sg.scoreBoth(s, rgb, sg, progress, onView) : await scoreViews(s.ort, s.session, s.probe, rgb, onView);
+    // The page keeps the first model's result in case the second ends the worker.
+    const onSecond = (r) => progress({ stage: 'infer', loaded: 5, total: n, second: true, first: { ...r, ...extra, note: s.note, timings: { load: t1 - t0, infer: performance.now() - t1 } } });
+    let r;
+    if (two) r = await S.sg.scoreBoth(s, rgb, sg, progress, onView, onSecond);
+    else {
+      if (!s.session) s.session = await s.reopen('first', progress);
+      r = await scoreViews(s.ort, s.session, s.probe, rgb, onView);
+      if (S) r = { ...r, onlyFirst: S.failed || 'runtime', note: SECOND_NOTES[S.failed] || SECOND_NOTES.runtime, restart: S.here };
+    }
     const t2 = performance.now();
     const note = [s.note, r.note].filter(Boolean).join(' ');
-    self.postMessage({ id, type: 'result', ...r, cached: !fresh || s.cached, saved: s.saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
+    self.postMessage({ id, type: 'result', ...r, ...extra, note, timings: { load: t1 - t0, infer: t2 - t1 } });
   } catch (err) {
     const code = err instanceof AiError ? err.code : isOutOfMemory(err) ? 'memory' : stage === 'image' ? 'image' : 'runtime';
     // Anything but an unreadable photo may leave the runtime unusable: the
     // page then ends this worker, which frees its memory, and the next try
     // starts clean (without the second model, if that one failed here).
-    const failed = s?.second?.here ? s.second.failed : '';
+    const failed = err?.onlyFirst || (s?.second?.here ? s.second.failed : '');
     self.postMessage({ id, type: 'error', code, fatal: stage !== 'image' || code === 'memory', onlyFirst: failed });
   }
 }
 
-if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
+// Started once per worker, however often this module is evaluated.
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope && !self.aiSignalStarted) {
+  self.aiSignalStarted = true;
   let queue = Promise.resolve();
   self.onmessage = (e) => { queue = queue.then(() => handle(e.data)); };
 }
