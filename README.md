@@ -488,6 +488,12 @@ Two tests in `test/metadata.test.js` run over local photo sets that are not in t
 PHOTO_SETS=/path/to/sets npm test
 ```
 
+`test/e2e-real.test.js` runs the AI check's real worker code with the real runtime and both real models on four research photos, through a stand-in for the browser's fetch, Cache Storage and blob imports. It checks the scores against the research numbers and tries the fallback, low-memory and storage-full paths. It takes a few minutes and needs the research folder, so it is skipped unless `AI_E2E=1` is set:
+
+```bash
+AI_E2E=1 node --test test/e2e-real.test.js
+```
+
 ## Roadmap
 
 - More real examples.
