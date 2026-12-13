@@ -770,6 +770,11 @@ export async function pixels(blob, env = globalThis) {
     const cx = cv.getContext('2d', { willReadFrequently: true });
     if (!cx) throw new Error('This browser cannot draw the image for the check.');
     cx.imageSmoothingQuality = 'high';
+    // Transparent pixels go on white, as in training (degrade.py composites
+    // alpha on white before re-saving); left transparent they would read as
+    // black or as whatever colour the file hid under them.
+    cx.fillStyle = '#ffffff';
+    cx.fillRect(0, 0, fit.w, fit.h);
     cx.drawImage(bmp, 0, 0, fit.w, fit.h);
     return { data: cx.getImageData(0, 0, fit.w, fit.h).data, w: fit.w, h: fit.h };
   } finally {

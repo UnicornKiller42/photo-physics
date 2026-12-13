@@ -31,8 +31,11 @@ function fakeEnv({ draw } = {}) {
   class OffscreenCanvas {
     constructor(w, h) { this.width = w; this.height = h; canvases.push(this); }
     getContext() {
+      const log = this.log = [];
       return {
-        drawImage: draw || (() => {}),
+        set fillStyle(v) { log.push(['fillStyle', v]); },
+        fillRect: (...a) => log.push(['fillRect', ...a]),
+        drawImage: draw || ((...a) => log.push(['drawImage', a[1], a[2], a[3], a[4]])),
         getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
       };
     }
@@ -53,4 +56,14 @@ test('a photo that fails to draw still frees the bitmap and the canvas', async (
   await assert.rejects(pixels(new Blob([]), env), /Out of memory/);
   assert.equal(bmp.closed, 1);
   assert.deepEqual([canvases[0].width, canvases[0].height], [0, 0]);
+});
+
+test('transparent pixels are put on white before the image is drawn, as in training', async () => {
+  const { canvases, env } = fakeEnv();
+  await pixels(new Blob([]), env);
+  assert.deepEqual(canvases[0].log, [
+    ['fillStyle', '#ffffff'],
+    ['fillRect', 0, 0, 4, 3],
+    ['drawImage', 0, 0, 4, 3],
+  ]);
 });
