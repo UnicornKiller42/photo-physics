@@ -414,17 +414,13 @@ function wrongSide(rev, directed) {
   return `${joinList(ids)} have their reflections on the wrong side of their objects`;
 }
 
-// One group of lines or reflection pairs, analysed. A line or pair whose two
-// points coincide (only a loaded file can hold one) has no direction, so
-// analyzeGroup leaves it out of the three a test needs; `dead` lists those
-// so the findings and the counts can leave them out too. Reflection pairs
-// are also oriented: each runs from object to reflection, and in one flat
-// surface they must all head the same way (see analyzeGroup). Lines are not.
-// Each re-check fits every group, and a drag changes only one: a group whose
-// marks are as before gets its last result back (a bad group of 30 lines
-// takes about 25 ms, so ten of them made each drag frame 0.2 s). The cache
-// keeps the most recently used fits, more than the 200 groups and the
-// reflections a photo can hold, and lives on the function itself.
+// One group of lines or reflection pairs, analysed. `dead` lists lines or
+// pairs whose two points coincide (no direction), so the findings and counts
+// leave them out as analyzeGroup does. Reflection pairs are oriented, object
+// to reflection (see analyzeGroup). A group whose marks are unchanged gets
+// its last result back, as a drag changes only one group and a bad group of
+// 30 lines takes about 25 ms. The cache, on the function itself, keeps more
+// recent fits than the 200 groups and the reflections a photo can hold.
 function fitGroup(segs) {
   let key = `${state.w},${state.h},${segs === state.reflections}`;
   for (const sg of segs) key += `;${sg.a.x},${sg.a.y},${sg.b.x},${sg.b.y},${sg.deg}`;
@@ -649,14 +645,11 @@ function startAuto() {
 const REGION_WHY = 'Often its edges are not really straight or level, the lens bends them, or the surface curves or slopes, like a box lying on a slope. Less often, an object there comes from another photo or another camera angle.';
 const PATCH_WHY = 'has far less fine variation (grain) than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. The area may also have been retouched, pasted or generated.';
 
-/** A detected group removed with × is left out of the test: the automatic
- * horizon (status, flagged group, line) is worked out again from the groups
- * still shown, by autoHorizon as after detection, on the straightened edges
- * when the lens was corrected. Its indices are mapped back to the
- * detection's own list (a.found), so a.horizon always refers to that list.
- * With every group shown, the detection's own result is put back. The local
- * leads (regions) stay as detected: they are found from edges no group
- * explains, which removing a group from the list does not change. */
+/** A detected group removed with × is left out of the test: autoHorizon
+ * reruns on the groups still shown (straightened edges if the lens was
+ * corrected), its indices mapped back to a.found. With every group shown the
+ * detection's own result returns. Regions stay: removing a group does not
+ * change the edges no group explains. */
 function syncAutoHorizon() {
   const a = state.auto;
   if (!a?.found || !a.groups || !a.horizon) return;
@@ -1246,14 +1239,10 @@ let summarySaid = '';
 let summaryNext = '';
 let summaryTimer = 0;
 // An AI run that started on its own holds the summary until its result is
-// in, so the summary is said once, not before and after it. The hold is that
-// run's own: only the run, its 15 s cap or a new photo lets it go, so a late
-// end of an old photo's run never frees a hold a newer run has taken.
-// An analysis file still being applied to the photo ({ analysis: fileRun },
-// see loadAnalysisFile) holds it too, and keeps the summary at Checking: no
-// result without its marks is drawn or said. An AI run's hold waits behind
-// it as its `next`, whichever came first, and holds on its own once the
-// analysis lets go, if that run is still going: the summary is said once.
+// in, so it is said once. Only that run, its 15 s cap or a new photo frees
+// the hold, so an old photo's late run never frees a newer one's. An analysis
+// file still being applied ({ analysis: fileRun }, see loadAnalysisFile) holds
+// it too, at Checking; an AI run's hold waits behind it as its `next`.
 let summaryHold = null;
 let summaryHoldTimer = 0;
 // The summary and the cards wait: the checks run, or an analysis is applied.
@@ -4245,19 +4234,12 @@ canvas.addEventListener('pointerleave', () => {
   draw();
 });
 
-/** Whether a wheel event zooms rather than pans. A trackpad pinch arrives as
- * a wheel event with ctrlKey, and ⌘ or Ctrl + scroll zooms on purpose. A
- * two-finger scroll on a trackpad pans, as it scrolls a page. A mouse wheel
- * zooms, as it always did here, but a browser does not say which device sent
- * an event, so it is guessed, and only from what a trackpad rarely sends:
- * lines or pages (Firefox's wheel), or one axis in a whole step of 50 px or
- * more (Chrome and Safari send 100 or 120 per notch; a trackpad sends small
- * steps, mostly fractional, often on both axes). Browser zoom or display
- * scaling divides the notch, so 100 px at 110% comes as 90.91. When `dpr`
- * (devicePixelRatio) is not whole, the page is scaled, and a step that is
- * whole once multiplied by it counts as whole too. In the middle of a trackpad
- * scroll (`panning`: the last event panned, moments ago) even a fast flick
- * keeps panning. A wheel guessed wrong pans, which ⌘ or Ctrl turns to zoom. */
+/** Whether a wheel event zooms rather than pans. Pinch (ctrlKey) and ⌘ or
+ * Ctrl + scroll zoom; a trackpad scroll pans; a mouse wheel zooms. The device
+ * is guessed from what a trackpad rarely sends: lines or pages, or one axis in
+ * a whole step of 50 px or more (whole after multiplying by a fractional
+ * `dpr`, as browser zoom divides the notch). Mid-scroll (`panning`) a fast
+ * flick keeps panning. A wrong guess pans, which ⌘ or Ctrl turns to zoom. */
 function wheelZooms(e, panning = false, dpr = 1) {
   if (e.ctrlKey || e.metaKey) return true;
   if (panning) return false;
@@ -5004,27 +4986,18 @@ let tourStep = -1;
 let pendingTour = false;
 let pendingTourFocus = null; // where the gallery put focus back, if it did
 
-/** The view that frames a (padded) box of the photo. `full` is the visible
- * part of the stage, `buttons` the rects of the zoom and undo groups standing
- * over it (stage pixels), and `content` what really matters inside the box:
- * the marks and the light point, as rects in photo pixels, each kept clear of
- * the buttons with `margin` (screen pixels: the dot and its label) around it.
- * Without `content` the box itself is the content; without `buttons`, the
- * part of `full` right of `vr` is one full-height button strip.
- *  1. The scale fits the box in the full area, but never zooms in so far that
- *     it loses its context, and never out past the fit, unless the box reaches
- *     past the photo (the light area of the shadows can lie below it): then
- *     down to half the fit, so the photo and the part beyond it both show.
- *  2. The box is centred, then the pan moves only as far as it must so that
- *     content (photo and box together) larger than the screen covers it edge
- *     to edge, and content smaller than it stays whole.
- *  3. Content under a button is nudged out by the smallest move that keeps 2.
- *  4. Besides the box's own scale the view tries a step or two out, one in
- *     (as far as the unpadded box still fits), and the scale at which the
- *     photo covers the screen, panned within 2 to keep every mark on it.
- *     The first that leaves no empty canvas wins; else the one that leaves
- *     the least, giving up on 2 if it must rather than leave a mark under a
- *     button. */
+/** The view that frames a (padded) box of the photo. `full`: the visible
+ * stage; `buttons`: rects of the button groups over it (default: the strip
+ * right of `vr`); `content`: marks and light point (photo pixels, default the
+ * box), kept `margin` screen pixels clear of the buttons.
+ *  1. Scale: fit the box, not past the fit, nor so far in it loses context;
+ *     down to half the fit when the box reaches past the photo.
+ *  2. Centre the box, then pan only so far that content larger than the
+ *     screen covers it and smaller content stays whole.
+ *  3. Nudge content out from under a button by the smallest move keeping 2.
+ *  4. Also try a step or two out, one in, and the photo's cover scale; the
+ *     first with no empty canvas wins, else the least, giving up on 2 rather
+ *     than leave a mark under a button. */
 function frameBox([x0, y0, x1, y1], vr, pad, fitS, w, h, full = vr, content = null, buttons = null, margin = null) {
   const btns = buttons || (vr.x + vr.w < full.x + full.w - 0.5
     ? [{ x0: vr.x + vr.w, y0: full.y, x1: full.x + full.w, y1: full.y + full.h }]

@@ -1,9 +1,7 @@
-// The few facts about the AI check that the page needs before it ever runs:
-// whether this browser can run it and its measured accuracy. (Its threshold
-// lives only in the probes' weights files, MODEL.probe and SECOND.probe in
-// src/detector.js, which the worker loads and reports with every result.)
-// Kept apart from src/detector.js so the first load does not fetch the whole
-// detector; src/detector.js imports and re-exports these.
+// What the page needs about the AI check before it runs: whether this browser
+// can run it, and its measured accuracy (the threshold is in the probes'
+// weights files). Apart from src/detector.js, which re-exports these, so the
+// first load does not fetch the detector.
 
 // A tiny module that only validates with SIMD (i32.const 0, i8x16.splat,
 // i8x16.popcnt), the probe wasm-feature-detect uses. The runtime needs SIMD.

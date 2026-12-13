@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolveObjectURL } from 'node:buffer';
-import { longImage, parseProbe, probeScore, loadSession, modelCached, missingMB, memoryTight, runAiSignal, isOutOfMemory, MODEL, SECOND, RUNTIME, SECOND_HELPERS, SECOND_NOTES } from '../src/detector.js';
+import { longImage, parseProbe, probeScore, loadSession, modelCached, missingMB, memoryTight, runAiSignal, isOutOfMemory, MODEL, SECOND, RUNTIME, SECOND_HELPERS, SECOND_NOTES, AI_NOTES } from '../src/detector.js';
 import * as sgModule from '../src/siglip.js';
 import { siglipTensor, fuse, secondModel, SG_CROP, SG_DIM } from '../src/siglip.js';
 
@@ -510,11 +510,11 @@ test('a second model that cannot be set up leaves the first to run alone; only a
   }
 });
 
-test('short of memory with nowhere to keep it, the second model is never downloaded or started', async () => {
+test('short of memory with nowhere to keep it, the second model is never downloaded or started, and storage is named as the reason', async () => {
   const s = setup({ caches: undefined, tight: true });
   const r = await s.run();
   assert.equal(s.ort.created.length, 1);
-  assert.equal(r.second.failed, 'memory');
+  assert.equal(r.second.failed, 'storage');
   assert.ok(!s.calls.some((c) => c.includes('/s/')), 'nothing of the second model fetched');
 });
 
@@ -533,6 +533,45 @@ test('when storage gives out after the second model was stored, it is marked una
   assert.equal(s.ort.created.length, 1, 'the second is not started from a copy that is gone');
   assert.equal(s.deps.caches.store.size, 0, 'half a release is not kept');
   assert.match(SECOND_NOTES.storage, /^Only the first of the two models ran/);
+});
+
+test('short of memory, storage that gives out while the second model downloads names storage as the reason', async () => {
+  const s = setup({ caches: fakeCaches({ putFails: (url) => url === u('s/a') }), tight: true });
+  const r = await s.run();
+  assert.deepEqual({ saved: r.saved, failed: r.second.failed }, { saved: false, failed: 'storage' });
+  assert.equal(s.ort.created.length, 1, 'only the first model started');
+});
+
+test('fake worker: when the cache is evicted and refuses the model again, a device short of memory runs the first model alone and stops downloading', async () => {
+  const ort = fakeOrt();
+  ort.Tensor = Tensor;
+  const create = ort.InferenceSession.create;
+  ort.InferenceSession.create = async (b, o) => ({
+    ...(await create(b, o)),
+    run: async (feeds) => (feeds.x.dims[2] === 384 ? { logits: OUT(1, 3), cls6: OUT(384, 0), cls9: OUT(384, 0), cls12: OUT(384, 0) } : { features: OUT(SG_DIM, 5) }),
+  });
+  let full = false;
+  const caches = fakeCaches({ putFails: () => full });
+  const w = setup({ caches, tight: true, ort, importRuntime: async () => ort });
+  const s = await w.run();
+  const photo = () => scoreBoth(s, views(), crop(), () => {});
+  const one = await photo();
+  assert.equal(one.onlyFirst, undefined, 'both models ran on the first photo');
+  assert.equal(s.saved, true);
+  // The browser evicts the cache mid-session, and storage is now full.
+  caches.store.clear();
+  full = true;
+  const fetched = w.calls.length;
+  const two = await photo();
+  assert.ok(w.calls.length > fetched, 'the first model was downloaded once more');
+  assert.deepEqual({ onlyFirst: two.onlyFirst, note: two.note, restart: two.restart }, { onlyFirst: 'storage', note: SECOND_NOTES.storage, restart: false });
+  assert.deepEqual({ saved: s.saved, note: s.note }, { saved: false, note: AI_NOTES.quota });
+  assert.ok(s.session, 'the first model stays started');
+  // Later photos download nothing and start nothing.
+  const calls = w.calls.length;
+  const created = ort.created.length;
+  for (let i = 0; i < 2; i++) assert.equal((await photo()).onlyFirst, 'storage');
+  assert.deepEqual({ calls: w.calls.length, created: ort.created.length }, { calls, created });
 });
 
 test('memory errors include bad_alloc, a maximum memory size and aborts; an abort while both start fails the check cleanly', async () => {

@@ -212,8 +212,8 @@ function defineTest() {
     });
     const quotaTight = await run('quota-tight', { quota: 20e6, steps: [{ image: IMAGES[0], tight: true }] });
     summary('quota-tight', quotaTight);
-    await t.test('quota, short of memory: the first model alone, with a result', () => {
-      firstOk(quotaTight.steps[0], IMAGES[0], 'memory');
+    await t.test('quota, short of memory: the first model alone (storage), with a result', () => {
+      firstOk(quotaTight.steps[0], IMAGES[0], 'storage');
       assert.ok(quotaTight.steps[0].msg.note.includes(AI_NOTES.quota));
       assert.equal(quotaTight.steps[0].maxLive, 1);
     });

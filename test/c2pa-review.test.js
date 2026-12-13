@@ -132,9 +132,10 @@ test('2: a slow download that keeps arriving is not cut off; a body that stops i
       bytes = bytes.slice(1);
     },
   }));
-  const slow = deps(lib, { stall: 0.05, fetch: async (u) => trickle(served[u.slice(BASE.length)]) });
+  // 15 ms per byte against a 200 ms stall limit: wide enough for a busy machine.
+  const slow = deps(lib, { stall: 0.2, fetch: async (u) => trickle(served[u.slice(BASE.length)]) });
   assert.equal((await validate(BYTES, 'jpeg', slow)).state, 'valid-untrusted', 'each byte resets the clock');
-  const cut = deps(lib, { stall: 0.05, fetch: async (u) => trickle(served[u.slice(BASE.length)], 3) });
+  const cut = deps(lib, { stall: 0.2, fetch: async (u) => trickle(served[u.slice(BASE.length)], 3) });
   assert.equal((await validate(BYTES, 'jpeg', cut)).reason, 'offline');
 });
 

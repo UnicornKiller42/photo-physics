@@ -302,16 +302,12 @@ export const NEXT_STEPS = {
 };
 
 /**
- * The next step under a summary that says little: "Too little to check", or
- * a clean answer with nothing marked by hand. Names the one hand check most
- * likely to work on this photo, from what the automatic pass found, or null.
- * Screen only: the report's reader cannot mark the photo.
- * level: detected line groups that are not upright. ground: detected groups
- * already ticked On ground. ran: the strict horizon test over those ticks
- * actually ran (state.autoStrict with a status other than 'need-more').
- * Until it ran, Lines stays the step, with how many more ticks it needs: one
- * or two ticks start no test. Reflections are never suggested: nothing the
- * automatic pass measures says whether a photo has a mirror or still water.
+ * The next step under "Too little to check" or a clean answer with nothing
+ * marked by hand: the hand check most likely to work here, or null (screen
+ * only). level: non-upright detected groups; ground: groups ticked On ground;
+ * ran: the strict horizon test over them ran. Until then Lines stays the
+ * step, with how many more ticks it needs. Reflections are never suggested:
+ * nothing measured says whether a photo has a mirror or still water.
  */
 export function nextStep(summary, { manual = false, level = 0, ground = 0, ran = false } = {}) {
   if (!summary || manual) return null;

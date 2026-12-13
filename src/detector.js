@@ -855,7 +855,7 @@ export async function loadSession(base, progress, deps = {}) {
     if (S) {
       second = { sg: null, probe: null, session: null, failed: env.skip, here: false };
       // Short of memory with nowhere to keep it, it would have to stay in memory beside the first.
-      if (!second.failed && env.tight && store.why) second.failed = 'memory';
+      if (!second.failed && env.tight && store.why) second.failed = 'storage';
       if (!second.failed) {
         try {
           const p = await loadChecked(env, store, url(S.probe.path), S.probe);
@@ -869,7 +869,7 @@ export async function loadSession(base, progress, deps = {}) {
           const m = await loadModel(env, store, url, S, (k, c) => progress({ stage: 'model', loaded: k, total, cached: c }));
           wasmCached &&= m.cached;
           checked = true;
-          if (store.why && env.tight) second.failed = 'memory';
+          if (store.why && env.tight) second.failed = 'storage';
           else if (store.why) held = m.bytes;
         } catch (err) {
           if (err instanceof AiError && (err.code === 'network' || err.code === 'http')) throw err;
@@ -921,9 +921,18 @@ export async function loadSession(base, progress, deps = {}) {
       } catch (err) {
         if (err instanceof AiError) throw err;
         throw new AiError(isOutOfMemory(err) ? 'memory' : step === 'download' ? 'network' : 'runtime');
+      } finally {
+        // The cache lost the model and could not take it back: nothing is kept
+        // now, so a device short of memory runs the first model alone and keeps
+        // it started, rather than download both again for every photo.
+        if (store.why && out.saved) {
+          Object.assign(out, { saved: false, note: AI_NOTES[store.why] });
+          if (second && !second.failed && env.tight) second.failed = 'storage';
+        }
       }
     };
-    return { ort, session, probe, second, reopen, cached, saved: !store.why, tight: env.tight, note: store.why ? AI_NOTES[store.why] : '' };
+    const out = { ort, session, probe, second, reopen, cached, saved: !store.why, tight: env.tight, note: store.why ? AI_NOTES[store.why] : '' };
+    return out;
   } catch (err) {
     if (err instanceof AiError) throw err;
     if (isOutOfMemory(err)) throw new AiError('memory');
@@ -1058,7 +1067,7 @@ async function handle({ id, blob, base, skip, tight }) {
     }
     const t2 = performance.now();
     const note = [s.note, r.note].filter(Boolean).join(' ');
-    self.postMessage({ id, type: 'result', ...r, ...extra, note, timings: { load: t1 - t0, infer: t2 - t1 } });
+    self.postMessage({ id, type: 'result', ...r, ...extra, saved: s.saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
   } catch (err) {
     const code = err instanceof AiError ? err.code : isOutOfMemory(err) ? 'memory' : stage === 'image' ? 'image' : 'runtime';
     // Anything but an unreadable photo may leave the runtime unusable: the
