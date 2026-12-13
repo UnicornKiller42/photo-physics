@@ -80,6 +80,7 @@ test('a damaged cached runtime binary is dropped and downloaded again once', asy
 // report prints, an XMP namespace and the SVG namespace. None is fetched.
 const ALLOWED = [
   'https://commons.wikimedia.org/wiki/File:',
+  'https://www.openstreetmap.org/?mlat=', // the map link a person taps on the GPS row
   'https://unicornkiller42.github.io/photo-physics/',
   'http://ns.adobe.com/xap/1.0/',
   'http://www.w3.org/2000/svg',

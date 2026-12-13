@@ -2,8 +2,7 @@
 // Split out of src/plain.js because cards only exist once a photo is open,
 // so src/app.js loads this with the photo modules rather than at startup.
 // Leads are never verdicts.
-import { statusOf, fileKey, AI_UNSUPPORTED, AI_LIMITS, ofN } from './plain.js';
-import { ACCURACY } from './support.js';
+import { statusOf, fileKey, AI_UNSUPPORTED, AI_SMALL } from './plain.js';
 
 const has = (items, key) => items.find((x) => x.key === key);
 
@@ -333,19 +332,14 @@ export function plainCard(check, items, ctx = {}) {
     if (f('unsupported')) return { status: 'info', summary: AI_UNSUPPORTED.summary, print: "The browser used can't run it.", body: [AI_UNSUPPORTED.body, mark] };
     // The report is a picture: "Checking…" would never finish there.
     if (f('running')) return { status: 'info', summary: `Checking… ${ctx.stage || ''}`.trim(), print: 'Still running.', body: ['The model is running on this device.'] };
+    // The test numbers and AI_LIMITS are said once, in the result under
+    // this text (renderAiCard in src/app.js), and the technical line.
     if (f('hit')) {
       p.summary = 'A trained model thinks this may be generated.';
-      const { realFlagged: r, realTotal: n } = ACCURACY;
-      p.body.push(`The model scored this image at or above its threshold. ${r === 0
-        ? `It flagged none of the ${n} genuine photos in our test, but no test covers every kind of photo`
-        : `It also flagged ${ofN(r, n)} genuine photos in our test`}, so this is a signal, not proof.`);
+      p.body.push('The model scored this image at or above its threshold. Genuine photos score that high too, now and then: studio portraits and headshots are its most common false alarm, so weigh the result against what the photo shows.');
     } else if (f('clean')) {
       p.summary = "The model found no signs. That isn't proof.";
-      const miss = ACCURACY.aiTotal - ACCURACY.aiCaught;
-      p.body.push(`The model scored this image below its threshold. ${miss === 0
-        ? `It caught all ${ACCURACY.aiTotal} AI images in our test, but that does not mean this photo is genuine.`
-        : `It missed ${ofN(miss, ACCURACY.aiTotal)} AI images in our test, so this does not mean the photo is genuine.`}`);
-      p.body.push(AI_LIMITS);
+      p.body.push('The model scored this image below its threshold, but it misses some AI images, so this does not mean the photo is genuine.');
       p.body.push(mark);
     } else if (f('error')) {
       p.summary = "Couldn't run. Try again.";
@@ -361,7 +355,11 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('The models are downloaded once and then run on this device for every photo, in a few seconds each. Nothing is uploaded.');
       p.body.push(mark);
     }
-    if (ctx.aiNote && (f('hit') || f('clean'))) p.body.push(ctx.aiNote);
+    if (ctx.aiNote && (f('hit') || f('clean'))) {
+      p.body.push(ctx.aiNote);
+      // The report's reader should know too; the other notes are about this device.
+      if (ctx.aiNote.includes(AI_SMALL)) p.print = `${p.summary} ${AI_SMALL}`;
+    }
     return p;
   }
   return p;

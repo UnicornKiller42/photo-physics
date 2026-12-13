@@ -209,7 +209,7 @@ function kit({ unfixed = false } = {}) {
 }
 
 // A clean answer is said with its limit line in place of "doesn't prove".
-const LIMIT = "That doesn't make it real: these checks miss many AI images.";
+const LIMIT = "That doesn't make it real: careful edits and many AI images pass these checks.";
 const said = (o) => {
   if (o.status !== 'ok') return `${o.title}. ${o.sub}`;
   const rest = o.sub.replace("That doesn't prove the photo is genuine.", '').replace(/\s{2,}/g, ' ').trim();

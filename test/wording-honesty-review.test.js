@@ -56,10 +56,12 @@ test('leads with no place on the photo are not said to say where', () => {
     assert.equal(o.status, 'lead');
     assert.doesNotMatch(o.sub, /says where/);
     assert.doesNotMatch(o.print, /says where/);
-    assert.match(o.sub, /^These are leads, not proof\. /);
+    // One lead names its check, as "doesn't add up" does.
+    assert.match(o.sub, /^This is a lead, not proof\. Open (AI check|File) below to see what it is based on\.$/);
   }
   // A lead on the photo still says where; so does a mix, for the one that has a place.
-  assert.match(overall([it('grain', 'patch', 'lead')]).sub, /Each finding below says where\./);
-  assert.match(overall([it('perspective', 'flag', 'lead')]).print, /Each finding below says where\./);
+  assert.match(overall([it('grain', 'patch', 'lead')]).sub, /Open Grain below to see where\./);
+  assert.match(overall([it('perspective', 'flag', 'lead')]).print, /The Perspective finding below says where\./);
+  assert.match(overall([it('perspective', 'flag', 'lead'), it('grain', 'patch', 'lead')]).sub, /Each finding below says where\./);
   assert.doesNotMatch(overall([it('perspective', 'flag', 'lead'), it('ai', 'hit', 'lead')]).sub, /Each finding below says where\./);
 });

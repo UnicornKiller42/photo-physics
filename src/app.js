@@ -1382,8 +1382,8 @@ function renderSummary(items) {
     limit = Object.assign(document.createElement('p'), {
       className: 'sum-limit',
       textContent: aiClean
-        ? "That doesn't make it real: these checks, the AI check too, miss many AI images."
-        : "That doesn't make it real: these checks miss many AI images.",
+        ? "That doesn't make it real: careful edits and many AI images pass these checks, the AI check included."
+        : "That doesn't make it real: careful edits and many AI images pass these checks.",
     });
     sub.textContent = String(o.sub || '').replace("That doesn't prove the photo is genuine.", '').replace(/\s{2,}/g, ' ').trim();
   }
@@ -1502,7 +1502,9 @@ function renderDetail() {
   $('dSummary').textContent = c.summary;
   const body = $('dBody');
   body.replaceChildren(...c.body.map((t) => Object.assign(document.createElement('p'), { textContent: t })));
-  if (c.status === 'lead') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: 'A lead shows where to look. It is not proof.' }));
+  // Only picture checks point at an area; the AI card says "not proof" itself.
+  const leadNote = c.id === 'perspective' || c.id === 'grain' ? 'A lead shows where to look.' : 'A lead is something to look into.';
+  if (c.status === 'lead' && c.id !== 'ai') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: `${leadNote} It is not proof.` }));
   if (c.status === 'bad') body.append(Object.assign(document.createElement('p'), { className: 'caveat', textContent: badCaveat(c.id) }));
   $('dHow').textContent = c.how;
   for (const el of document.querySelectorAll('#vDetail [data-for]')) el.hidden = el.dataset.for !== c.id;
@@ -4772,15 +4774,19 @@ function setSnap(on) {
 $('snap').addEventListener('change', () => setSnap($('snap').checked));
 { let v = '1'; try { v = localStorage.getItem('pp-snap') ?? '1'; } catch {} state.snap = v === '1'; $('snap').checked = state.snap; }
 
-// The hint pill over the photo: instructions while marking, otherwise only
-// short messages ("Report saved") that fade on their own.
+// The hint pill over the photo: instructions while marking, otherwise
+// messages ("Report saved") that fade on their own, or on the empty screen
+// stay until the next action.
 const coarse = window.matchMedia('(pointer: coarse)');
 // On a touch screen the instructions say tap, not click.
 const touchWords = (t) => (coarse.matches ? t.replace(/\bClick/g, 'Tap').replace(/\bclick/g, 'tap') : t);
 let hintTimer = 0;
+let hintWaits = false;
+for (const type of ['pointerdown', 'keydown']) document.addEventListener(type, () => { if (hintWaits) setHint(null); }, true);
 function setHint(text, said = '') {
   const el = $('hint');
   clearTimeout(hintTimer);
+  hintWaits = false;
   const was = el.hidden;
   if (!text && !(ui.mark && state.img)) { el.hidden = true; refitForHint(was); return; }
   const t = touchWords(text || defaultHint());
@@ -4791,7 +4797,11 @@ function setHint(text, said = '') {
   // message goes to the shared one. The standing marking hint stays quiet.
   // `said` is a shorter text to read out than the one shown.
   if (text && !hintQuiet) announce(said ? touchWords(said) : t);
-  if (!ui.mark || !state.img) hintTimer = setTimeout(() => { if (!ui.mark) el.hidden = true; }, 3600);
+  // Long enough to read: at least 3.6 s, about 65 ms a character.
+  if (!state.img) hintWaits = true;
+  else if (!ui.mark) {
+    hintTimer = setTimeout(() => { if (!ui.mark) el.hidden = true; }, Math.max(3600, 65 * t.length));
+  }
 }
 
 // The phone framing leaves room for the marking hint (see hintReach), so a

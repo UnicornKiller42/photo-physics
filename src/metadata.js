@@ -254,7 +254,17 @@ function tiffReader(u8) {
   function item(t, i) {
     return [3, 4, 13, 16, 18].includes(t.type) ? num(t.type, t.at, i) : null;
   }
-  return { le, big, first, readIfd, value, item };
+  /** The first n elements of a RATIONAL or SRATIONAL tag, each null where its
+   * denominator is zero; null for any other type or too few elements. */
+  function rationals(t, n) {
+    if (!t || (t.type !== 5 && t.type !== 10) || t.count < n) return null;
+    return Array.from({ length: n }, (_, i) => {
+      const a = t.at + 8 * i;
+      const d = t.type === 10 ? r32(a + 4) | 0 : r32(a + 4);
+      return d ? (t.type === 10 ? r32(a) | 0 : r32(a)) / d : null;
+    });
+  }
+  return { le, big, first, readIfd, value, item, rationals };
 }
 
 /** Parse a TIFF/EXIF block. Never throws on damaged data; skips what it cannot read. */
@@ -306,7 +316,7 @@ export function parseExif(u8) {
     pixelY: Number.isSafeInteger(ve(0xa003)) ? ve(0xa003) : null,
     lens: te(0xa434),
     userComment: decodeUserComment(view(exifIfd.tags.get(0x9286)), le),
-    gps: ifd0.tags.has(0x8825),
+    gps: null,
     thumb: null,
   };
   const tOff = v1(0x0201);
@@ -314,6 +324,60 @@ export function parseExif(u8) {
   if (typeof tOff === 'number' && typeof tLen === 'number' && tLen > 0 && tOff + tLen <= u8.length) {
     // A copy: a view would keep the whole file's buffer alive with the info.
     out.thumb = { bytes: u8.slice(tOff, tOff + tLen) };
+  }
+  // Read after IFD1, so a GPS pointer at another IFD cannot hide that one.
+  if (ifd0.tags.has(0x8825)) out.gps = parseGps(rd, readIfd(v0(0x8825)));
+  return out;
+}
+
+/**
+ * The GPS IFD's position: { lat, lon, alt, time }. lat and lon are signed
+ * decimal degrees (south and west negative), both set or both null; alt is
+ * metres (below sea level negative) or null; time is the UTC fix time as
+ * "YYYY:MM:DD HH:MM:SS" or null. A missing reference, a zero denominator or
+ * a value out of range leaves lat and lon null: the file then only says GPS
+ * is present. 0° N, 0° E counts as no fix, as devices write zeros when they
+ * have none. Never throws.
+ */
+function parseGps(rd, g) {
+  const out = { lat: null, lon: null, alt: null, time: null };
+  const tag = (n) => g.tags.get(n);
+  // N, S, E or W: ASCII as the spec says, or a byte some writers use.
+  const ref = (t) => {
+    const x = rd.value(t);
+    const c = typeof x === 'string' ? x.trim()[0] : x instanceof Uint8Array && x.length ? String.fromCharCode(x[0]) : '';
+    return (c || '').toUpperCase();
+  };
+  // Degrees, minutes and seconds as three rationals.
+  const coord = (refTag, valTag, pos, neg, max) => {
+    const r = ref(tag(refTag));
+    const sign = r === pos ? 1 : r === neg ? -1 : 0;
+    const dms = rd.rationals(tag(valTag), 3);
+    if (!sign || !dms || dms.some((x) => x == null || !Number.isFinite(x) || x < 0)) return null;
+    const [d, m, s] = dms;
+    if (m >= 60 || s >= 60) return null;
+    const v = d + m / 60 + s / 3600;
+    return v <= max ? sign * v : null;
+  };
+  const lat = coord(0x0001, 0x0002, 'N', 'S', 90);
+  const lon = coord(0x0003, 0x0004, 'E', 'W', 180);
+  if (lat == null || lon == null || (lat === 0 && lon === 0)) return out;
+  out.lat = lat;
+  out.lon = lon;
+  // Altitude: reference 0 above sea level (also when missing), 1 below; EXIF
+  // 3.0 adds 2 and 3 for the same over the ellipsoid. Others are damage.
+  const a = rd.rationals(tag(0x0006), 1)?.[0];
+  const rv = tag(0x0005) ? rd.value(tag(0x0005)) : 0;
+  const aref = rv instanceof Uint8Array ? rv[0] : rv;
+  if (a != null && Number.isFinite(a) && a >= 0 && a < 100000 && [0, 1, 2, 3].includes(aref)) out.alt = aref % 2 ? -a : a;
+  // Date and time of the fix, in UTC.
+  const day = rd.value(tag(0x001d));
+  const hms = rd.rationals(tag(0x0007), 3);
+  const dm = typeof day === 'string' ? /^(\d{4})[:-](\d{2})[:-](\d{2})$/.exec(day.trim()) : null;
+  if (dm && +dm[2] >= 1 && +dm[2] <= 12 && +dm[3] >= 1 && +dm[3] <= 31 && hms && hms.every((x) => x != null && Number.isFinite(x) && x >= 0)) {
+    const [h, mi, s] = hms.map(Math.floor);
+    const p2 = (n) => String(n).padStart(2, '0');
+    if (h < 24 && mi < 60 && s < 61) out.time = `${dm[1]}:${dm[2]}:${dm[3]} ${p2(h)}:${p2(mi)}:${p2(Math.min(s, 59))}`;
   }
   return out;
 }
@@ -1139,6 +1203,9 @@ async function parsePng(u8) {
   }
   out.exif = out.exif || textExif;
   out.xmpRaw = out.xmpRaw || textXmp;
+  // An APNG's frames: the frame headers that arrived (the acTL's own count
+  // can be anything). Without an acTL browsers show the default image only.
+  out.frames = animFrames >= 0 ? fctls : 1;
   return out;
 }
 
@@ -1152,6 +1219,7 @@ function parseWebp(u8) {
   const short = 8 + u32le(u8, 4) > u8.length;
   let image = false; // a complete image chunk was read
   let frames = false; // animated: later frames may be missing
+  let anmf = 0; // animation frames (ANMF chunks) that arrived whole
   let p = 12;
   while (p + 8 <= u8.length) {
     const type = ascii(u8, p, p + 4);
@@ -1163,7 +1231,10 @@ function parseWebp(u8) {
       break;
     }
     if (WEBP_IMAGE[type] && type !== 'ALPH') image = true; // ALPH comes before its VP8
-    if (type === 'ANMF') frames = true;
+    if (type === 'ANMF') {
+      frames = true;
+      anmf++;
+    }
     if (type === 'VP8X') {
       out.width = 1 + (u8[s + 4] | (u8[s + 5] << 8) | (u8[s + 6] << 16));
       out.height = 1 + (u8[s + 7] | (u8[s + 8] << 8) | (u8[s + 9] << 16));
@@ -1185,6 +1256,7 @@ function parseWebp(u8) {
     p = e + (len & 1);
   }
   out.truncated = short && (!image || frames);
+  out.frames = Math.max(1, anmf);
   return out;
 }
 
@@ -1634,6 +1706,7 @@ function parseGif(u8) {
     out.truncated = false;
     out.noTrailer = true;
   }
+  out.frames = frames;
   return out;
 }
 
@@ -2168,6 +2241,17 @@ export function fileFindings(info, ctx = {}) {
     items.push({ status: 'info', text: 'File: an SVG drawing (vector graphics), not a photo. The checks look at it as the browser draws it; grain and camera data do not apply.' });
   }
 
+  // An animation: the browser hands the checks one picture, the first frame
+  // (the default image), as canvas drawing does for animated images.
+  if (info.frames > 1) {
+    items.push({ status: 'info', text: `File: animated image (${info.frames} frames). The checks look at the first frame only.` });
+  }
+
+  // A phone photo without a location: often the browser took it out.
+  if (!ex?.gps && phonePhoto(ex)) {
+    items.push({ status: 'info', text: 'File: the camera data names a phone, but there is no location (GPS). Browsers on Android, and sometimes on iOS, remove the location when a photo is picked, so this says nothing on its own.' });
+  }
+
   // A cut-off file: the browser shows what arrived and fills the rest.
   if (info.truncated) {
     items.push({ status: 'info', text: `File: the ${fmt || 'image'} file ends early, so part of the picture is missing; browsers fill it with grey or leave it blank. The checks only see what is there. The original file may be complete.` });
@@ -2209,6 +2293,49 @@ export function ijgPhone(ex) {
   if (!ex || typeof ex.make !== 'string') return false;
   const first = ex.make.trim().split(/\s+/)[0].toLowerCase();
   return IJG_PHONE_MAKES.includes(first) && !!(ex.model || ex.dateTimeOriginal);
+}
+
+/** EXIF Make values (first word, any case) of makers that only make phones. */
+const PHONE_ONLY_MAKES = [
+  'xiaomi', 'redmi', 'poco', 'oneplus', 'oppo', 'vivo', 'realme', 'motorola', 'huawei',
+  'honor', 'nothing', 'fairphone', 'hmd',
+];
+
+/** True when Make and Model clearly name a phone: an iPhone, a Pixel, a
+ * Samsung Galaxy (model SM-, GT- or Galaxy), or any model of a maker that
+ * only makes phones. Cameras of makers that also make phones do not count. */
+export function phonePhoto(ex) {
+  if (!ex || typeof ex.make !== 'string' || typeof ex.model !== 'string' || !ex.model.trim()) return false;
+  const first = ex.make.trim().split(/\s+/)[0].toLowerCase();
+  const model = ex.model.trim();
+  if (first === 'apple') return /^iPhone\b/i.test(model);
+  if (first === 'google') return /\bPixel\b/i.test(model);
+  if (first === 'samsung') return /^(SM-|GT-|Galaxy\b)/i.test(model);
+  return PHONE_ONLY_MAKES.includes(first);
+}
+
+/** A GPS position as text: "52.5163° N, 13.3777° E", with the altitude
+ * after it when the file has one ("· 34 m", "· 12 m below sea level").
+ * "present" when the file has GPS data but no position that reads. */
+export function gpsText(gps) {
+  if (!gps) return null;
+  if (!Number.isFinite(gps.lat) || !Number.isFinite(gps.lon)) return 'present';
+  const deg = (v, pos, neg) => `${Math.abs(v).toFixed(4)}° ${v < 0 ? neg : pos}`;
+  let t = `${deg(gps.lat, 'N', 'S')}, ${deg(gps.lon, 'E', 'W')}`;
+  if (Number.isFinite(gps.alt)) {
+    const m = Math.round(gps.alt);
+    t += m < 0 ? ` · ${-m} m below sea level` : ` · ${m} m`;
+  }
+  return t;
+}
+
+/** An OpenStreetMap link to a GPS position, or null without one. Only for a
+ * link the user taps: building it sends nothing anywhere. */
+export function mapUrl(gps) {
+  if (!gps || !Number.isFinite(gps.lat) || !Number.isFinite(gps.lon)) return null;
+  const lat = gps.lat.toFixed(5);
+  const lon = gps.lon.toFixed(5);
+  return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
 }
 
 const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEIC', avif: 'AVIF' };
@@ -2276,7 +2403,9 @@ export function fileRows(info, ctx = {}) {
   if (ex?.modifyDate) rows.push(['Modified', dateText(ex.modifyDate, ex.offsetTime)]);
   if (ex?.orientation && ex.orientation !== 1) rows.push(['Orientation', orientationText(ex.orientation)]);
   if (ex?.pixelX && ex?.pixelY) rows.push(['EXIF size', `${ex.pixelX} × ${ex.pixelY}`]);
-  if (ex?.gps) rows.push(['GPS', 'present']);
+  // The location is private: shown here and on screen only (see gpsText).
+  if (ex?.gps) rows.push(['GPS', gpsText(ex.gps)]);
+  if (ex?.gps?.time && Number.isFinite(ex.gps.lat)) rows.push(['GPS time', `${dateText(ex.gps.time)} UTC`]);
   if (ex?.thumb) {
     let t = `${ex.thumb.width} × ${ex.thumb.height}`;
     if (ex.thumb.quality) t += ` · q ${ex.thumb.quality.standard && !ex.thumb.quality.ambiguous ? '' : '≈ '}${ex.thumb.quality.quality}`;

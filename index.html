@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <title>Photo Physics</title>
-  <meta name="description" content="Check whether a photo's perspective, shadows, grain and file hold together. Free, open, and private: your photo never leaves your device.">
+  <meta name="description" content="Check a photo for signs of editing and AI: perspective, shadows, grain, the file and its content credentials. It finds leads, not verdicts, and nothing is uploaded.">
   <link rel="canonical" href="https://unicornkiller42.github.io/photo-physics/">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Photo Physics">
   <meta property="og:title" content="Photo Physics">
-  <meta property="og:description" content="Check whether a photo's perspective, shadows, grain and file hold together. Free, open, and private: your photo never leaves your device.">
+  <meta property="og:description" content="Check a photo for signs of editing and AI: perspective, shadows, grain, the file and its content credentials. It finds leads, not verdicts, and nothing is uploaded.">
   <meta property="og:url" content="https://unicornkiller42.github.io/photo-physics/">
   <meta property="og:image" content="https://unicornkiller42.github.io/photo-physics/images/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -143,7 +143,7 @@
     <div class="actions">
       <button class="bar-btn" id="demo" type="button" aria-haspopup="dialog"><i data-glyph="examples"></i><span>Examples</span></button>
       <label class="bar-btn primary" for="file"><i data-glyph="photo"></i><span>Open</span></label>
-      <input id="file" class="vh" type="file" accept="image/*" aria-label="Open a photo">
+      <input id="file" class="vh" type="file" accept="image/*,image/heic,image/heif,.heic,.heif" aria-label="Open a photo">
     </div>
   </header>
 
@@ -157,7 +157,7 @@
             <svg viewBox="0 0 64 64"><path d="M6 25h52"/><path d="M12 56 32 25l20 31"/><path d="M24 56l8-31 8 31"/><circle cx="48" cy="12" r="4"/></svg>
           </span>
           <h2 class="hero-title">Check a photo</h2>
-          <p class="hero-text">See whether its perspective, shadows, grain and file hold together. Everything runs on this device. Nothing is uploaded.</p>
+          <p class="hero-text">Look for signs of editing and AI in its perspective, shadows, grain, file and content credentials. It finds leads, not verdicts, and nothing is uploaded.</p>
           <div class="hero-actions">
             <label class="btn fill" for="file">Open a photo</label>
             <button class="btn tint" id="demo2" type="button">Try an example</button>
@@ -226,7 +226,7 @@
               <span class="row-icon"><i data-glyph="compare"></i></span>
               <span class="row-text"><span class="row-title" id="cmpRowTitle">Compare with another copy</span><span class="row-sub" id="cmpRowSub">An earlier or original copy, for example from a reverse image search.</span></span>
               <i data-glyph="chevron" class="chev"></i>
-            </label><input id="cmpFile" class="vh" type="file" accept="image/*"></li>
+            </label><input id="cmpFile" class="vh" type="file" accept="image/*,image/heic,image/heif,.heic,.heif"></li>
           </ul>
 
           <h3 class="group-label" id="saveLabel">Save</h3>

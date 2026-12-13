@@ -53,7 +53,7 @@ export const AI_UNSUPPORTED = {
 
 // What the AI check is, and where it is weak, in one line each.
 export const AI_ABOUT = 'Community Forensics (CVPR 2025) and SigLIP 2 (Google) features, each scored by a small classifier we trained on 2026 generators (GPT Image, Imagen 4, Nano Banana, Seedream, FLUX.2, Qwen-Image, HunyuanImage and others), and the two scores averaged';
-export const AI_LIMITS = "Midjourney isn't in its training data, and images from sources it hasn't seen are caught less often.";
+export const AI_LIMITS = "It is weakest on Adobe Firefly and Google's Gemini: in our test it caught 2 of 13 Firefly images and 6 of 10 from Gemini. For Google's images, Check the watermark is the better test.";
 
 // A count out of a total that reads right for any value: "8 of 239", "1 of
 // 239", "none of the 239". The AI check's numbers (ACCURACY in
@@ -72,6 +72,9 @@ export function aiMissLine(a) {
   if (miss === 0) return `This does not mean the image is genuine: it caught all ${a.aiTotal} AI images in our test, but no test covers every generator.`;
   return `This does not mean the image is genuine: it missed ${ofN(miss, a.aiTotal)} AI images in our test, including ${ofN(gpt, a.gptTotal)} ChatGPT images.`;
 }
+
+// Added to the AI result by src/detector.js.
+export const AI_SMALL = 'This image is smaller than any the model was tested on (under 512 pixels on its short side), so the result is weaker.';
 
 // Why the AI check stopped, by the code src/detector.js reports. Shown after
 // "The check could not run." Each says what happened and what to do next.
@@ -94,7 +97,7 @@ export const MODULE_ERROR = 'Part of Photo Physics could not be loaded. Once the
 // sniffFormat in src/metadata.js). One short line each, for the hint pill.
 export const OPEN_ERRORS = {
   empty: 'This file is empty. Nothing to check.',
-  heic: "This browser can't open HEIC photos. Export it as JPEG first, or open it in Safari.",
+  heic: "This browser can't open HEIC photos. Save it as JPEG first; Safari on iPhone and Mac opens it.",
   avif: "This browser can't open AVIF pictures. Export it as JPEG or PNG first.",
   tiff: "This browser can't open TIFF pictures. Export it as JPEG or PNG first.",
   damaged: "This picture is damaged, so the browser can't open it. Try the original file.",
@@ -200,15 +203,22 @@ export function overall(items, { manual = false, failed = false } = {}) {
   if (nLead) {
     // Only the picture checks point at a place; a File or AI lead has none.
     const placed = items.every((x) => x.status !== 'lead' || x.check === 'perspective' || x.check === 'grain');
-    const says = `These are leads, not proof. Each finding below says ${placed ? 'where' : 'what it is based on'}.`;
+    const see = placed ? 'where' : 'what it is based on';
+    // A finding may word the answer (a signed AI credential); still a lead.
+    const lead = items.find((x) => x.status === 'lead' && x.headline) || items.find((x) => x.status === 'lead');
+    const head = lead.headline;
+    // One check, or a headline: name it, as "doesn't add up" does.
+    const one = (nLead === 1 || head) && CHECKS[lead.check];
+    const more = head && nLead > 1 ? ` ${nLead === 2 ? 'One more thing is' : `${nLead - 1} more things are`} worth a closer look below.` : '';
+    const first = head ? head.sub : 'This is a lead, not proof.';
+    const what = head ? 'what it is based on' : see;
+    const many = `These are leads, not proof. Each finding below says ${see}.`;
     return {
       status: 'lead',
-      title: `${things(nLead)} worth a closer look`,
-      // Say where the findings are, not "open one": on a phone the sheet may
-      // sit at its peek height, where no finding card is in view yet.
-      sub: says,
+      title: head ? head.title : `${things(nLead)} worth a closer look`,
+      sub: one ? `${first} Open ${one.title} below to see ${what}.${more}` : many,
       // The saved report is a picture: nothing to tap there.
-      print: says,
+      print: one ? `${first} The ${one.printTitle || one.title} finding below says ${what}.${more}` : many,
     };
   }
   if (manual && !items.some((x) => x.status === 'ok') && items.some((x) => /^(need|one|two|hz-need)$/.test(x.key || ''))) {
@@ -292,7 +302,7 @@ export const NEXT_STEPS = {
   lines: {
     mode: 'lines',
     action: 'Check lines yourself',
-    text: 'Next step: under Lines, tick On ground for three detected groups that lie on level ground, such as paving or a floor, to test them strictly.',
+    text: 'Next step: if the photo shows flat ground, such as paving or a floor, open Lines and tick On ground for three sets of lines that lie on it, and then the horizon can be tested.',
   },
   shadows: {
     mode: 'shadow',
@@ -317,10 +327,10 @@ export function nextStep(summary, { manual = false, level = 0, ground = 0, ran =
   const more = ground < 3 ? 3 - ground : 1;
   if (ran || level < ground + more) return NEXT_STEPS.shadows;
   if (!ground) return NEXT_STEPS.lines;
-  const groups = more === 1 ? 'group that lies' : 'groups that lie';
+  const groups = more === 1 ? 'set of lines that lies' : 'sets of lines that lie';
   return {
     ...NEXT_STEPS.lines,
-    text: `Next step: under Lines, tick On ground for ${COUNT_WORDS[more]} more detected ${groups} on level ground, such as paving or a floor, to test them strictly.`,
+    text: `Next step: open Lines and tick On ground for ${COUNT_WORDS[more]} more ${groups} on the flat ground, such as paving or a floor, and then the horizon can be tested.`,
   };
 }
 const COUNT_WORDS = ['no', 'one', 'two', 'three'];

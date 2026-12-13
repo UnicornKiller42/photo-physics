@@ -96,8 +96,8 @@ const AI_OFF = { check: 'ai', key: 'off', status: 'info', text: 'x' };
 const AI_CLEAN = { check: 'ai', key: 'clean', status: 'info', text: 'x' };
 const PERSP_LEAD = { check: 'perspective', key: 'odd', status: 'lead', text: 'x' };
 const SHADOWS_BAD = { check: 'shadows', key: 'bad', status: 'bad', text: 'x' };
-const LIMIT = "That doesn't make it real: these checks miss many AI images.";
-const LIMIT_AI = "That doesn't make it real: these checks, the AI check too, miss many AI images.";
+const LIMIT = "That doesn't make it real: careful edits and many AI images pass these checks.";
+const LIMIT_AI = "That doesn't make it real: careful edits and many AI images pass these checks, the AI check included.";
 
 // ---------- the summary ----------
 

@@ -182,6 +182,11 @@ export function describe(r, hint = null) {
         short: 'signature checks out',
         finding: {
           status: 'lead',
+          // The summary's answer (overall in src/plain.js), still a lead.
+          headline: {
+            title: `The file says ${madeBy}`,
+            sub: `Its content credentials are signed by ${S}, and the signature checked out on this device. That is a strong lead, not proof.`,
+          },
           text: `Lead: the file's content credentials say ${madeBy} and are signed by ${by}, ${where}. The signature checks out and the file has not changed since it was signed.${names} Credentials are easy to strip but not practical to forge with a trusted signature, so this is the strongest sign of AI the file itself can give.`,
           card: {
             summary: `Signed by ${S} as ${r.partAi ? 'partly ' : ''}AI-generated; the signature checks out.`,

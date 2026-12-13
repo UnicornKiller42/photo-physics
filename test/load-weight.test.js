@@ -39,7 +39,10 @@ const BUDGET = {
   // raw, 3,226 gzipped at level 9), now precached so that the worker always
   // gets the copy of its own version. Measured then: 1,317,717 raw, 642,510
   // gzipped. The critical path is unchanged.
-  shell: { raw: 1_317_775, gzip: 643_226 },
+  // 2026-12-13 evening: raised on purpose for the audit fixes (GPS reading,
+  // animated-image note, clearer AI and credential wording, the how-it-works
+  // summary). Measured then: 1,325,000 raw, 644,852 gzip.
+  shell: { raw: 1_327_500, gzip: 645_500 },
   thumb: 60_000,
   icon: 16_000,
 };

@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Photo Physics",
   "short_name": "Photo Physics",
-  "description": "Check whether a photo's perspective, shadows, grain and file hold together. Everything runs on this device.",
+  "description": "Check a photo for signs of editing and AI, content credentials included. It finds leads, not verdicts, and nothing is uploaded.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "./",

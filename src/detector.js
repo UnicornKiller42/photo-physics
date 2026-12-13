@@ -34,7 +34,7 @@
 // plain.js (AI_ERRORS), or below (AI_NOTES).
 
 import { fitCanvas } from './canvas.js';
-import { AI_ERRORS } from './plain.js';
+import { AI_ERRORS, AI_SMALL } from './plain.js';
 
 // The startup facts (aiSupport, ACCURACY) live in src/support.js, so the page
 // can use them without loading this module.
@@ -53,6 +53,9 @@ export const SECOND_NOTES = {
   runtime: `Only the first of the two models ran, because the second couldn't start in this browser. ${ALONE}`,
   storage: `Only the first of the two models ran, because there wasn't room to keep the second on this device. ${ALONE}`,
 };
+
+// Said with the result (r.note) when the short side is under 512 px.
+export const sizeNote = (w, h) => (Math.min(w, h) < 512 ? AI_SMALL : '');
 
 export const CROP = 384;
 export const RESIZE = 440;
@@ -1048,6 +1051,7 @@ async function handle({ id, blob, base, skip, tight }) {
     progress({ stage: 'infer', loaded: 0, total: n });
     stage = 'image';
     let px = await pixels(blob);
+    const small = sizeNote(px.w, px.h);
     // The views are cut before the decoded photo (up to 64 MB) is let go.
     let L = longImage(px.data, px.w, px.h, 4);
     const rgb = [centreRGB(px.data, px.w, px.h, 4, L), ...tilesRGB(px.data, px.w, px.h, 4)];
@@ -1057,7 +1061,7 @@ async function handle({ id, blob, base, skip, tight }) {
     stage = 'run';
     const onView = (k) => progress({ stage: 'infer', loaded: k, total: n });
     // The page keeps the first model's result in case the second ends the worker.
-    const onSecond = (r) => progress({ stage: 'infer', loaded: 5, total: n, second: true, first: { ...r, ...extra, note: s.note, timings: { load: t1 - t0, infer: performance.now() - t1 } } });
+    const onSecond = (r) => progress({ stage: 'infer', loaded: 5, total: n, second: true, first: { ...r, ...extra, note: [s.note, small].filter(Boolean).join(' '), timings: { load: t1 - t0, infer: performance.now() - t1 } } });
     let r;
     if (two) r = await S.sg.scoreBoth(s, rgb, sg, progress, onView, onSecond);
     else {
@@ -1066,7 +1070,7 @@ async function handle({ id, blob, base, skip, tight }) {
       if (S) r = { ...r, onlyFirst: S.failed || 'runtime', note: SECOND_NOTES[S.failed] || SECOND_NOTES.runtime, restart: S.here };
     }
     const t2 = performance.now();
-    const note = [s.note, r.note].filter(Boolean).join(' ');
+    const note = [s.note, r.note, small].filter(Boolean).join(' ');
     self.postMessage({ id, type: 'result', ...r, ...extra, saved: s.saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
   } catch (err) {
     const code = err instanceof AiError ? err.code : isOutOfMemory(err) ? 'memory' : stage === 'image' ? 'image' : 'runtime';

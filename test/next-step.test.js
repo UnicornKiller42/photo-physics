@@ -43,7 +43,7 @@ test('the steps are one short sentence each, with a button label', () => {
     assert.ok(s.action && s.mode);
   }
   assert.equal(NEXT_STEPS.lines.mode, 'lines');
-  assert.match(NEXT_STEPS.lines.text, /tick On ground for three detected groups/);
+  assert.match(NEXT_STEPS.lines.text, /open Lines and tick On ground for three sets of lines that lie on it, and then the horizon can be tested/);
   assert.equal(NEXT_STEPS.shadows.mode, 'shadow');
   assert.match(NEXT_STEPS.shadows.text, /sharp shadow tip and the exact point that casts it/);
 });
@@ -62,7 +62,7 @@ test('three or more level line groups: Lines, with the On ground tick', () => {
   // One tick starts no test: Lines stays the step, with the ticks still needed.
   const one = nextStep(clean, { level: 5, ground: 1 });
   assert.equal(one.mode, 'lines');
-  assert.match(one.text, /tick On ground for two more detected groups that lie on level ground/);
+  assert.match(one.text, /tick On ground for two more sets of lines that lie on the flat ground/);
   // Once the strict test ran, the user has been there.
   assert.equal(nextStep(clean, { level: 5, ground: 3, ran: true }), NEXT_STEPS.shadows);
 });
@@ -72,18 +72,18 @@ test('Lines stays the step until the strict test ran, counting the ticks still n
   // 0 ticks: the step as written.
   assert.equal(step(0), NEXT_STEPS.lines);
   // 1 and 2 ticks: still Lines, saying how many more, in words.
-  for (const [ground, more] of [[1, 'two more detected groups that lie'], [2, 'one more detected group that lies']]) {
+  for (const [ground, more] of [[1, 'two more sets of lines that lie'], [2, 'one more set of lines that lies']]) {
     const s = step(ground);
     assert.equal(s.mode, NEXT_STEPS.lines.mode);
     assert.equal(s.action, NEXT_STEPS.lines.action);
-    assert.equal(s.text, `Next step: under Lines, tick On ground for ${more} on level ground, such as paving or a floor, to test them strictly.`);
+    assert.equal(s.text, `Next step: open Lines and tick On ground for ${more} on the flat ground, such as paving or a floor, and then the horizon can be tested.`);
     assert.match(s.text, /^Next step: [^.]+\.$/);
     assert.equal(nextStep(thin, { level: 4, ground }).mode, 'lines', 'too little to check alike');
   }
   // 3 ticks and the test ran: on to Shadows.
   assert.equal(step(3, true), NEXT_STEPS.shadows);
   // 3 ticks that fix no horizon yet (they point almost the same way): one more, if there is one.
-  assert.match(step(3).text, /tick On ground for one more detected group that lies/);
+  assert.match(step(3).text, /tick On ground for one more set of lines that lies/);
   assert.equal(step(3, false, 3), NEXT_STEPS.shadows);
   // Too few level groups to finish the test: Shadows.
   assert.equal(step(1, false, 2), NEXT_STEPS.shadows);
@@ -117,8 +117,8 @@ test('summaryStep counts level detected groups and On ground ticks from the auto
   assert.equal(run({ groups: [g(true), g(false), g(false)] }), NEXT_STEPS.shadows);
   assert.equal(run({ groups: [g(true), g(false), g(false), g(false)] }), NEXT_STEPS.lines);
   // One or two ticks run no strict test (autoStrict null, or need-more): still Lines.
-  assert.match(run({ groups: [g(false), g(false), g(false, true)] }).text, /two more detected groups/);
-  assert.match(run({ groups: [g(false), g(false, true), g(false, true)] }, {}, { status: 'need-more' }).text, /one more detected group/);
+  assert.match(run({ groups: [g(false), g(false), g(false, true)] }).text, /two more sets of lines/);
+  assert.match(run({ groups: [g(false), g(false, true), g(false, true)] }, {}, { status: 'need-more' }).text, /one more set of lines/);
   // Three ticks: the test ran, ok or bad, so Shadows is next.
   const three = { groups: [g(false, true), g(false, true), g(false, true)] };
   assert.equal(run(three, {}, { status: 'ok' }), NEXT_STEPS.shadows);

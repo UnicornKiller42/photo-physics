@@ -35,6 +35,8 @@
 
   <div class="doc">
     <nav class="toc" aria-label="On this page">
+      <a href="#meaning">What a result means</a>
+      <a href="#limits">When checks mislead</a>
       <a href="#shadows">Shadows</a>
       <a href="#perspective">Perspective</a>
       <a href="#grain">Grain</a>
@@ -42,16 +44,70 @@
       <a href="#file">File</a>
       <a href="#compare">Compare with another copy</a>
       <a href="#ai">AI generation</a>
-      <a href="#meaning">What a result means</a>
-      <a href="#limits">When checks mislead</a>
       <a href="#offline">Install and offline</a>
       <a href="#refs">References</a>
     </nav>
 
     <main id="content">
       <h1>How the checks work</h1>
+      <aside aria-labelledby="in-short">
+        <h2 id="in-short">In short</h2>
+        <div class="verdicts">
+          <div>
+            <h3 class="bad">Doesn’t add up</h3>
+            <p>Your marks can’t all be true. A misplaced point is the usual cause.</p>
+          </div>
+          <div>
+            <h3 class="lead">Worth a closer look</h3>
+            <p>A lead, not proof. Genuine photos raise leads too.</p>
+          </div>
+          <div>
+            <h3>Nothing stood out</h3>
+            <p>That doesn’t make it real.</p>
+          </div>
+        </div>
+      </aside>
       <p class="lede">When you open a photo, the perspective, grain and file checks run on their own. Shadows, reflections and lines of your own need a few marks you make under <em>Mark it yourself</em>. The geometric checks turn those marks into a yes-or-no question you can verify by hand. Your photo never leaves your device.</p>
       <p>Beside the photo, a summary card gives one answer first. Below it is one card per check: Perspective, Grain, File and AI check, plus Shadows, Your lines or Reflections once you mark any. Opening a card zooms the photo in to fill the screen around the area it is about, shows only that finding's marks, clear of the buttons, and explains it in plain words; the exact numbers and the original technical wording are under <em>Details</em>. <em>Findings</em> takes you back. Marks can be placed and moved with a mouse, a finger or the keyboard alone, and under <em>Save</em> a result can be kept as a one-page PNG report, copied as plain text, or saved as an analysis file of your marks; all of it is made in the browser and sent nowhere. This page explains what sits behind those cards.</p>
+
+      <section id="meaning">
+        <h2>What a result means</h2>
+        <p>The summary card at the top gives one of three answers, from the most serious finding, and counts the checks behind it: <em>One thing doesn’t add up</em>, <em>2 things worth a closer look</em>, or <em>Nothing stood out</em>. If you have marked too few points for a check to mean anything, and no check has passed or raised a lead, it says <em>Not enough marks yet</em> instead. When none of the checks found enough in the photo to test, it says <em>Too little to check</em>, or <em>Still checking</em> while the AI check is still running, and says what can still be done. A clean answer says right under it what it can't see: "That doesn't make it real: careful edits and many AI images pass these checks." It then names any hand check that still needs marks, such as “Shadows still need 1 more mark before they can be tested.”, and what was not checked: shadows and reflections nobody marked, and an AI check that has not run, is still running, couldn’t run or can’t run in this browser. Each finding card below it carries its own mark, red when it doesn't add up, amber for a lead and a grey dash when it passed, so you can see which check the answer comes from. When something doesn’t add up, the summary gives the likeliest causes for the checks that failed and names the findings to open to see the marks that disagree. A single lead is named the same way.</p>
+        <div class="verdicts">
+          <div>
+            <h3 class="bad">Doesn’t add up</h3>
+            <p>The marks as drawn cannot all belong to one scene with one point light, one camera and one flat reflecting surface. Most often a point is misplaced, or the scene breaks a check’s assumption: there is a second light, the "parallel" or "flat" things are not, or a group ticked <em>On ground</em> isn’t really level. Less often, something in the picture was added or altered.</p>
+          </div>
+          <div>
+            <h3 class="lead">Worth a closer look</h3>
+            <p>A lead from the automatic checks, the file or the AI check. Edits and generators often cause it, but genuine photos sometimes do too. A card about an area of the photo shows where to look; a File or AI lead says what it is based on. Either way, it is not proof.</p>
+          </div>
+          <div>
+            <h3>Nothing stood out</h3>
+            <p>Exactly that. It is <strong>not</strong> proof the photo is real. A careful forger, or a generator that happens to get it right, will pass. That is why it is drawn in grey with a level dash, not in green with a tick, and why the line right under it says "That doesn't make it real: careful edits and many AI images pass these checks."</p>
+          </div>
+          <div>
+            <h3>Looks consistent</h3>
+            <p>On a finding card, marked with a grey dash: this one check passed. Like <em>Nothing stood out</em>, it is not proof.</p>
+          </div>
+        </div>
+        <p>A card that only reports something, such as missing metadata or a lens that bends lines, is marked <em>Note</em>. Notes never change the answer.</p>
+      </section>
+
+      <section id="limits">
+        <h2>When a check can mislead</h2>
+        <ul>
+          <li><b>More than one light.</b> Lamps plus daylight, or flash plus a window.</li>
+          <li><b>Soft or overcast light.</b> Shadows have no clear tip. Use wide tolerances or skip them.</li>
+          <li><b>Wrong matches.</b> Pairing a shadow point with the wrong object point can make a real photo look fake. Pick corners and tips you can identify with certainty.</li>
+          <li><b>Uneven surfaces.</b> Shadows across steps, walls or curbs bend.</li>
+          <li><b>Curved or rippled reflecting surfaces.</b> The reflection check assumes one flat mirror, window or still water.</li>
+          <li><b>Lens distortion.</b> Wide-angle images bend straight lines. The automatic check corrects a clear, simple bend; fisheye images, wavy (moustache) distortion, photos cropped off-centre and lines you draw yourself are not corrected. Prefer edges near the centre.</li>
+          <li><b>Not really parallel or flat.</b> Old buildings, sagging roofs and sloping streets break the rules honestly.</li>
+          <li><b>Metadata.</b> It is trivial to edit, copy from another file, or strip. A clean or missing record proves nothing, and a matching EXIF thumbnail only shows that nothing changed after the thumbnail was last written.</li>
+          <li><b>Cropped photos.</b> The horizon test assumes the image centre is the optical centre. Give it some slack.</li>
+        </ul>
+      </section>
 
       <section id="shadows">
         <h2>Shadows</h2>
@@ -133,7 +189,7 @@
           <dt>AI labels</dt>
           <dd>China requires generated images to carry a label for AI-generated content (GB 45438-2025), which goes in XMP. The tool reads it under whatever prefix the file uses. A Label of 1 means AI-generated and is a lead; 2 (possibly) and 3 (suspected) are weaker hints, and a ContentProducer is shown as the producer. Black Forest Labs' FLUX code writes "Black Forest Labs" as the camera make and "AI generated" with "flux" in the Software field; that counts as a generator, not an editor.</dd>
           <dt>Content credentials</dt>
-          <dd>C2PA manifests live in JUMBF boxes (APP11 in JPEG, caBX in PNG). They are a signed record of who made a file and with what, written by cameras, editors and image generators such as OpenAI's and Google's. When a file has one, the tool checks it on this device with the reference validator (c2pa-rs, compiled to WebAssembly), against a snapshot of the C2PA trust lists that comes with the app: is the signature intact, is the signer on the list, and does the picture still match the fingerprint the record holds. A trusted signature that says <em>AI-generated</em> is a strong lead; a trusted camera signature is a note, since it shows where the file came from, not that the scene was real. A picture that no longer matches its fingerprint, or a record that no longer matches its signature, is a lead. An unknown signer, or one on the older interim list only, is a note. If the check cannot run, the record is shown as "present, not verified", and a fault in the checker is never read as tampering. The checker downloads once, only for a file with credentials: about 3.4&nbsp;MB from this site, kept like the AI models, with network access turned off.</dd>
+          <dd>C2PA manifests live in JUMBF boxes (APP11 in JPEG, caBX in PNG). They are a signed record of who made a file and with what, written by cameras, editors and image generators such as OpenAI's and Google's. When a file has one, the tool checks it on this device with the reference validator (c2pa-rs, compiled to WebAssembly), against a snapshot of the C2PA trust lists that comes with the app: is the signature intact, is the signer on the list, and does the picture still match the fingerprint the record holds. A trusted signature that says <em>AI-generated</em> is a strong lead, and the summary then says so first: <em>The file says it was made by AI</em>; a trusted camera signature is a note, since it shows where the file came from, not that the scene was real. A picture that no longer matches its fingerprint, or a record that no longer matches its signature, is a lead. An unknown signer, or one on the older interim list only, is a note. If the check cannot run, the record is shown as "present, not verified", and a fault in the checker is never read as tampering. The checker downloads once, only for a file with credentials: about 3.4&nbsp;MB from this site, kept like the AI models, with network access turned off.</dd>
         </dl>
         <p>None of this is ever an inconsistency. Metadata is easy to edit, copy or remove, and most platforms strip it on upload, so missing metadata is only a note. In our test set of 440 images, the metadata named a generator for 47 of 193 generated images and for none of 247 genuine photos; most genuine photos had been stripped of camera data before we got them.</p>
         <p>All this text, like the file name, was written by whoever made the file. Before any of it is shown, control characters and the characters that change text direction are removed, so a right-to-left override cannot turn a sentence around or disguise a file's extension, and very long values are cut short.</p>
@@ -153,48 +209,9 @@
         <p>The <em>AI check</em> card always says whether the check ran. It uses two trained models. The first is Community Forensics (ViT-S/384, CVPR 2025, MIT licence), which looks at the centre of the photo and its four corners. The second is the image encoder of Google's SigLIP 2 (ViT-B/16, Apache 2.0 licence), stored with 8-bit weights, which looks at the centre. Each model's features go to a small classifier we trained on 2026 generators (GPT Image, Imagen 4, Nano Banana, Seedream, FLUX.2, Qwen-Image, HunyuanImage and others), and the two scores are put on the same scale and averaged. The first run is your choice: tap <em>Check now</em> on the card, because it downloads about 200&nbsp;MB once, from this site: about 87&nbsp;MB for the first model, 96&nbsp;MB for the second and 15&nbsp;MB for the runtime that runs them. After that they stay in the browser's cache, and the check runs by itself on every image you open, on this device, once the automatic checks are done.</p>
         <p>The model looks at each photo five times: a centre view, reduced exactly as in training (a Lanczos resize to 1024 pixels on the long side, then 440 on the short side, cropped to the middle 384 × 384), and the four 384 × 384 corners at full resolution, where the finest traces of a generator survive. From each look it takes the network's internal summaries after three of its layers and its own verdict; the centre's and the corners' average go into a weighted sum, a logistic regression, that gives one score. Five looks take a few seconds longer than one.</p>
         <p>To spare a phone's memory, on an iPhone or iPad, or where the browser reports 4&nbsp;GB of memory or less, the two models never run at the same time: the first runs and is closed before the second starts. Elsewhere both stay loaded between photos. If the second still doesn't fit, the card gives the first model's result alone, against that model's own threshold, and says that only one model ran. Some browsers will not keep the models, for example in some private browsing modes or when storage is full. The check then still runs, and says that the models will download again on your next visit. The models, the classifiers' weights, the runtime's WebAssembly file and its JavaScript module are all checked against their known size and a SHA-256 hash pinned in the code, so a damaged saved copy is thrown away and downloaded again, and a damaged download is refused. If the check cannot finish, the card says why in plain words: a download that stopped, a device that ran out of memory, or a model that would not start in this browser. The AI check needs WebAssembly SIMD and shared memory, and OffscreenCanvas, so on iPhone and iPad it needs iOS 16.4 or newer; in an older browser the card says so and nothing is downloaded.</p>
-        <p>At or above its threshold the finding is a lead: <em>Signs of AI generation</em>. Below that it is only a note and says nothing about authenticity: the tool never says an image looks real. The score is not a probability, so the card shows no number; <em>Details</em> say how far above or below the threshold it fell. On our hardest test, 414 images from Flickr and Wikimedia Commons that were not used in training, with AI images from current apps (ChatGPT, Grok, Midjourney, Firefly, Gemini and others) and genuine photos of 14 kinds of difficult scene, it caught 115 of 149 AI images and flagged 12 of 265 genuine photos. By source, it caught 48 of 60 ChatGPT images and 19 of 21 from Midjourney, but still only 2 of 13 from Adobe Firefly. On easier sets of Wikimedia Commons images it caught 117 of 130 and 92 of 99 AI images while flagging 8 of 288 and 4 of 239 genuine photos. The threshold is set to catch more AI images at the cost of about one false alarm in twenty on hard scenes, and headshots and studio portraits are now the most common false alarm. Midjourney isn't in the training data, and images from sources the models haven't seen, such as Firefly, are caught less often; re-saving a generated image as JPEG, or a screenshot, lowers the score too.</p>
+        <p>At or above its threshold the finding is a lead: <em>Signs of AI generation</em>. Below that it is only a note and says nothing about authenticity: the tool never says an image looks real. The score is not a probability, so the card shows no number; <em>Details</em> say how far above or below the threshold it fell. On our hardest test, 414 images from Flickr and Wikimedia Commons that were not used in training, with AI images from current apps (ChatGPT, Grok, Midjourney, Firefly, Gemini and others) and genuine photos of 14 kinds of difficult scene, it caught 115 of 149 AI images and flagged 12 of 265 genuine photos. By source, it caught 48 of 60 ChatGPT images and 19 of 21 from Midjourney, but only 6 of 10 from Gemini and 2 of 13 from Adobe Firefly. On easier sets of Wikimedia Commons images it caught 117 of 130 and 92 of 99 AI images while flagging 8 of 288 and 4 of 239 genuine photos. The threshold is set to catch more AI images at the cost of about one false alarm in twenty on hard scenes, and headshots and studio portraits are now the most common false alarm. Firefly and Gemini are its weak spots, so for Google's images the watermark check below is the better test. Re-saving a generated image as JPEG, or a screenshot, lowers the score too, and on an image under 512 pixels on its short side, smaller than any it was tested on, the card says the result is weaker.</p>
         <p>Images from Google's generators, and OpenAI's since May 2026, also carry an invisible SynthID watermark. There is no open tool to read it, so Photo Physics can't: only Google's SynthID Detector and OpenAI's verify page can. So the AI check card ends with <em>Check the watermark</em>, two plain links to those sites that open in a new tab. They are not part of Photo Physics. To use them you upload the file to Google or OpenAI yourself, and finding no watermark proves nothing, because many generators add none and heavy cropping or compression can remove it. Nothing loads from those sites unless you follow a link.</p>
         <p>We also tried a check without a trained model: generators that decode through a VAE or upsampler often leave a faint periodic grid in the noise, visible as peaks in its Fourier spectrum. It is not in the tool. It fired on 2 to 3 of the 21 genuine photos we had at their original size (among them a phone photo and an edited one), because phones and editors resample images the same way generators do, and resizing or recompression wipes the grid out.</p>
-      </section>
-
-      <section id="meaning">
-        <h2>What a result means</h2>
-        <p>The summary card at the top gives one of three answers, from the most serious finding, and counts the checks behind it: <em>One thing doesn’t add up</em>, <em>2 things worth a closer look</em>, or <em>Nothing stood out</em>. If you have marked too few points for a check to mean anything, and no check has passed or raised a lead, it says <em>Not enough marks yet</em> instead. When none of the checks found enough in the photo to test, it says <em>Too little to check</em>, or <em>Still checking</em> while the AI check is still running, and says what can still be done. A clean answer says right under it what it can't see: "That doesn't make it real: these checks miss many AI images." It then names any hand check that still needs marks, such as “Shadows still need 1 more mark before they can be tested.”, and what was not checked: shadows and reflections nobody marked, and an AI check that has not run, is still running, couldn’t run or can’t run in this browser. Each finding card below it carries its own mark, red when it doesn't add up, amber for a lead and a grey dash when it passed, so you can see which check the answer comes from. When something doesn’t add up, the summary gives the likeliest causes for the checks that failed and names the findings to open to see the marks that disagree.</p>
-        <div class="verdicts">
-          <div>
-            <h3 class="bad">Doesn’t add up</h3>
-            <p>The marks as drawn cannot all belong to one scene with one point light, one camera and one flat reflecting surface. Most often a point is misplaced, or the scene breaks a check’s assumption: there is a second light, the "parallel" or "flat" things are not, or a group ticked <em>On ground</em> isn’t really level. Less often, something in the picture was added or altered.</p>
-          </div>
-          <div>
-            <h3 class="lead">Worth a closer look</h3>
-            <p>A lead from the automatic checks, the file or the AI check. Edits and generators often cause it, but genuine photos sometimes do too. The card shows where to look; it is not proof.</p>
-          </div>
-          <div>
-            <h3>Nothing stood out</h3>
-            <p>Exactly that. It is <strong>not</strong> proof the photo is real. A careful forger, or a generator that happens to get it right, will pass. That is why it is drawn in grey with a level dash, not in green with a tick, and why the line right under it says "That doesn't make it real: these checks miss many AI images."</p>
-          </div>
-          <div>
-            <h3>Looks consistent</h3>
-            <p>On a finding card, marked with a grey dash: this one check passed. Like <em>Nothing stood out</em>, it is not proof.</p>
-          </div>
-        </div>
-        <p>A card that only reports something, such as missing metadata or a lens that bends lines, is marked <em>Note</em>. Notes never change the answer.</p>
-      </section>
-
-      <section id="limits">
-        <h2>When a check can mislead</h2>
-        <ul>
-          <li><b>More than one light.</b> Lamps plus daylight, or flash plus a window.</li>
-          <li><b>Soft or overcast light.</b> Shadows have no clear tip. Use wide tolerances or skip them.</li>
-          <li><b>Wrong matches.</b> Pairing a shadow point with the wrong object point can make a real photo look fake. Pick corners and tips you can identify with certainty.</li>
-          <li><b>Uneven surfaces.</b> Shadows across steps, walls or curbs bend.</li>
-          <li><b>Curved or rippled reflecting surfaces.</b> The reflection check assumes one flat mirror, window or still water.</li>
-          <li><b>Lens distortion.</b> Wide-angle images bend straight lines. The automatic check corrects a clear, simple bend; fisheye images, wavy (moustache) distortion, photos cropped off-centre and lines you draw yourself are not corrected. Prefer edges near the centre.</li>
-          <li><b>Not really parallel or flat.</b> Old buildings, sagging roofs and sloping streets break the rules honestly.</li>
-          <li><b>Metadata.</b> It is trivial to edit, copy from another file, or strip. A clean or missing record proves nothing, and a matching EXIF thumbnail only shows that nothing changed after the thumbnail was last written.</li>
-          <li><b>Cropped photos.</b> The horizon test assumes the image centre is the optical centre. Give it some slack.</li>
-        </ul>
       </section>
 
       <section id="offline">
