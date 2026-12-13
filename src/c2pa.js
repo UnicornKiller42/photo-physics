@@ -256,6 +256,29 @@ export function describe(r, hint = null) {
     const dated = r.codes.some((c) => c !== 'signingCredential.untrusted');
     const when = dated ? " The signing certificate's dates can't be confirmed either (it had expired, or there is no trusted time stamp), which is common with short-lived certificates." : '';
     const ai = r.ai ? ` They say ${madeBy}.` : '';
+    // The validator checks the chain at today's date unless a trusted time
+    // stamp gives the signing time, so a certificate that has since expired
+    // also reads as untrusted even when its signer is on the list (an OpenAI
+    // file after March 2027 does this). "Not on the list" would be wrong then.
+    if (r.state === 'valid-untrusted' && untrusted && r.codes.includes('signingCredential.expired')) {
+      return {
+        covers: false,
+        row: `C2PA, signed by ${r.signer || 'unnamed'} (certificate expired, signer not confirmed)`,
+        short: 'certificate expired, signer not confirmed',
+        finding: {
+          status: 'info',
+          text: `File: content credentials signed by ${by}; the signature is intact and the file has not changed since signing, but the signing certificate has expired and no trusted time stamp shows it was valid when it signed, so whether the signer is on the C2PA trust list (snapshot of ${date}) can't be confirmed. Until it can, what the credentials say is a claim, not a fact.${names}${ai}`,
+          card: {
+            summary: "Signed and intact, but the certificate has expired, so the signer can't be confirmed.",
+            body: [
+              `The content credentials (C2PA) are intact and match the file. Their signer's certificate (${by}) has expired, and no trusted time stamp shows it was valid when it signed, so this app can't check it against the C2PA trust list (snapshot of ${date}).${ai}`,
+              'That is common with short-lived certificates. Until the signer can be confirmed, what the credentials say is a claim, not a fact.',
+            ],
+            also: "Its content credentials are signed and intact, but the certificate has expired, so the signer can't be confirmed.",
+          },
+        },
+      };
+    }
     if (r.state === 'interim') {
       return {
         covers: false,
