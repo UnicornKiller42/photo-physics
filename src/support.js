@@ -41,12 +41,13 @@ export function aiSupport(env = globalThis) {
   return { ok: missing.length === 0, missing };
 }
 
-// Measured in research/ai-probe.md (round 3, the app's in-memory path): 338
-// Wikimedia Commons images, all re-saved as JPEG q90, none used in training or
-// to set the threshold, scored by the probe at its threshold. Shown with every
-// result; every sentence that uses these reads correctly for any value.
+// Measured in research/ai-probe.md (round 8, the hardest blind set): 414
+// Flickr and Wikimedia Commons images, current consumer generators against 14
+// kinds of hard genuine scene, none used in training or to set the threshold,
+// scored by the probe at its threshold. Shown with every result; every
+// sentence that uses these reads correctly for any value.
 export const ACCURACY = {
-  aiCaught: 75, aiTotal: 99, // AI-generated images flagged
-  realFlagged: 3, realTotal: 239, // genuine photos flagged
-  gptCaught: 5, gptTotal: 8, // GPT Image files flagged (GPT Image 1, 1.5 and 2)
+  aiCaught: 86, aiTotal: 149, // AI-generated images flagged
+  realFlagged: 9, realTotal: 265, // genuine photos flagged
+  gptCaught: 34, gptTotal: 60, // ChatGPT images flagged (GPT-4o and GPT Image)
 };

@@ -62,7 +62,7 @@ export const ofN = (n, total) => (n === 0 ? `none of the ${total}` : `${n} of ${
 
 /** The AI check's test result in one sentence, for any ACCURACY values. */
 export function aiTestLine(a) {
-  return `In our test it caught ${ofN(a.aiCaught, a.aiTotal)} AI images, including ${ofN(a.gptCaught, a.gptTotal)} GPT Image files, and flagged ${ofN(a.realFlagged, a.realTotal)} genuine photos.`;
+  return `In our test it caught ${ofN(a.aiCaught, a.aiTotal)} AI images, including ${ofN(a.gptCaught, a.gptTotal)} ChatGPT images, and flagged ${ofN(a.realFlagged, a.realTotal)} genuine photos.`;
 }
 
 /** What a clean result leaves open, for any ACCURACY values. */
@@ -70,7 +70,7 @@ export function aiMissLine(a) {
   const miss = a.aiTotal - a.aiCaught;
   const gpt = a.gptTotal - a.gptCaught;
   if (miss === 0) return `This does not mean the image is genuine: it caught all ${a.aiTotal} AI images in our test, but no test covers every generator.`;
-  return `This does not mean the image is genuine: it missed ${ofN(miss, a.aiTotal)} AI images in our test, including ${ofN(gpt, a.gptTotal)} GPT Image files.`;
+  return `This does not mean the image is genuine: it missed ${ofN(miss, a.aiTotal)} AI images in our test, including ${ofN(gpt, a.gptTotal)} ChatGPT images.`;
 }
 
 // Why the AI check stopped, by the code src/detector.js reports. Shown after
