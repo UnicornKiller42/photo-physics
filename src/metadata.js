@@ -1780,11 +1780,24 @@ const clip = (s, n = 140) => clipText(String(s).replace(/\s+/g, ' ').trim(), n);
 export function verifyCredentials(info) {
   const c = info?.c2pa;
   if (!c?.source || c.check || c.pending) return null;
-  c.pending = import('./c2pa.js').then((m) => m.checkCredentials(c, info.format)).catch(() => {
+  checking = c;
+  c.pending = import('./c2pa.js').then((m) => {
+    c2paMod = m;
+    // A newer photo came while the module loaded: its check is not started.
+    if (checking === c) return m.checkCredentials(c, info.format, { truncated: !!info.truncated });
+  }).catch(() => {
     c.source = null;
     c.unloaded = true;
   }).finally(() => { c.pending = null; });
   return c.pending;
+}
+
+let checking = null;
+let c2paMod = null;
+/** Stops the credentials check under way (a new photo was opened); its bytes stay for a later try. */
+export function stopCredentials() {
+  checking = null;
+  c2paMod?.cancelChecks();
 }
 
 /** Make every string the file supplied safe to show (see cleanText), in

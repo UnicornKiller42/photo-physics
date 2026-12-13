@@ -19,8 +19,9 @@
 // anywhere.
 //
 // The result is small: {state, signer, generator, codes, ai, capture}, where
-// state is 'trusted', 'valid-untrusted', 'interim', 'changed', 'broken' or
-// 'error'. Only the hash-mismatch codes make 'changed' and only a signature
+// state is 'trusted', 'valid-untrusted', 'interim', 'changed', 'broken',
+// 'cut-off' or 'error'. Only the hash-mismatch codes make 'changed' (or
+// 'cut-off', a note, when the file itself is cut short) and only a signature
 // or assertion-link mismatch makes 'broken'; any other failure, and any
 // failure of the checker itself, is 'error', which the File card words as the
 // plain unverified reading. A checker that breaks never reads as tampering.
@@ -51,6 +52,8 @@ const CHECKED = 'vendor/c2pa-checked';
 const stamp = (L, T) => `${L.moduleSha256} ${L.wasmSha256} ${T.sha256}`;
 /** Seconds the validator may take on one file once loaded. */
 export const CHECK_LIMIT = 30;
+/** Seconds its download may go without a byte arriving before it is given up. */
+export const STALL_LIMIT = 20;
 
 /** Network and trust settings for the validator: nothing fetched, trust from the snapshot. */
 export function settingsFor(manifestPem, tsaPem) {
@@ -112,9 +115,10 @@ function generatorOf(m) {
 /**
  * The validator's manifest store (Reader.manifestStore()) as a result.
  * Failure codes are the active manifest's (validation_results), or the older
- * validation_status list when that is all there is.
+ * validation_status list when that is all there is. `truncated` says the
+ * file ends early, which alone explains a fingerprint that doesn't match.
  */
-export function mapResult(store) {
+export function mapResult(store, { truncated = false } = {}) {
   if (!store || typeof store !== 'object') return { state: 'error', reason: 'none', codes: [] };
   const m = typeof store.active_manifest === 'string' ? store.manifests?.[store.active_manifest] : null;
   const active = store.validation_results?.activeManifest;
@@ -133,11 +137,12 @@ export function mapResult(store) {
   };
   const vs = store.validation_state;
   if (!m) out.reason = 'none';
-  else if (codes.some((c) => CHANGED.has(c))) out.state = 'changed';
+  else if (codes.some((c) => CHANGED.has(c))) out.state = truncated ? (codes.some((c) => BROKEN.has(c)) ? 'broken' : 'cut-off') : 'changed';
   else if (codes.some((c) => BROKEN.has(c))) out.state = 'broken';
   else if (codes.some((c) => !SOFT.has(c))) out.reason = 'codes';
   else if (vs === 'Trusted' && !codes.length) out.state = 'trusted';
-  else if (vs === 'Trusted' || vs === 'Valid' || vs === 'Invalid') out.state = 'valid-untrusted';
+  // 'Invalid' with no failure listed says nothing about why: not verified.
+  else if (vs === 'Trusted' || vs === 'Valid' || (vs === 'Invalid' && codes.length)) out.state = 'valid-untrusted';
   else out.reason = 'codes';
   return out;
 }
@@ -321,6 +326,17 @@ export function describe(r, hint = null) {
       },
     };
   }
+  if (r.state === 'cut-off') {
+    return {
+      covers: false,
+      row: 'C2PA, not verified (file cut off)',
+      short: 'file cut off',
+      finding: {
+        status: 'info',
+        text: `File: content credentials (C2PA) present, not verified. The file is cut off, so its credentials can't match it: the fingerprint they recorded covers the whole picture.${gen ? ` The claim names ${q(gen)}.` : ''}`,
+      },
+    };
+  }
   // The checker could not give an answer: the plain unverified reading.
   const why = {
     offline: 'The signature check needs a one-time download of about 3.4 MB from this site, which did not arrive.',
@@ -364,10 +380,30 @@ async function openStore(env) {
   }
 }
 
-/** The bytes of a response, or null when it is not exactly `size` long. */
-async function exactly(res, size) {
-  const b = new Uint8Array(await res.arrayBuffer());
-  return b.length === size ? b : null;
+/**
+ * The bytes of a response, or null when it is not exactly `size` long.
+ * Read piece by piece where the browser can, calling `kick` as bytes arrive.
+ */
+async function exactly(res, size, kick = () => {}) {
+  const r = res.body?.getReader?.();
+  if (!r) {
+    const b = new Uint8Array(await res.arrayBuffer());
+    return b.length === size ? b : null;
+  }
+  const out = new Uint8Array(size);
+  let n = 0;
+  for (;;) {
+    const { done, value } = await r.read();
+    if (done) break;
+    kick();
+    if (n + value.length > size) {
+      r.cancel().catch(() => {});
+      return null;
+    }
+    out.set(value, n);
+    n += value.length;
+  }
+  return n === size ? out : null;
 }
 
 /**
@@ -375,7 +411,7 @@ async function exactly(res, size) {
  * hash, else from this site. A cached copy that fails is dropped and fetched
  * again; a download that fails is refused and not kept.
  */
-async function pinned(env, cache, url, size, sha, note) {
+async function pinned(env, cache, url, size, sha, note, net = {}) {
   if (cache) {
     let res = null;
     try { res = await cache.match(url); } catch { res = null; }
@@ -391,12 +427,12 @@ async function pinned(env, cache, url, size, sha, note) {
   }
   let res;
   try {
-    res = await env.fetch(url);
+    res = await env.fetch(url, net.signal);
   } catch {
     throw new CheckError('offline');
   }
   if (!res.ok) throw new CheckError('offline');
-  const b = await exactly(res, size).catch(() => null);
+  const b = await exactly(res, size, net.kick).catch(() => null);
   if (!b) throw new CheckError('offline');
   const sum = await env.digest(b);
   if (sum !== null && sum !== sha) throw new CheckError('failed');
@@ -416,7 +452,7 @@ async function pinned(env, cache, url, size, sha, note) {
 export async function loadValidator(base = new URL('../', import.meta.url).href, deps = {}) {
   const env = {
     // no-cache: ask the server (a cheap 304) rather than reuse the browser's copy.
-    fetch: (u) => fetch(u, { cache: 'no-cache' }),
+    fetch: (u, signal) => fetch(u, { cache: 'no-cache', signal }),
     caches: globalThis.caches,
     digest: sha256Hex,
     importModule: (u) => import(u),
@@ -424,6 +460,7 @@ export async function loadValidator(base = new URL('../', import.meta.url).href,
     URL: globalThis.URL,
     lib: LIB,
     trust: TRUST,
+    stall: STALL_LIMIT,
     ...deps,
   };
   if (typeof WebAssembly !== 'object' || (typeof Worker !== 'function' && !deps.importModule)) throw new CheckError('unsupported');
@@ -432,9 +469,29 @@ export async function loadValidator(base = new URL('../', import.meta.url).href,
   const url = (p) => new URL(p, base).href;
   const cache = await openStore(env);
   const note = url(CHECKED);
-  const mod = await pinned(env, cache, url(L.module), L.moduleBytes, L.moduleSha256, note);
-  const wasm = await pinned(env, cache, url(L.wasm), L.wasmBytes, L.wasmSha256, note);
-  const tr = await pinned(env, cache, url(T.path), T.bytes, T.sha256, note);
+  // A download that stalls (no byte for env.stall seconds) is given up, so
+  // the next file can try again instead of waiting on it for ever.
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer;
+  let kick;
+  const stalled = new Promise((_, reject) => {
+    kick = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { ac?.abort(); reject(new CheckError('offline')); }, env.stall * 1000);
+    };
+  });
+  const net = { signal: ac?.signal, kick };
+  let mod, wasm, tr;
+  try {
+    kick();
+    [mod, wasm, tr] = await Promise.race([(async () => [
+      await pinned(env, cache, url(L.module), L.moduleBytes, L.moduleSha256, note, net),
+      await pinned(env, cache, url(L.wasm), L.wasmBytes, L.wasmSha256, note, net),
+      await pinned(env, cache, url(T.path), T.bytes, T.sha256, note, net),
+    ])(), stalled]);
+  } finally {
+    clearTimeout(timer);
+  }
   if (cache) {
     try { await cache.put(note, new Response(stamp(L, T))); } catch { /* not kept */ }
   }
@@ -480,14 +537,6 @@ export async function validatorCached(base = new URL('../', import.meta.url).hre
 
 const MIME = { jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', avif: 'image/avif', tiff: 'image/tiff', gif: 'image/gif' };
 
-function withLimit(p, seconds, onLate) {
-  let timer;
-  const late = new Promise((_, reject) => {
-    timer = setTimeout(() => { onLate(); reject(new CheckError('failed')); }, seconds * 1000);
-  });
-  return Promise.race([p, late]).finally(() => clearTimeout(timer));
-}
-
 /** One pass of the validator over the file with the given anchors. */
 async function readStore(lib, c2pa, blob, mime, settings) {
   const reader = await lib.Reader.fromBlob(c2pa, mime, blob, new lib.Context(settings));
@@ -500,39 +549,78 @@ async function readStore(lib, c2pa, blob, mime, settings) {
 }
 
 let loading = null;
+// The check under way. One runs at a time: a new one, or a new photo
+// (cancelChecks), stops the last and frees its worker.
+let current = null;
+
+/** Stops the check under way, if any; it resolves as state 'error', reason 'cancelled'. */
+export function cancelChecks() {
+  current?.stop('cancelled');
+}
 
 /**
  * Validates a file's credentials. `bytes` is the whole file, `format` the
- * name src/metadata.js gave it. Resolves to a result (see mapResult), never
- * rejects: anything that goes wrong is state 'error' with a `reason`.
+ * name src/metadata.js gave it, `deps.truncated` whether the file ends
+ * early. Resolves to a result (see mapResult), never rejects: anything that
+ * goes wrong is state 'error' with a `reason`.
  */
 export async function validate(bytes, format, deps = {}) {
-  let c2pa = null;
-  try {
+  cancelChecks();
+  let timer;
+  let stop;
+  const stopped = new Promise((_, reject) => { stop = reject; });
+  const job = {
+    c2pa: null,
+    done: null,
+    stop(reason) {
+      if (job.done) return;
+      job.done = reason;
+      // The worker and its memory go with each file (iPhones close heavy tabs).
+      try { job.c2pa?.dispose(); } catch { /* already gone */ }
+      job.c2pa = null;
+      stop(new CheckError(reason));
+    },
+  };
+  current = job;
+  const work = async () => {
     if (!loading || deps.fresh) {
-      loading = loadValidator(deps.base, deps);
-      loading.catch(() => { loading = null; });
+      const l = loadValidator(deps.base, deps);
+      loading = l;
+      l.catch(() => { if (loading === l) loading = null; });
     }
     const v = await loading;
-    const blob = new Blob([bytes], { type: MIME[format] || '' });
-    const run = async () => {
-      c2pa = await v.lib.createC2pa({ wasmSrc: v.module });
-      const store = await readStore(v.lib, c2pa, blob, MIME[format] || '', settingsFor(v.trust.official.pem, v.trust.tsa.pem));
-      const r = mapResult(store);
-      // Not on the official list: the frozen interim list may still know
-      // the signer. It is reported apart, as C2PA asks.
-      if (r.state === 'valid-untrusted' && r.codes.includes('signingCredential.untrusted') && v.trust.interim?.pem) {
-        const again = mapResult(await readStore(v.lib, c2pa, blob, MIME[format] || '', settingsFor(v.trust.interim.pem, v.trust.tsa.pem + v.trust.interim.pem)));
+    if (job.done) return null;
+    timer = setTimeout(() => job.stop('failed'), (deps.limit ?? CHECK_LIMIT) * 1000);
+    const mime = MIME[format] || '';
+    const blob = new Blob([bytes], { type: mime });
+    const c2pa = await v.lib.createC2pa({ wasmSrc: v.module });
+    // Stopped while the worker started: it is let go as soon as it exists.
+    if (job.done) {
+      try { c2pa.dispose(); } catch { /* already gone */ }
+      return null;
+    }
+    job.c2pa = c2pa;
+    const opts = { truncated: !!deps.truncated };
+    const r = mapResult(await readStore(v.lib, c2pa, blob, mime, settingsFor(v.trust.official.pem, v.trust.tsa.pem)), opts);
+    // Not on the official list: the frozen interim list may still know
+    // the signer. It is reported apart, as C2PA asks. If that second pass
+    // fails, the first one's answer stands.
+    if (r.state === 'valid-untrusted' && r.codes.includes('signingCredential.untrusted') && v.trust.interim?.pem && !job.done) {
+      try {
+        const again = mapResult(await readStore(v.lib, c2pa, blob, mime, settingsFor(v.trust.interim.pem, v.trust.tsa.pem + v.trust.interim.pem)), opts);
         if (again.state === 'trusted') return { ...again, state: 'interim' };
-      }
-      return r;
-    };
-    return await withLimit(run(), deps.limit ?? CHECK_LIMIT, () => { c2pa?.dispose(); c2pa = null; });
+      } catch { /* keep the first pass */ }
+    }
+    return r;
+  };
+  try {
+    return await Promise.race([work(), stopped]);
   } catch (err) {
     return { state: 'error', reason: err instanceof CheckError ? err.reason : 'failed', codes: [] };
   } finally {
-    // The worker and its memory go with each file (iPhones close heavy tabs).
-    try { c2pa?.dispose(); } catch { /* already gone */ }
+    clearTimeout(timer);
+    job.stop('done');
+    if (current === job) current = null;
   }
 }
 
@@ -544,6 +632,11 @@ export async function checkCredentials(c2pa, format, deps = {}) {
   const bytes = c2pa.source;
   c2pa.source = null;
   const r = bytes ? await validate(bytes, format, deps) : { state: 'error', reason: 'failed', codes: [] };
+  // Stopped for a newer photo: no answer, and the bytes stay for a later try.
+  if (r.reason === 'cancelled') {
+    c2pa.source = bytes;
+    return null;
+  }
   c2pa.result = r;
   c2pa.check = describe(r, c2pa.generator);
   return c2pa.check;

@@ -6222,6 +6222,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     if (ownedUrl && ownedUrl !== url) URL.revokeObjectURL(ownedUrl);
     ownedUrl = owned ? url : null;
     const fileRun = ++state.fileRun;
+    metaMod.stopCredentials?.();
     state.hash = null;
     state.hashDone = false;
     state.hashPromise = hashP.then((h) => {
