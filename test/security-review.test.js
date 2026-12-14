@@ -83,6 +83,7 @@ const ALLOWED = [
   'https://www.openstreetmap.org/?mlat=', // the map link a person taps on the GPS row
   'https://unicornkiller42.github.io/photo-physics/',
   'http://ns.adobe.com/xap/1.0/',
+  'http://ns.adobe.com/xmp/extension/', // extended XMP's segment namespace, an identifier
   'http://www.w3.org/2000/svg',
 ];
 

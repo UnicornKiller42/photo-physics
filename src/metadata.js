@@ -520,10 +520,17 @@ function xmpAigc(xml) {
   return label || producer ? { label, producer } : null;
 }
 
-/** Minimal XMP reader: CreatorTool, dates, history, IPTC digital source type, AIGC label. */
-export function parseXmp(xml) {
+/** Longest photoshop:History edit log kept, in characters. */
+const HISTORY_LOG_MAX = 2000;
+
+/**
+ * Minimal XMP reader: CreatorTool, dates, history, IPTC digital source type,
+ * AIGC label, Photoshop's edit log and ancestors, embedded GDepth/GImage.
+ * `limit` is the longest text read (larger for extended XMP).
+ */
+export function parseXmp(xml, limit = XMP_LIMIT) {
   if (!xml) return null;
-  if (xml.length > XMP_LIMIT) xml = xml.slice(0, XMP_LIMIT);
+  if (xml.length > limit) xml = xml.slice(0, limit);
   if (!/x:xmpmeta|rdf:RDF/.test(xml)) return null;
   const out = {
     creatorTool: xmpProp(xml, 'xmp:CreatorTool'),
@@ -535,7 +542,16 @@ export function parseXmp(xml) {
     history: [],
     historyMore: false, // the history has more than the steps kept
     documentAncestors: 0,
+    // Photoshop's text edit log, written when its history log setting is on.
+    historyLog: null,
+    // Google camera payloads (portrait depth map, original image); never decoded.
+    embedded: null,
   };
+  const log = xmpProp(xml, 'photoshop:History');
+  if (log) out.historyLog = log.length > HISTORY_LOG_MAX ? `${log.slice(0, HISTORY_LOG_MAX)}…` : log;
+  const depth = xml.indexOf('GDepth:Data') >= 0;
+  const image = xml.indexOf('GImage:Data') >= 0;
+  if (depth || image) out.embedded = { depth, image };
   const hist = xmpElement(xml, 'xmpMM:History');
   if (hist != null) {
     let noClose = -1; // from here on there is no </rdf:li>
@@ -578,7 +594,85 @@ export function parseXmp(xml) {
     }
   }
   const anc = xmpElement(xml, 'photoshop:DocumentAncestors');
-  if (anc != null) out.documentAncestors = anc.split('<rdf:li').length - 1;
+  if (anc != null) for (let i = anc.indexOf('<rdf:li'); i >= 0; i = anc.indexOf('<rdf:li', i + 7)) out.documentAncestors++;
+  return out;
+}
+
+// ---------- extended XMP ----------
+
+// A JPEG segment holds at most 64 KB, so a large XMP (Photoshop's
+// DocumentAncestors and history, Google cameras' GDepth/GImage) goes into
+// extension segments: namespace, a 32-character GUID (the MD5 of the whole
+// extension, named by xmpNote:HasExtendedXMP in the main packet), the full
+// length and this chunk's offset (4 bytes each, big-endian), then the chunk.
+
+export const XMP_EXT_NS = 'http://ns.adobe.com/xmp/extension/\0';
+/** Longest extended XMP assembled, in bytes; a longer one is read up to here. */
+export const XMP_EXT_LIMIT = 8 * 1024 * 1024;
+/** Most extension segments kept from one file (8 MB is about 130). */
+const XMP_EXT_CHUNKS = 1024;
+
+/** One extension segment's payload (after the namespace): {guid, full, offset, data}, or null. */
+function xmpExtChunk(u8, s, e) {
+  if (e - s < 40) return null;
+  const guid = ascii(u8, s, s + 32);
+  if (!/^[0-9A-Fa-f]{32}$/.test(guid)) return null;
+  return { guid: guid.toUpperCase(), full: u32be(u8, s + 32), offset: u32be(u8, s + 36), data: u8.subarray(s + 40, e) };
+}
+
+/**
+ * Join the extension chunks whose GUID matches `guid`, by offset (any order,
+ * a repeated offset counts once). Returns {text, status, chunks, bytes}:
+ * status 'ok', 'capped' (longer than XMP_EXT_LIMIT, the start read),
+ * 'missing' (a gap: nothing read), 'none' (no chunk has the GUID).
+ */
+export function joinXmpExtension(chunks, guid) {
+  const want = String(guid || '').trim().toUpperCase();
+  const mine = chunks.filter((c) => c.guid === want);
+  if (!want || !mine.length) return { text: null, status: 'none', chunks: 0, bytes: 0 };
+  // The full length the first chunk states; chunks that disagree are not this packet.
+  const full = mine[0].full;
+  const parts = mine.filter((c) => c.full === full && c.offset < full).sort((a, b) => a.offset - b.offset);
+  const size = Math.min(full, XMP_EXT_LIMIT);
+  // Check that the chunks cover [0, size) before allocating anything.
+  let covered = 0;
+  const used = [];
+  for (const c of parts) {
+    if (c.offset > covered) break;
+    const end = Math.min(c.offset + c.data.length, full);
+    if (end > covered) { used.push(c); covered = end; }
+    if (covered >= size) break;
+  }
+  const res = { text: null, status: 'missing', chunks: new Set(parts.map((c) => c.offset)).size, bytes: full };
+  if (covered < size) return res;
+  const buf = new Uint8Array(size);
+  for (const c of used) {
+    const n = Math.min(c.data.length, size - c.offset);
+    if (n > 0) buf.set(c.data.subarray(0, n), c.offset);
+  }
+  res.text = utf8(buf);
+  res.status = full > XMP_EXT_LIMIT ? 'capped' : 'ok';
+  return res;
+}
+
+const XMP_SCALARS = ['creatorTool', 'createDate', 'modifyDate', 'dateCreated', 'digitalSourceType', 'aigc', 'historyLog', 'embedded'];
+
+/**
+ * The main packet with fields only the extension has filled in: the main
+ * packet wins wherever it has a value. `fromExtended` lists the fields taken.
+ */
+export function mergeXmp(main, ext) {
+  if (!main || !ext) return main || ext || null;
+  const out = { ...main };
+  const taken = [];
+  for (const k of XMP_SCALARS) if (out[k] == null && ext[k] != null) { out[k] = ext[k]; taken.push(k); }
+  if (!out.history.length && ext.history.length) {
+    out.history = ext.history;
+    out.historyMore = ext.historyMore;
+    taken.push('history');
+  }
+  if (!out.documentAncestors && ext.documentAncestors) { out.documentAncestors = ext.documentAncestors; taken.push('documentAncestors'); }
+  out.fromExtended = taken;
   return out;
 }
 
@@ -825,7 +919,7 @@ function onePicture(u8, s, end) {
 export function parseJpeg(u8, { nested = false } = {}) {
   const out = {
     format: 'jpeg', width: 0, height: 0, progressive: false, subsampling: null,
-    tables: [], quality: null, exif: null, exifBlocks: 0, xmpRaw: null, comments: [], jumbf: [], adobe: false, jfif: false, mpf: false, icc: null,
+    tables: [], quality: null, exif: null, exifBlocks: 0, xmpRaw: null, xmpExt: [], comments: [], jumbf: [], adobe: false, jfif: false, mpf: false, icc: null,
     truncated: false,
   };
   if (u8[0] !== 0xff || u8[1] !== 0xd8) return null;
@@ -889,6 +983,9 @@ export function parseJpeg(u8, { nested = false } = {}) {
         if (!out.exifBlocks++) out.exif = parseExif(u8.subarray(s + 6, e));
       } else if (ascii(u8, s, s + 29) === 'http://ns.adobe.com/xap/1.0/\0' && (out.xmpRaw || '').length < XMP_LIMIT) {
         out.xmpRaw = (out.xmpRaw || '') + utf8(u8, s + 29, e);
+      } else if (ascii(u8, s, s + 35) === XMP_EXT_NS && out.xmpExt.length < XMP_EXT_CHUNKS) {
+        const c = xmpExtChunk(u8, s + 35, e);
+        if (c) out.xmpExt.push(c);
       }
     } else if (m === 0xe2 && !nested) {
       if (ascii(u8, s, s + 4) === 'MPF\0') out.mpf = true;
@@ -1713,7 +1810,20 @@ export async function readFileInfo(input) {
   }
 
   info.xmp = info.xmpRaw ? parseXmp(info.xmpRaw) : null;
+  // Extended XMP (JPEG): only the chunks the main packet names, main wins.
+  if (info.xmpExt?.length) {
+    const guid = info.xmpRaw ? xmpProp(info.xmpRaw.slice(0, XMP_LIMIT), 'xmpNote:HasExtendedXMP') : null;
+    const j = joinXmpExtension(info.xmpExt, guid);
+    const ext = j.text ? parseXmp(j.text, XMP_EXT_LIMIT) : null;
+    if (ext && info.xmp) info.xmp = mergeXmp(info.xmp, ext);
+    info.xmpExtended = {
+      status: j.text && !ext ? 'unreadable' : j.status,
+      chunks: j.status === 'none' ? info.xmpExt.length : j.chunks,
+      bytes: j.bytes,
+    };
+  }
   delete info.xmpRaw;
+  delete info.xmpExt;
 
   if (info.jumbf?.length) info.c2pa = c2paHints(joinJumbf(info.jumbf));
   delete info.jumbf;
@@ -1739,8 +1849,10 @@ export async function readFileInfo(input) {
     addGen('EXIF Software', ex.software, bflSoftware(ex.software) || generatorIn(ex.software));
     if (!bflSoftware(ex.software)) addEd('EXIF Software', ex.software);
   }
-  if (info.xmp?.creatorTool) { addGen('XMP CreatorTool', info.xmp.creatorTool); addEd('XMP CreatorTool', info.xmp.creatorTool); }
-  for (const h of info.xmp?.history || []) if (h.agent) { addGen('XMP history', h.agent); addEd('XMP history', h.agent); }
+  // Fields read from extended XMP say so in where they were found.
+  const xw = (k, name) => (info.xmp?.fromExtended?.includes(k) ? `Extended XMP ${name}` : `XMP ${name}`);
+  if (info.xmp?.creatorTool) { addGen(xw('creatorTool', 'CreatorTool'), info.xmp.creatorTool); addEd(xw('creatorTool', 'CreatorTool'), info.xmp.creatorTool); }
+  for (const h of info.xmp?.history || []) if (h.agent) { addGen(xw('history', 'history'), h.agent); addEd(xw('history', 'history'), h.agent); }
   if (info.xmp?.digitalSourceType && AI_SOURCE_RE.test(info.xmp.digitalSourceType.split('/').pop())) {
     addGen('XMP DigitalSourceType', info.xmp.digitalSourceType, info.xmp.digitalSourceType.split('/').pop());
   }
@@ -2045,9 +2157,28 @@ export function fileFindings(info, ctx = {}) {
     const hist = info.xmp?.history?.length ? stepsText(info.xmp) : '';
     let t = `Lead: ${isolate(e.where)} names an editor, ${q(e.text)}`;
     if (others.length) t += `; so does ${others.map(isolate).join(' and ')}`;
-    if (hist) t += `. The XMP history records ${hist}`;
+    if (hist) t += `. The ${info.xmp.fromExtended?.includes('history') ? 'extended XMP' : 'XMP'} history records ${hist}`;
     t += '. The image was saved by it after capture. That is routine (raw development, cropping, resizing for the web) and says nothing about what changed, but the pixels are not straight from the camera.';
     items.push({ status: 'lead', text: t });
+  }
+
+  // Photoshop's edit log and ancestors: about the software, not the pixels.
+  const log = info.xmp?.historyLog;
+  const anc = info.xmp?.documentAncestors || 0;
+  if (log || anc) {
+    const what = [
+      log && 'an edit log (photoshop:History)',
+      anc && `${anc} document ID${anc === 1 ? '' : 's'} under photoshop:DocumentAncestors`,
+    ].filter(Boolean).join(' and ');
+    const ext = (log && info.xmp.fromExtended?.includes('historyLog')) || (anc && info.xmp.fromExtended?.includes('documentAncestors'));
+    const why = [
+      log && 'Photoshop writes the log when its history log setting is on',
+      anc && 'it lists as ancestors the files placed or pasted into a document, and the list often comes along from templates and copied layers',
+    ].filter(Boolean).join('; ');
+    items.push({
+      status: 'info',
+      text: `File: the ${ext ? 'extended ' : ''}XMP carries ${what}. ${why[0].toUpperCase()}${why.slice(1)}. That points to the software used, not to what changed: it is not proof of manipulation, and metadata is easy to copy or remove.`,
+    });
   }
 
   // Thumbnail.
@@ -2329,7 +2460,22 @@ export function fileRows(info, ctx = {}) {
   }
   if (info.xmp?.creatorTool) rows.push(['Creator tool', info.xmp.creatorTool]);
   if (info.xmp?.history?.length) rows.push(['XMP history', stepsText(info.xmp)]);
+  if (info.xmp?.historyLog) rows.push(['Edit log', info.xmp.historyLog]);
+  if (info.xmp?.documentAncestors) rows.push(['Ancestors', `${info.xmp.documentAncestors} document${info.xmp.documentAncestors === 1 ? '' : 's'}`]);
   if (info.xmp?.digitalSourceType) rows.push(['Source type', info.xmp.digitalSourceType.split('/').pop()]);
+  const emb = info.xmp?.embedded;
+  if (emb) rows.push(['Embedded', `contains an embedded ${[emb.depth && 'depth map', emb.image && 'image'].filter(Boolean).join(' and ')} (not decoded)`]);
+  const xe = info.xmpExtended;
+  if (xe) {
+    const kb = `${Math.max(1, Math.round(xe.bytes / 1e3))} KB`;
+    rows.push(['Extended XMP', {
+      ok: `${xe.chunks} chunk${xe.chunks === 1 ? '' : 's'}, ${kb}, read`,
+      capped: `${kb}, only the first ${XMP_EXT_LIMIT / 1024 / 1024} MB read`,
+      missing: `${kb} with chunks missing, not read`,
+      none: `${xe.chunks} chunk${xe.chunks === 1 ? '' : 's'} the main XMP does not name, ignored`,
+      unreadable: `${kb}, not readable as XMP`,
+    }[xe.status]]);
+  }
   const aigc = info.xmp?.aigc;
   if (aigc) rows.push(['AIGC label', [aigc.label ? `${aigc.label} (${AIGC_MEANING[aigc.label]})` : 'no valid label', aigc.producer && `producer ${aigc.producer}`].filter(Boolean).join(' · ')]);
   if (info.format === 'png' && info.text.length) rows.push(['Text chunks', info.text.map((t) => t.key).slice(0, 4).join(', ') + (info.text.length > 4 ? ' …' : '')]);
