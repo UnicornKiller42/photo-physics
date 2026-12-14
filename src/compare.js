@@ -39,6 +39,9 @@ export const DIFF = { grid: 256, block: 8, floor: 4, k: 6, global: 0.3, maxAreas
 // picture lines up with anything, or nothing.
 export const MIN_SIDE = 16;
 export const FLAT = 2;
+// A copy whose colour (Cb, Cr) spread is under GRAY levels is black and
+// white, or nearly: against a colour copy only brightness is compared.
+export const GRAY = 1.5;
 
 /** The spread of a copy's colours, in levels (from channels()). */
 export function spread(c) {
@@ -53,6 +56,9 @@ export function spread(c) {
   }
   return Math.sqrt(v);
 }
+
+/** The spread of a copy's colour alone (Cb and Cr), in levels. */
+export const chromaSpread = (c) => spread({ y: [], cb: c.cb, cr: c.cr });
 
 /** Which copies fail a test: 'this', 'other', 'both' or null. */
 const which = (a, b) => (a && b ? 'both' : a ? 'this' : b ? 'other' : null);
@@ -518,7 +524,7 @@ const median = (arr) => {
  * levels fitted). Per pixel the smallest difference over B shifted up to one
  * pixel (absorbs misalignment); per block its mean. Returns {res, T, flagged, bw, bh}.
  */
-export function* diffSteps(A, B, w, h, { block = DIFF.block } = {}) {
+export function* diffSteps(A, B, w, h, { block = DIFF.block, weights = WEIGHT } = {}) {
   const e = new Float32Array(w * h);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -531,7 +537,7 @@ export function* diffSteps(A, B, w, h, { block = DIFF.block } = {}) {
           const xx = x + dx;
           if (xx < 0 || xx >= w) continue;
           const j = yy * w + xx;
-          const d = Math.abs(A[0][i] - B[0][j]) + WEIGHT[1] * Math.abs(A[1][i] - B[1][j]) + WEIGHT[2] * Math.abs(A[2][i] - B[2][j]);
+          const d = weights[0] * Math.abs(A[0][i] - B[0][j]) + weights[1] * Math.abs(A[1][i] - B[1][j]) + weights[2] * Math.abs(A[2][i] - B[2][j]);
           if (d < best) best = d;
         }
       }
@@ -592,8 +598,9 @@ export function diffAreas(flagged, gw, gh, res, T) {
   return areas.sort((p, q) => q.excess - p.excess).slice(0, DIFF.maxAreas);
 }
 
-/** Resample the overlap of both copies onto one grid, levels matched; then the block map. */
-function* differences(a, b, ra, rb) {
+/** Resample the overlap of both copies onto one grid, levels matched; then
+ *  the block map. `lumaOnly` leaves colour out (one copy is black and white). */
+function* differences(a, b, ra, rb, lumaOnly = false) {
   const pa = pixelRect(ra, a);
   const pb = pixelRect(rb, b);
   const long = DIFF.grid;
@@ -609,7 +616,7 @@ function* differences(a, b, ra, rb) {
     B.push(bk);
     yield;
   }
-  const d = yield* diffSteps(A, B, w, h);
+  const d = yield* diffSteps(A, B, w, h, lumaOnly ? { weights: [1, 0, 0] } : {});
   const n = d.flagged.reduce((s, v) => s + v, 0);
   const global = n > DIFF.global * d.flagged.length;
   const blocks = global ? [] : diffAreas(d.flagged, d.bw, d.bh, d.res, d.T);
@@ -632,27 +639,30 @@ function* differences(a, b, ra, rb) {
 const FORMAT = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF', tiff: 'TIFF', gif: 'GIF' };
 const fileSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 // Shown after "This photo: ": cleaned, one line, cut, and isolated when right to left.
-const oneLine = (v) => (v == null ? '' : cleanText(v).replace(/\s+/g, ' ').trim()) || null;
+// Only text and finite numbers: a damaged file or reader can give NaN or objects.
+const oneLine = (v) => (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) ? cleanText(v).replace(/\s+/g, ' ').trim() : '') || null;
+const count = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
+const dims = (w, h) => (count(w) && count(h) ? `${w} × ${h}` : null);
 const text = (t) => (t ? isolate(clipText(t, 60)) : null);
 
 /** The fields compared, in order: [label, (info, size) => text or null]. */
 export const META_FIELDS = [
   ['Format', (i) => FORMAT[i.format] || (i.kind ? String(i.kind).toUpperCase() : null)],
-  ['Pixel size', (i, s) => (s?.w && s?.h ? `${s.w} × ${s.h}` : i.width && i.height ? `${i.width} × ${i.height}` : null)],
-  ['File size', (i) => (i.bytes ? fileSize(i.bytes) : null)],
-  ['Quality', (i) => qualityText(i.quality)],
+  ['Pixel size', (i, s) => dims(s?.w, s?.h) ?? dims(i.width, i.height)],
+  ['File size', (i) => (count(i.bytes) ? fileSize(i.bytes) : null)],
+  ['Quality', (i) => (Number.isFinite(i.quality?.quality) ? qualityText(i.quality) : null)],
   ['Camera', (i) => (i.exif ? cameraName(i.exif.make, i.exif.model) : null)],
   ['Lens', (i) => i.exif?.lens],
   ['Software', (i) => i.exif?.software],
   ['Taken', (i) => (i.exif?.dateTimeOriginal ? dateText(i.exif.dateTimeOriginal, i.exif.offsetTimeOriginal) : null)],
   ['Modified', (i) => (i.exif?.modifyDate ? dateText(i.exif.modifyDate, i.exif.offsetTime) : null)],
   ['GPS', (i) => (i.exif?.gps ? 'present' : null)],
-  ['EXIF thumbnail', (i) => (i.exif?.thumb ? (i.exif.thumb.width ? `${i.exif.thumb.width} × ${i.exif.thumb.height}` : 'present') : null)],
+  ['EXIF thumbnail', (i) => (i.exif?.thumb ? dims(i.exif.thumb.width, i.exif.thumb.height) ?? 'present' : null)],
   ['Creator tool', (i) => i.xmp?.creatorTool],
-  ['Editing history', (i) => (i.xmp?.history?.length ? `${i.xmp.history.length}${i.xmp.historyMore ? '+' : ''} ${i.xmp.history.length === 1 ? 'step' : 'steps'}` : null)],
+  ['Editing history', (i) => (Array.isArray(i.xmp?.history) && i.xmp.history.length ? `${i.xmp.history.length}${i.xmp.historyMore ? '+' : ''} ${i.xmp.history.length === 1 ? 'step' : 'steps'}` : null)],
   // A checked signature says how it went: "not verified" for both would match a signed copy with an unsigned one.
   ['Credentials', (i) => (i.c2pa ? `${i.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, ${(typeof i.c2pa.check?.short === 'string' && i.c2pa.check.short) || 'not verified'}` : null)],
-  ['Generators', (i) => (i.generators?.length ? [...new Set(i.generators.map((g) => g.name))].join(', ') : null)],
+  ['Generators', (i) => (Array.isArray(i.generators) ? [...new Set(i.generators.map((g) => g?.name).filter((n) => typeof n === 'string' && n.trim()))].join(', ') || null : null)],
 ];
 
 /**
@@ -694,7 +704,7 @@ export function earlierCopy(infoA, infoB, cmp = {}) {
     else if (y > x) pts.other.push(why);
   };
   const { sizeA, sizeB, kind, frame } = cmp;
-  if (sizeA && sizeB) {
+  if (count(sizeA?.w) && count(sizeA?.h) && count(sizeB?.w) && count(sizeB?.h)) {
     const pa = sizeA.w * sizeA.h;
     const pb = sizeB.w * sizeB.h;
     if (pa > pb * 1.02 || pb > pa * 1.02) give(pa, pb, 'larger');
@@ -707,12 +717,14 @@ export function earlierCopy(infoA, infoB, cmp = {}) {
     give(cameraFields(infoA), cameraFields(infoB), 'camera');
     const qa = infoA.quality;
     const qb = infoB.quality;
+    // Only what both files state: an unknown quality or table kind gives no point.
     if (qa && qb) {
-      if (Math.abs(qa.quality - qb.quality) >= 3) give(qa.quality, qb.quality, 'quality');
-      else if (qa.standard !== qb.standard) give(qa.standard ? 0 : 1, qb.standard ? 0 : 1, 'tables');
+      const known = Number.isFinite(qa.quality) && Number.isFinite(qb.quality);
+      if (known && Math.abs(qa.quality - qb.quality) >= 3) give(qa.quality, qb.quality, 'quality');
+      else if (typeof qa.standard === 'boolean' && typeof qb.standard === 'boolean' && qa.standard !== qb.standard) give(qa.standard ? 0 : 1, qb.standard ? 0 : 1, 'tables');
     }
-    const ea = infoA.editors?.length ? 1 : 0;
-    const eb = infoB.editors?.length ? 1 : 0;
+    const ea = Array.isArray(infoA.editors) && infoA.editors.length ? 1 : 0;
+    const eb = Array.isArray(infoB.editors) && infoB.editors.length ? 1 : 0;
     give(eb, ea, 'noEditor');
   }
   const t = pts.this.length;
@@ -744,14 +756,17 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
   yield;
   let b = channels(imgB);
   yield;
-  sizeA = sizeA || { w: a.w, h: a.h };
-  sizeB = sizeB || { w: b.w, h: b.h };
+  // A size that isn't two positive numbers is not used: the decoded one is.
+  const sized = (s, c) => (count(s?.w) && count(s?.h) ? s : { w: c.w, h: c.h });
+  sizeA = sized(sizeA, a);
+  sizeB = sized(sizeB, b);
   const out = {
     kind: null, turn: 0, mirror: false, ncc: null, scale: null, frame: null,
-    areas: [], global: false, T: null, sizeA, sizeB, meta: null, earlier: null, small: null, flat: null,
+    areas: [], global: false, T: null, sizeA, sizeB, meta: null, earlier: null, small: null, flat: null, gray: null,
   };
   out.small = which(Math.min(a.w, a.h) < MIN_SIDE, Math.min(b.w, b.h) < MIN_SIDE);
   if (!out.small) out.flat = which(spread(a) < FLAT, spread(b) < FLAT);
+  if (!out.small && !out.flat) out.gray = which(chromaSpread(a) < GRAY, chromaSpread(b) < GRAY);
   yield;
   // Too small or too plain: not lined up, and no areas.
   let al = out.small || out.flat ? { kind: out.small ? 'small' : 'unsure', mirror: false, ncc: null, scale: null, frame: null }
@@ -783,7 +798,8 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
   Object.assign(out, { kind, turn, mirror: al.mirror, ncc: al.ncc, scale: al.scale, frame: al.frame });
   if (ALIGNED.has(kind)) {
     if (al.mirror) b = flipCopy(b);
-    const d = yield* differences(a, b, al.ra, al.rb);
+    // One copy black and white: its missing colour is no edit to point at.
+    const d = yield* differences(a, b, al.ra, al.rb, out.gray === 'this' || out.gray === 'other');
     Object.assign(out, { areas: d.areas, global: d.global, T: d.T });
   }
   yield;
@@ -826,6 +842,12 @@ function cropText(frame) {
   return `The other copy shows the same scene, cut differently: it shows about ${pctText(frame.w * frame.h)} of this photo, ${cutSides(frame)}.`;
 }
 const CROP_WHY = 'A crop can remove context that changes what a photo seems to show.';
+
+/** When only one copy is black and white (compareCopies' gray), or ''. */
+function grayText(g) {
+  const who = { this: 'This photo is', other: 'The other copy is' }[g];
+  return who ? `${who} black and white, or nearly, so only brightness is compared, not colour.` : '';
+}
 
 /**
  * How the other copy is turned, from the quarter turns clockwise that lined
@@ -914,6 +936,7 @@ export function compareCard(r) {
     : r.kind === 'mirror' ? 'The other copy is the same picture, mirrored.'
       : r.kind === 'scaled' ? `The same picture at a different size (${sizeText(r.sizeA)} versus ${sizeText(r.sizeB)}).` : '';
   const turned = turnText(r.turn);
+  const grayed = grayText(r.gray);
   const n = r.areas.length;
   if (n) {
     out.status = 'lead';
@@ -921,6 +944,7 @@ export function compareCard(r) {
     out.sub = `The copies show the same picture, but ${n === 1 ? 'one area differs' : `${n} areas differ`} by more than re-saving explains, outlined as ${areaIds(n)}. Something may have been added, removed or retouched in one of them.`;
     if (turned) out.notes.push(turned);
     if (shape) out.notes.push(shape);
+    if (grayed) out.notes.push(grayed);
     return out;
   }
   if (r.global) {
@@ -928,14 +952,22 @@ export function compareCard(r) {
     out.sub = 'The copies show the same picture, but most of it differs, as after a filter, a colour change or heavy compression.';
     if (turned) out.notes.push(turned);
     if (shape) out.notes.push(shape);
+    if (grayed) out.notes.push(grayed);
     return out;
   }
   const rest = 'Apart from size and compression, nothing differs that this check can see.';
   if (turned && (r.kind === 'same' || r.kind === 'scaled')) {
-    out.status = r.kind === 'same' ? 'ok' : 'info';
+    out.status = r.kind === 'same' && !grayed ? 'ok' : 'info';
     out.title = 'The same photo, turned.';
     out.sub = `${turned} ${rest}`;
     if (shape) out.notes.push(shape);
+    if (grayed) out.notes.push(grayed);
+    return out;
+  }
+  // Colour taken out is a change: no "no edits" for it.
+  if (grayed && r.kind === 'same') {
+    out.title = 'The same picture, without its colour.';
+    out.sub = `${grayed} Apart from that, nothing differs that this check can see.`;
     return out;
   }
   if (r.kind === 'same') {
@@ -947,9 +979,11 @@ export function compareCard(r) {
     out.sub = `${cropText(r.frame)} ${CROP_WHY}`;
     if (turned) out.notes.push(turned);
     out.notes.push('Where the copies overlap, nothing differs that this check can see.');
+    if (grayed) out.notes.push(grayed);
   } else {
     out.title = shape;
     out.sub = turned ? `${turned} ${rest}` : rest;
+    if (grayed) out.notes.push(grayed);
   }
   return out;
 }

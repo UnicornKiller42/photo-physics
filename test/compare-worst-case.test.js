@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { compareCard, compareMetaMore, compareCanvasText, compareAreaText, metaDiff, earlierCopy, earlierText } from '../src/compare.js';
+import { compareCard, compareMetaMore, compareCanvasText, compareAreaText, metaDiff, earlierCopy, earlierText, compareCopies, runNow } from '../src/compare.js';
 import { cleanText, clipText, isolate, graphemes } from '../src/plain.js';
 
 const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -158,3 +158,235 @@ test('the compare page lets long file text wrap at 320 px', () => {
   assert.match(style, /\.stats \{[^}]*grid-template-columns: auto minmax\(0, 1fr\)/);
   assert.match(style, /\.stats dd \{[^}]*min-width: 0/);
 });
+
+// ---------- worst-case pairs, through compareCopies ----------
+// Very different sizes, extreme shapes, identical files, a turned copy, a
+// black-and-white copy, a file with no metadata and a reader giving NaN.
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function scene(seed) {
+  const r = rng(seed);
+  const blobs = Array.from({ length: 60 }, () => ({ u: r(), v: r(), s: 0.01 + 0.05 * r(), a: [r() * 140 - 70, r() * 140 - 70, r() * 140 - 70] }));
+  const waves = Array.from({ length: 5 }, () => ({ fu: 10 + 40 * r(), fv: 10 + 40 * r(), p: 6.28 * r(), a: 6 + 10 * r() }));
+  return (u, v) => {
+    const c = [70 + 60 * u, 60 + 50 * v, 120 - 40 * u];
+    for (const b of blobs) {
+      const du = (u - b.u) * 1.333;
+      const dv = v - b.v;
+      const k = Math.exp(-(du * du + dv * dv) / (2 * b.s * b.s));
+      if (k < 1e-3) continue;
+      c[0] += b.a[0] * k; c[1] += b.a[1] * k; c[2] += b.a[2] * k;
+    }
+    let w = 0;
+    for (const q of waves) w += q.a * Math.sin(q.fu * u + q.fv * v + q.p);
+    return [c[0] + w, c[1] + w * 0.8, c[2] + w * 0.6];
+  };
+}
+
+function render(f, rect, w, h, seed = 1) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  const r = rng(seed);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = f(rect.x + ((x + 0.5) / w) * rect.w, rect.y + ((y + 0.5) / h) * rect.h);
+      const i = (y * w + x) * 4;
+      for (let k = 0; k < 3; k++) data[i + k] = p[k] + (r() - 0.5) * 4;
+      data[i + 3] = 255;
+    }
+  }
+  return { data, width: w, height: h };
+}
+
+const ALL = { x: 0, y: 0, w: 1, h: 1 };
+const F = scene(7);
+const A = render(F, ALL, 512, 384);
+const gray = (img) => {
+  const d = new Uint8ClampedArray(img.data);
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  return { data: d, width: img.width, height: img.height };
+};
+/** Turned clockwise a quarter turn, as a copy that lost its EXIF orientation. */
+const quarter = (img) => {
+  const { width: w, height: h } = img;
+  const d = new Uint8ClampedArray(img.data.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d.set(img.data.subarray((y * w + x) * 4, (y * w + x) * 4 + 4), (x * h + (h - 1 - y)) * 4);
+  return { data: d, width: h, height: w };
+};
+const paste = (img, x0, y0, s) => {
+  const d = new Uint8ClampedArray(img.data);
+  for (let y = y0; y < y0 + s; y++) for (let x = x0; x < x0 + s; x++) { const i = (y * img.width + x) * 4; d[i] = d[i + 1] = d[i + 2] = 250; }
+  return { data: d, width: img.width, height: img.height };
+};
+
+const run = (a, b, opts) => runNow(compareCopies(a, b, opts));
+/** Every string a result and its card show, checked for leaks. */
+function clean(r) {
+  const card = compareCard(r);
+  const shown = [card.title, card.sub, card.earlier, card.caveat, ...card.notes, compareMetaMore(r.meta),
+    compareCanvasText({ result: r }), compareCanvasText({ result: r, show: 'other' }), ...r.meta.rows.flat(), ...r.areas.map((a) => Object.values(compareAreaText(a)).join(' '))];
+  for (const t of shown) {
+    assert.equal(typeof t, 'string');
+    assert.doesNotMatch(t, /undefined|NaN|Infinity|null|\[object/, t);
+  }
+  assert.ok(card.title, 'a title');
+  return card;
+}
+
+const camInfo = (over = {}) => ({
+  format: 'jpeg', bytes: 2.4e6, width: 8000, height: 6000, quality: { quality: 95, standard: false },
+  exif: { make: 'Canon', model: 'Canon EOS R5', dateTimeOriginal: '2024:05:01 12:00:00', gps: { lat: 1, lon: 2 }, thumb: { width: 160, height: 120 } },
+  ...over,
+});
+
+test('identical files: no edits, every field matches, neither copy earlier', () => {
+  const info = camInfo();
+  const r = run(A, A, { infoA: info, infoB: info, sizeA: { w: 8000, h: 6000 }, sizeB: { w: 8000, h: 6000 } });
+  assert.equal(r.kind, 'same');
+  assert.equal(r.areas.length, 0);
+  assert.equal(r.gray, null);
+  const card = clean(r);
+  assert.equal(card.status, 'ok');
+  assert.equal(r.meta.rows.length, 0);
+  assert.match(compareMetaMore(r.meta), /^All \d+ fields match\.$/);
+  assert.equal(r.earlier.which, null);
+});
+
+test('100 x 75 against 8000 x 6000: the same picture at another size, the larger one hinted earlier', () => {
+  const small = render(F, ALL, 100, 75, 3);
+  const r = run(A, small, { sizeA: { w: 8000, h: 6000 }, sizeB: { w: 100, h: 75 } });
+  assert.equal(r.kind, 'scaled');
+  assert.equal(r.areas.length, 0);
+  const card = clean(r);
+  assert.match(card.title, /8000 × 6000 versus 100 × 75/);
+  assert.deepEqual(r.earlier.points, { this: 1, other: 0 }); // one point: no copy named
+  assert.equal(r.earlier.which, null);
+});
+
+test('a 100 x 100 cut of an 8000 x 6000 photo reads as a crop, not a mismatch', () => {
+  // 60% of the width: the search goes down to half (ALIGN.minScale).
+  const cut = render(F, { x: 0.25, y: 0.1, w: 0.6, h: 0.8 }, 100, 100, 4);
+  const r = run(A, cut, { sizeA: { w: 8000, h: 6000 }, sizeB: { w: 100, h: 100 } });
+  assert.equal(r.kind, 'crop');
+  assert.equal(r.turn, 0);
+  const card = clean(r);
+  assert.match(card.title + card.sub, /cut differently/);
+});
+
+test('extreme shapes: 1 x 4000 and 100 x 4000 say too small or too thin; a 4000 x 200 strip still compares', () => {
+  const line = render(F, ALL, 1, 512);
+  const strip = render(F, { x: 0.4, y: 0, w: 0.025, h: 1 }, 13, 512); // 100 x 4000, shrunk
+  let r = run(line, A, { sizeA: { w: 1, h: 4000 }, sizeB: { w: 8000, h: 6000 } });
+  assert.equal(r.kind, 'small');
+  assert.equal(r.small, 'this');
+  assert.equal(clean(r).title, 'Too small to compare.');
+  r = run(A, strip, { sizeA: { w: 8000, h: 6000 }, sizeB: { w: 100, h: 4000 } });
+  assert.equal(r.kind, 'small');
+  assert.equal(clean(r).title, 'Too thin to compare.');
+  r = run(line, line, { sizeA: { w: 1, h: 4000 }, sizeB: { w: 1, h: 4000 } });
+  assert.equal(r.small, 'both');
+  clean(r);
+  const wide = render(F, { x: 0, y: 0.45, w: 1, h: 0.05 }, 512, 26);
+  r = run(wide, render(F, { x: 0, y: 0.45, w: 1, h: 0.05 }, 512, 26, 9), { sizeA: { w: 4000, h: 200 }, sizeB: { w: 8000, h: 400 } });
+  assert.equal(r.kind, 'scaled');
+  assert.equal(r.areas.length, 0);
+  clean(r);
+  // Zero pixels (a failed decode) is too small, not a throw.
+  r = run({ data: new Uint8ClampedArray(0), width: 0, height: 0 }, A, {});
+  assert.equal(r.kind, 'small');
+  clean(r);
+});
+
+test('a copy turned a quarter turn (EXIF orientation lost) is the same photo, turned', () => {
+  const t = quarter(A);
+  const r = run(A, t, { sizeA: { w: 4000, h: 3000 }, sizeB: { w: 3000, h: 4000 } });
+  assert.equal(r.kind, 'same');
+  assert.ok(r.turn === 1 || r.turn === 3, String(r.turn));
+  assert.equal(r.areas.length, 0);
+  const card = clean(r);
+  assert.equal(card.title, 'The same photo, turned.');
+  // Turned sides are no size difference and no "larger" point.
+  assert.equal(r.earlier.points.this + r.earlier.points.other, 0);
+});
+
+test('a black-and-white copy is no edit; colour is not compared, but a real edit still shows', () => {
+  const g = gray(render(F, ALL, 512, 384, 2));
+  let r = run(A, g, {});
+  assert.equal(r.gray, 'other');
+  assert.equal(r.kind, 'same');
+  assert.equal(r.areas.length, 0);
+  assert.equal(r.global, false);
+  let card = clean(r);
+  assert.notEqual(card.status, 'ok'); // colour removed: never "No edits found"
+  assert.equal(card.title, 'The same picture, without its colour.');
+  assert.match(card.sub, /^The other copy is black and white/);
+  r = run(g, A, {});
+  assert.equal(r.gray, 'this');
+  assert.equal(r.areas.length, 0);
+  // A scene whose colours alone once read as 2 edited areas.
+  const F11 = scene(11);
+  r = run(render(F11, ALL, 512, 384), gray(render(F11, ALL, 512, 384, 2)), {});
+  assert.equal(r.gray, 'other');
+  assert.equal(r.areas.length, 0);
+  assert.equal(r.global, false);
+  // Both black and white: nothing to leave out, no note.
+  r = run(gray(A), g, {});
+  assert.equal(r.gray, 'both');
+  card = clean(r);
+  assert.equal(card.status, 'ok');
+  assert.equal(card.notes.length, 0);
+  // An edit to the black-and-white copy is still found.
+  r = run(A, paste(g, 300, 150, 48), {});
+  assert.ok(r.areas.length >= 1);
+  card = clean(r);
+  assert.equal(card.status, 'lead');
+  assert.ok(card.notes.some((t) => /black and white/.test(t)));
+});
+
+test('a file with no metadata at all against a camera file', () => {
+  const bare = { format: 'png' };
+  const r = run(A, render(F, ALL, 512, 384, 5), { infoA: camInfo(), infoB: bare, sizeA: { w: 8000, h: 6000 }, sizeB: { w: 8000, h: 6000 } });
+  assert.equal(r.kind, 'same');
+  clean(r);
+  assert.ok(r.meta.rows.every(([, x, y]) => x && y));
+  assert.deepEqual(r.meta.rows.find(([l]) => l === 'Camera'), ['Camera', 'Canon EOS R5', 'none']);
+  // Empty info, and no info at all (unreadable), read cleanly too.
+  for (const infoB of [{}, null]) clean(run(A, A, { infoA: camInfo(), infoB }));
+  const none = run(A, A, { infoA: {}, infoB: {} });
+  assert.equal(compareMetaMore(none.meta), '1 field matches.'); // pixel size only
+});
+
+test('missing or NaN fields from the metadata reader never show, count or throw', () => {
+  const broken = {
+    format: 'jpeg', bytes: NaN, width: NaN, height: undefined, quality: { quality: NaN, standard: undefined },
+    exif: { make: NaN, model: undefined, lens: NaN, software: {}, dateTimeOriginal: NaN, modifyDate: undefined, thumb: { width: 160, height: NaN } },
+    xmp: { creatorTool: NaN, history: 'not a list' }, generators: 'x', editors: 'x', c2pa: { check: { short: NaN } },
+  };
+  const odd = { bytes: Infinity, width: Infinity, height: -1, quality: { standard: true }, exif: { thumb: {} }, generators: [{}, { name: NaN }, null] };
+  for (const [x, y] of [[broken, camInfo()], [camInfo(), broken], [broken, broken], [odd, broken], [odd, {}]]) {
+    const d = metaDiff(x, y, { a: { w: NaN, h: NaN }, b: { w: Infinity, h: 4 } });
+    for (const t of d.rows.flat()) assert.doesNotMatch(t, /undefined|NaN|Infinity|null|\[object/, t);
+    assert.ok(Number.isInteger(d.same));
+  }
+  assert.deepEqual(metaDiff(broken, {}).rows.map(([l]) => l), ['Format', 'EXIF thumbnail', 'Credentials']);
+  // Unknown quality or table kinds give no point; nor do NaN sizes.
+  assert.deepEqual(earlierCopy({ quality: { quality: NaN } }, { quality: { quality: 90, standard: false } }).points, { this: 0, other: 0 });
+  assert.deepEqual(earlierCopy({ quality: { quality: 90 } }, { quality: { quality: 90, standard: true } }).points, { this: 0, other: 0 });
+  assert.deepEqual(earlierCopy({}, {}, { sizeA: { w: NaN, h: 3 }, sizeB: { w: 2, h: 2 } }).points, { this: 0, other: 0 });
+  // Through the whole comparison, with NaN and missing pixel sizes.
+  const r = run(A, A, { infoA: broken, infoB: odd, sizeA: { w: NaN, h: NaN }, sizeB: { w: 0 } });
+  assert.equal(r.kind, 'same'); // the decoded sizes stand in: no false "different size"
+  assert.deepEqual(r.sizeA, { w: 512, h: 384 });
+  clean(r);
+  assert.equal(earlierText(r.earlier), 'Neither copy stands out as the earlier one.');
+});
+
