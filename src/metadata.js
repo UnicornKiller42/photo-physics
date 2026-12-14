@@ -359,13 +359,13 @@ function decodeUserComment(raw, le) {
   const body = raw.subarray(8);
   let s;
   if (head.startsWith('UNICODE')) {
-    // UCS-2 in an unreliable byte order: guess from the zeros.
+    // UCS-2 in an unreliable byte order: guess from the zeros. Text without
+    // Latin letters (CJK) has none, so then the TIFF header's order decides.
     let zEven = 0;
     let zOdd = 0;
     for (let i = 0; i < Math.min(body.length, 200); i++) if (!body[i]) (i % 2 ? zOdd++ : zEven++);
-    const be = zEven > zOdd;
+    const be = zEven === zOdd ? !le : zEven > zOdd;
     s = new TextDecoder(be ? 'utf-16be' : 'utf-16le').decode(body.subarray(0, body.length - (body.length % 2)));
-    void le;
   } else if (head.startsWith('ASCII') || head === '\0\0\0\0\0\0\0\0') {
     s = exifText(body);
   } else {
@@ -2067,8 +2067,14 @@ export function fileFindings(info, ctx = {}) {
 
   // Dates.
   if (ex?.dateTimeOriginal && ex?.modifyDate) {
-    const a = exifDate(ex.dateTimeOriginal);
-    const b = exifDate(ex.modifyDate);
+    let a = exifDate(ex.dateTimeOriginal);
+    let b = exifDate(ex.modifyDate);
+    // Each in its own zone when both offsets are known: a phone that crossed
+    // zones between taking and editing would otherwise add hours.
+    const zone = (o) => { const m = /^([+-])(\d{2}):(\d{2})$/.exec(typeof o === 'string' ? o.trim() : ''); return m ? (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]) * 60_000 : null; };
+    const za = zone(ex.offsetTimeOriginal);
+    const zb = zone(ex.offsetTime);
+    if (a != null && b != null && za != null && zb != null) { a -= za; b -= zb; }
     if (a != null && b != null && b - a > 120_000) {
       const days = (b - a) / 86_400_000;
       const span = days >= 2 ? `${Math.round(days)} days` : days >= 1 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
@@ -2275,7 +2281,8 @@ export function fileRows(info, ctx = {}) {
   if (ex?.gps) rows.push(['GPS', gpsText(ex.gps)]);
   if (ex?.gps?.time && Number.isFinite(ex.gps.lat)) rows.push(['GPS time', `${dateText(ex.gps.time)} UTC`]);
   if (ex?.thumb) {
-    let t = `${ex.thumb.width} × ${ex.thumb.height}`;
+    // No frame header read (a damaged thumbnail): no size to give.
+    let t = ex.thumb.width && ex.thumb.height ? `${ex.thumb.width} × ${ex.thumb.height}` : 'present, size unread';
     if (ex.thumb.quality) t += ` · q ${ex.thumb.quality.standard && !ex.thumb.quality.ambiguous ? '' : '≈ '}${ex.thumb.quality.quality}`;
     rows.push(['Thumbnail', t]);
     if (ctx.thumb?.score != null) rows.push(['Thumb diff.', ctx.thumb.score.toFixed(2)]);

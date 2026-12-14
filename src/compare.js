@@ -642,7 +642,8 @@ export const META_FIELDS = [
   ['EXIF thumbnail', (i) => (i.exif?.thumb ? (i.exif.thumb.width ? `${i.exif.thumb.width} × ${i.exif.thumb.height}` : 'present') : null)],
   ['Creator tool', (i) => i.xmp?.creatorTool],
   ['Editing history', (i) => (i.xmp?.history?.length ? `${i.xmp.history.length}${i.xmp.historyMore ? '+' : ''} ${i.xmp.history.length === 1 ? 'step' : 'steps'}` : null)],
-  ['Credentials', (i) => (i.c2pa ? `${i.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, not verified` : null)],
+  // A checked signature says how it went: "not verified" for both would match a signed copy with an unsigned one.
+  ['Credentials', (i) => (i.c2pa ? `${i.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, ${(typeof i.c2pa.check?.short === 'string' && i.c2pa.check.short) || 'not verified'}` : null)],
   ['Generators', (i) => (i.generators?.length ? [...new Set(i.generators.map((g) => g.name))].join(', ') : null)],
 ];
 

@@ -230,14 +230,14 @@ export function describe(r, hint = null) {
       short: 'file changed after signing',
       finding: {
         status: 'lead',
-        text: `Lead: the file has content credentials, signed by ${by}, but the picture no longer matches the fingerprint they recorded: it was changed after signing.${names}${ai} An app that edits or converts a file without updating its credentials does this, and so do credentials copied from another file. It doesn't say what changed.`,
+        text: `Lead: the file has content credentials, signed by ${by}, but the file no longer matches the fingerprint they recorded: it was changed after signing.${names}${ai} An app that edits or converts a file without updating its credentials does this, even when it only rewrites the metadata, and so do credentials copied from another file. It doesn't say what changed, or that the picture did.`,
         card: {
           summary: 'The file was changed after its credentials were signed.',
           body: [
-            `The file's content credentials (C2PA), signed by ${by}, record a fingerprint of the picture, and the picture no longer matches it.${ai}`,
-            "Editing or converting the file with an app that doesn't update the credentials does this, and so do credentials copied from another file. It is a lead, not proof of a fake, and it doesn't say what changed.",
+            `The file's content credentials (C2PA), signed by ${by}, record a fingerprint of the file, and the file no longer matches it.${ai}`,
+            "Editing or converting the file with an app that doesn't update the credentials does this, even one that only rewrites the metadata, and so do credentials copied from another file. It is a lead, not proof of a fake, and it doesn't say what changed.",
           ],
-          also: 'Its content credentials no longer match the picture: it was changed after signing.',
+          also: 'Its content credentials no longer match the file: it was changed after signing.',
         },
       },
     };
@@ -338,7 +338,7 @@ export function describe(r, hint = null) {
       short: 'file cut off',
       finding: {
         status: 'info',
-        text: `File: content credentials (C2PA) present, not verified. The file is cut off, so its credentials can't match it: the fingerprint they recorded covers the whole picture.${gen ? ` The claim names ${q(gen)}.` : ''}`,
+        text: `File: content credentials (C2PA) present, not verified. The file is cut off, so its credentials can't match it: the fingerprint they recorded covers the whole file.${gen ? ` The claim names ${q(gen)}.` : ''}`,
       },
     };
   }
