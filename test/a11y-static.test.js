@@ -401,3 +401,89 @@ test('motion over 200ms is stopped or reduced under prefers-reduced-motion', () 
     if (a && a !== 'none') for (const sel of selectorsOf(r)) assert.ok(calm(sel), `${sel} keeps its animation`);
   }
 });
+
+// ---------- 5. key caps, dialogs, groups and target sizes ----------
+
+test('key caps (kbd: --text-2 on --fill) reach 4.5:1 on every card they sit on', () => {
+  const k = topRule('kbd');
+  assert.equal(decl(k, 'color'), 'var(--text-2)');
+  assert.equal(decl(k, 'background'), 'var(--fill)');
+  // The "Keyboard shortcuts" row and the How to mark note sit on cards, the
+  // shortcuts dialog is a card, and a narrow dark window raises the cards.
+  // On the raised cards the caps switch ink (.panel kbd, dark sheet only).
+  const raisedKbd = rules.find((r) => r.sel === '.panel kbd' && isDark(r.ctx));
+  assert.ok(raisedKbd, 'a dark rule for key caps on the raised sheet');
+  for (const [name, t, s] of schemes) {
+    for (const where of ['page', 'card', 'card hover', 'raised card', 'raised hover']) {
+      if (!s[where]) continue;
+      const ink = where.startsWith('raised') ? decl(raisedKbd.body, 'color') : 'var(--text-2)';
+      const r = ratio(colour(t, ink), over(colour(t, 'var(--fill)'), s[where]));
+      assert.ok(r >= NORMAL, `${name} key cap on ${where}: ${r.toFixed(2)}`);
+    }
+  }
+});
+
+test('small text links use the text shade of the tint, not plain --tint', () => {
+  for (const sel of ['.ftext summary', '.text-btn', '.undo-btn', '.nav-back', '.nav-done']) {
+    assert.equal(decl(topRule(sel), 'color'), 'var(--tint-text)', sel);
+  }
+});
+
+test('dialogs are named by a heading in the page', () => {
+  const dialogs = [...index.matchAll(/<(dialog|div)\b([^>]*?)(?:role="dialog")?([^>]*)>/g)]
+    .filter((m) => m[1] === 'dialog' || /role="dialog"/.test(m[0]));
+  assert.ok(dialogs.length >= 2, 'the gallery and the shortcuts list');
+  for (const m of dialogs) {
+    const id = m[0].match(/aria-labelledby="([\w-]+)"/)?.[1];
+    assert.ok(id, `dialog without aria-labelledby: ${m[0]}`);
+    const target = index.match(new RegExp(`<(h[1-6])\\b[^>]*id="${id}"[^>]*>([^<]+)</\\1>`));
+    assert.ok(target, `${id} is a heading with text`);
+  }
+});
+
+test('every aria-labelledby points at an id in the page or one src/app.js creates', () => {
+  const app = read('src/app.js');
+  for (const [file, html] of [['index.html', index], ['how-it-works.html', doc]]) {
+    for (const m of html.matchAll(/aria-labelledby="([^"]+)"/g)) {
+      for (const id of m[1].split(/\s+/)) {
+        const inPage = new RegExp(`\\bid="${id}"`).test(html);
+        const made = file === 'index.html' && new RegExp(`id(?:\\s*=|:)\\s*'${id}'`).test(app);
+        assert.ok(inPage || made, `${file}: aria-labelledby="${id}" has no target`);
+      }
+    }
+  }
+});
+
+test('button groups have a name that covers every button in them', () => {
+  for (const m of index.matchAll(/<div\b[^>]*role="group"[^>]*>/g)) assert.match(m[0], /aria-label="[^"]+"/, m[0]);
+  // The second floating group also holds Remove and Swap, so it is not "Undo and redo".
+  assert.match(index, /<div class="zoom hist" role="group" aria-label="Edit marks">/);
+});
+
+test('landmarks: a banner, one main, a named complementary panel, and a named contents nav', () => {
+  assert.match(index, /<header class="topbar"/);
+  assert.equal((index.match(/<main[\s>]/g) || []).length, 1);
+  assert.match(index, /<aside\b[^>]*aria-label="[^"]+"/);
+  assert.match(doc, /<a class="skip" href="#content">/);
+  assert.match(doc, /<nav\b[^>]*aria-label="[^"]+"/);
+});
+
+test('controls are at least 24 × 24 CSS px everywhere, 44 px on coarse pointers', () => {
+  const px = (body, name) => {
+    const v = decl(body, name);
+    return v && /^\d+px$/.test(v) ? parseInt(v, 10) : 0;
+  };
+  for (const sel of ['.icon-btn', '.del', '.zbtn', '.switch']) {
+    const r = topRule(sel);
+    assert.ok(px(r, 'width') >= 24 && px(r, 'height') >= 24, `${sel}: ${decl(r, 'width')} × ${decl(r, 'height')}`);
+  }
+  for (const sel of ['.undo-btn', '.nav-back', '.nav-done', '.gpick', '.gflat']) {
+    const r = topRule(sel);
+    assert.ok(px(r, 'min-height') >= 24, `${sel}: min-height ${decl(r, 'min-height')}`);
+  }
+  const coarse = rules.filter((r) => r.ctx.some((c) => /pointer:\s*coarse/.test(c)));
+  for (const sel of ['.icon-btn', '.del', '.zbtn']) {
+    const r = coarse.find((x) => selectorsOf(x).includes(sel) && /width/.test(x.body));
+    assert.ok(r && px(r.body, 'width') >= 44 && px(r.body, 'height') >= 44, `${sel} on coarse pointers`);
+  }
+});

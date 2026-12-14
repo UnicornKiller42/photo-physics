@@ -914,7 +914,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .fthumbs.differs #ftThumb canvas { outline: 2px solid var(--orange); outline-offset: 2px; }
 .fthumbs figcaption { margin-top: 6px; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
 .ftext { margin-top: 14px; }
-.ftext summary { cursor: pointer; color: var(--tint); font-size: 14px; min-height: 32px; display: flex; align-items: center; }
+.ftext summary { cursor: pointer; color: var(--tint-text); font-size: 14px; min-height: 32px; display: flex; align-items: center; }
 .ftext ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; max-height: 260px; overflow: auto; }
 .ftext li { display: grid; gap: 2px; }
 .ftk { color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
@@ -1260,6 +1260,8 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   /* Dark: the sheet is raised, so its cards step up. */
   @media (prefers-color-scheme: dark) {
     .panel { --card: #2c2c2e; --card-press: #3a3a3c; }
+    /* --text-2 on --fill is 4.4:1 on these cards (4.2:1 on hover): key caps take the main ink. */
+    .panel kbd { color: var(--text); }
   }
   /* Fills the gap when a fling overshoots. */
   .panel::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 160px; background: var(--sheet); }
