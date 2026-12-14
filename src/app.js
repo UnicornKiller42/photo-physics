@@ -5704,8 +5704,11 @@ function aiProgress(p) {
   const t = ai.stage.charAt(0).toUpperCase() + ai.stage.slice(1);
   $('aiProgText').textContent = t;
   // Without a value the progress bar reads as busy (indeterminate).
-  if (determinate) track.setAttribute('aria-valuenow', String(Math.round((100 * p.loaded) / p.total)));
-  else track.removeAttribute('aria-valuenow');
+  if (determinate) {
+    track.setAttribute('aria-valuemin', '0');
+    track.setAttribute('aria-valuemax', '100');
+    track.setAttribute('aria-valuenow', String(Math.round((100 * p.loaded) / p.total)));
+  } else track.removeAttribute('aria-valuenow');
   track.setAttribute('aria-valuetext', t);
   // Each stage is said once, not every megabyte.
   if (ai.saidStage !== 'quiet' && p.stage !== ai.saidStage) {
