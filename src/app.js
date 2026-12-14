@@ -5304,8 +5304,15 @@ function renderFigure(show) {
   const cv = document.createElement('canvas');
   cv.width = fw;
   cv.height = fh;
+  // iOS gives no context once the page's canvas memory is used up. Fail here,
+  // before the screen's own context is swapped out, or every later frame throws.
+  const figCtx = cv.getContext('2d');
+  if (!figCtx) {
+    releaseCanvas(cv);
+    throw new Error('No canvas for the report figure');
+  }
   const saved = { ctx, view: { ...state.view }, sel: state.selected, hover: state.hover, pending: state.pending, tagBounds, tagArea };
-  ctx = cv.getContext('2d');
+  ctx = figCtx;
   const z = Math.max(1, fw / 520);
   ctx.scale(z, z);
   state.view = { scale: k / z, tx: 0, ty: 0 };
