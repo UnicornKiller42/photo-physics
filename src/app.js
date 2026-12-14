@@ -1042,6 +1042,16 @@ function grainBox(p) {
   return [(1 + p.x0 * BLOCK) / kx, (1 + p.y0 * BLOCK) / ky, (1 + p.x1 * BLOCK) / kx, (1 + p.y1 * BLOCK) / ky];
 }
 
+// Every mark's tolerance and its default, for the report to name the ones
+// that were changed (src/report.js toleranceText). Lines have no slider, but
+// an opened analysis can set theirs.
+function toleranceMarks(id) {
+  if (id === 'shadows') return state.constraints.map((k, i) => ({ label: label(i), deg: k.deg, dflt: k.type === 'attached' ? 5 : 3 }));
+  if (id === 'reflections') return state.reflections.map((k, i) => ({ label: `R${i + 1}`, deg: k.deg, dflt: REFL_DEG }));
+  if (id === 'lines' && perspMod) return state.groups.flatMap((g) => g.segments.map((sg, i) => ({ label: `${g.name}${i + 1}`, deg: sg.deg ?? perspMod.LINE_DEG, dflt: perspMod.LINE_DEG })));
+  return [];
+}
+
 function cardsModel() {
   const items = verdictItems();
   const by = new Map();
@@ -1070,7 +1080,7 @@ function cardsModel() {
       unreadable: id === 'file' && !state.file && state.fileFailed === state.fileRun,
     });
     const boxed = its.filter((x) => x.box).sort((x, y) => CHECK_RANK[x.status] - CHECK_RANK[y.status]);
-    cards.push({ id, ...CHECKS[id], ...pc, items: its, box: boxed[0]?.box || null });
+    cards.push({ id, ...CHECKS[id], ...pc, items: its, box: boxed[0]?.box || null, tolerances: toleranceMarks(id) });
   }
   cards.sort((x, y) => CHECK_RANK[x.status] - CHECK_RANK[y.status]);
   return { items, cards };

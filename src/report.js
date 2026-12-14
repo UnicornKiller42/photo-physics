@@ -326,8 +326,31 @@ export function reportFindings(cards) {
       detail: [...(c.items || [])]
         .sort((a, b) => RANK[a.status] - RANK[b.status])
         .map((it) => `${it.print || it.text || ''}${it.progress || ''}`.trim())
-        .filter(Boolean),
+        .filter(Boolean)
+        .concat(toleranceText(c.tolerances) || []),
     }));
+}
+
+const deg = (v) => `\u00b1${Number(v.toFixed(1))}\u00b0`;
+
+/**
+ * One sentence on tolerances that differ from their defaults, or '' when all
+ * are at their defaults. `marks` lists every mark of one check as
+ * { label, deg, dflt }, e.g. { label: 'S3', deg: 20, dflt: 3 }.
+ */
+export function toleranceText(marks) {
+  const all = (marks || []).filter((k) => Number.isFinite(k.deg) && Number.isFinite(k.dflt));
+  const odd = all.filter((k) => Math.abs(k.deg - k.dflt) > 1e-9);
+  if (!odd.length) return '';
+  const [k] = odd;
+  if (odd.length === all.length && odd.every((x) => x.deg === k.deg && x.dflt === k.dflt)) {
+    return `Checked with a tolerance of ${deg(k.deg)} (default ${deg(k.dflt)}).`;
+  }
+  if (odd.length === 1) {
+    return `${k.label} was checked with a ${k.deg > k.dflt ? 'wider' : 'narrower'} tolerance of ${deg(k.deg)} (default ${deg(k.dflt)}).`;
+  }
+  const list = odd.map((x) => `${x.label} ${deg(x.deg)} (default ${deg(x.dflt)})`);
+  return `Some marks were checked with a tolerance other than the default: ${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}.`;
 }
 
 /** Grain areas to outline on the report's photo, in image pixels. */
