@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cleanText, blankText, clipText, groupName } from '../src/plain.js';
-import { readFileInfo, fileRows, ROW_MAX } from '../src/metadata.js';
+import { readFileInfo, fileRows, fileFindings, gpsText, dateText, ROW_MAX } from '../src/metadata.js';
+import { plainCard } from '../src/cards.js';
 import { renderReport, MAX_PAGE_PIXELS } from '../src/report.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
@@ -183,4 +184,112 @@ test('a report with 60 reflections, 40 shadows, 30 groups and huge findings stay
     assert.match(texts.at(-1).s, /genuine\.$/);
     assert.ok(texts.some((t) => /more not shown|…$/.test(t.s)), 'cut rows say so');
   }
+});
+
+// ---------- result rows and cards with worst-case values ----------
+
+const ODD = /NaN|undefined|Infinity|\bnull\b|\[object/;
+const ARTIST = 0x013b;
+const fileInfo = (exif, extra = {}) => ({ format: 'jpeg', kind: 'jpeg', bytes: 123456, generators: [], editors: [], text: [], xmp: null, c2pa: null, exif, ...extra });
+function assertClean(rows, what) {
+  for (const [k, v] of rows) {
+    assert.equal(typeof v, 'string', `${what}: ${k}`);
+    assert.ok(!ODD.test(v), `${what}: ${k} reads ${JSON.stringify(v)}`);
+    assert.ok(!/[\u0000-\u001f\u007f‪-‮]/.test(v), `${what}: ${k} keeps a control character`);
+    assert.ok([...v].length <= ROW_MAX, `${what}: ${k} is ${v.length} long`);
+  }
+}
+
+test('EXIF text that is very long, right-to-left, emoji or control characters gives clean, capped rows', async () => {
+  const long = 'Q'.repeat(250);
+  for (const [make, model, soft] of [
+    [long, long, long],
+    ['كانون', 'שָׁלוֹם 📷 👨‍👩‍👧‍👦', '‮erahsotohP'],
+    ['Ca\u0000non\r\n', 'EOS\u0008\u001b[2J R5', 'Lightroom\u0007\u0085'],
+  ]) {
+    const info = await readFileInfo(exifJpeg([[MAKE, utf8z(make)], [MODEL, utf8z(model)], [SOFTWARE, utf8z(soft)], [ARTIST, utf8z(long)]]));
+    const rows = fileRows(info);
+    assertClean(rows, make.slice(0, 10));
+    for (const f of fileFindings(info, { w: 10, h: 10 })) assert.ok(!ODD.test(f.text), f.text);
+  }
+  // Real RTL script and emoji survive the cleaning.
+  const info = await readFileInfo(exifJpeg([[MAKE, utf8z('كانون')], [MODEL, utf8z('📷 👨‍👩‍👧‍👦')]]));
+  assert.match(Object.fromEntries(fileRows(info)).Camera, /كانون 📷 👨‍👩‍👧‍👦/);
+});
+
+test('extreme or broken numbers never show as NaN, undefined or Infinity in the File rows', () => {
+  const exifs = [
+    { gps: { lat: 90, lon: 180, alt: 99999, time: '9999:12:31 23:59:59' } },
+    { gps: { lat: -90, lon: -180, alt: -0, time: null } },
+    { gps: { lat: NaN, lon: NaN, alt: NaN, time: 'x' } },
+    { gps: { lat: 1, lon: 1, alt: Infinity, time: null } },
+    { dateTimeOriginal: '0001:01:01 00:00:00', modifyDate: '9999:12:31 23:59:59', offsetTime: '+99:99' },
+    { orientation: 9999, pixelX: 2 ** 53 - 1, pixelY: 1 },
+    { thumb: { width: 0, height: 0, quality: { quality: NaN } } },
+  ];
+  for (const ex of exifs) assertClean(fileRows(fileInfo(ex)), JSON.stringify(ex));
+  for (const bytes of [NaN, undefined, Infinity, -1, 0, 1e15]) assertClean(fileRows(fileInfo(null, { bytes })), `bytes ${bytes}`);
+  const t = { width: 10, height: 10 };
+  for (const thumb of [{ score: NaN }, { score: Infinity }, { differs: 'aspect', aspectThumb: Infinity, aspectMain: NaN }, { differs: 'aspect', aspectThumb: 0, aspectMain: 1.5 }]) {
+    assertClean(fileRows(fileInfo({ thumb: t }), { thumb }), JSON.stringify(thumb));
+  }
+  assert.equal(gpsText({ lat: 90, lon: -180, alt: null }), '90.0000° N, 180.0000° W');
+  assert.equal(gpsText({ lat: NaN, lon: 0 }), 'present');
+  assert.equal(dateText('0001:01:01 00:00:00'), '1 Jan 0001, 00:00');
+  assert.equal(dateText('9999:12:31 23:59:59'), '31 Dec 9999, 23:59');
+});
+
+test('a photo taken in year 1 is measured from year 1, not 1901', () => {
+  const info = fileInfo({ dateTimeOriginal: '0001:01:01 00:00:00', modifyDate: '2001:01:01 00:00:00' });
+  const saved = fileFindings(info).find((f) => /saved again/.test(f.text));
+  // 2,000 years is about 730,485 days; from 1901 it would be 36,525.
+  assert.match(saved.text, /saved again 730485 days/);
+});
+
+test('cards never say NaN, undefined or Infinity for broken counts, angles or sizes', () => {
+  const ctxs = [{}, { count: NaN }, { count: Infinity }, { count: -1 }, { aiMore: NaN }, { aiMore: Infinity }, { stage: undefined }];
+  const itemSets = [
+    [],
+    [{ key: 'flag', data: { err: NaN } }],
+    [{ key: 'flag', data: { err: Infinity } }],
+    [{ key: 'level-clean', data: { shrunk: NaN } }],
+    [{ key: 'level-fairly', data: { shrunk: Infinity } }],
+    [{ key: 'ok', data: { excused: 1, why: 'nope' } }],
+    [{ key: 'ok', data: {} }],
+    [{ key: 'bad', data: { reversed: 1, misses: NaN, between: NaN } }],
+    [{ key: 'two', data: { same: true, more: NaN } }],
+  ];
+  for (const check of ['perspective', 'grain', 'shadows', 'lines', 'reflections', 'file', 'ai']) {
+    for (const ctx of ctxs) {
+      for (const items of itemSets) {
+        const p = plainCard(check, items, ctx);
+        const text = [p.summary, p.print ?? '', ...p.body].join(' | ');
+        assert.ok(!ODD.test(text), `${check} ${JSON.stringify(ctx)} ${JSON.stringify(items)}: ${text.match(/.{0,30}(NaN|undefined|Infinity|null).{0,10}/)?.[0]}`);
+      }
+    }
+  }
+});
+
+test('500 text chunks and 500 history steps keep the File section short', () => {
+  const text = Array.from({ length: 500 }, (_, i) => ({ key: `k${i}`, value: `v${i} ${'x'.repeat(300)}` }));
+  const history = Array.from({ length: 500 }, (_, i) => ({ action: 'saved', agent: `App ${i}` }));
+  const info = fileInfo(null, { format: 'png', text, xmp: { history, historyMore: true } });
+  const rows = fileRows(info);
+  assertClean(rows, '500 rows');
+  assert.ok(rows.length < 20, `${rows.length} rows`);
+  assert.equal(Object.fromEntries(rows)['Text chunks'], 'k0, k1, k2, k3 …');
+  const n = fileCard(info);
+  assert.equal(n.fileTextList.children.length, 25);
+  assert.match(n.fileTextList.children[24].textContent, /^…and over \d+ more not shown\.$/);
+  for (const li of n.fileTextList.children.slice(0, 24)) assert.ok(li.children[1].textContent.length <= 400);
+});
+
+test('the result text can wrap: long values break and grid or flex children may shrink', () => {
+  const rule = (sel) => css.match(new RegExp(`(?:^|\\n)${sel.replace(/[.]/g, '\\.')} \\{([^}]*)\\}`))?.[1] || '';
+  // The File rows: a two-column grid whose value column may shrink below its longest word.
+  assert.match(rule('.stats'), /grid-template-columns: auto minmax\(0, 1fr\)/);
+  assert.match(rule('.stats dd'), /overflow-wrap: anywhere/);
+  assert.match(rule('.stats dd'), /min-width: 0/);
+  for (const sel of ['.card-text', '.sum-title', '.ftk', '.ftv', '.tech li', '.fthumbs figcaption']) assert.match(rule(sel), /overflow-wrap: anywhere/, sel);
+  assert.match(rule('.card-text'), /min-width: 0/);
 });

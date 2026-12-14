@@ -2089,11 +2089,17 @@ const q = (s) => `“${isolate(clip(s, 90))}”`;
 function exifDate(s) {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s || '');
   if (!m) return null;
-  return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]);
+  // Date.UTC reads years 0-99 as 1900-1999: year 1 would be measured from 1901.
+  const d = new Date(Date.UTC(2000, 0, 1));
+  d.setUTCFullYear(+m[1], +m[2] - 1, +m[3]);
+  d.setUTCHours(+m[4], +m[5], +m[6]);
+  return d.getTime();
 }
 
 const ratioName = (r) => {
   const known = [[1, '1:1'], [4 / 3, '4:3'], [3 / 2, '3:2'], [16 / 9, '16:9'], [5 / 4, '5:4'], [3 / 4, '3:4'], [2 / 3, '2:3'], [9 / 16, '9:16'], [4 / 5, '4:5']];
+  // A shape that can't be measured is said so, never "NaN" or "Infinity".
+  if (!Number.isFinite(r) || r <= 0) return 'unknown';
   for (const [v, n] of known) if (Math.abs(Math.log(r / v)) < 0.015) return n;
   return r.toFixed(2);
 };
@@ -2432,7 +2438,7 @@ export function fileRows(info, ctx = {}) {
   const rows = [];
   const ex = info.exif;
   const fmt = formatName(info) || KIND_NAME[info.kind] || 'Other';
-  const kb = info.bytes >= 1e6 ? `${(info.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(info.bytes / 1e3))} KB`;
+  const kb = !Number.isFinite(info.bytes) ? 'size unknown' : info.bytes >= 1e6 ? `${(info.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(info.bytes / 1e3))} KB`;
   let f = `${fmt} · ${kb}`;
   if (info.format === 'jpeg') f = `${fmt}${info.progressive ? ' prog.' : ''}${info.subsampling ? ` · ${info.subsampling}` : ''} · ${kb}`;
   if (info.truncated) f += ' · cut off';
@@ -2454,9 +2460,9 @@ export function fileRows(info, ctx = {}) {
   if (ex?.thumb) {
     // No frame header read (a damaged thumbnail): no size to give.
     let t = ex.thumb.width && ex.thumb.height ? `${ex.thumb.width} × ${ex.thumb.height}` : 'present, size unread';
-    if (ex.thumb.quality) t += ` · q ${ex.thumb.quality.standard && !ex.thumb.quality.ambiguous ? '' : '≈ '}${ex.thumb.quality.quality}`;
+    if (Number.isFinite(ex.thumb.quality?.quality)) t += ` · q ${ex.thumb.quality.standard && !ex.thumb.quality.ambiguous ? '' : '≈ '}${ex.thumb.quality.quality}`;
     rows.push(['Thumbnail', t]);
-    if (ctx.thumb?.score != null) rows.push(['Thumb diff.', ctx.thumb.score.toFixed(2)]);
+    if (Number.isFinite(ctx.thumb?.score)) rows.push(['Thumb diff.', ctx.thumb.score.toFixed(2)]);
     else if (ctx.thumb?.differs === 'aspect') rows.push(['Thumb shape', `${ratioName(ctx.thumb.aspectThumb)} vs ${ratioName(ctx.thumb.aspectMain)}`]);
   }
   if (info.xmp?.creatorTool) rows.push(['Creator tool', info.xmp.creatorTool]);

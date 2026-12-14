@@ -84,7 +84,8 @@ export function plainCard(check, items, ctx = {}) {
     // little grain in blue, brighter where there is hardly any.
     const SQUARES = 'Blue squares on the photo mark smooth areas with little grain; the brighter ones have hardly any.';
     // The grain pass shrinks photos over 16 MP, which lowers the grain it sees.
-    const shrunk = lvl?.data?.shrunk;
+    // Only a real percentage is said: never "Infinity% size".
+    const shrunk = Number.isFinite(lvl?.data?.shrunk) && lvl.data.shrunk > 0 ? lvl.data.shrunk : null;
     const SHRUNK = `This photo is large, so it was measured at ${shrunk}% size, and shrinking smooths some grain away.`;
     // Each odd area is its own item, and each is outlined on the photo.
     const patches = items.filter((x) => x.key === 'patch').length;
@@ -142,7 +143,7 @@ export function plainCard(check, items, ctx = {}) {
   }
 
   if (check === 'shadows') {
-    const n = ctx.count || 0;
+    const n = Number.isFinite(ctx.count) ? ctx.count : 0;
     if (f('bad')) {
       p.summary = "The shadows can't all come from one light.";
       p.body.push('No single light can cast every marked shadow. One of the objects may have been lit differently, which happens when something is pasted in. The shadows that disagree are drawn in red.');
@@ -354,7 +355,7 @@ export function plainCard(check, items, ctx = {}) {
       // Queued, not skipped: the report's not-checked line says still running too.
       p.print = 'Still running.';
     } else {
-      p.summary = ctx.aiMore ? `Not checked. Needs about ${ctx.aiMore} MB more to download.` : 'Not checked. Needs a one‑time 200 MB download.';
+      p.summary = Number.isFinite(ctx.aiMore) && ctx.aiMore > 0 ? `Not checked. Needs about ${ctx.aiMore} MB more to download.` : 'Not checked. Needs a one‑time 200 MB download.';
       p.print = 'Not run.';
       p.body.push('The models are downloaded once and then run on this device for every photo, in a few seconds each. Nothing is uploaded.');
       p.body.push(mark);
