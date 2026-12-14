@@ -5387,18 +5387,26 @@ async function buildReport() {
   const summary = summaryOf(items);
   const key = reportKey(cards, summary);
   const figure = renderFigure(figureChecks(cards));
-  const page = renderReport(figure, {
-    name: state.name,
-    w: state.w,
-    h: state.h,
-    hash,
-    cards,
-    ids: currentIds(),
-    summary,
-    date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
-    version: APP_VERSION,
-  });
-  releaseCanvas(figure);
+  // The page canvas comes after the large figure, so on iOS it is the one most
+  // likely to get no context once canvas memory runs out. Free the figure even
+  // then: left to the collector it keeps that memory taken, and every later
+  // save fails the same way.
+  let page;
+  try {
+    page = renderReport(figure, {
+      name: state.name,
+      w: state.w,
+      h: state.h,
+      hash,
+      cards,
+      ids: currentIds(),
+      summary,
+      date: `${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
+      version: APP_VERSION,
+    });
+  } finally {
+    releaseCanvas(figure);
+  }
   const blob = await new Promise((resolve) => page.toBlob(resolve, 'image/png'));
   releaseCanvas(page);
   if (!blob) return null;

@@ -19,8 +19,9 @@ test('buildReport passes APP_VERSION to the report, imported statically', () => 
   assert.match(app, /^import \{ APP_VERSION \} from '\.\/version\.js';$/m);
   const a = app.indexOf('async function buildReport() {');
   const body = app.slice(a, app.indexOf('\n}\n', a));
-  const call = body.slice(body.indexOf('renderReport(figure, {'), body.indexOf('\n  });'));
-  assert.match(call, /^ {4}version: APP_VERSION,$/m);
+  const from = body.indexOf('renderReport(figure, {');
+  const call = body.slice(from, body.indexOf('});', from));
+  assert.match(call, /^ +version: APP_VERSION,$/m);
 });
 
 test('the offline shell and the preloads list src/version.js', () => {
