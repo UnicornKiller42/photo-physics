@@ -6681,7 +6681,8 @@ $('delSel').addEventListener('click', (e) => {
   const had = document.activeElement === e.currentTarget;
   const said = removeSelected();
   if (!said) return;
-  setHint(null);
+  // The removal's analysis has already set the hint (a new result, or the next
+  // step), as with the Delete key and the row's ×, so it is left as it is.
   if (had) $('undo').focus({ preventScroll: true });
   announce(said, true);
 });
