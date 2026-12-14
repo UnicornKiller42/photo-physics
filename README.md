@@ -313,7 +313,7 @@ Limits: areas smaller than about 3% of the width are missed, and an edit made to
 
 - `P`, `G` and `F` open the Perspective, Grain and File findings.
 - `S`, `L` and `R` open marking for shadows, lines or reflections.
-- `A` switches between a cast and an attached shadow.
+- `A`, while marking shadows, switches between a cast and an attached shadow.
 - `N`, while marking lines, starts a new group, and `[` and `]` select the previous or next group.
 - `E` turns **Snap to edges** on or off.
 - `Esc` cancels a half-made mark, or puts back a point being dragged or picked up from the keyboard. Otherwise it goes back, closes the examples or the walkthrough, or lowers a full-height sheet to half.
@@ -321,8 +321,9 @@ Limits: areas smaller than about 3% of the width are missed, and an edit made to
 - `X`, while marking, swaps the two ends of the selected cast shadow or reflection pair, or, with nothing selected, of the pair the hint names.
 - `Cmd+Z` (`Ctrl+Z`), while marking, undoes the last change to the marks: a placed, moved or removed mark, a new group, a removed detected group, an **On ground** tick, a tolerance, **Clear all marks** or a loaded analysis. With a match or line half made, it first drops that first point. A step that would change nothing now, such as a tick on a detected group that **Detect again** has since replaced, is skipped, so every press does something.
 - `Shift+Cmd+Z` (`Shift+Ctrl+Z` or `Ctrl+Y`) redoes it. The Undo and Redo buttons by the zoom buttons do the same.
-- `+`, `-` and `0` zoom in, out and fit.
+- `+` (or `=`), `-` and `0` zoom in, out and fit.
 - `←` and `→` step through the sample case's walkthrough.
+- In a window under 760 pixels wide, where the findings sit in a panel at the bottom, `↑` and `↓` (or `Page Up` and `Page Down`) on the panel's grip raise or lower it one step.
 - On the photo while marking, the arrow keys move a crosshair (`Shift` further, `Option` or `Alt` finer), and `Enter` or `Space` places a point or picks up the point under it to move it.
 - `?` lists every shortcut.
 
