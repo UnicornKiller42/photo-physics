@@ -154,6 +154,7 @@ const state = {
   fileFailed: 0, // the fileRun whose file info could not be read
   imgRun: 0, // fileRun of the image now shown
   thumbBusy: 0,
+  thumbFailed: 0, // the fileRun whose EXIF thumbnail could not be drawn to compare
   anaRun: 0, // the newest analysis file picked
   pendingAnalysis: null, // an analysis File that waits for the next photo to open
   pendingCompare: null, // { file, seq }: the second of two photos dropped together
@@ -827,7 +828,7 @@ function joinList(a, max = 8) {
 function verdictItems() {
   const items = autoItems(); // {status:'ok'|'bad'|'lead'|'info', text}
   if (state.file && !checking()) {
-    items.push(...metaMod.fileFindings(state.file, { w: state.w, h: state.h, thumb: state.fileThumb }).map((x) => ({ check: 'file', ...x })));
+    items.push(...metaMod.fileFindings(state.file, { w: state.w, h: state.h, thumb: state.fileThumb, thumbFailed: state.thumbFailed === state.fileRun }).map((x) => ({ check: 'file', ...x })));
   }
   const aiIt = checking() ? null : aiItem();
   if (aiIt) items.push(aiIt);
@@ -1630,6 +1631,8 @@ function orientedCanvas(src, w, h, orientation, maxSide) {
   cv.width = cw;
   cv.height = ch;
   const g = cv.getContext('2d', { willReadFrequently: true });
+  // iOS Safari gives no context once its canvas memory is used up.
+  if (!g) { releaseCanvas(cv); throw new Error('No 2D canvas context'); }
   g.imageSmoothingQuality = 'high';
   // Map the stored image onto the displayed orientation (EXIF 1-8).
   const T = {
@@ -1642,7 +1645,9 @@ function orientedCanvas(src, w, h, orientation, maxSide) {
 }
 
 function grayOf(cv) {
-  const d = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height).data;
+  const g = cv.getContext('2d', { willReadFrequently: true });
+  if (!g) throw new Error('No 2D canvas context');
+  const d = g.getImageData(0, 0, cv.width, cv.height).data;
   const out = new Float32Array(cv.width * cv.height);
   for (let i = 0, j = 0; j < out.length; i += 4, j++) out[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
   return { gray: out, w: cv.width, h: cv.height };
@@ -1653,24 +1658,38 @@ async function checkThumb(run) {
   const t = state.file?.exif?.thumb;
   if (!t || !state.img || run !== state.fileRun || state.imgRun !== run || state.fileThumb || state.thumbBusy === run) return;
   state.thumbBusy = run;
-  let bmp;
+  let bmp = null, tc = null, mc = null, kept = false;
   try {
-    bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/jpeg' }), { imageOrientation: 'none' });
-  } catch {
-    try { bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/jpeg' })); } catch { return; }
+    try {
+      bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/jpeg' }), { imageOrientation: 'none' });
+    } catch {
+      try { bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/jpeg' })); } catch { return; }
+    }
+    if (run !== state.fileRun) return;
+    const o = state.file.exif.orientation || 1;
+    try {
+      tc = orientedCanvas(bmp, bmp.width, bmp.height, o, 256);
+      // The bitmap holds decoded pixels until closed, not until collected.
+      bmp.close?.();
+      bmp = null;
+      // The browser already shows the main image upright.
+      mc = orientedCanvas(state.img, state.w, state.h, 1, 384);
+      const res = metaMod.compareThumb(grayOf(tc), grayOf(mc));
+      res.thumbCanvas = tc;
+      res.mainCanvas = mc;
+      state.fileThumb = res;
+      state.thumbFailed = 0;
+      kept = true;
+    } catch {
+      // Out of canvas memory, say: the File card says so rather than nothing.
+      state.thumbFailed = run;
+    }
+    analyze();
+  } finally {
+    bmp?.close?.();
+    if (!kept) { releaseCanvas(tc); releaseCanvas(mc); }
+    if (state.thumbBusy === run) state.thumbBusy = 0;
   }
-  // The bitmap holds decoded pixels until closed, not until collected.
-  if (run !== state.fileRun) { bmp.close?.(); return; }
-  const o = state.file.exif.orientation || 1;
-  const tc = orientedCanvas(bmp, bmp.width, bmp.height, o, 256);
-  bmp.close?.();
-  // The browser already shows the main image upright.
-  const mc = orientedCanvas(state.img, state.w, state.h, 1, 384);
-  const res = metaMod.compareThumb(grayOf(tc), grayOf(mc));
-  res.thumbCanvas = tc;
-  res.mainCanvas = mc;
-  state.fileThumb = res;
-  analyze();
 }
 
 /** Most lines of the file's own text the File section lists. */
@@ -6097,6 +6116,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     state.file = null;
     // A comparison started before the file info is read waits for it.
     state.fileInfo = infoP ? infoP.then((info) => (fileRun === state.fileRun ? info : null), () => null) : null;
+    state.thumbFailed = 0;
     releaseCanvas(state.fileThumb?.thumbCanvas);
     releaseCanvas(state.fileThumb?.mainCanvas);
     state.fileThumb = null;

@@ -1969,7 +1969,7 @@ export function qualityText(qi) {
 /**
  * Findings for the inspector's list. Statuses: 'lead' or 'info' only.
  * @param info result of readFileInfo
- * @param ctx {w, h, thumb: compareThumb result or null}
+ * @param ctx {w, h, thumb: compareThumb result or null, thumbFailed: true when it could not be drawn}
  */
 export function fileFindings(info, ctx = {}) {
   const items = [];
@@ -2037,6 +2037,8 @@ export function fileFindings(info, ctx = {}) {
     });
   } else if (tc && tc.score != null) {
     items.push({ status: 'info', text: `File: the embedded EXIF thumbnail matches the image (difference ${tc.score.toFixed(2)}). Edits made before the thumbnail was written, or by software that renews it, do not show up here.` });
+  } else if (ex?.thumb && ctx.thumbFailed) {
+    items.push({ status: 'info', text: 'File: the embedded EXIF thumbnail couldn’t be compared with the image. The browser could not draw the two, which happens on phones that run short of memory with a very large photo.' });
   }
 
   // Missing metadata: a note only.
