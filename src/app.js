@@ -883,7 +883,9 @@ function verdictItems() {
     } else {
       const worst = r.bad.map((i) => `${g.name}${i + 1} (off by ${r.errors[i].toFixed(1)}°)`);
       let t = `Lines ${g.name} do not meet at one point: ${joinList(worst)}.`;
-      if (r.outliers.length) t += ` The likeliest odd one out is ${g.name}${r.outliers[0] + 1}.`;
+      // Name one odd line only when it is the only one, as the hint does.
+      if (r.outliers.length === 1) t += ` The likeliest odd one out is ${g.name}${r.outliers[0] + 1}.`;
+      else if (r.outliers.length > 1) t += ` Removing any one of ${joinList(r.outliers.map((i) => `${g.name}${i + 1}`))} makes the others meet.`;
       items.push({ check: 'lines', key: 'bad', status: 'bad', text: t, box: groupBox(g) });
     }
   });
@@ -935,7 +937,9 @@ function verdictItems() {
     } else {
       const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. One flat surface cannot produce this.`;
-      if (rr.outliers.length) t += ` The likeliest odd one out is R${rr.outliers[0] + 1}.`;
+      // Name one odd pair only when it is the only one, as the hint does.
+      if (rr.outliers.length === 1) t += ` The likeliest odd one out is R${rr.outliers[0] + 1}.`;
+      else if (rr.outliers.length > 1) t += ` Removing any one of ${joinList(rr.outliers.map((i) => `R${i + 1}`))} makes the others meet.`;
       // A missing pair marked the wrong way round is often why it misses.
       const ids = (a) => joinList(a.map((i) => `R${i + 1}`));
       const mr = rr.missReversed || [];

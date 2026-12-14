@@ -68,7 +68,7 @@ test('a line miss that is also reversed gets a direction note after the miss', (
   assert.deepEqual(r.bad, [3]);
   assert.deepEqual(r.missReversed, [3]);
   const t = reflText(pairs);
-  assert.match(t, /^Reflections do not meet at one point: R4 \(off by 11\.\d°\)\. One flat surface cannot produce this\. The likeliest odd one out is R4\./);
+  assert.match(t, /^Reflections do not meet at one point: R4 \(off by 11\.\d°\)\. One flat surface cannot produce this\. Removing any one of R4 and R3 makes the others meet\./);
   assert.ok(t.endsWith(' R4 also heads the other way from the pairs that meet, so it may have been marked reflection first.'), t);
 });
 
@@ -78,7 +78,7 @@ test('a line miss with every pair heading one way gets no note', () => {
   assert.equal(r.status, 'bad');
   assert.equal(r.missReversed, undefined);
   assert.equal(r.missBetween, undefined);
-  assert.equal(reflText(pairs), 'Reflections do not meet at one point: R4 (off by 11.3°). One flat surface cannot produce this. The likeliest odd one out is R4.');
+  assert.equal(reflText(pairs), 'Reflections do not meet at one point: R4 (off by 11.3°). One flat surface cannot produce this. Removing any one of R4 and R3 makes the others meet.');
 });
 
 test('a pair far off its line says nothing about its direction', () => {
