@@ -100,12 +100,14 @@ export function grainRow(gray, w, top, by, cols, out, clip, skips) {
     // No grain survives in black shadows or blown highlights. A half-blown
     // block (sky over a roofline) can have an ordinary mean but diluted grain,
     // and a row of them reads as a clean patch.
-    if (mean < 12 || mean > 243 || dark > n / 4) continue;
+    // Negated so a non-finite grey level (NaN) is skipped too, not measured.
+    if (!(mean >= 12 && mean <= 243) || dark > n / 4) continue;
     // Grey level fine, but a channel pinned: a strongly coloured area.
     if (clipped > n / 4) { if (skips) skips.colour++; continue; }
     total++;
-    if (slope >= STRUCTURE_MAX) continue;
+    if (!(slope < STRUCTURE_MAX)) continue;
     const sigma = (C * sum) / n;
+    if (!Number.isFinite(sigma)) continue;
     if (sigma > SIGMA_MAX) { if (skips) skips.pattern = (skips.pattern || 0) + 1; continue; }
     out.push({ x: bx, y: by, sigma, mean, slope });
   }

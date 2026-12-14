@@ -565,9 +565,23 @@ function together(segments, N) {
  * @param {number} [tolDeg] allowed angular miss, as seen from the image centre
  * @param {{outliers?: boolean}} [opt] outliers: false skips the odd-one-out
  *   search (nested in the leave-one-out fits it grows factorially)
- * @returns {{status:'need-more'|'ok'|'bad', line:number[]|null, errors:number[], outliers?: number[]}}
+ * @returns {{status:'need-more'|'ok'|'bad', line:number[]|null, errors:number[], outliers?: number[], skipped?: number[]}}
  */
 export function analyzeHorizon(vphs, w, h, tolDeg = 1.5, opt = {}) {
+  // A vanishing point with a non-finite or all-zero coordinate fixes nothing:
+  // it would turn the fitted line and every miss into NaN, and NaN > tol is
+  // false, so the test would pass. Such points do not count; the result keeps
+  // indices into vphs (their errors are 0, their indices in `skipped`).
+  const good = (v) => !!v && v.length >= 3 && Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]) &&
+    (v[0] !== 0 || v[1] !== 0 || v[2] !== 0);
+  if (!vphs.every(good)) {
+    const keep = [], skipped = [];
+    vphs.forEach((v, i) => (good(v) ? keep : skipped).push(i));
+    const r = analyzeHorizon(keep.map((i) => vphs[i]), w, h, tolDeg, opt);
+    const errors = vphs.map(() => 0);
+    keep.forEach((i, j) => { if (Number.isFinite(r.errors[j])) errors[i] = r.errors[j]; });
+    return { ...r, errors, outliers: (r.outliers || []).map((j) => keep[j]), skipped };
+  }
   if (vphs.length < 2) return { status: 'need-more', line: null, errors: [] };
   const unit = vphs.map((v) => {
     const n = Math.hypot(v[0], v[1], v[2]) || 1;
