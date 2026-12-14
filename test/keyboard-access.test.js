@@ -183,3 +183,30 @@ test('each On ground tick is named for its group, with the visible words first',
     assert.match(code, /document\.createTextNode\('On ground'\)/, fn);
   }
 });
+
+// ---------- picking a group drops a half-made line ----------
+
+test('picking another group with a line half made puts Undo and Clear all back in step', () => {
+  const el = () => ({ attrs: {}, disabled: false, title: '', setAttribute(k, v) { this.attrs[k] = v; }, focus() {} });
+  const els = { undo: el(), redo: el(), clear: el() };
+  const state = { constraints: [], groups: [{ segments: [] }, { segments: [] }], reflections: [], pending: { x: 5, y: 5 } };
+  // The only step on the stack is the new group B.
+  const marksHistory = { peek: (dir) => (dir < 0 ? { label: 'group B added' } : null) };
+  const env = { state, marksHistory, $: (id) => els[id], document: { activeElement: null }, takeMarks: () => ({}) };
+  const code = [slice('function updateHistoryButtons() {', '\n}\n'), slice('function syncMarkButtons() {', '\n}\n')].join('\n');
+  const api = lift(code, 'syncMarkButtons', env);
+  api.syncMarkButtons();
+  assert.equal(els.undo.attrs['aria-label'], 'Undo first point');
+  assert.equal(els.clear.disabled, false, 'a first point alone can be cleared');
+  // [ or ] or a click on a group row drops the first point.
+  state.pending = null;
+  api.syncMarkButtons();
+  assert.equal(els.undo.attrs['aria-label'], 'Undo group B added', 'Undo names the step it will really take');
+  assert.equal(els.clear.disabled, true, 'nothing is left to clear');
+
+  // Every path that drops the point without rebuilding all lists calls it.
+  assert.match(src, /state\.pending = null; renderGroupList\(\); syncMarkButtons\(\);/, 'a click on a group row');
+  assert.match(src, /const inRows = \$\('groups'\)\.contains\(t\);\n\s+renderGroupList\(\);\n\s+syncMarkButtons\(\);/, 'the [ and ] keys');
+  assert.match(slice('function takeGroupOf(hit) {', '\n}\n'), /renderGroupList\(\);\n\s+syncMarkButtons\(\);/, 'a drag that takes another group');
+  assert.match(slice('function renderLists() {', '\n}\n'), /syncMarkButtons\(\);/);
+});

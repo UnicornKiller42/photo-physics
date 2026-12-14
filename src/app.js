@@ -2112,10 +2112,17 @@ function renderLists() {
   renderGroupList();
   renderReflList();
   if (cleared && marksHistory.top() !== cleared) dropUndo();
+  syncMarkButtons();
+  syncHowto();
+}
+
+// Undo and Clear all depend on a half-made mark too, so a path that drops one
+// without rebuilding the lists (picking another group) calls this. Otherwise
+// Undo would still read "Undo first point" and take back a real mark instead.
+function syncMarkButtons() {
   updateHistoryButtons();
   $('clear').disabled = !state.constraints.length && !state.groups.some((g) => g.segments.length) &&
     !state.reflections.length && !state.pending;
-  syncHowto();
 }
 
 function renderReflList() {
@@ -2402,7 +2409,7 @@ function renderGroupList() {
     const vh = (t) => Object.assign(document.createElement('span'), { className: 'vh', textContent: t });
     pick.append(sw, vh('Group '), nm, vh(', '), txt, vh(': draw into it'));
     // The rows are rebuilt, so focus goes back to this group's new button.
-    pick.addEventListener('click', (e) => { state.activeGroup = gi; const back = listFocus(pick); state.pending = null; renderGroupList(); back(); setLinesHint(); lowerSheet(e.detail !== 0); draw(); });
+    pick.addEventListener('click', (e) => { state.activeGroup = gi; const back = listFocus(pick); state.pending = null; renderGroupList(); syncMarkButtons(); back(); setLinesHint(); lowerSheet(e.detail !== 0); draw(); });
 
     const flat = document.createElement('label');
     flat.className = 'gflat';
@@ -4000,6 +4007,7 @@ function takeGroupOf(hit) {
   // The result before the drag, for this group, so its end can say the change.
   if (markSeen) markSeen = { ...markSeen, g: hit.g, status: markStatus() };
   renderGroupList();
+  syncMarkButtons();
   if (state.mode === 'lines') setLinesHint();
 }
 
@@ -4835,6 +4843,7 @@ window.addEventListener('keydown', (e) => {
     state.pending = null;
     const inRows = $('groups').contains(t);
     renderGroupList();
+    syncMarkButtons();
     // Focus on a row moves with the active group, as the rebuilt rows lose it.
     if (inRows) $('groups').children[state.activeGroup]?.querySelector('.gpick')?.focus({ preventScroll: true });
     setLinesHint();
