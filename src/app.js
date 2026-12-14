@@ -881,6 +881,9 @@ function verdictItems() {
       items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, more: 3 - (k - dead.length) }, text: `Lines ${g.name}: ${k} drawn.${why} Add ${3 - (k - dead.length)} more for a real test; two lines always meet.` });
     } else if (r.status === 'ok') {
       items.push({ check: 'lines', key: 'ok', status: 'ok', box: groupBox(g), text: `Lines ${g.name}: all ${k - dead.length} meet at one vanishing point.` });
+    } else if (r.why === 'between') {
+      // The point lies inside some drawn lines (see inside in perspective.js).
+      items.push({ check: 'lines', key: 'bad', status: 'bad', box: groupBox(g), data: { between: r.bad.length }, text: `Lines ${g.name} ${betweenLines(g, r, k - dead.length)}` });
     } else {
       const worst = r.bad.map((i) => `${g.name}${i + 1} (off by ${r.errors[i].toFixed(1)}°)`);
       let t = `Lines ${g.name} do not meet at one point: ${joinList(worst)}.`;
@@ -4547,6 +4550,14 @@ function markStatus() {
 
 // The result in a few words, for the hint. A disagreement names its ordinary
 // causes first, so a beginner checks the marks.
+// Lines that meet inside their own drawn length (why 'between'), worded after
+// "Lines A"; live is how many lines count.
+function betweenLines(g, r, live) {
+  const where = r.bad.length >= live ? 'cross inside their own drawn length'
+    : `meet inside the drawn length of ${joinList(r.bad.map((i) => `${g.name}${i + 1}`))}`;
+  return `${where}, so they can\u2019t be parallel edges in the scene; check that each line follows one straight edge.`;
+}
+
 function markResultText(status) {
   const end = ' Add more, or click Done.';
   let tip = ' Press X to swap its ends.';
@@ -4572,6 +4583,8 @@ function markResultText(status) {
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
     const hz = hzNews ? ` ${hzNews}` : '';
+    const fit = state.groupResults?.[state.activeGroup];
+    if (status !== 'ok' && fit?.why === 'between') return `Lines ${g.name} ${betweenLines(g, fit, g.segments.length - (fit.dead?.length || 0))}${hz}`;
     return status === 'ok'
       ? `Lines ${g.name}: all ${g.segments.length - (state.groupResults[state.activeGroup]?.dead?.length || 0)} meet at one point.${hz}${end}`
       : `Lines ${g.name} don’t meet at one point.${odd(state.groupResults?.[state.activeGroup], (i) => `${g.name}${i + 1}`, ' One misplaced point or an edge that isn’t really parallel does this too, so check each line before reading anything into it.')}${hz}`;

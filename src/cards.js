@@ -186,6 +186,10 @@ export function plainCard(check, items, ctx = {}) {
         ? 'The likeliest odd one out is named under Details, and its name is red in Your groups.'
         : 'The marks don’t show which group is off. Another group marked On ground can tell.');
       if (alsoBad) p.body.push('Separately, the edges in at least one group don’t meet at one point. Those lines are drawn in red.');
+    } else if (f('bad') && items.filter((x) => x.key === 'bad').every((x) => x.data?.between)) {
+      // The lines do meet, but inside their own drawn length.
+      p.summary = 'Some marked lines cross inside their own drawn length.';
+      p.body.push('Edges that are parallel in the real world meet beyond the ends of every line, or not at all. These cross partway along a line, so they can’t be parallel edges. Check that each line follows one straight edge.');
     } else if (f('bad')) {
       p.summary = "Some marked lines don't meet at one point.";
       p.body.push('Edges in one group should meet at one point, and some don’t. They may not be parallel in the real world, or one part of the photo may come from somewhere else.');

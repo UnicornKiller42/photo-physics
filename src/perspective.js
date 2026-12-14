@@ -128,10 +128,13 @@ export function angleToVP(sg, vp) {
  *   reflection (b) and must all head the same way (see orient)
  * @returns {{status:'need-more'|'ok'|'bad', vp, vph, errors:number[], bad:number[], outliers:number[], reversed?:number[], why?:'same-line', more?:number}}
  *   why 'same-line': fewer than three distinct lines; more: how many lack
+ *   why 'between' (plain groups): the point lies inside the drawn length of
+ *   the lines in bad (see inside)
  */
 export function analyzeGroup(segments, w, h, opt = {}) {
   const r = analyzeLines(segments, w, h);
-  if (!opt.oriented || (r.status !== 'ok' && r.status !== 'bad')) return r;
+  if (!opt.oriented) return r.status === 'ok' ? inside(r, segments) : r;
+  if (r.status !== 'ok' && r.status !== 'bad') return r;
   return r.status === 'ok' ? orient(r, segments, normalizer(w, h)) : missHeadings(r, segments, normalizer(w, h));
 }
 
@@ -265,6 +268,32 @@ function analyzeLines(segments, w, h) {
   }
   return { status: bad.length ? 'bad' : 'ok', vph, vp, errors, bad, outliers, looErrors };
 }
+
+/**
+ * Edges parallel in the scene meet beyond both ends of each drawn piece, or at
+ * infinity, never inside one. A point more than INSIDE of a line's length (and
+ * PLACE_PX) inside both its ends makes an 'ok' plain group bad, why 'between',
+ * naming those lines. Not for automatic edges, which angleToVP also serves.
+ */
+function inside(r, segments) {
+  const v = r.vp;
+  if (!v || v.infinite || !Number.isFinite(v.x + v.y)) return r;
+  const bad = [];
+  segments.forEach((sg, i) => {
+    if (!live(sg)) return;
+    const dx = sg.b.x - sg.a.x;
+    const dy = sg.b.y - sg.a.y;
+    const len = Math.hypot(dx, dy);
+    // Distance along the line from a, in pixels.
+    const t = ((v.x - sg.a.x) * dx + (v.y - sg.a.y) * dy) / len;
+    const m = Math.max(INSIDE * len, PLACE_PX);
+    if (t > m && t < len - m) bad.push(i);
+  });
+  return bad.length ? { ...r, status: 'bad', why: 'between', bad, outliers: [] } : r;
+}
+
+/** Share of a line's length the meeting point must lie inside both ends. */
+const INSIDE = 0.05;
 
 /** A point all the (non-zero) segments meet within tolerance, or null. */
 function fitAll(segs, N) {
