@@ -250,3 +250,18 @@ test('checks that start while the hash is awaited stop the copy, as a pass start
   assert.deepEqual(writes, []);
   assert.deepEqual(k2.env.hints, ['Wait for the checks to finish, then copy the report.']);
 });
+
+test('copied text tells groups the app detected apart from lines a person marked', () => {
+  // The lead's words as autoItems in src/app.js builds them (checked against
+  // the real autoItems in review-auto-groups.test.js).
+  const lead = 'Lead: lines in detected group V2 point 9.0° off the horizon that V1 and V3 share.';
+  assert.match(readFileSync(new URL('../src/app.js', import.meta.url), 'utf8'), /Lead: lines in detected group \$\{g\.name\} point/);
+  const persp = card('perspective', [{ check: 'perspective', key: 'flag', status: 'lead', data: { err: 9 }, text: lead }]);
+  const text = reportText(meta({ cards: [persp, linesCard(), aiOff()] }));
+  // Detected groups sit under Perspective and say so; marked lines under Marked lines.
+  assert.match(text, /- Perspective: [^\n]*\n {2}- Lead: lines in detected group V2 point/);
+  assert.match(text, /- Marked lines: /);
+  // The hand note names only the checks a person marked.
+  assert.match(text, /Lines were marked by hand by whoever made this report\./);
+  assert.doesNotMatch(text, /Perspective[^\n]* marked by hand/i);
+});

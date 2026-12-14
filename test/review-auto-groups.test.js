@@ -93,7 +93,7 @@ test('the detection flags E against the horizon the others share', () => {
   const a = detect();
   assert.deepEqual(a.horizon.flagged, [4]);
   const lead = app(a).autoItems().find((x) => x.key === 'flag');
-  assert.match(lead.text, /^Lead: lines in E point .* off the horizon that B, C and D share/);
+  assert.match(lead.text, /^Lead: lines in detected group E point .* off the horizon that B, C and D share/);
   assert.equal(lead.box, 'E');
 });
 
@@ -106,7 +106,7 @@ test('removing a level group that is not flagged: the lead still names E, and on
   assert.doesNotThrow(() => { items = autoItems(); });
   const lead = items.find((x) => x.key === 'flag');
   assert.ok(lead, 'E is still off the horizon C and D share');
-  assert.match(lead.text, /^Lead: lines in E point .* off the horizon that C and D share/);
+  assert.match(lead.text, /^Lead: lines in detected group E point .* off the horizon that C and D share/);
   assert.equal(lead.box, 'E');
   assert.doesNotMatch(lead.text, /\bB\b/);
 });
@@ -154,7 +154,7 @@ test('Undo of a removal brings the detection result back', () => {
   syncAutoHorizon();
   assert.equal(a.horizon, first);
   assert.ok(a.groups[4].flagged);
-  assert.match(autoItems().find((x) => x.key === 'flag').text, /lines in E point/);
+  assert.match(autoItems().find((x) => x.key === 'flag').text, /lines in detected group E point/);
 });
 
 test('the × handler and restoreMarks work the automatic horizon out again', () => {

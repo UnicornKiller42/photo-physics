@@ -617,9 +617,9 @@ function autoItems() {
     const strict = state.autoStrict;
     const names = (ix) => joinList(ix.map((i) => groups[i].name));
     if (strict && strict.status !== 'need-more') {
-      if (strict.status === 'ok') items.push({ check: 'perspective', key: 'strict-ok', status: 'ok', text: `Perspective: the groups marked On ground (${names(strict.groups)}) share one horizon.` });
+      if (strict.status === 'ok') items.push({ check: 'perspective', key: 'strict-ok', status: 'ok', text: `Perspective: the detected groups marked On ground (${names(strict.groups)}) share one horizon.` });
       else {
-        let t = `Perspective: the groups marked On ground (${names(strict.groups)}) cannot share one horizon.`;
+        let t = `Perspective: the detected groups marked On ground (${names(strict.groups)}) cannot share one horizon.`;
         if (strict.outliers.length) t += ` Without ${groups[strict.groups[strict.outliers[0]]].name}, the others agree.`;
         items.push({ check: 'perspective', key: 'strict-bad', status: 'bad', text: t, box: groupBox(groups[strict.groups[strict.outliers[0] ?? 0]]) });
       }
@@ -635,7 +635,7 @@ function autoItems() {
         items.push({
           check: 'perspective', key: 'flag', data: { err: e }, box: groupBox(g),
           status: 'lead',
-          text: `Lead: lines in ${g.name} point ${e.toFixed(1)}° off the horizon that ${joinList(others.map((i) => found[i].name))} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick On ground for the groups on the ground to test this strictly.`,
+          text: `Lead: lines in detected group ${g.name} point ${e.toFixed(1)}° off the horizon that ${joinList(others.map((i) => found[i].name))} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick On ground for the groups on the ground to test this strictly.`,
         });
       } else if (hz.status === 'ok') {
         // A large group left out is named, with the reason.
@@ -670,8 +670,8 @@ function autoItems() {
         items.push({
           check: 'perspective', key: 'strict-close', status: 'info', data: { line: !!strict.line },
           text: strict.line
-            ? `Perspective: some of the groups marked On ground (${names(strict.groups)}) point nearly the same way, so they give only two directions. Tick On ground for a group that runs in a third direction to test them.`
-            : `Perspective: the groups marked On ground (${names(strict.groups)}) point the same way, so they can\u2019t fix a horizon. Tick On ground for a group that runs in another direction.`,
+            ? `Perspective: some of the detected groups marked On ground (${names(strict.groups)}) point nearly the same way, so they give only two directions. Tick On ground for a group that runs in a third direction to test them.`
+            : `Perspective: the detected groups marked On ground (${names(strict.groups)}) point the same way, so they can\u2019t fix a horizon. Tick On ground for a group that runs in another direction.`,
         });
       }
     }

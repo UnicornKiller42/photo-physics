@@ -176,7 +176,7 @@ test('detected groups ticked On ground that point the same way get a note on the
   const note = items.find((x) => x.key === 'strict-close');
   assert.ok(note, 'a strict-close note');
   assert.equal(note.status, 'info');
-  assert.equal(note.text, 'Perspective: the groups marked On ground (V1 and V2) point the same way, so they can’t fix a horizon. Tick On ground for a group that runs in another direction.');
+  assert.equal(note.text, 'Perspective: the detected groups marked On ground (V1 and V2) point the same way, so they can’t fix a horizon. Tick On ground for a group that runs in another direction.');
   // The automatic answer still stands beside it.
   assert.ok(items.some((x) => x.key === 'ok'));
   const card = plainCard('perspective', items);
