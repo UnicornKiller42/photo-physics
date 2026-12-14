@@ -1044,6 +1044,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .tid-kind { display: block; font: 500 11px/1.2 var(--sans); color: var(--text-2); }
 .tid-bad { margin-left: 2px; font-weight: 700; }
 .rows li.conflict .tid-bad { color: var(--red-text); }
+/* In a group's button the ! follows the name, past the button's gap. */
+.gpick .tid-bad { margin-left: -8px; }
 .val { font: 12px var(--mono); color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
 .rows input[type=range] { width: 100%; accent-color: var(--tint); height: 22px; margin: 0; }
 .del {

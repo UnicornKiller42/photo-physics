@@ -2504,14 +2504,14 @@ function deleteButton(aria, onClick) {
 function markLists() {
   const rbad = new Set(state.reflResult?.bad || []);
   // A conflicting row says so in words too, not by its red alone.
-  const fit = (li, on) => {
+  // Group rows put the mark after the name inside their button, so it is part of its name.
+  const fit = (li, on, t = li.querySelector('.tid'), at = () => t.firstChild?.nextSibling) => {
     li.classList.toggle('conflict', on);
     if (!li.fitBad === !on) return;
     li.fitBad = on;
-    const t = li.querySelector('.tid');
     if (!on) t?.querySelector('.tid-bad')?.remove();
     // A red ! beside the ID keeps the row's height; the words are for screen readers.
-    else t?.insertBefore(Object.assign(document.createElement('span'), { className: 'tid-bad', innerHTML: '<span aria-hidden="true">!</span><span class="vh"> doesn\u2019t fit</span>' }), t.firstChild?.nextSibling || null);
+    else t?.insertBefore(Object.assign(document.createElement('span'), { className: 'tid-bad', innerHTML: '<span aria-hidden="true">!</span><span class="vh"> doesn\u2019t fit</span>' }), at() || null);
   };
   [...$('reflList').children].forEach((li, i) => {
     fit(li, rbad.has(i));
@@ -2528,7 +2528,7 @@ function markLists() {
     const hr = state.horizonResult;
     const hrBad = hr?.status === 'bad' && hr.groups.includes(gi) &&
       (!hr.outliers.length || hr.groups[hr.outliers[0]] === gi);
-    li.classList.toggle('conflict', r?.status === 'bad' || hrBad);
+    fit(li, r?.status === 'bad' || hrBad, li.querySelector('.gpick'), () => li.querySelector('.gname')?.nextSibling);
     const txt = li.querySelector('.gtxt');
     const g = state.groups[gi];
     const words = g && `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}`;

@@ -183,7 +183,7 @@ export function plainCard(check, items, ctx = {}) {
       // The analysis names the odd group only when leaving it out settles it
       // (it then frames that group); otherwise no single group is to blame.
       p.body.push(hz.box
-        ? 'The likeliest odd one out is named under Details, and its name is red in Your groups.'
+        ? 'The likeliest odd one out is named under Details, and a red ! marks its row in Your groups.'
         : 'The marks don’t show which group is off. Another group marked On ground can tell.');
       if (alsoBad) p.body.push('Separately, the edges in at least one group don’t meet at one point. Those lines are drawn in red.');
     } else if (f('bad') && items.filter((x) => x.key === 'bad').every((x) => x.data?.between)) {
