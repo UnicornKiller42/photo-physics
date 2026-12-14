@@ -644,7 +644,8 @@ export function joinXmpExtension(chunks, guid) {
     if (covered >= size) break;
   }
   const res = { text: null, status: 'missing', chunks: new Set(parts.map((c) => c.offset)).size, bytes: full };
-  if (covered < size) return res;
+  // A stated length of 0 leaves no chunk to read: nothing was read, not an empty packet.
+  if (covered < size || !used.length) return res;
   const buf = new Uint8Array(size);
   for (const c of used) {
     const n = Math.min(c.data.length, size - c.offset);

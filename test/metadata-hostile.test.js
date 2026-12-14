@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
-import { readFileInfo, parseXmp, generatorIn, fileFindings, fileRows, inflate, XMP_LIMIT, GEN_SCAN, ROW_MAX } from '../src/metadata.js';
+import { readFileInfo, parseXmp, parseExif, parseJpeg, joinJumbf, joinXmpExtension, generatorIn, fileFindings, fileRows, inflate, XMP_LIMIT, XMP_EXT_NS, GEN_SCAN, ROW_MAX } from '../src/metadata.js';
 
 const be32 = (n) => [(n >>> 24) & 255, (n >> 16) & 255, (n >> 8) & 255, n & 255];
 
@@ -514,4 +514,247 @@ test('random byte flips (fixed seed) never throw or hang', async () => {
       await check(b, `${name} flip run ${r}`);
     }
   }
+});
+
+// ---------- hand-built broken segments, one per kind of damage ----------
+// Each byte array is written out by hand, so a failure names one structure.
+// The parser must return what it could read: no throw, no hang, no huge buffer.
+
+/** Run a synchronous parser function; fail on a throw or on a slow return. */
+function quick(f, label, limit = 250) {
+  const t = performance.now();
+  let r;
+  try { r = f(); } catch (e) { assert.fail(`${label}: threw ${e && e.stack}`); }
+  const d = performance.now() - t;
+  assert.ok(d < limit, `${label}: took ${Math.round(d)} ms`);
+  return r;
+}
+
+const SOI = [0xff, 0xd8];
+const EOI = [0xff, 0xd9];
+const XAP = 'http://ns.adobe.com/xap/1.0/\0';
+const jpegOf = (...segs) => Uint8Array.from([...SOI, ...segs.flat(), ...EOI]);
+/** An APP1 with a raw two-byte length, whatever the body really is. */
+const rawSeg = (m, len, body = []) => [0xff, m, ...be16(len), ...body];
+
+test('zero-length, empty and cut APP1 segments', async () => {
+  const cases = {
+    'APP1 length 2 (empty body)': jpegOf(rawSeg(0xe1, 2)),
+    'APP1 length 0': jpegOf(rawSeg(0xe1, 0)),
+    'APP1 length 1': jpegOf(rawSeg(0xe1, 1)),
+    'APP1 "Exif\\0\\0" and nothing else': jpegOf(seg(0xe1, enc('Exif\0\0'))),
+    'APP1 "Exif" cut inside the header': jpegOf(seg(0xe1, enc('Exi'))),
+    'APP1 "Exif\\0\\0" then a TIFF header only': jpegOf(seg(0xe1, [...enc('Exif\0\0'), ...enc('II'), ...le16(42)])),
+    'APP1 XMP namespace without a packet': jpegOf(seg(0xe1, enc(XAP))),
+    'APP1 extended XMP namespace only': jpegOf(seg(0xe1, enc(XMP_EXT_NS))),
+    'APP1 length past the end of the file': Uint8Array.from([...SOI, ...rawSeg(0xe1, 0xffff, enc('Exif\0\0II*\0'))]),
+    'APP1 length one past the end': Uint8Array.from([...SOI, ...rawSeg(0xe1, 9, enc('Exif\0\0'))]),
+    'SOI only': Uint8Array.from(SOI),
+    'SOI and a lone FF': Uint8Array.from([...SOI, 0xff]),
+    'SOI and FF E1': Uint8Array.from([...SOI, 0xff, 0xe1]),
+    'SOI and FF E1 00': Uint8Array.from([...SOI, 0xff, 0xe1, 0]),
+    'thousands of FF fill bytes': Uint8Array.from([...SOI, ...new Array(100_000).fill(0xff)]),
+  };
+  for (const [name, b] of Object.entries(cases)) {
+    const info = await check(b, name);
+    assert.equal(info.format, 'jpeg', name);
+    quick(() => parseJpeg(b), `parseJpeg ${name}`);
+  }
+  // A good EXIF block after an empty APP1 is still read.
+  const info = await check(jpegOf(rawSeg(0xe1, 2), seg(0xe1, [...enc('Exif\0\0'), ...EXIF_TIFF])), 'empty APP1 then EXIF');
+  assert.equal(info.exif?.make, 'Canon');
+});
+
+test('IFD offsets that loop, point past the end or into the header', async () => {
+  // IFD0 at 8 with one entry, then IFD-pointer tags aimed at each target.
+  const ifdAt = (tag, target, next = 0) => [...enc('II'), ...le16(42), ...le32(8), ...le16(2),
+    ...le16(0x010f), ...le16(2), ...le32(4), ...enc('Sny\0'),
+    ...le16(tag), ...le16(4), ...le32(1), ...le32(target),
+    ...le32(next)];
+  const targets = { itself: 8, 'the header': 0, 'byte 1': 1, 'the last byte': 37, 'one past the end': 38, 'far past': 0xfffffff0, 'max': 0xffffffff };
+  for (const tag of [0x8769, 0x8825, 0xa005]) {
+    for (const [what, off] of Object.entries(targets)) {
+      const t = Uint8Array.from(ifdAt(tag, off, off));
+      const label = `tag ${tag.toString(16)} and next IFD at ${what}`;
+      const ex = quick(() => parseExif(t), `parseExif ${label}`);
+      assert.equal(ex?.make, 'Sny', label);
+      await check(jpeg(Array.from(t)), `JPEG ${label}`);
+    }
+  }
+  // EXIF -> GPS -> EXIF and IFD1 -> IFD0: a ring of pointers through every IFD kind.
+  const ring = tiffLE([
+    [[0x010f, 2, str('Ring')], [0x8769, 4, { ifd: 1 }], [0x8825, 4, { ifd: 2 }]],
+    [[0x8825, 4, { ifd: 2 }], [0x8769, 4, { ifd: 0 }]],
+    [[0x0000, 1, [2, 2, 0, 0]], [0x8769, 4, { ifd: 1 }]],
+  ], [1, 2, 0]);
+  const r = quick(() => parseExif(Uint8Array.from(ring)), 'parseExif ring');
+  assert.equal(r.make, 'Ring');
+  await check(jpeg(ring), 'JPEG ring');
+  // A chain of 5000 IFDs, each pointing at the next.
+  const chain = tiffLE(Array.from({ length: 5000 }, () => [[0x0100, 3, le16(1)]]), Array.from({ length: 5000 }, (_, k) => (k + 1) % 5000));
+  quick(() => parseExif(Uint8Array.from(chain)), 'parseExif chain of 5000');
+  await check(Uint8Array.from(chain), 'TIFF chain of 5000');
+});
+
+test('huge component counts on every type are capped', async () => {
+  for (const type of [0, 1, 2, 3, 4, 5, 7, 9, 10, 12, 13, 16, 17, 18, 99, 0xffff]) {
+    for (const count of [0, 0x10000, 999_999, 1_000_001, 0x7fffffff, 0xffffffff]) {
+      // Value offset 8 (IFD0 itself): small offsets with big counts run past the end.
+      const t = Uint8Array.from([...enc('II'), ...le16(42), ...le32(8), ...le16(2),
+        ...le16(0x010f), ...le16(2), ...le32(4), ...enc('Sny\0'),
+        ...le16(0x0110), ...le16(type), ...le32(count), ...le32(8),
+        ...le32(0), ...new Array(64).fill(0x41)]);
+      const label = `type ${type} count ${count}`;
+      const ex = quick(() => parseExif(t), `parseExif ${label}`);
+      assert.equal(ex.make, 'Sny', label);
+      assert.ok(ex.model == null || ex.model.length <= t.length, `${label}: model of ${ex.model?.length}`);
+    }
+  }
+  // A big but in-file string: read, not refused, and no longer than the file.
+  const long = tiffLE([[[0x010f, 2, [...new Array(60_000).fill(0x41), 0]]]]);
+  const ex = quick(() => parseExif(Uint8Array.from(long)), 'parseExif 60 KB string');
+  assert.ok(ex.make.length <= 60_000);
+});
+
+test('malformed XMP packets', async () => {
+  const packets = {
+    empty: '',
+    'only the xpacket start': '<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?>',
+    unterminated: '<x:xmpmeta><rdf:RDF><rdf:Description xmp:CreatorTool="GIM',
+    'unterminated element': '<x:xmpmeta><xmp:CreatorTool>GIMP',
+    'close tags only': '</rdf:li></xmpMM:History></rdf:Description>'.repeat(5000),
+    'attribute without quotes': '<x:xmpmeta xmp:CreatorTool=GIMP xmp:CreateDate=>',
+    'nested 20000 deep': `${'<rdf:Description>'.repeat(20_000)}${'</rdf:Description>'.repeat(20_000)}`,
+    'NULs and control bytes': `<x:xmpmeta xmp:CreatorTool="\0\u0001\u001b[2J\0">`,
+    'lone surrogates': '<x:xmpmeta xmp:CreatorTool="𐏿\uDC00x"/>',
+    'entity storm': `<x:xmpmeta xmp:CreatorTool="${'&amp;'.repeat(50_000)}"/>`,
+    'bad entities': '<x:xmpmeta xmp:CreatorTool="&#xFFFFFFFF;&#99999999;&#;&#x;&bogus;"/>',
+    'HasExtendedXMP with no GUID': '<x:xmpmeta xmpNote:HasExtendedXMP=""/>',
+  };
+  for (const [name, xml] of Object.entries(packets)) {
+    quick(() => parseXmp(xml), `parseXmp ${name}`);
+    await check(jpegOf(seg(0xe1, enc(XAP + xml).slice(0, 65_000))), `JPEG XMP ${name}`);
+  }
+  // Invalid UTF-8 and random binary as the packet's bytes.
+  const junk = Array.from({ length: 4000 }, (_, i) => (i * 131 + 7) & 255);
+  await check(jpegOf(seg(0xe1, [...enc(XAP), 0xc3, 0x28, 0xe2, 0x82, 0xf0, 0x9f, 0x92, ...junk])), 'JPEG XMP binary junk');
+  // A packet split over many APP1 segments that together pass the limit.
+  const head = seg(0xe1, enc(`${XAP}<x:xmpmeta xmp:CreatorTool="GIMP"/>`));
+  const part = seg(0xe1, enc(XAP + '<xmp:CreatorTool>'.repeat(3800)));
+  const parts = [head, ...Array.from({ length: 12 }, () => part)];
+  const info = await check(jpegOf(...parts), 'XMP over 12 segments');
+  assert.equal(info.xmp?.creatorTool, 'GIMP', 'the start is still read');
+});
+
+test('extended XMP chunks with lying lengths and offsets', async () => {
+  const GUID = 'ABCDEF0123456789ABCDEF0123456789';
+  const main = seg(0xe1, enc(`${XAP}<x:xmpmeta xmpNote:HasExtendedXMP="${GUID}"/>`));
+  const ext = (full, offset, data) => seg(0xe1, [...enc(XMP_EXT_NS), ...enc(GUID), ...be32(full), ...be32(offset), ...data]);
+  const body = enc('<x:xmpmeta xmp:CreatorTool="Ext"/>');
+  const cases = {
+    'full 4 GB, one small chunk': [ext(0xffffffff, 0, body)],
+    'full 0': [ext(0, 0, body)],
+    'offset past full': [ext(10, 0xfffffff0, body)],
+    'offset 4 GB - 1': [ext(0xffffffff, 0xffffffff, body)],
+    'chunk header cut (no offset)': [seg(0xe1, [...enc(XMP_EXT_NS), ...enc(GUID), 0, 0])],
+    'GUID not hex': [seg(0xe1, [...enc(XMP_EXT_NS), ...enc('Z'.repeat(32)), ...be32(4), ...be32(0), 1, 2, 3, 4])],
+    'full 8 MB from 2000 tiny chunks': Array.from({ length: 2000 }, (_, k) => ext(8 * 1024 * 1024, k * 4, [0x41, 0x41, 0x41, 0x41])),
+    'same offset 2000 times': Array.from({ length: 2000 }, () => ext(1000, 0, body)),
+  };
+  for (const [name, chunks] of Object.entries(cases)) {
+    const info = await check(jpegOf(main, ...chunks), `extended XMP ${name}`);
+    assert.notEqual(info.xmpExtended?.status, 'ok', name);
+  }
+  // The joiner on its own: a 4 GB claim allocates nothing.
+  const j = quick(() => joinXmpExtension([{ guid: GUID, full: 0xffffffff, offset: 0, data: new Uint8Array(16) }], GUID), 'joinXmpExtension 4 GB');
+  assert.equal(j.text, null);
+  assert.equal(j.status, 'missing');
+});
+
+test('JUMBF boxes with length 0, 1, or longer than the file', async () => {
+  // APP11 payload: 'JP', En, Z, then LBox, TBox ('jumb'), and maybe XLBox.
+  const app11 = (en, z, lbox, rest = [], xl = null) => seg(0xeb, [...enc('JP'), ...be16(en), ...be32(z), ...be32(lbox), ...enc('jumb'), ...(xl || []), ...rest]);
+  const desc = [...be32(17), ...enc('jumd'), ...enc('c2pa'), 0, 0, 0, 0, 0];
+  const cases = {
+    'LBox 0 (to the end)': [app11(1, 1, 0, desc)],
+    'LBox 1 and no XLBox': [app11(1, 1, 1)],
+    'LBox 1 and XLBox 2^64-1': [app11(1, 1, 1, desc, new Array(8).fill(0xff))],
+    'LBox 4 GB': [app11(1, 1, 0xffffffff, desc)],
+    'LBox 7 (shorter than its header)': [app11(1, 1, 7, desc)],
+    'segment of 7 bytes': [seg(0xeb, enc('JP\0\x01\0\0\0'))],
+    'segment of just JP': [seg(0xeb, enc('JP'))],
+    'continuations shorter than their header': [app11(1, 1, 64, desc), seg(0xeb, [...enc('JP'), 0, 1, 0, 0, 0, 2, 0, 0])],
+    'continuation with XLBox and nothing after': [app11(1, 1, 1, desc, be32(0).concat(be32(64))), app11(1, 2, 1, [], new Array(8).fill(0xff))],
+    '3000 instances': Array.from({ length: 3000 }, (_, k) => app11(k, 1, 0xffffffff, [0x63, 0x32])),
+    'same Z 3000 times': Array.from({ length: 3000 }, () => app11(1, 7, 0, desc)),
+    'Z 4 GB - 1 and Z 0': [app11(1, 0xffffffff, 0, desc), app11(1, 0, 0, desc)],
+  };
+  for (const [name, segs] of Object.entries(cases)) {
+    const b = jpegOf(...segs);
+    await check(b, `JUMBF ${name}`);
+    const pj = quick(() => parseJpeg(b), `parseJpeg JUMBF ${name}`);
+    const joined = quick(() => joinJumbf(pj.jumbf), `joinJumbf ${name}`);
+    assert.ok(joined.length <= b.length, `${name}: joined ${joined.length} of a ${b.length}-byte file`);
+  }
+  // The same boxes in PNG caBX, WebP C2PA and HEIF uuid carriers.
+  const lying = [...be32(0xffffffff), ...enc('jumb'), ...desc];
+  await check(pngOf([['caBX', lying], ['caBX', [...be32(0), ...enc('jumb')]], ['caBX', []]]), 'PNG caBX lying lengths');
+  const ftyp = box('ftyp', enc('heic'), be32(0), enc('mif1'));
+  const uuid = [...be32(8 + 16 + lying.length), ...enc('uuid'), ...Buffer.from('d8fec3d61b0e483c92975828877ec481', 'hex'), ...lying];
+  await check(Uint8Array.from([...ftyp, ...uuid]), 'HEIF uuid lying JUMBF');
+  await check(Uint8Array.from([...ftyp, ...be32(0), ...enc('uuid'), ...Buffer.from('d8fec3d61b0e483c92975828877ec481', 'hex')]), 'HEIF uuid of size 0');
+});
+
+test('seeded mutations of a small JPEG (300 at most, a few seconds at most)', async () => {
+  const CAP_MS = 4000;
+  const RUNS = 300;
+  const next = rng(0xc0ffee);
+  const base = jpeg();
+  const int = (n) => Math.floor(next() * n);
+  const EXTREMES = [[0, 0, 0, 0], [0xff, 0xff, 0xff, 0xff], [0, 0, 0, 8], [8, 0, 0, 0], [0x7f, 0xff, 0xff, 0xff], [0, 0, 0, 1], [0, 2, 0, 0]];
+  const mutate = (src) => {
+    let b = Array.from(src);
+    const kind = int(6);
+    if (kind === 0) {
+      // Flip a few bytes, mostly to 0x00 or 0xFF.
+      for (let k = 1 + int(6); k > 0; k--) b[int(b.length)] = next() < 0.6 ? (next() < 0.5 ? 0 : 0xff) : int(256);
+    } else if (kind === 1) {
+      // Overwrite 4 bytes with an extreme length, count or offset (either byte order).
+      const v = EXTREMES[int(EXTREMES.length)];
+      const at = int(b.length - 4);
+      (next() < 0.5 ? v : [...v].reverse()).forEach((x, i) => { b[at + i] = x; });
+    } else if (kind === 2) {
+      b = b.slice(0, int(b.length)); // cut off
+    } else if (kind === 3) {
+      // Repeat a slice in place (duplicated segments, IFDs, boxes).
+      const a = int(b.length);
+      const n = 1 + int(64);
+      b.splice(a, 0, ...b.slice(a, a + n));
+    } else if (kind === 4) {
+      // Delete a slice: every later offset now points somewhere else.
+      b.splice(int(b.length), 1 + int(32));
+    } else {
+      // Set a segment length (the two bytes after an FF xx marker) to 0, 1, 2 or 0xFFFF.
+      const marks = [];
+      for (let i = 2; i + 3 < b.length; i++) if (b[i] === 0xff && b[i + 1] >= 0xc0 && b[i + 1] !== 0xff && b[i + 1] !== 0xd8 && b[i + 1] !== 0xd9) marks.push(i);
+      if (marks.length) {
+        const at = marks[int(marks.length)];
+        const len = [0, 1, 2, 0xffff, 3][int(5)];
+        b[at + 2] = len >> 8;
+        b[at + 3] = len & 255;
+      }
+    }
+    return Uint8Array.from(b);
+  };
+  const start = performance.now();
+  let done = 0;
+  for (let r = 0; r < RUNS; r++) {
+    if (performance.now() - start > CAP_MS) break;
+    const b = mutate(next() < 0.3 ? mutate(base) : base);
+    await check(b, `mutation ${r}`, 500);
+    quick(() => parseJpeg(b), `parseJpeg mutation ${r}`);
+    done++;
+  }
+  const d = performance.now() - start;
+  assert.equal(done, RUNS, `only ${done} of ${RUNS} mutations ran in ${Math.round(d)} ms`);
 });
