@@ -244,7 +244,7 @@ test('150 groups On ground that disagree: a short horizon finding that keeps its
   const code = `${slice('function joinList(', '\n}\n')}\n${slice('function verdictItems() {', '\n}\n')}`;
   const items = lift(code, 'verdictItems', { state, autoItems: () => [], aiItem: () => null, groupBox: () => null }).verdictItems();
   const hz = items.find((x) => x.key === 'hz-bad');
-  assert.equal(hz.text, 'Horizon: groups G0, G1, G2, G3, G4, G5, G6, G7 and 142 more cannot all be on the same ground. One of them is tilted, or belongs to another photo.');
+  assert.equal(hz.text, 'Horizon: groups G0, G1, G2, G3, G4, G5, G6, G7 and 142 more cannot all be on the same ground. One of them may not really be level, or may come from another photo.');
 });
 
 // ---------- group rows: text written only when it changes ----------

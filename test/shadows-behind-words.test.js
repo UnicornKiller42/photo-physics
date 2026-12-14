@@ -32,7 +32,7 @@ test('the canvas arrow takes its words from shadowArrowText, by front or behind'
 
 test('the front card is unchanged', () => {
   const p = plainCard('shadows', [{ key: 'ok', status: 'ok', data: { behind: false } }], { count: 4 });
-  assert.equal(p.summary, 'All shadows fit one light.');
+  assert.equal(p.summary, 'The marked shadows fit one light.');
   assert.deepEqual(p.body, ['All 4 marked shadows can come from one light. The green area shows where the light can be; when it is off screen, an arrow points to it.']);
   // Items without data (older callers) read the same.
   assert.deepEqual(plainCard('shadows', [{ key: 'ok', status: 'ok' }], { count: 4 }).body, p.body);
@@ -40,7 +40,7 @@ test('the front card is unchanged', () => {
 
 test('the behind card says the light is behind the photographer, opposite the green area', () => {
   const p = plainCard('shadows', [{ key: 'ok', status: 'ok', data: { behind: true } }], { count: 4 });
-  assert.equal(p.summary, 'All shadows fit one light.');
+  assert.equal(p.summary, 'The marked shadows fit one light.');
   const body = p.body.join(' ');
   assert.match(body, /behind the photographer/);
   assert.match(body, /opposite the light/);
@@ -61,7 +61,7 @@ test('the finding text and report say what the green area is behind the camera',
   const text = m[1].replace('${n}', '4');
   const card = { id: 'shadows', status: 'ok', ...plainCard('shadows', [{ key: 'ok', status: 'ok', data: { behind: true } }], { count: 4 }), items: [{ check: 'shadows', key: 'ok', status: 'ok', text, data: { behind: true } }] };
   const [row] = reportFindings([card]);
-  assert.equal(row.summary, 'All shadows fit one light.');
+  assert.equal(row.summary, 'The marked shadows fit one light.');
   assert.deepEqual(row.detail, [text]);
 });
 

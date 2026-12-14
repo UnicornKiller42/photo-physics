@@ -960,7 +960,7 @@ function verdictItems() {
     if (hr.status === 'ok') {
       items.push({ check: 'lines', key: 'hz-ok', status: 'ok', text: `Horizon: the groups marked On ground (${joinList(names)}) share one horizon.` });
     } else if (hr.status === 'bad') {
-      let t = `Horizon: groups ${joinList(names)} cannot all be on the same ground. One of them is tilted, or belongs to another photo.`;
+      let t = `Horizon: groups ${joinList(names)} cannot all be on the same ground. One of them may not really be level, or may come from another photo.`;
       if (hr.outliers.length) t += ` Without group ${names[hr.outliers[0]]}, the others share one horizon, so it is the likeliest odd one out.`;
       else if (names.length === 3) t += ' Mark a fourth group On ground to find out which one.';
       const odd = hr.outliers.length ? state.groups[hr.groups[hr.outliers[0]]] : null;

@@ -100,10 +100,10 @@ test('too little to check after part of the automatic pass failed says so', () =
 test('too little to check with only the File card: the picture itself had too little', () => {
   const o = overall([NO_EXIF, AI_OFF]);
   assert.equal(o.title, 'Too little to check');
-  assert.equal(o.sub, 'None of the checks of the picture itself found enough to test, and the File card only gives leads. Run the AI check below, or mark shadows and reflections under Mark it yourself.');
+  assert.equal(o.sub, 'None of the checks of the picture itself found enough to test, and the file data alone proves nothing. Run the AI check below, or mark shadows and reflections under Mark it yourself.');
   assert.ok(o.sub.length <= PHONE, o.sub);
   assert.equal(o.sub.split('. ').length, 2, 'two sentences');
-  assert.equal(overall([NO_EXIF]).sub, 'None of the checks of the picture itself found enough to test, and the File card only gives leads. Shadows and reflections can still be checked by hand under Mark it yourself.');
+  assert.equal(overall([NO_EXIF]).sub, 'None of the checks of the picture itself found enough to test, and the file data alone proves nothing. Shadows and reflections can still be checked by hand under Mark it yourself.');
   assert.equal(overall([NO_EXIF, { check: 'ai', key: 'running', status: 'info' }]).sub, 'The AI check is still running. None of the other checks of the picture itself found enough to test.');
   // Perspective or grain had a go: that is the automatic wording again.
   assert.match(overall([NO_EDGES, NO_EXIF, AI_OFF]).sub, /^The automatic checks found too little/);

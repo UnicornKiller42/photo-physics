@@ -52,7 +52,7 @@ test('pairs that all fit the refitted point pass instead of failing with nobody 
   assert.equal(items.length, 1);
   assert.equal(items[0].key, 'ok');
   assert.doesNotMatch(items[0].text, /: \./);
-  assert.equal(card.summary, 'Reflections fit one flat surface.');
+  assert.equal(card.summary, 'The marked reflections fit one flat surface.');
 });
 
 test('a real odd one out is still named', () => {

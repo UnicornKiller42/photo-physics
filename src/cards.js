@@ -28,7 +28,7 @@ export function plainCard(check, items, ctx = {}) {
     const off = Number.isFinite(err) && err >= 0.5 ? `about ${Math.round(err)}° away from` : 'away from';
     if (f('strict-bad')) {
       p.summary = "The groups marked On ground can't share one horizon.";
-      p.body.push('Lines on the ground must all meet on one horizon, and these can’t. One of the groups is tilted, or comes from another photo.');
+      p.body.push('Lines on the ground must all meet on one horizon, and these can’t. One of the groups may not really be level, or may come from another photo.');
     } else if (region) {
       if (areas > 1) {
         p.summary = `${areas} objects' edges don't line up with the rest of the scene.`;
@@ -147,7 +147,7 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = "The shadows can't all come from one light.";
       p.body.push('No single light can cast every marked shadow. One of the objects may have been lit differently, which happens when something is pasted in. The shadows that disagree are drawn in red.');
     } else if (f('ok')) {
-      p.summary = 'All shadows fit one light.';
+      p.summary = 'The marked shadows fit one light.';
       // A pass needs three or more; without a real count, no number.
       const all = `All ${n >= 3 ? n : 'the'} marked shadows can come from one light.`;
       // With the light behind the camera the shadows point away from it, so
@@ -179,7 +179,7 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = alsoBad
         ? "The groups marked On ground can't share one horizon, and some lines don't meet at one point."
         : "The groups marked On ground can't share one horizon.";
-      p.body.push('Groups marked On ground point at different horizons. One of them is tilted, or belongs to another photo.');
+      p.body.push('Groups marked On ground point at different horizons. One of them may not really be level, or may come from another photo.');
       // The analysis names the odd group only when leaving it out settles it
       // (it then frames that group); otherwise no single group is to blame.
       p.body.push(hz.box
@@ -248,9 +248,9 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = f('bad').data?.outliers === 1
         ? "One reflection doesn't match the others."
         : "The reflections don't meet at one point.";
-      p.body.push('In a flat mirror or still water, every line from an object to its reflection meets at one point. These don’t. A reflection may have been moved, or the surface is curved or rippled.');
+      p.body.push('In a flat mirror or still water, every line from an object to its reflection meets at one point. These don’t. The surface may be curved or rippled, or a reflection may have been moved.');
     } else if (f('ok')) {
-      p.summary = 'Reflections fit one flat surface.';
+      p.summary = 'The marked reflections fit one flat surface.';
       p.body.push(f('ok').data?.parallel
         ? 'Every marked object-to-reflection line runs parallel to the others. One flat surface gives exactly this when the camera looks along it, as across still water.'
         : 'Every marked object-to-reflection line meets at one point, as one flat surface requires.');

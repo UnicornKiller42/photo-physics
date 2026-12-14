@@ -47,7 +47,7 @@ const CASES = [
   ['level-none texture', 'grain', [it('grain', 'level-none', 'info', { why: 'texture' })], {}, 'Too few smooth areas to measure.', 'Too few smooth areas to measure.'],
   // ---------- shadows ----------
   ['bad', 'shadows', [it('shadows', 'bad', 'bad')], { count: 4 }, "The shadows can't all come from one light.", "The shadows can't all come from one light."],
-  ['ok', 'shadows', [it('shadows', 'ok', 'ok', { behind: false })], { count: 4 }, 'All shadows fit one light.', 'All shadows fit one light.'],
+  ['ok', 'shadows', [it('shadows', 'ok', 'ok', { behind: false })], { count: 4 }, 'The marked shadows fit one light.', 'The marked shadows fit one light.'],
   ['one, one pair', 'shadows', [it('shadows', 'one', 'info', { more: 2 })], { count: 1 }, 'Mark 2 more to test.', 'Mark 2 more to test.'],
   ['one, only dead pairs', 'shadows', [it('shadows', 'one', 'info', { more: 3 })], { count: 0 }, 'Mark 3 more to test.', 'Mark 3 more to test.'],
   ['two', 'shadows', [it('shadows', 'two', 'info', { more: 1 })], { count: 2 }, 'Mark 1 more to test.', 'Mark 1 more to test.'],
@@ -66,7 +66,7 @@ const CASES = [
   ['bad, some reversed', 'reflections', [it('reflections', 'bad', 'bad', { reversed: 2, tie: false })], {}, 'Some reflections lie on the wrong side of their objects.', 'Some reflections lie on the wrong side of their objects.'],
   ['bad, one outlier', 'reflections', [it('reflections', 'bad', 'bad', { outliers: 1 })], {}, "One reflection doesn't match the others.", "One reflection doesn't match the others."],
   ['bad', 'reflections', [it('reflections', 'bad', 'bad', { outliers: 0 })], {}, "The reflections don't meet at one point.", "The reflections don't meet at one point."],
-  ['ok', 'reflections', [it('reflections', 'ok', 'ok', { parallel: true })], {}, 'Reflections fit one flat surface.', 'Reflections fit one flat surface.'],
+  ['ok', 'reflections', [it('reflections', 'ok', 'ok', { parallel: true })], {}, 'The marked reflections fit one flat surface.', 'The marked reflections fit one flat surface.'],
   ['need together', 'reflections', [it('reflections', 'need', 'info', { together: true })], {}, 'Spread the pairs farther apart.', 'Spread the pairs farther apart.'],
   ['need', 'reflections', [it('reflections', 'need', 'info', { more: 1 })], {}, 'Mark at least three pairs.', 'Mark at least three pairs.'],
   // ---------- file (keys come from the wording, see fileKey) ----------

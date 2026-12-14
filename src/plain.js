@@ -264,7 +264,7 @@ function tooLittle(items, { failed = false } = {}) {
   let first, printFirst;
   let aiSaid = false;
   if (failed) first = "Some automatic checks couldn't run, and the rest found too little to test.";
-  else if (fileOnly) first = 'None of the checks of the picture itself found enough to test, and the File card only gives leads.';
+  else if (fileOnly) first = 'None of the checks of the picture itself found enough to test, and the file data alone proves nothing.';
   else {
     aiSaid = !!AI_STATE[key];
     const said = (t) => `The automatic checks found too little in this photo to test${aiSaid ? `, and ${t}` : ''}.`;
