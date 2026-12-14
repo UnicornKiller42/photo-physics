@@ -144,7 +144,8 @@ test('every frame queues its labels and sets them down before the loupe', () => 
   assert.ok(draw.indexOf('markAt(toScreen(state.pending)') < draw.indexOf('placeLabels()'));
   assert.ok(draw.indexOf('placeLabels()') < draw.indexOf('drawLoupe()'));
   assert.match(slice('function handle(', '\n}\n'), /markAt\(p, r \+ 1\);/);
-  assert.equal(src.match(/offscreenArrow\([^\n]*, tagQueue\);/g).length, 2);
+  // Shadows, the active drawn group and the picked detected group.
+  assert.equal(src.match(/offscreenArrow\([^\n]*, tagQueue\);/g).length, 3);
 });
 
 test('tags and arrow labels keep clear of the horizon text', () => {

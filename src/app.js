@@ -3206,7 +3206,15 @@ function drawAuto() {
     ctx.globalAlpha = 1;
     if (!g.vp.infinite) {
       const q = toScreen(g.vp);
-      if (q.x > 0 && q.x < rr.width && q.y > 0 && q.y < rr.height) {
+      // As in drawLines: shown means inside visibleRect(). The group picked
+      // in the list is the one the user is looking at, so its point under a
+      // bar, the phone's sheet or off the stage gets an arrow, worded apart
+      // from a drawn group's. Other groups keep their marker anywhere on stage.
+      const vr = visibleRect();
+      const shown = q.x >= vr.x && q.x <= vr.x + vr.w && q.y >= vr.y && q.y <= vr.y + vr.h;
+      if (sel && !shown) {
+        offscreenArrow(g.vp, `detected vanishing point ${g.name}`, col, tagQueue);
+      } else if (q.x > 0 && q.x < rr.width && q.y > 0 && q.y < rr.height) {
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.arc(q.x, q.y, 6, 0, Math.PI * 2);
