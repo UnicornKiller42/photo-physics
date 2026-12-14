@@ -4487,6 +4487,8 @@ function markStatus() {
     // Pairs heading the wrong way are named, so a change in which ones is news.
     if (r?.reversed?.length) return `bad-rev${r.reversed.join()}`;
     if (r?.between?.length) return `bad-bw${r.between.join()}`;
+    // The reflection hint names one odd pair out, so a new odd pair is news too.
+    if (state.mode === 'reflect' && r?.status === 'bad' && r.outliers?.length === 1) return `bad-odd${r.outliers[0]}`;
     return !r || r.status === 'need-more' ? 'need' : r.status === 'ok' ? 'ok' : 'bad';
   }
   const sr = state.shadowResult;
