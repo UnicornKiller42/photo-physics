@@ -6487,7 +6487,11 @@ window.addEventListener('pwa-reload', (e) => {
     e.preventDefault();
     reloadUntil = Date.now() + 5000;
     setHint('Reloading drops the marks you changed. Save analysis keeps them. Press Updated again to reload.');
+    return;
   }
+  // The reload goes ahead: keep the marks now, since older iOS Safari fires no
+  // visibilitychange as the page unloads. saveKept skips untouched marks.
+  keepMarks();
 });
 // The pill appears once, in the top bar, and is said once; focus stays put.
 window.addEventListener('pwa-shown', () => {
@@ -6534,6 +6538,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) keepMarks();
   try { const v = sessionStorage.getItem('pp-opening'); if (v) opening(v.replace(/^~/, '')); } catch {}
 });
+// A backstop for browsers that unload without visibilitychange.
+addEventListener('pagehide', keepMarks);
 addEventListener('pagehide', () => opening());
 
 /** Offer marks kept for this photo once its fingerprint is known. */

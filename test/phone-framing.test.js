@@ -240,6 +240,7 @@ test('the update pill holds changed marks for a second tap, like the wordmark', 
     const window = { addEventListener: (t, f) => { env.type = t; env.listen = f; } };
     const marksChanged = () => env.changed;
     const setHint = (t) => env.hints.push(t);
+    const keepMarks = () => {};
     const Date = { now: () => env.now };
     let reloadUntil = 0;
     ${code}`)(env);

@@ -145,6 +145,46 @@ test('src/app.js keeps the marks on each history step and when the tab is hidden
   assert.match(src, /addEventListener\('visibilitychange', \(\) => \{\n\s*if \(document\.hidden\) keepMarks\(\);/);
 });
 
+test('accepting an update keeps the marks before the reload, without relying on visibilitychange', () => {
+  // Older iOS Safari fires no visibilitychange on unload, so the reload path
+  // saves itself; a held first tap reloads nothing and saves nothing.
+  const store = fakeStorage();
+  const env = { changed: true, touched: true, now: 1000, shown: marked(), saved: [] };
+  new Function('env', `
+    const window = { addEventListener: (t, f) => { env.listen = f; } };
+    const marksChanged = () => env.changed;
+    const setHint = () => {};
+    const keepMarks = () => env.saved.push(env.save());
+    const Date = { now: () => env.now };
+    let reloadUntil = 0;
+    ${slice("window.addEventListener('pwa-reload'", '\n});')}`)(env);
+  env.save = () => saveKept(env.shown, serialize, env.touched, store);
+  const tap = () => {
+    const e = { prevented: false, preventDefault() { this.prevented = true; } };
+    env.listen(e);
+    return e.prevented;
+  };
+  assert.equal(tap(), true, 'the first tap is held');
+  assert.deepEqual(env.saved, [], 'a held tap saves nothing');
+  env.now += 2000;
+  assert.equal(tap(), false, 'the second tap reloads');
+  assert.deepEqual(env.saved, [true]);
+  assert.equal(countMarks(readKept(HASH, store)), 3, 'the marks wait for the restore offer');
+  // A later visibilitychange saving again keeps the same entry, still offered.
+  assert.equal(saveKept(env.shown, serialize, true, store), true);
+  assert.equal(pendingRestore(photo(), serialize, store).n, 3);
+  // Unchanged marks reload at once and keep nothing.
+  const quiet = fakeStorage();
+  env.changed = false;
+  env.touched = false;
+  env.shown = photo();
+  env.save = () => saveKept(env.shown, serialize, env.touched, quiet);
+  assert.equal(tap(), false);
+  assert.equal(quiet.length, 0, 'no marks: nothing stored');
+  // pagehide is a backstop for any other unload without visibilitychange.
+  assert.match(src, /addEventListener\('pagehide', keepMarks\);/);
+});
+
 test('src/app.js offers kept marks once a photo opens, through the analysis loader', async () => {
   assert.ok(slice('function loadImage(url', '\n}\n').includes('offerKept(fileRun);'));
   assert.match(src, /const loadKeep = once\(\(\) => import\('\.\/keep\.js'\)\);/);
