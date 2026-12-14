@@ -109,6 +109,27 @@ test('the same file opened again, unmarked, is offered its marks; the loader rea
   assert.equal(pendingRestore(marked(), serialize, store), null);
 });
 
+test('a damaged kept entry is not offered as marks, and never throws', () => {
+  // Hand-edited or half-written storage: lists that are not lists count no
+  // marks, so no "Restore your 3 marks" pill leads to an error, and no throw
+  // ends the open flow's promise unhandled.
+  for (const analysis of [
+    { image: { sha256: HASH }, shadows: 'abc' },
+    { image: { sha256: HASH }, lineGroups: {} },
+    { image: { sha256: HASH }, lineGroups: [null, { lines: 'xy' }] },
+    { image: { sha256: HASH }, reflections: { length: 4 } },
+  ]) {
+    const store = fakeStorage();
+    store.setItem(PREFIX + HASH, JSON.stringify({ at: 1, analysis }));
+    assert.equal(countMarks(analysis), 0, JSON.stringify(analysis));
+    assert.doesNotThrow(() => pendingRestore(photo(), serialize, store));
+    assert.equal(pendingRestore(photo(), serialize, store), null, JSON.stringify(analysis));
+    // The next real change replaces it.
+    assert.equal(saveKept(marked(), serialize, true, store), true);
+    assert.equal(countMarks(readKept(HASH, store)), 3);
+  }
+});
+
 test('the offer says how many marks, and Restore hands them to the loader', () => {
   const store = fakeStorage();
   saveKept(marked(), serialize, true, store);

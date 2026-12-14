@@ -17,8 +17,10 @@ export function analysisOf(state, serialize) {
   return serialize({ name: null, w: state.w, h: state.h, hash: state.hash, constraints: state.constraints, groups: state.groups, reflections: state.reflections, autoGround: auto });
 }
 
-export const countMarks = (a) => (a?.shadows?.length || 0) + (a?.reflections?.length || 0)
-  + (a?.lineGroups || []).reduce((n, g) => n + (g.lines?.length || 0), 0);
+// Lists only: a damaged entry ('abc' as shadows, {} as groups) counts none.
+const list = (v) => (Array.isArray(v) ? v : []);
+export const countMarks = (a) => list(a?.shadows).length + list(a?.reflections).length
+  + list(a?.lineGroups).reduce((n, g) => n + list(g?.lines).length, 0);
 
 const marksOf = (a) => JSON.stringify([a.shadows, a.lineGroups?.filter((g) => g.lines?.length), a.reflections, a.detectedOnGround || null]);
 
@@ -71,9 +73,9 @@ export function saveKept(state, serialize, changed, store = local(), now = Date.
 /** What to offer back for the photo on screen, { n, json }, or null. */
 export function pendingRestore(state, serialize, store = local()) {
   const hash = state?.hashDone && state.hash;
-  const kept = readKept(hash, store);
-  const n = countMarks(kept);
   try {
+    const kept = readKept(hash, store);
+    const n = countMarks(kept);
     return n && kept.image?.sha256 === hash && marksOf(kept) !== marksOf(analysisOf(state, serialize)) ? { n, json: JSON.stringify(kept) } : null;
   } catch {
     return null;
