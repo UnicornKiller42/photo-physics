@@ -68,5 +68,15 @@ test('the cards and the marking help say On ground, not lie flat or lie level', 
 
 test('the marking help says how to remove a mark', () => {
   const help = html.slice(html.indexOf('<summary><span>How to mark'), html.indexOf('</details>', html.indexOf('How to mark')));
-  assert.match(help, /To remove a mark, select it and press Delete, or use × in its row\. Undo brings it back\./);
+  assert.match(help, /To remove a mark, select it and press Delete or tap the bin beside Undo\./);
+  assert.match(help, /a selected line gets a Remove button in its group's row\. Undo brings it back\./);
+});
+
+test('the marking help names the bin, and lines no longer get a row × of their own', () => {
+  // Lines have no rows, so "use × in its row" left line marks without a way
+  // to remove them on a touch screen; the bin is the phone's Delete key.
+  const help = html.slice(html.indexOf('<summary><span>How to mark'), html.indexOf('</details>', html.indexOf('How to mark')));
+  assert.doesNotMatch(help, /or use × in its row/);
+  assert.match(html, /id="delSel"[^>]*aria-label="Remove selected mark"[^>]*><i data-glyph="trash">/);
+  assert.match(html, /id="undo"[\s\S]{0,400}id="delSel"/, 'the bin sits beside Undo');
 });
