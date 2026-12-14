@@ -159,3 +159,15 @@ test('a point carried away and back to its start saves no step and says it was p
   assert.deepEqual(env.state.constraints[0].s, { x: 100, y: 100 });
   assert.equal(env.said.at(-1), 'S1 put down where it was.');
 });
+
+test('a keyboard drop that snaps to an edge says so, and the cursor goes with the point', () => {
+  const { env, key } = kit();
+  // Snapping pulls the point 3 photo pixels right of where the arrows left it.
+  env.refine = (p) => ({ x: p.x + 3, y: p.y });
+  key('Enter');
+  key('ArrowDown');
+  key('Enter');
+  assert.deepEqual(env.state.constraints[0].s, { x: 103, y: 100 + CURSOR_STEP });
+  assert.equal(env.said.at(-1), 'S1 moved. Snapped to an edge.');
+  assert.deepEqual(env.keyCursor, { x: 103, y: 100 + CURSOR_STEP }, 'the crosshair sits on the snapped point');
+});

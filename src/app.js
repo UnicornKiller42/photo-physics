@@ -4308,7 +4308,11 @@ function dropKeyPoint() {
   else {
     const said = finishPointDrag(d);
     const now = pointRef(d.hit)[d.hit.which];
-    if (now && (now.x !== d.from.x || now.y !== d.from.y)) announce(`${markId(d.hit)} moved.`, true);
+    // Snapping can pull the point off the pixel the arrows chose: say so, as
+    // placing a point does, and bring the crosshair onto where it went.
+    const snapped = now && keyCursor && (now.x !== keyCursor.x || now.y !== keyCursor.y);
+    if (snapped) keyCursor = { ...now };
+    if (now && (now.x !== d.from.x || now.y !== d.from.y)) announce(`${markId(d.hit)} moved.${snapped ? ' Snapped to an edge.' : ''}`, true);
     else if (!said) announce(`${markId(d.hit)} put down where it was.`, true);
   }
   // No pointerup follows a keyboard move to show a held detection note.
