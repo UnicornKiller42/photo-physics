@@ -54,7 +54,7 @@ function page(withStep) {
   return { summary, home, panel, ids: { summary, vHome: home, panel, dSummary: node('dSummary', 0, 50), tools: node('tools', 0, 50) } };
 }
 
-function kit(p, view = 'home') {
+function kit(p, view = 'home', state = { mode: 'lines' }) {
   const code = `${slice('const peekEnd = () => {', '\n};\n')}
 const opts = {
 ${slice('  peek: () => {', '\n  },\n')}};
@@ -62,6 +62,7 @@ return { peekEnd, peek: opts.peek };`;
   const env = {
     $: (id) => p.ids[id],
     ui: { view },
+    state,
     VIEWS: { home: 'vHome', detail: 'vDetail', mark: 'vMark' },
     window: { innerHeight: 667 },
     safeBottom: () => 0,
@@ -91,6 +92,16 @@ test('other pages keep their own peek end', () => {
   p.ids.vMark = node('vMark', 0, 1000);
   assert.equal(kit(p, 'detail').peekEnd().id, 'dSummary');
   assert.equal(kit(p, 'mark').peekEnd().id, 'tools');
+});
+
+test('on the mark page the peek ends at the empty note until the first mark', () => {
+  const p = page(false);
+  p.ids.listEmpty = node('listEmpty', 0, 120);
+  p.ids.reflEmpty = node('reflEmpty', 0, 120);
+  assert.equal(kit(p, 'mark', { mode: 'shadow' }).peekEnd().id, 'listEmpty');
+  assert.equal(kit(p, 'mark', { mode: 'reflect' }).peekEnd().id, 'reflEmpty');
+  p.ids.listEmpty.hidden = true;
+  assert.equal(kit(p, 'mark', { mode: 'shadow' }).peekEnd().id, 'tools');
 });
 
 test('the step paragraph carries the class the peek looks for', () => {

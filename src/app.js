@@ -457,6 +457,12 @@ function compute() {
       : quick ? quickShadows(solverMod.analyzeShadows(state.constraints, center, { quick }), prev)
         : solverMod.analyzeShadows(state.constraints, center);
   if (!quick) fullShadowKey = key;
+  // One odd shadow out: would it fit swapped? (One quick run.)
+  const odd = state.shadowResult;
+  if (!quick && odd && !odd.consistent && odd.outliers?.length === 1) {
+    const j = odd.outliers[0];
+    try { if (state.constraints[j].o && solverMod.analyzeShadows(state.constraints.map((k, i) => (i === j ? { ...k, s: k.o, o: k.s } : k)), center, { quick: true }).consistent) odd.swapFits = true; } catch {}
+  }
   state.reflResult = state.reflections.length ? fitGroup(state.reflections) : null;
   state.groupResults = state.groups.map((g) => (g.segments.length ? fitGroup(g.segments) : null));
   // A bad group's point counts only when refit by the lines that agree.
@@ -2454,13 +2460,23 @@ function deleteButton(aria, onClick) {
 
 function markLists() {
   const rbad = new Set(state.reflResult?.bad || []);
+  // A conflicting row says so in words too, not by its red alone.
+  const fit = (li, on) => {
+    li.classList.toggle('conflict', on);
+    if (!li.fitBad === !on) return;
+    li.fitBad = on;
+    const t = li.querySelector('.tid');
+    if (!on) t?.querySelector('.tid-bad')?.remove();
+    // A red ! beside the ID keeps the row's height; the words are for screen readers.
+    else t?.insertBefore(Object.assign(document.createElement('span'), { className: 'tid-bad', innerHTML: '<span aria-hidden="true">!</span><span class="vh"> doesn\u2019t fit</span>' }), t.firstChild?.nextSibling || null);
+  };
   [...$('reflList').children].forEach((li, i) => {
-    li.classList.toggle('conflict', rbad.has(i));
+    fit(li, rbad.has(i));
     li.classList.toggle('sel', state.selected?.kind === 'refl' && state.selected.i === i);
   });
   const conflict = new Set(state.shadowResult?.conflict || []);
   [...$('list').children].forEach((li, i) => {
-    li.classList.toggle('conflict', conflict.has(i));
+    fit(li, conflict.has(i));
     li.classList.toggle('sel', state.selected?.kind === 'shadow' && state.selected.i === i);
   });
   syncGroupPressed();
@@ -2532,6 +2548,21 @@ function removeSelected(sel = state.selected) {
   commit(before, `${id} removed`);
   analyze();
   return `${id} removed.`;
+}
+
+// X: swap a cast shadow's or reflection pair's ends; with none selected, the hint's pick.
+function swapSelected() {
+  let s = state.selected;
+  if (!Number.isInteger(s?.i)) s = swapPick();
+  const m = s && { shadow: state.constraints, refl: state.reflections }[s.kind]?.[s.i];
+  if (!m || m.type === 'attached' || drag?.kind === 'point') return;
+  const before = takeMarks();
+  if (m.o) [m.s, m.o] = [m.o, m.s];
+  else [m.a, m.b] = [m.b, m.a];
+  state.selected = s;
+  commit(before, `${markId(s)} swapped`);
+  analyze();
+  return `${markId(s)} swapped.`;
 }
 
 // One of the user's groups, by its row's ×. The active group stays the same;
@@ -2773,7 +2804,20 @@ function checkerPattern() {
 }
 
 let zoomText = ''; // last zoom text shown, so frames skip the DOM write
+// The bin shows while one of the user's marks is selected.
+function syncDelSel() {
+  const b = $('delSel');
+  const s = state.selected;
+  const on = !!(ui.mark && s && s.kind !== 'auto' && Number.isInteger(s.i));
+  if (b.hidden === on) b.hidden = !on;
+  // Swap: a cast shadow or a reflection pair.
+  const w = $('swapSel');
+  const sw = on && (s.kind === 'refl' || (s.kind === 'shadow' && state.constraints[s.i]?.type !== 'attached'));
+  if (w && w.hidden === sw) w.hidden = !sw;
+}
+
 function draw() {
+  try { syncDelSel(); } catch {}
   const r = stageRect();
   ctx.clearRect(0, 0, r.width, r.height);
   if (!state.img) return;
@@ -2867,17 +2911,26 @@ function padBox([x0, y0, x1, y1], within = true) {
 let loupe = null; // {x, y} in screen pixels, or null
 const LOUPE_R = 52;
 const LOUPE_ZOOM = 3;
+let loupeSnap = {}; // the last snap point the loupe showed, by image pixel
 
 function drawLoupe() {
   if (!loupe || rectOverride) return;
-  const r = stageRect();
+  // Clear of the bars, the hint, the zoom column and the sheet: above, below, else beside.
+  let v = visibleRect(true);
+  const pad = LOUPE_R + 6;
+  // Too little room clear of them: the whole stage, as before.
+  if (v.w < 2 * pad || v.h < 2 * pad) { const r = stageRect(); v = { x: 0, y: 0, w: r.width, h: r.height }; }
   const gap = LOUPE_R + 44;
-  const c = {
-    x: Math.min(r.width - LOUPE_R - 4, Math.max(LOUPE_R + 4, loupe.x)),
-    y: loupe.y - gap >= LOUPE_R + 4 ? loupe.y - gap : loupe.y + gap,
-  };
+  const cl = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+  const top = v.y + pad, low = v.y + v.h - pad;
+  const c = { x: cl(loupe.x, v.x + pad, v.x + v.w - pad), y: loupe.y - gap >= top ? loupe.y - gap : loupe.y + gap };
+  if (c.y > low) {
+    c.y = cl(loupe.y, top, low);
+    c.x = cl(loupe.x - gap >= v.x + pad ? loupe.x - gap : loupe.x + gap, v.x + pad, v.x + v.w - pad);
+  }
   const ip = toImage(loupe.x, loupe.y);
-  const half = LOUPE_R / (state.view.scale * LOUPE_ZOOM);
+  const z = state.view.scale * LOUPE_ZOOM;
+  const half = LOUPE_R / z;
   ctx.save();
   ctx.beginPath();
   ctx.arc(c.x, c.y, LOUPE_R, 0, Math.PI * 2);
@@ -2886,6 +2939,41 @@ function drawLoupe() {
   ctx.clip();
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(state.img, ip.x - half, ip.y - half, half * 2, half * 2, c.x - LOUPE_R, c.y - LOUPE_R, LOUPE_R * 2, LOUPE_R * 2);
+  // The marks nearby, the half-made one, and where snapping will put the point.
+  const L = (q) => ({ x: c.x + (q.x - ip.x) * z, y: c.y + (q.y - ip.y) * z });
+  const color = modeColor();
+  const dot = (q, rad) => { const s = L(q); ctx.beginPath(); ctx.arc(s.x, s.y, rad, 0, 7); ctx.fill(); };
+  const pts = state.mode === 'reflect' ? state.reflections.flatMap((m) => [m.a, m.b])
+    : state.mode === 'lines' ? state.groups.flatMap((g) => g.segments.flatMap((m) => [m.a, m.b]))
+      : state.constraints.flatMap((m) => [m.s || m.p, m.o || m.n]);
+  ctx.fillStyle = color;
+  for (const q of pts) if (Math.hypot(q.x - ip.x, q.y - ip.y) < half + 2) dot(q, 3);
+  if (state.pending) {
+    const s = L(state.pending);
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    dot(state.pending, 4);
+  }
+  if (state.snap) {
+    // Refined once per image pixel, not every frame; drawn only if it moves the point.
+    const k = `${Math.round(ip.x)},${Math.round(ip.y)},${state.view.scale}`;
+    if (loupeSnap.k !== k || loupeSnap.img !== state.img) loupeSnap = { k, img: state.img, q: refine(ip) };
+    const q = loupeSnap.q;
+    if (Math.hypot(q.x - ip.x, q.y - ip.y) > 0.5) {
+      const s = L(q);
+      ctx.strokeStyle = COLORS.sel;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, 4, 0, 7);
+      ctx.stroke();
+    }
+  }
   ctx.restore();
   // Crosshair with a gap at the centre, so the target pixel stays visible.
   ctx.lineWidth = 1;
@@ -2941,14 +3029,18 @@ function drawShadows() {
     if (state.mode === 'shadow') offscreenArrow(nearestToAll(pieces, { x: state.w / 2, y: state.h / 2 }), shadowArrowText(!res.front.length), COLORS.regionEdge, tagQueue);
   }
 
+  const odd = res?.outliers?.length === 1 ? res.outliers[0] : -1;
   state.constraints.forEach((k, i) => {
     const bad = conflict.has(i);
     const sel = state.selected?.kind === 'shadow' && state.selected.i === i;
+    if (i === odd) oddRing(toScreen(k.o || k.p));
     if (k.type === 'attached') { drawAttached(k, i, bad, sel, behind, base); return; }
     const s = toScreen(k.s);
     const o = toScreen(k.o);
     ctx.lineWidth = sel ? 2.5 : 1.5;
     ctx.strokeStyle = bad ? COLORS.bad : COLORS.axis;
+    // Dashed as well as red, so a conflict doesn't rest on colour alone.
+    if (bad) ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(s.x, s.y);
     ctx.lineTo(o.x, o.y);
@@ -2993,12 +3085,15 @@ function drawAttached(k, i, bad, sel, behind, base) {
   ctx.setLineDash([]);
   ctx.globalAlpha = base;
   ctx.lineWidth = sel ? 3 : 2;
+  // Dashed when it disagrees, as a cast shadow is.
+  if (bad) ctx.setLineDash([4, 3]);
   ctx.beginPath();
   ctx.moveTo(p.x - dy * 14, p.y + dx * 14);
   ctx.lineTo(p.x + dy * 14, p.y - dx * 14);
   ctx.moveTo(p.x, p.y);
   ctx.lineTo(p.x + dx * 28, p.y + dy * 28);
   ctx.stroke();
+  ctx.setLineDash([]);
   const hx = p.x + dx * 30;
   const hy = p.y + dy * 30;
   ctx.fillStyle = color;
@@ -3304,23 +3399,28 @@ function drawReflections() {
     const a = toScreen(sg.a);
     const b = toScreen(sg.b);
     const color = isBad ? COLORS.bad : REFL_COLOR;
+    if (r?.outliers?.length === 1 && r.outliers[0] === i) oddRing(a);
     ctx.lineWidth = sel ? 3 : 2;
     ctx.strokeStyle = color;
+    if (isBad) ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
+    ctx.setLineDash([]);
     handle(a, 'circle', color, sel, isHover('refl', i, 'a'), 5);
     handle(b, 'square', color, sel, isHover('refl', i, 'b'), 4);
     tag({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, `R${i + 1}`, color);
   });
 }
 
+const modeColor = () => (state.mode === 'lines' ? (state.groups[state.activeGroup]?.color || COLORS.sel)
+  : state.mode === 'reflect' ? REFL_COLOR : COLORS.sel);
+
 function drawPending() {
   if (!state.pending) return;
   const s = toScreen(state.pending);
-  const color = state.mode === 'lines' ? (state.groups[state.activeGroup]?.color || COLORS.sel)
-    : state.mode === 'reflect' ? REFL_COLOR : COLORS.sel;
+  const color = modeColor();
   if (state.mouse) {
     const m = toScreen(state.mouse);
     ctx.setLineDash([5, 5]);
@@ -3355,6 +3455,15 @@ function isHover(kind, gOrI, which, i) {
   const h = state.hover;
   if (!h || h.kind !== kind || h.which !== which) return false;
   return kind === 'line' ? h.g === gOrI && h.i === i : h.i === gOrI;
+}
+
+// The likeliest odd mark out: a thin ring around one of its points.
+function oddRing(p) {
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = COLORS.bad;
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+  ctx.stroke();
 }
 
 function handle(p, shape, fill, sel, hover, size = 5) {
@@ -3597,35 +3706,34 @@ function offscreenArrow(target, text, color, later) {
 
 // ---------- input ----------
 
+// The nearest point within R; on a tie the selected mark, else the newest.
 function hitTest(sx, sy, R = 12) {
+  let best = null;
+  let bd = R;
+  const sel = state.selected;
+  const at = (q, hit) => {
+    const p = toScreen(q);
+    const d = Math.hypot(p.x - sx, p.y - sy);
+    const mine = sel?.kind === hit.kind && sel.i === hit.i && sel.g === hit.g;
+    if (d <= R && (!best || d < bd || (d === bd && mine))) { best = hit; bd = d; }
+  };
   if (state.mode === 'reflect') {
     for (let i = state.reflections.length - 1; i >= 0; i--) {
-      for (const which of ['a', 'b']) {
-        const p = toScreen(state.reflections[i][which]);
-        if (Math.hypot(p.x - sx, p.y - sy) <= R) return { kind: 'refl', i, which };
-      }
+      for (const which of ['a', 'b']) at(state.reflections[i][which], { kind: 'refl', i, which });
     }
-    return null;
-  }
-  if (state.mode === 'lines') {
+  } else if (state.mode === 'lines') {
     for (let gi = state.groups.length - 1; gi >= 0; gi--) {
       const segs = state.groups[gi].segments;
       for (let i = segs.length - 1; i >= 0; i--) {
-        for (const which of ['a', 'b']) {
-          const p = toScreen(segs[i][which]);
-          if (Math.hypot(p.x - sx, p.y - sy) <= R) return { kind: 'line', g: gi, i, which };
-        }
+        for (const which of ['a', 'b']) at(segs[i][which], { kind: 'line', g: gi, i, which });
       }
     }
-    return null;
-  }
-  for (let i = state.constraints.length - 1; i >= 0; i--) {
-    for (const which of state.constraints[i].type === 'attached' ? ['n', 'p'] : ['o', 's']) {
-      const p = toScreen(state.constraints[i][which]);
-      if (Math.hypot(p.x - sx, p.y - sy) <= R) return { kind: 'shadow', i, which };
+  } else {
+    for (let i = state.constraints.length - 1; i >= 0; i--) {
+      for (const which of state.constraints[i].type === 'attached' ? ['n', 'p'] : ['o', 's']) at(state.constraints[i][which], { kind: 'shadow', i, which });
     }
   }
-  return null;
+  return best;
 }
 
 function pointRef(hit) {
@@ -3960,6 +4068,11 @@ function endPointer(e) {
     const q = local(e);
     if (d.moved && (e.type !== 'pointerup' || !inView({ x: q.x + d.off.x, y: q.y + d.off.y }))) cancelPointDrag(d);
     else finishPointDrag(d);
+    // A tap on a touch screen selects: say how to move or remove it.
+    // Not over a result or other advice still standing.
+    let idle = true;
+    try { const h = $('hint'); idle = h.hidden || h.textContent === touchWords(defaultHint()) || h.textContent.includes(' selected. Drag'); } catch {}
+    if (idle && !d.moved && !d.mouse && e.type === 'pointerup' && typeof setHint === 'function') setHint(`${markId(d.hit)} selected. Drag a point to move it, or tap the bin to remove it.`);
     return;
   }
   const p = local(e);
@@ -4363,26 +4476,46 @@ function markStatus() {
 // causes first, so a beginner checks the marks.
 function markResultText(status) {
   const end = ' Add more, or click Done.';
+  let tip = ' Press X to swap its ends.';
+  try { if (coarse.matches) tip = ' Tap ⇄ to swap its ends.'; } catch {}
+  // One odd mark out: name it as the first to check, in place of the general advice.
+  const odd = (fit, name, gen, swap) => {
+    if (fit?.outliers?.length !== 1) return gen;
+    const n = name(fit.outliers[0]);
+    return ` Without ${n} the others agree, so ${n} is the likeliest odd one out${swap ? `. It may have been marked object first.${tip}` : '; check it first.'}`;
+  };
   if (state.mode === 'reflect') {
-    const live = state.reflections.length - (state.reflResult?.dead?.length || 0);
-    const rev = state.reflResult?.reversed;
+    const fit = state.reflResult;
+    const live = state.reflections.length - (fit?.dead?.length || 0);
+    const rev = fit?.reversed;
     if (status === 'ok') return `All ${live} reflections fit one flat surface.${end}`;
-    const bw = state.reflResult?.between;
-    return rev?.length ? `${wrongSide(rev, state.reflResult.directed ?? live)}.${end}`
-      : bw?.length ? `The lines meet ${betweenOf(bw)}, which one flat surface can\u2019t do. Check ${bw.length === 1 ? 'that pair' : 'those pairs'} before reading anything into it.`
-      : 'The reflections don\u2019t meet at one point. One misplaced point or a curved surface does this too, so check each pair before reading anything into it.';
+    const bw = fit?.between;
+    const R = (i) => `R${i + 1}`;
+    // One pair against an even split names no one to swap.
+    return rev?.length ? `${wrongSide(rev, fit.directed ?? live)}.${rev.includes(fit.outliers?.[0]) ? '' : odd(fit, R, '')}${rev.length === 1 && (fit.directed ?? live) > 2 ? tip : ''}${end}`
+      : bw?.length ? `The lines meet ${betweenOf(bw)}, which one flat surface can’t do.${odd(fit, R, ` Check ${bw.length === 1 ? 'that pair' : 'those pairs'} before reading anything into it.`)}`
+      : `The reflections don’t meet at one point.${odd(fit, R, ' One misplaced point or a curved surface does this too, so check each pair before reading anything into it.')}`;
   }
   if (state.mode === 'lines') {
     const g = state.groups[state.activeGroup];
     const hz = hzNews ? ` ${hzNews}` : '';
     return status === 'ok'
       ? `Lines ${g.name}: all ${g.segments.length - (state.groupResults[state.activeGroup]?.dead?.length || 0)} meet at one point.${hz}${end}`
-      : `Lines ${g.name} don\u2019t meet at one point. One misplaced point or an edge that isn\u2019t really parallel does this too, so check each line before reading anything into it.${hz}`;
+      : `Lines ${g.name} don’t meet at one point.${odd(state.groupResults?.[state.activeGroup], (i) => `${g.name}${i + 1}`, ' One misplaced point or an edge that isn’t really parallel does this too, so check each line before reading anything into it.')}${hz}`;
   }
   const sr = state.shadowResult;
   return status === 'ok'
     ? `All ${state.constraints.length - (sr?.dead?.length || 0)} shadows fit one light.${end}`
-    : `${joinList(sr.conflict.map(label))} can\u2019t share one light. One misplaced point does this too, so check each pair before reading anything into it.`;
+    : `${joinList(sr.conflict.map(label))} can’t share one light.${odd(sr, label, ' One misplaced point does this too, so check each pair before reading anything into it.', sr.swapFits)}`;
+}
+
+// The mark the hint says to swap (one backwards reflection pair, or a shadow
+// that fits swapped), or null.
+function swapPick() {
+  const r = state.reflResult;
+  const sr = state.shadowResult;
+  return state.mode === 'reflect' ? (r?.reversed?.length === 1 && (r.directed ?? state.reflections.length - (r.dead?.length || 0)) > 2 ? { kind: 'refl', i: r.reversed[0] } : null)
+    : state.mode === 'shadow' && sr?.swapFits && !sr.consistent ? { kind: 'shadow', i: sr.outliers[0] } : null;
 }
 
 // Why the check waits though it has marks enough, in the words placePoint
@@ -4484,6 +4617,8 @@ function placePoint(p) {
   if (result) {
     setHint(result);
     summaryHeard();
+    // The hint names a mark to swap: select it, so X and the buttons act on it.
+    try { const sp = swapPick(); if (sp) { state.selected = sp; markLists(); draw(); } } catch {}
   } else if (fit?.together) setHint(markNote = 'These lie too close to one line to show where they meet. Mark the next one farther from the others.');
   else if (fit?.why === 'same-line') {
     // Exactly two on one line only with three live marks one short.
@@ -4492,6 +4627,15 @@ function placePoint(p) {
       : 'Some of these run along the same line, so they count once. Mark the next one on a line of its own.');
   }
   else if (hzNews) setHint(horizonHint());
+  else if (more) {
+    // Once, after a first mark on a touch screen: how to aim finely.
+    try {
+      if (coarse.matches && !localStorage.getItem('pp-aimtip')) {
+        localStorage.setItem('pp-aimtip', '1');
+        setHint(`${$('hint').hidden ? defaultHint() : $('hint').textContent} Touch and hold to aim with a magnifier; drag a point to fine-tune it.`);
+      }
+    } catch {}
+  }
   return { id, more, result };
 }
 
@@ -4582,6 +4726,7 @@ keysDialog.addEventListener('close', () => {
   if (lost && el && el !== document.body && el.isConnected && !el.closest('[hidden], [inert]')) el.focus({ preventScroll: true });
 });
 $('keysBtn').addEventListener('click', showKeys);
+for (const b of document.querySelectorAll('[data-keys]')) b.addEventListener('click', showKeys);
 keysDialog.querySelector('[data-close]').addEventListener('click', () => keysDialog.close());
 // A click on the backdrop lands on the dialog element itself.
 keysDialog.addEventListener('click', (e) => { if (e.target === keysDialog) keysDialog.close(); });
@@ -4608,7 +4753,9 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   // Leave browser and system shortcuts (Cmd+R, Ctrl+S) and text fields alone.
-  if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+  // [ and ] need Option or AltGr on some layouts (German), so those pass.
+  const brk = (e.key === '[' || e.key === ']') && !e.metaKey && (!e.ctrlKey || e.getModifierState?.('AltGraph'));
+  if (e.defaultPrevented || (!brk && (e.metaKey || e.ctrlKey || e.altKey))) return;
   // Delete or Backspace on a slider removes its mark. Text fields keep them.
   const sliderDelete = (e.key === 'Delete' || e.key === 'Backspace') && t instanceof HTMLInputElement && t.type === 'range';
   if (typing && !sliderDelete) return;
@@ -4680,6 +4827,22 @@ window.addEventListener('keydown', (e) => {
     setSnap(!state.snap);
     // A focused checkbox speaks its own change.
     if (t !== $('snap')) announce(`Snap to edges ${state.snap ? 'on' : 'off'}.`);
+  } else if (key === 'n' && ui.mark && state.mode === 'lines') {
+    $('newGroup').click();
+  } else if ((key === '[' || key === ']') && ui.mark && state.mode === 'lines' && state.groups.length > 1 && drag?.kind !== 'point') {
+    const n = state.groups.length;
+    state.activeGroup = (state.activeGroup + (key === ']' ? 1 : n - 1)) % n;
+    state.pending = null;
+    const inRows = $('groups').contains(t);
+    renderGroupList();
+    // Focus on a row moves with the active group, as the rebuilt rows lose it.
+    if (inRows) $('groups').children[state.activeGroup]?.querySelector('.gpick')?.focus({ preventScroll: true });
+    setLinesHint();
+    draw();
+    announce(`Group ${state.groups[state.activeGroup].name}.`);
+  } else if (key === 'x' && ui.mark) {
+    const said = swapSelected();
+    if (said) announce(said, true);
   } else if (key === 'a' && ui.mark && state.mode === 'shadow') {
     setShadowKind(state.shadowKind === 'cast' ? 'attached' : 'cast');
     if (!t.closest?.('button[data-kind]')) announce(state.shadowKind === 'attached' ? 'Attached shadow.' : 'Cast shadow.');
@@ -6499,6 +6662,26 @@ function updateHistoryButtons() {
 }
 // A held slider saves its step first, as in the keys' handler.
 for (const [id, dir] of [['undo', -1], ['redo', 1]]) $(id).addEventListener('click', () => { endSlide?.(); stepHistory(dir); });
+// The bin takes the Delete key's path.
+$('delSel').addEventListener('click', (e) => {
+  endSlide?.();
+  // Asked first: the bin hides itself once its mark is gone.
+  const had = document.activeElement === e.currentTarget;
+  const said = removeSelected();
+  if (!said) return;
+  setHint(null);
+  if (had) $('undo').focus({ preventScroll: true });
+  announce(said, true);
+});
+// The swap button takes the X key's path; its mark stays selected, so it stays.
+$('swapSel').addEventListener('click', (e) => {
+  endSlide?.();
+  const had = document.activeElement === e.currentTarget;
+  const said = swapSelected();
+  if (!said) return;
+  if (had && e.currentTarget.hidden) $('undo').focus({ preventScroll: true });
+  announce(said, true);
+});
 
 // Clearing needs no confirm: it is one step, and a pill offers Undo.
 let cleared = null; // the history step of the last clear, while its pill can undo it
@@ -6723,10 +6906,23 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 const phone = window.matchMedia('(max-width: 759px)');
 // The last thing the lowest detent shows: the answer, without a next step under it.
 const peekEnd = () => {
+  if (ui.view === 'mark') {
+    const empty = state.mode === 'shadow' ? $('listEmpty') : state.mode === 'reflect' ? $('reflEmpty') : null;
+    return empty && !empty.hidden ? empty : $('tools');
+  }
   if (ui.view !== 'home') return $(ui.view === 'detail' ? 'dSummary' : ui.view === 'compare' ? 'cmpSummary' : 'tools');
   const sum = $('summary');
   return sum.querySelector('.sum-step')?.previousElementSibling || sum;
 };
+// The mark page's peek ends at an empty note while one shows: follow it.
+// Every list rebuild sets hidden again, so only a real change counts.
+const peekSeen = new Map();
+const peekWatch = new MutationObserver((ms) => {
+  let moved = false;
+  for (const { target: el } of ms) if (peekSeen.get(el) !== el.hidden) { peekSeen.set(el, el.hidden); moved = true; }
+  if (moved && ui.view === 'mark') sheet.refresh(true);
+});
+for (const id of ['listCard', 'listEmpty', 'reflCard', 'reflEmpty']) { peekSeen.set($(id), $(id).hidden); peekWatch.observe($(id), { attributeFilter: ['hidden'] }); }
 sheet = createSheet($('panel'), {
   grip: $('gripWrap'),
   header: $('panelNav'),

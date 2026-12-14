@@ -146,7 +146,8 @@ test('a reflection pair that starts or stops straddling the meeting point is sai
   drag(api, state, { kind: 'refl', i: 1, which: 'a' }, { x: 10, y: 0 });
   drag(api, state, { kind: 'refl', i: 2, which: 'a' }, { x: 20, y: 0 });
   drag(api, state, { kind: 'refl', i: 3, which: 'a' }, { x: 30, y: 0 });
-  assert.equal(env.hints.at(-1), 'The reflections don’t meet at one point. One misplaced point or a curved surface does this too, so check each pair before reading anything into it.');
+  // R4 alone is off, so it is named in place of the general advice.
+  assert.equal(env.hints.at(-1), 'The reflections don’t meet at one point. Without R4 the others agree, so R4 is the likeliest odd one out; check it first.');
 });
 
 test('a group On ground whose lines stop meeting is named as waiting, not asked for again', () => {

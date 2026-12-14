@@ -110,7 +110,7 @@ test('the hint while marking reflections says which pair is on the wrong side', 
   const { markStatus, markResultText } = lift(`${HELPERS}\n${slice('function markStatus() {', '\n}\n')}\n${slice('function markResultText(status) {', '\n}\n')}`, 'markStatus, markResultText', env);
   const s = markStatus();
   assert.equal(s, 'bad-rev3');
-  assert.equal(markResultText(s), 'R4’s reflection lies on the wrong side of its object. Add more, or click Done.');
+  assert.equal(markResultText(s), 'R4’s reflection lies on the wrong side of its object. Press X to swap its ends. Add more, or click Done.');
   // Dragging R4 round to head down like the others is news: the status changes.
   state.reflections[3] = seg([700, 100, 700, 400]);
   run(state);

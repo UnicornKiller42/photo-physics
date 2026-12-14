@@ -175,8 +175,10 @@
       </div>
 
       <div class="zoom hist" role="group" aria-label="Undo and redo">
-        <button class="zbtn" id="undo" type="button" aria-label="Undo" title="Undo" aria-keyshortcuts="Meta+Z Control+Z" disabled><i data-glyph="undo"></i></button>
-        <button class="zbtn" id="redo" type="button" aria-label="Redo" title="Redo" aria-keyshortcuts="Shift+Meta+Z Shift+Control+Z Control+Y" disabled><i data-glyph="redo"></i></button>
+        <button class="zbtn" id="undo" type="button" aria-label="Undo" title="Undo (⌘Z / Ctrl+Z)" aria-keyshortcuts="Meta+Z Control+Z" disabled><i data-glyph="undo"></i></button>
+        <button class="zbtn" id="redo" type="button" aria-label="Redo" title="Redo (⇧⌘Z / Ctrl+Y)" aria-keyshortcuts="Shift+Meta+Z Shift+Control+Z Control+Y" disabled><i data-glyph="redo"></i></button>
+        <button class="zbtn" id="delSel" type="button" aria-label="Remove selected mark" title="Remove (Delete)" hidden><i data-glyph="trash"></i></button>
+        <button class="zbtn" id="swapSel" type="button" aria-label="Swap the ends of the selected pair" title="Swap ends (X)" aria-keyshortcuts="X" hidden><i data-glyph="swap"></i></button>
       </div>
     </section>
 
@@ -333,25 +335,25 @@
         <!-- Advanced: marking by hand -->
         <div class="view" id="vMark" hidden>
           <div class="seg" id="tools" role="group" aria-label="What to mark">
-            <button type="button" data-mode="shadow" aria-pressed="true" aria-keyshortcuts="S">Shadows</button>
-            <button type="button" data-mode="lines" aria-pressed="false" aria-keyshortcuts="L">Lines</button>
-            <button type="button" data-mode="reflect" aria-pressed="false" aria-keyshortcuts="R">Reflections</button>
+            <button type="button" data-mode="shadow" title="Shadows (S)" aria-pressed="true" aria-keyshortcuts="S">Shadows</button>
+            <button type="button" data-mode="lines" title="Lines (L)" aria-pressed="false" aria-keyshortcuts="L">Lines</button>
+            <button type="button" data-mode="reflect" title="Reflections (R)" aria-pressed="false" aria-keyshortcuts="R">Reflections</button>
           </div>
 
           <section class="mark-sect" id="listCard" aria-labelledby="h-shadows">
             <div class="seg small" role="group" aria-label="Kind of shadow">
               <button type="button" data-kind="cast" aria-pressed="true">Cast</button>
-              <button type="button" data-kind="attached" aria-pressed="false" aria-keyshortcuts="A">Attached</button>
+              <button type="button" data-kind="attached" title="Attached (A)" aria-pressed="false" aria-keyshortcuts="A">Attached</button>
             </div>
             <h3 class="group-label" id="h-shadows">Your shadows <span class="label-hint" aria-hidden="true">tolerance</span></h3>
-            <p class="note" id="listEmpty">None yet. <strong>Cast</strong>: a shadow on the ground or a wall, paired with what casts it. <strong>Attached</strong>: where light turns to shade on the object itself.</p>
+            <p class="note" id="listEmpty"><svg class="pair-fig" viewBox="0 0 200 60" aria-hidden="true"><path class="g" d="M4 54h192"/><path class="sh" d="M56 54h60"/><path d="M116 54V30"/><path class="ray" d="M56 54 174 7"/><circle class="sun" cx="180" cy="5" r="4"/><rect x="52.5" y="50.5" width="7" height="7"/><circle class="o" cx="116" cy="30" r="3.5"/><text x="44" y="50">1</text><text x="105" y="26">2</text></svg>None yet. Mark &#9312; the tip of a shadow (square), then &#9313; the point that casts it (circle). Use three objects or more, spread out. For <strong>Attached</strong>, see How to mark.</p>
             <ul class="rows" id="list"></ul>
           </section>
 
           <section class="mark-sect" id="groupCard" hidden aria-labelledby="h-groups">
             <h3 class="group-label" id="h-groups">Your groups</h3>
             <ul class="rows" id="groups"></ul>
-            <button class="btn tint small" id="newGroup" type="button">New group</button>
+            <button class="btn tint small" id="newGroup" type="button" title="New group (N)" aria-keyshortcuts="N">New group</button>
             <div class="group-label label-row"><h3>Detected lines</h3> <button class="text-btn" id="redetect" type="button">Detect again</button></div>
             <p class="note" id="autoNote"></p>
             <ul class="rows" id="autoGroups"></ul>
@@ -393,6 +395,7 @@
             <p class="note">To remove a mark, select it and press Delete, or use × in its row. Undo brings it back.</p>
             <p class="note touch-only">On a touch screen, touch and hold to aim with a magnifier. Drag a placed point to adjust it.</p>
             <p class="note"><button class="text-btn" type="button" data-tour>Play the walkthrough</button></p>
+            <p class="note fine-only"><button class="text-btn" type="button" data-keys aria-haspopup="dialog">Keyboard shortcuts</button> <kbd>?</kbd></p>
           </details>
 
           <ul class="list">
@@ -460,6 +463,8 @@
       <dt><kbd>F</kbd></dt><dd>File finding</dd>
       <dt><kbd>S</kbd> <kbd>L</kbd> <kbd>R</kbd></dt><dd>Mark shadows, lines or reflections</dd>
       <dt><kbd>A</kbd></dt><dd>Cast or attached shadow</dd>
+      <dt><kbd>N</kbd></dt><dd>Lines: new group</dd>
+      <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Lines: previous or next group</dd>
       <dt><kbd>E</kbd></dt><dd>Snap to edges on or off</dd>
       <dt><kbd>+</kbd> <kbd>&minus;</kbd> <kbd>0</kbd></dt><dd>Zoom in, out, fit</dd>
       <dt>Mouse, trackpad</dt><dd>Drag or two-finger scroll: move the photo. Mouse wheel, pinch, or ⌘/Ctrl + scroll: zoom.</dd>
@@ -467,6 +472,7 @@
       <dt><kbd>&larr;</kbd> <kbd>&uarr;</kbd> <kbd>&darr;</kbd> <kbd>&rarr;</kbd></dt><dd>On the photo while marking: move the cursor (<kbd>Shift</kbd> further, <kbd>&#8997;</kbd> / <kbd>Alt</kbd> finer)</dd>
       <dt><kbd>Enter</kbd> / <kbd>Space</kbd></dt><dd>On the photo while marking: place a point, or pick up the point under the cursor and put it down again</dd>
       <dt><kbd>Del</kbd></dt><dd>Remove the selected mark</dd>
+      <dt><kbd>X</kbd></dt><dd>Swap the ends of the selected shadow or reflection pair</dd>
       <dt><kbd>Esc</kbd></dt><dd>Cancel a point or a move, go back, close examples</dd>
       <dt><kbd>⌘Z</kbd> / <kbd>Ctrl+Z</kbd></dt><dd>Undo the last change to the marks</dd>
       <dt><kbd>⇧⌘Z</kbd> / <kbd>Ctrl+Y</kbd></dt><dd>Redo</dd>

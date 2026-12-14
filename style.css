@@ -1017,6 +1017,13 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .mark-sect { margin-top: 14px; }
 .mark-sect .group-label { margin-top: 18px; }
 .mark-sect > .note { margin: 0 4px; }
+.pair-fig { display: block; width: 200px; max-width: 100%; height: auto; margin: 2px 0 6px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+.pair-fig .g { stroke: var(--sep); }
+.pair-fig .sh { stroke-width: 4; opacity: .35; }
+.pair-fig .ray { stroke: var(--tint); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.pair-fig .sun { stroke: var(--orange); fill: var(--orange-fill); }
+.pair-fig rect, .pair-fig .o { fill: var(--bg); }
+.pair-fig text { fill: currentColor; stroke: none; font: 600 9px var(--sans); }
 .mark-sect > .btn { margin-top: 10px; }
 
 .rows { list-style: none; margin: 0; padding: 0; background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); overflow: hidden; }
@@ -1035,6 +1042,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .rows li.conflict .tid, .rows li.conflict .gname { color: var(--red-text); }
 .tid { font: 600 12px var(--mono); color: var(--text); }
 .tid-kind { display: block; font: 500 11px/1.2 var(--sans); color: var(--text-2); }
+.tid-bad { margin-left: 2px; font-weight: 700; }
+.rows li.conflict .tid-bad { color: var(--red-text); }
 .val { font: 12px var(--mono); color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
 .rows input[type=range] { width: 100%; accent-color: var(--tint); height: 22px; margin: 0; }
 .del {

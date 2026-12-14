@@ -289,7 +289,7 @@ Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on.
 - **Pan and zoom:** drag empty space or scroll with two fingers on a trackpad to pan; pinch, or ⌘/Ctrl + scroll, to zoom. A mouse wheel zooms. The browser does not say which device scrolls, so a wheel is told by its whole steps, at any browser zoom; if a wheel pans instead, hold ⌘ or Ctrl. Panning always leaves some of the photo in sight, and zooming out stops at half the fitted size.
 - **Labels:** near the buttons or the edge of the screen, a mark's label moves to the other side of its point.
 
-To remove one mark, select it by clicking or tapping one of its points, then press `Delete`, or use × in its row under **Your shadows** or **Your reflections**. Lines have no rows of their own, so a selected line gets a button such as **Remove A3** in its group's row; × beside a group removes the whole group. Each removal is one step that Undo brings back.
+To remove one mark, select it by clicking or tapping one of its points, then press `Delete`, tap the bin button beside Undo and Redo, or use × in its row under **Your shadows** or **Your reflections**. Lines have no rows of their own, so a selected line gets a button such as **Remove A3** in its group's row; × beside a group removes the whole group. Each removal is one step that Undo brings back. A shadow or reflection pair marked the wrong way round can have its two ends swapped with `X` or the swap button (⇄) beside the bin; when the check thinks one pair was marked backwards, the hint suggests it and selects that pair.
 
 Under **Detected lines**, × leaves a detected group out of the test (Undo brings it back with its **On ground** tick), and **Detect again** finds the groups afresh. Its **On ground** ticks go back on the new groups that point the same way, and a tick that matches no group is named in a message.
 
@@ -313,9 +313,11 @@ Limits: areas smaller than about 3% of the width are missed, and an edit made to
 - `P`, `G` and `F` open the Perspective, Grain and File findings.
 - `S`, `L` and `R` open marking for shadows, lines or reflections.
 - `A` switches between a cast and an attached shadow.
+- `N`, while marking lines, starts a new group, and `[` and `]` select the previous or next group.
 - `E` turns **Snap to edges** on or off.
 - `Esc` cancels a half-made mark, or puts back a point being dragged or picked up from the keyboard. Otherwise it goes back, closes the examples or the walkthrough, or lowers a full-height sheet to half.
 - `Delete` (or `Backspace`), while marking, removes the selected mark, or, on a tolerance slider, that slider's mark.
+- `X`, while marking, swaps the two ends of the selected cast shadow or reflection pair, or, with nothing selected, of the pair the hint names.
 - `Cmd+Z` (`Ctrl+Z`), while marking, undoes the last change to the marks: a placed, moved or removed mark, a new group, a removed detected group, an **On ground** tick, a tolerance, **Clear all marks** or a loaded analysis. With a match or line half made, it first drops that first point. A step that would change nothing now, such as a tick on a detected group that **Detect again** has since replaced, is skipped, so every press does something.
 - `Shift+Cmd+Z` (`Shift+Ctrl+Z` or `Ctrl+Y`) redoes it. The Undo and Redo buttons by the zoom buttons do the same.
 - `+`, `-` and `0` zoom in, out and fit.
