@@ -131,9 +131,10 @@ export function offer(state, serialize, restore, say, store = local(), doc = glo
   if (!p || !doc) return null;
   const make = (tag, cls, text) => Object.assign(doc.createElement(tag), { className: cls, textContent: text });
   pill = make('div', 'undo-pill keep-pill', '');
-  const t = make('span', 'undo-text', `Restore your ${p.n} mark${p.n === 1 ? '' : 's'} from earlier?`);
+  // Honest about the decline: the kept marks stay only until the next mark.
+  const t = make('span', 'undo-text', `Restore your ${p.n} mark${p.n === 1 ? '' : 's'} from earlier? Marking again replaces ${p.n === 1 ? 'it' : 'them'}.`);
   const b = make('button', 'undo-btn', 'Restore');
-  const x = make('button', 'undo-btn', 'Not now');
+  const x = make('button', 'undo-btn', 'Start fresh');
   b.type = x.type = 'button';
   const end = () => {
     const had = pill?.contains(doc.activeElement);
@@ -151,7 +152,7 @@ export function offer(state, serialize, restore, say, store = local(), doc = glo
   const h = doc.getElementById('hint');
   if (h && !h.hidden) pill.style.top = `${h.offsetTop + h.offsetHeight + 8}px`;
   doc.getElementById('stage')?.append(pill);
-  say?.(`${t.textContent} Restore and Not now are above the photo.`);
+  say?.(`${t.textContent} Restore and Start fresh are above the photo.`);
   return pill;
 }
 

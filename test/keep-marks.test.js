@@ -214,10 +214,10 @@ test('the offer says how many marks, and Restore hands them to the loader', () =
   try {
     assert.ok(stage.kids.includes(pill));
     const [text, button] = pill.kids;
-    assert.equal(text.textContent, 'Restore your 3 marks from earlier?');
+    assert.equal(text.textContent, 'Restore your 3 marks from earlier? Marking again replaces them.');
     assert.equal(button.textContent, 'Restore');
     assert.equal(button.type, 'button');
-    assert.match(said[0], /Restore your 3 marks from earlier\?/);
+    assert.match(said[0], /Restore your 3 marks from earlier\? Marking again replaces them\./);
     button.listeners.click();
     assert.equal(restored.length, 1);
     assert.ok(restored[0] instanceof Blob);
@@ -361,7 +361,7 @@ test('reopened after a discard, the photo keeps its entry until the user changes
   assert.equal(countMarks(readKept(HASH, store)), 3);
 });
 
-test('while marks are on offer nothing is saved over them; Not now ends the offer, no timer does', () => {
+test('while marks are on offer nothing is saved over them; Start fresh ends the offer, no timer does', () => {
   const store = fakeStorage();
   const thirty = photo({ constraints: Array.from({ length: 30 }, (_, i) => ({ s: { x: i, y: 1 }, o: { x: i, y: 9 }, deg: 3 })) });
   saveKept(thirty, serialize, true, store);
@@ -374,15 +374,16 @@ test('while marks are on offer nothing is saved over them; Not now ends the offe
   assert.deepEqual(timers, [], 'it stays up: no timeout');
   const [, restoreBtn, notNow] = pill.kids;
   assert.equal(restoreBtn.textContent, 'Restore');
-  assert.equal(notNow.textContent, 'Not now');
+  assert.equal(notNow.textContent, 'Start fresh');
   assert.equal(notNow.type, 'button');
   // One new mark while it is on offer does not overwrite the thirty.
   const one = photo({ constraints: [{ s: { x: 1, y: 1 }, o: { x: 2, y: 2 }, deg: 3 }] });
   assert.equal(saveKept(one, serialize, true, store), false);
   assert.equal(countMarks(readKept(HASH, store)), 30);
-  // Not now: the pill goes, and the user's own marks are kept from then on.
+  // Start fresh: the pill goes, the kept thirty stay until the next mark, which replaces them.
   notNow.listeners.click();
   assert.ok(pill.removed);
+  assert.equal(countMarks(readKept(HASH, store)), 30);
   assert.equal(saveKept(one, serialize, true, store), true);
   assert.equal(countMarks(readKept(HASH, store)), 1);
 });

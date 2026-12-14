@@ -70,7 +70,7 @@ function offered(back) {
   return { pill, doc, said, restored };
 }
 
-test('Not now with keyboard focus on it hands focus to the page; a tap elsewhere leaves focus alone', () => {
+test('Start fresh with keyboard focus on it hands focus to the page; a tap elsewhere leaves focus alone', () => {
   const backs = [];
   const k = offered(() => backs.push('back'));
   const [, , notNow] = k.pill.kids;
@@ -98,7 +98,7 @@ test('Restore moves focus on before the marks load, and still hands them over', 
 
 test('the offer is spoken through the live region, without taking focus', () => {
   const k = offered(() => {});
-  assert.match(k.said[0], /^Restore your 1 mark from earlier\? Restore and Not now are above the photo\.$/);
+  assert.match(k.said[0], /^Restore your 1 mark from earlier\? Marking again replaces it\. Restore and Start fresh are above the photo\.$/);
   assert.equal(k.doc.activeElement, null);
   hide();
 });
