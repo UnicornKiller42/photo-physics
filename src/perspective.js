@@ -135,12 +135,14 @@ export function analyzeGroup(segments, w, h, opt = {}) {
   return r.status === 'ok' ? orient(r, segments, normalizer(w, h)) : missHeadings(r, segments, normalizer(w, h));
 }
 
-const live = (sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9;
+// A zero-length line fits any point; a non-finite one (NaN, Infinity) would
+// turn every fit and error to NaN, and NaN > tol is false: bad lines would pass.
+const live = (sg) => Number.isFinite(sg.a.x + sg.a.y + sg.b.x + sg.b.y) && Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9;
 
 function analyzeLines(segments, w, h) {
   const N = normalizer(w, h);
-  // A zero-length line fits any point, so it must not count.
-  const realSegs = segments.filter((sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9);
+  // Zero-length and non-finite lines must not count (see live).
+  const realSegs = segments.filter(live);
   const real = realSegs.length;
   // Near-coincident edges fit any point along their common line equally: no
   // meeting point, which would mislead the horizon test.
@@ -165,7 +167,7 @@ function analyzeLines(segments, w, h) {
     }
   }
   if (real < 3) {
-    const vph = real === 2 ? vanishingPointH(segments, N) : null;
+    const vph = real === 2 ? vanishingPointH(realSegs, N) : null;
     return {
       status: 'need-more',
       vph,
@@ -175,9 +177,11 @@ function analyzeLines(segments, w, h) {
       outliers: [],
     };
   }
-  const vph = vanishingPointH(segments, N);
+  const vph = vanishingPointH(realSegs, N);
   const vp = N.from(vph);
-  const errors = segments.map((sg) => angleToVP(sg, vp));
+  // Each line's miss at an image point; lines that do not count miss by 0.
+  const errs = (p) => segments.map((sg) => (live(sg) ? angleToVP(sg, p) : 0));
+  const errors = errs(vp);
   const bad = errors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
   // Least squares minimizes distances, not angles, so honest lines can miss it
   // while another point fits all. The group is off only when none does.
@@ -185,7 +189,7 @@ function analyzeLines(segments, w, h) {
     const mm = minimaxPoint(realSegs, N, vph);
     if (mm) {
       const mvp = N.from(mm.vph);
-      const merrors = segments.map((sg) => angleToVP(sg, mvp));
+      const merrors = errs(mvp);
       if (merrors.every((e, i) => e <= tol(segments[i]))) {
         return {
           status: 'ok', vph: mm.vph, vp: mvp, errors: merrors, bad: [], outliers: [],
@@ -202,7 +206,8 @@ function analyzeLines(segments, w, h) {
   if (bad.length && distinct >= 4) {
     const cand = [];
     for (let i = 0; i < segments.length; i++) {
-      const rest = segments.filter((_, j) => j !== i);
+      if (!live(segments[i])) continue;
+      const rest = realSegs.filter((sg) => sg !== segments[i]);
       let rv = vanishingPointH(rest, N);
       let v = N.from(rv);
       let fits = rest.every((sg) => angleToVP(sg, v) <= tol(sg));
@@ -228,7 +233,7 @@ function analyzeLines(segments, w, h) {
     const odd = outliers[0];
     const rvph = looVph[odd];
     const rvp = N.from(rvph);
-    const rerrors = segments.map((sg) => angleToVP(sg, rvp));
+    const rerrors = errs(rvp);
     const rbad = rerrors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
     // If the odd one out still fits the others' point, the group passes.
     if (!rbad.length) return { status: 'ok', vph: rvph, vp: rvp, errors: rerrors, bad: rbad, outliers: [], looErrors, refit: true };
@@ -253,7 +258,7 @@ function analyzeLines(segments, w, h) {
     }
     if (count === 1) {
       const pvp = N.from(found);
-      const perrors = segments.map((sg) => angleToVP(sg, pvp));
+      const perrors = errs(pvp);
       const pbad = perrors.map((e, i) => (e > tol(segments[i]) ? i : -1)).filter((i) => i >= 0);
       return { status: 'bad', vph: found, vp: pvp, errors: perrors, bad: pbad, outliers: [], looErrors, refit: true };
     }
@@ -307,7 +312,7 @@ function orient(r, segments, N) {
   // Each pair's error at v: oriented if directed, else as a line.
   const angles = (v) => {
     const p = N.from(v);
-    return segments.map((sg) => (directed(sg) ? orientedAngle(sg, v, N) : angleToVP(sg, p)));
+    return segments.map((sg) => (directed(sg) ? orientedAngle(sg, v, N) : live(sg) ? angleToVP(sg, p) : 0));
   };
   const fwd = (v) => idx.filter((i) => beyond(segments[i], v, N));
   let v = r.vph;
@@ -366,7 +371,8 @@ function missHeadings(r, segments, N) {
   return { ...r, ...(missReversed.length && { missReversed }), ...(missBetween.length && { missBetween }) };
 }
 
-const tol = (sg) => (sg.deg == null ? LINE_DEG : sg.deg);
+// A NaN tolerance would pass every line (e > NaN is false).
+const tol = (sg) => (sg.deg == null || Number.isNaN(sg.deg) ? LINE_DEG : sg.deg);
 
 /**
  * Does v lie ahead of both ends of a directed pair, from object to reflection?

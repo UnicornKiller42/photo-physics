@@ -180,11 +180,13 @@ export function feasibleRegion(constraints, flip = false, center = { x: 0, y: 0 
   return all.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a));
 }
 
-/** A mark with both points on one spot has no direction and constrains nothing. */
+/** A mark with both points on one spot has no direction and constrains
+ *  nothing; nor does one with a non-finite point, whose wedge would be NaN
+ *  and clip every region away (a false conflict). */
 function isDead(k) {
   const a = isAttached(k) ? k.p : k.s;
   const b = isAttached(k) ? k.n : k.o;
-  return !(Math.hypot(b.x - a.x, b.y - a.y) >= 1e-9);
+  return !(Number.isFinite(a.x + a.y + b.x + b.y) && Math.hypot(b.x - a.x, b.y - a.y) >= 1e-9);
 }
 
 /**

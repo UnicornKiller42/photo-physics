@@ -49,7 +49,10 @@ export function* groupSteps(segs, w, h, opt = {}) {
   // The loop compares squared cosines instead of angles, which decides the same.
   // A segment without length or with non-finite ends would join every group
   // (angleToVP calls it 0 degrees off), so it only ends up unassigned.
-  const usable = (s) => s.length > 0 && Number.isFinite(s.length) && Number.isFinite(s.a.x + s.a.y + s.b.x + s.b.y);
+  // The ends decide, not s.length alone: a stale length on a zero-length
+  // segment would let it into every group.
+  const usable = (s) => s.length > 0 && Number.isFinite(s.length) && Number.isFinite(s.a.x + s.a.y + s.b.x + s.b.y) &&
+    (s.b.x - s.a.x) ** 2 + (s.b.y - s.a.y) ** 2 > 0;
   const skipped = segs.filter((s) => !usable(s));
   let pool = segs.filter(usable).map((s) => {
     const dx = s.b.x - s.a.x, dy = s.b.y - s.a.y;
