@@ -485,7 +485,9 @@ function getWorker() {
       if (q) q.first = d.first;
     } else if (d.type !== 'progress') {
       inSecond = false;
-      if (d.parts) runningSecond(false);
+      // The flag outlives the page only for a second model that ran out of
+      // memory; any other ending (a broken download, a start that failed) clears it.
+      if (d.onlyFirst !== 'memory') runningSecond(false);
     }
     // A failed load can leave the runtime half set up: start over next time.
     if (d.type === 'error' && d.fatal) { dropWorker(aiError(d.code)); return; }
@@ -895,7 +897,8 @@ export async function pixels(blob, env = globalThis) {
     const fit = fitCanvas(bmp.width, bmp.height);
     cv = new env.OffscreenCanvas(fit.w, fit.h);
     const cx = cv.getContext('2d', { willReadFrequently: true });
-    if (!cx) throw new Error('This browser cannot draw the image for the check.');
+    // No context is the browser out of canvas memory (Safari), not a bad photo.
+    if (!cx) throw new AiError('memory');
     cx.imageSmoothingQuality = 'high';
     // Transparent pixels go on white, as in training.
     cx.fillStyle = '#ffffff';
