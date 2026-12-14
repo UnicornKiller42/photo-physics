@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS } from '../src/canvas.js';
+import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from '../src/canvas.js';
 import { snapToEdge } from '../src/snap.js';
 import { aiSupport } from '../src/detector.js';
 import { AI_UNSUPPORTED } from '../src/plain.js';
@@ -23,7 +23,7 @@ test('24 and 48 MP iPhone photos fit under the cap, same aspect ratio', () => {
   for (const [w, h] of [[5712, 4284], [4284, 5712], [8064, 6048], [6000, 4000], [20000, 1000], [1, 40e6]]) {
     const f = fitCanvas(w, h);
     assert.ok(f.w * f.h <= MAX_CANVAS_PIXELS, `${w}x${h} -> ${f.w}x${f.h}`);
-    assert.ok(f.w * f.h > MAX_CANVAS_PIXELS * 0.999 || f.w === 1 || f.h === 1, `${w}x${h} uses the room it has`);
+    assert.ok(f.w * f.h > MAX_CANVAS_PIXELS * 0.999 || f.w === 1 || f.h === 1 || Math.max(f.w, f.h) === MAX_CANVAS_SIDE, `${w}x${h} uses the room it has`);
     assert.ok(f.scale < 1);
     assert.ok(Math.abs(f.w / f.h - w / h) / (w / h) < 0.01 || f.w === 1, 'aspect ratio kept');
     // Exact per-axis factors, and the nominal one within a pixel of them.

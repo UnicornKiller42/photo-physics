@@ -8,22 +8,23 @@
 /** The largest canvas area used anywhere, a little under Safari's limit. */
 export const MAX_CANVAS_PIXELS = 16e6;
 
-/** The longest canvas side when a photo is read in pieces: Chrome and Firefox
+/** The longest canvas side (fitCanvas, and photos read in pieces): Chrome and Firefox
  *  refuse a side over 32,767 px whatever the area (wide panoramas). */
 export const MAX_CANVAS_SIDE = 16384;
 
 /**
  * Canvas size for a w x h image keeping the aspect ratio, at most `max` pixels
- * (rounded down). `sx`/`sy` are the exact per-axis factors after rounding
- * (canvas = photo * s).
+ * and no side over `side` (rounded down): a wide panorama under the area cap
+ * would still be refused by Chrome and Firefox. `sx`/`sy` are the exact
+ * per-axis factors after rounding (canvas = photo * s).
  * @returns {{w:number, h:number, scale:number, sx:number, sy:number}}
  */
-export function fitCanvas(w, h, max = MAX_CANVAS_PIXELS) {
-  const scale = Math.min(1, Math.sqrt(max / (w * h)));
+export function fitCanvas(w, h, max = MAX_CANVAS_PIXELS, side = MAX_CANVAS_SIDE) {
+  const scale = Math.min(1, Math.sqrt(max / (w * h)), side / Math.max(w, h));
   if (scale >= 1) return { w, h, scale: 1, sx: 1, sy: 1 };
   // A side that rounds up to 1 px takes room from the other one.
-  let cw = Math.max(1, Math.floor(w * scale));
-  const ch = Math.max(1, Math.min(Math.floor(h * scale), Math.floor(max / cw)));
+  let cw = Math.max(1, Math.min(side, Math.floor(w * scale)));
+  const ch = Math.max(1, Math.min(side, Math.floor(h * scale), Math.floor(max / cw)));
   cw = Math.max(1, Math.min(cw, Math.floor(max / ch)));
   return { w: cw, h: ch, scale, sx: cw / w, sy: ch / h };
 }
