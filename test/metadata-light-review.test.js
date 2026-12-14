@@ -1,11 +1,13 @@
 // Light review of src/metadata.js, src/c2pa.js and src/compare.js: a UNICODE
 // UserComment in CJK from a big-endian file, a date span across time zones,
 // a damaged EXIF thumbnail's size, a compare row that hid a checked
-// signature, and C2PA words that blamed the picture for any changed byte.
+// signature, C2PA words that blamed the picture for any changed byte, a
+// second EXIF block that overrode the first, and "earlier" words that took
+// custom tables for a camera's own.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileInfo, fileRows, fileFindings } from '../src/metadata.js';
-import { metaDiff } from '../src/compare.js';
+import { metaDiff, earlierText } from '../src/compare.js';
 import { mapResult, describe } from '../src/c2pa.js';
 
 const enc = (s) => [...Buffer.from(s, 'latin1')];
@@ -105,4 +107,27 @@ test('a changed-after-signing result blames the file, not the picture', () => {
   const all = [f.text, ...f.card.body, f.card.also, f.card.summary].join(' ');
   assert.doesNotMatch(all, /picture no longer matches|match the picture|fingerprint of the picture/);
   assert.match(f.text, /only rewrites the metadata/);
+});
+
+test('of two EXIF blocks the first wins, as browsers read orientation from it', async () => {
+  const first = tiff({ ifd0: [[0x0112, 3, 6], [0x010f, 2, enc('FirstCam\0')]] });
+  const second = tiff({ ifd0: [[0x0112, 3, 1], [0x010f, 2, enc('SecondCam\0')]] });
+  const app1 = (t) => { const p = [...enc('Exif\0\0'), ...t.bytes]; return [0xff, 0xe1, (p.length + 2) >> 8, (p.length + 2) & 255, ...p]; };
+  const info = await readFileInfo(new Uint8Array([0xff, 0xd8, ...app1(first), ...app1(second), 0xff, 0xd9]));
+  assert.equal(info.exif.orientation, 6);
+  assert.equal(info.exif.make, 'FirstCam');
+  assert.equal(info.exifBlocks, 2);
+  const note = fileFindings(info).find((x) => /EXIF blocks/.test(x.text));
+  assert.equal(note.status, 'info');
+  assert.match(note.text, /^File: the JPEG holds 2 EXIF blocks\. Browsers and this check read the first, including its orientation/);
+  // One block: no note.
+  const one = await readFileInfo(jpeg(first.bytes));
+  assert.equal(one.exifBlocks, 1);
+  assert.ok(!fileFindings(one).some((x) => /EXIF blocks/.test(x.text)));
+});
+
+test('custom tables are "not the standard ones", not a camera\'s own', () => {
+  const t = earlierText({ which: 'other', reasons: ['tables'] });
+  assert.match(t, /it uses non-standard compression tables \(which cameras, and some editors and platforms, write\)\./);
+  assert.doesNotMatch(t, /camera’s own/);
 });

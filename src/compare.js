@@ -377,10 +377,13 @@ function* findInside(big, small, scales) {
 }
 
 /** Turn "where one copy sits in the other" into the overlap in each and B's frame in A. */
+/** b's whole picture in a, when area r of b fills all of a. */
+const frameOf = (r) => ({ x: -r.x / r.w, y: -r.y / r.h, w: 1 / r.w, h: 1 / r.h });
+
 function placed(found, bigIsA) {
   const R = found.rect;
   if (bigIsA) return { ra: R, rb: WHOLE, frame: R };
-  return { ra: WHOLE, rb: R, frame: { x: -R.x / R.w, y: -R.y / R.h, w: 1 / R.w, h: 1 / R.h } };
+  return { ra: WHOLE, rb: R, frame: frameOf(R) };
 }
 
 const nearWhole = (f) => f.x > -0.015 && f.y > -0.015 && f.x + f.w < 1.015 && f.y + f.h < 1.015 &&
@@ -400,7 +403,7 @@ export function* alignSteps(a, b) {
     const rb = { x: rect.x / b.w, y: rect.y / b.h, w: rect.w / b.w, h: rect.h / b.h };
     // A slight crop passes the coarse test; on the fine grid a clearly better
     // crop wins.
-    const id = { kind: 'same', mirror: false, ncc: 1, scale: 1, ra: WHOLE, rb, frame: { x: -rb.x / rb.w, y: -rb.y / rb.h, w: 1 / rb.w, h: 1 / rb.h } };
+    const id = { kind: 'same', mirror: false, ncc: 1, scale: 1, ra: WHOLE, rb, frame: frameOf(rb) };
     if (rb.w < 0.99 || rb.h < 0.99) return id; // padding bars were trimmed
     id.rb = WHOLE;
     id.frame = WHOLE;
@@ -424,7 +427,12 @@ export function* alignSteps(a, b) {
   const flipped = flipCopy(b);
   const mrect = sameTest(a, flipped);
   yield;
-  if (mrect) return { kind: 'mirror', mirror: true, ncc: 1, scale: 1, ra: WHOLE, rb: { x: mrect.x / b.w, y: mrect.y / b.h, w: mrect.w / b.w, h: mrect.h / b.h }, frame: WHOLE };
+  if (mrect) {
+    // rb is in the flipped copy; the frame flipped in place is b's own frame,
+    // so it comes from the trimmed area just as for an unflipped copy.
+    const rb = { x: mrect.x / b.w, y: mrect.y / b.h, w: mrect.w / b.w, h: mrect.h / b.h };
+    return { kind: 'mirror', mirror: true, ncc: 1, scale: 1, ra: WHOLE, rb, frame: frameOf(rb) };
+  }
   // One copy cut out of the other, in either direction.
   const scales = scaleList();
   const inA = yield* findInside(a, b, scales);
@@ -839,7 +847,7 @@ const EARLIER_WHY = {
   more: 'shows more of the scene',
   camera: 'keeps more camera data',
   quality: 'was saved at higher quality',
-  tables: 'keeps a camera’s own compression tables',
+  tables: 'uses non-standard compression tables (which cameras, and some editors and platforms, write)',
   noEditor: 'names no editing software',
 };
 

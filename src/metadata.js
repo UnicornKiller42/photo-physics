@@ -787,7 +787,7 @@ function onePicture(u8, s, end) {
 export function parseJpeg(u8, { nested = false } = {}) {
   const out = {
     format: 'jpeg', width: 0, height: 0, progressive: false, subsampling: null,
-    tables: [], quality: null, exif: null, xmpRaw: null, comments: [], jumbf: [], adobe: false, jfif: false, mpf: false, icc: null,
+    tables: [], quality: null, exif: null, exifBlocks: 0, xmpRaw: null, comments: [], jumbf: [], adobe: false, jfif: false, mpf: false, icc: null,
     truncated: false,
   };
   if (u8[0] !== 0xff || u8[1] !== 0xd8) return null;
@@ -845,8 +845,11 @@ export function parseJpeg(u8, { nested = false } = {}) {
     } else if (m === 0xe0 && ascii(u8, s, s + 5) === 'JFIF\0') {
       out.jfif = true;
     } else if (m === 0xe1 && !nested) {
-      if (ascii(u8, s, s + 6) === 'Exif\0\0') out.exif = parseExif(u8.subarray(s + 6, e));
-      else if (ascii(u8, s, s + 29) === 'http://ns.adobe.com/xap/1.0/\0' && (out.xmpRaw || '').length < XMP_LIMIT) {
+      if (ascii(u8, s, s + 6) === 'Exif\0\0') {
+        // Browsers take orientation from the first EXIF block, so it wins;
+        // a later one is only counted.
+        if (!out.exifBlocks++) out.exif = parseExif(u8.subarray(s + 6, e));
+      } else if (ascii(u8, s, s + 29) === 'http://ns.adobe.com/xap/1.0/\0' && (out.xmpRaw || '').length < XMP_LIMIT) {
         out.xmpRaw = (out.xmpRaw || '') + utf8(u8, s + 29, e);
       }
     } else if (m === 0xe2 && !nested) {
@@ -2118,6 +2121,11 @@ export function fileFindings(info, ctx = {}) {
     } else {
       items.push({ status: 'info', text: `File: EXIF names a camera, but the image uses standard library tables (quality ${mq.quality}). Many cameras use their own tables, so it may have been re-saved by software or a platform.` });
     }
+  }
+
+  // More than one EXIF block: only the first counts (see parseJpeg).
+  if (info.exifBlocks > 1) {
+    items.push({ status: 'info', text: `File: the JPEG holds ${info.exifBlocks} EXIF blocks. Browsers and this check read the first, including its orientation; the others are not shown here.` });
   }
 
   // A drawing, not a photo: the photo checks have little to go on.

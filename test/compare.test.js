@@ -355,3 +355,22 @@ test('tiny pictures are too small to compare, even identical ones', () => {
   const least = render(f, WHOLE, Math.round((MIN_SIDE * 4) / 3), MIN_SIDE);
   assert.equal(run(least, clone(least)).kind, 'same');
 });
+
+test('a mirrored copy with thin bars is framed by its picture area, not stretched', () => {
+  // The whole scene, flipped, with 2-pixel black bars above and below: thin
+  // enough that the shapes still pass as the same, about 1% taller.
+  const ph = 383;
+  const pic = render(f, WHOLE, 512, ph, { flip: true });
+  const bar = 2;
+  const H = ph + 2 * bar;
+  const data = new Uint8ClampedArray(512 * H * 4);
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  data.set(pic.data, 512 * bar * 4);
+  const r = run(A, { data, width: 512, height: H });
+  assert.equal(r.kind, 'mirror');
+  assert.equal(r.mirror, true);
+  // b's whole canvas, bars included, reaches just past a's top and bottom.
+  const want = { x: 0, y: -bar / ph, w: 1, h: H / ph };
+  for (const k of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(r.frame[k] - want[k]) < 1e-9, `${k}: ${r.frame[k]} vs ${want[k]}`);
+  assert.ok(r.frame.h > 1.01, 'not squeezed onto the whole of this photo');
+});
