@@ -190,9 +190,6 @@ export function resampleCoeffs(inSize, outSize, filter = BILINEAR) {
   return { start, count, kk, ksize };
 }
 
-/** The bilinear coefficients. */
-export const bilinearCoeffs = (inSize, outSize) => resampleCoeffs(inSize, outSize, BILINEAR);
-
 // Pillow: arithmetic shift (floor), then clamp to 0..255.
 const clip8 = (v) => (v >= ONE * 256 ? 255 : v <= 0 ? 0 : Math.floor(v / ONE));
 

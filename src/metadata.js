@@ -284,10 +284,8 @@ export function parseExif(u8) {
     software: t0(0x0131),
     modifyDate: t0(0x0132),
     description: t0(0x010e),
-    artist: t0(0x013b),
     orientation: Number.isSafeInteger(v0(0x0112)) ? v0(0x0112) : null,
     dateTimeOriginal: te(0x9003),
-    createDate: te(0x9004),
     offsetTime: te(0x9010),
     offsetTimeOriginal: te(0x9011),
     pixelX: Number.isSafeInteger(ve(0xa002)) ? ve(0xa002) : null,
@@ -920,7 +918,7 @@ function onePicture(u8, s, end) {
 export function parseJpeg(u8, { nested = false } = {}) {
   const out = {
     format: 'jpeg', width: 0, height: 0, progressive: false, subsampling: null,
-    tables: [], quality: null, exif: null, exifBlocks: 0, xmpRaw: null, xmpExt: [], comments: [], jumbf: [], adobe: false, jfif: false, mpf: false, icc: null,
+    tables: [], quality: null, exif: null, exifBlocks: 0, xmpRaw: null, xmpExt: [], comments: [], jumbf: [], adobe: false,
     truncated: false,
   };
   if (u8[0] !== 0xff || u8[1] !== 0xd8) return null;
@@ -975,8 +973,6 @@ export function parseJpeg(u8, { nested = false } = {}) {
       // restart marker, so FF D9 is the end.
       if (!nested) out.truncated = !hasEnd(u8, e);
       break;
-    } else if (m === 0xe0 && ascii(u8, s, s + 5) === 'JFIF\0') {
-      out.jfif = true;
     } else if (m === 0xe1 && !nested) {
       if (ascii(u8, s, s + 6) === 'Exif\0\0') {
         // Browsers take orientation from the first EXIF block, so it wins;
@@ -987,14 +983,6 @@ export function parseJpeg(u8, { nested = false } = {}) {
       } else if (ascii(u8, s, s + 35) === XMP_EXT_NS && out.xmpExt.length < XMP_EXT_CHUNKS) {
         const c = xmpExtChunk(u8, s + 35, e);
         if (c) out.xmpExt.push(c);
-      }
-    } else if (m === 0xe2 && !nested) {
-      if (ascii(u8, s, s + 4) === 'MPF\0') out.mpf = true;
-      else if (ascii(u8, s, s + 12) === 'ICC_PROFILE\0' && !out.icc) {
-        const d = s + 14;
-        const desc = indexOf(u8, 'desc', d, Math.min(e, d + 400));
-        out.icc = true;
-        void desc;
       }
     } else if (m === 0xeb && !nested) {
       // APP11: JUMBF boxes ("JP"), where C2PA lives.
