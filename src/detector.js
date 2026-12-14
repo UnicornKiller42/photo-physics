@@ -36,6 +36,7 @@ export const SECOND_NOTES = {
   memory: `Only the first of the two models ran, because the second didn't fit in this device's memory. ${ALONE}`,
   runtime: `Only the first of the two models ran, because the second couldn't start in this browser. ${ALONE}`,
   storage: `Only the first of the two models ran, because there wasn't room to keep the second on this device. ${ALONE}`,
+  stalled: `Only the first of the two models ran, because the second stopped responding. ${ALONE}`,
 };
 
 // Said with the result (r.note) when the short side is under 512 px.
@@ -403,6 +404,7 @@ let ready = false;
 // Set while the second model runs: on iPhone running out of memory ends the tab silently.
 const RUNNING_SECOND = 'photo-physics-ai-second';
 function runningSecond(on) {
+  if (on) watchLeave();
   try {
     if (on) globalThis.sessionStorage?.setItem(RUNNING_SECOND, '1');
     else globalThis.sessionStorage?.removeItem(RUNNING_SECOND);
@@ -414,6 +416,16 @@ let skipSecond = (() => {
 })();
 // True from the worker saying the second model starts until its result.
 let inSecond = false;
+// A reload or a link away fires pagehide; iOS ending the tab for memory does
+// not. So the flag is dropped on pagehide while the second model runs, and only
+// a real crash leaves it for the next load. Back from bfcache mid-run, it is set again.
+let leaveWatched = false;
+function watchLeave() {
+  if (leaveWatched || typeof globalThis.addEventListener !== 'function' || typeof globalThis.document === 'undefined') return;
+  leaveWatched = true;
+  globalThis.addEventListener('pagehide', () => { if (inSecond) runningSecond(false); });
+  globalThis.addEventListener('pageshow', (e) => { if (e?.persisted && inSecond) runningSecond(true); });
+}
 
 /** An Error with the plain wording for `code` (see AI_ERRORS in plain.js). */
 export function aiError(code) {
@@ -437,7 +449,7 @@ function startWatch(w) {
     if (worker !== w || !pending.size) { stopWatch(); return; }
     if (globalThis.document?.hidden) return;
     wd.quiet += TICK / 1000;
-    if (wd.quiet >= (QUIET_LIMIT[wd.stage] || 180)) dropWorker(aiError('failed'), true);
+    if (wd.quiet >= (QUIET_LIMIT[wd.stage] || 180)) dropWorker(aiError('failed'), 'stalled');
   }, TICK);
   watch = wd;
 }
@@ -448,19 +460,22 @@ function stopWatch() {
 }
 
 /**
- * Ends the worker, freeing its memory. One that `died` while the second model
- * ran is taken as out of memory, and the first model's result is used alone.
+ * Ends the worker, freeing its memory. One that `died` ('memory': it crashed;
+ * 'stalled': the watchdog gave up on it) while the second model ran gives the
+ * first model's result alone. Only a crash is taken as out of memory and kept
+ * past this page; a stall is said as a stall.
  */
-function dropWorker(err, died = false) {
+function dropWorker(err, died = '') {
   stopWatch();
   if (worker) worker.terminate();
   worker = null;
   ready = false;
-  const lost = died && inSecond;
+  const lost = died && inSecond ? died : '';
   inSecond = false;
-  if (lost) skipSecond = 'memory';
+  if (lost) skipSecond = lost;
+  if (lost === 'stalled') runningSecond(false);
   for (const p of pending.values()) {
-    if (lost && p.first) p.resolve({ ...p.first, onlyFirst: 'memory', note: [p.first.note, SECOND_NOTES.memory].filter(Boolean).join(' ') });
+    if (lost && p.first) p.resolve({ ...p.first, onlyFirst: lost, note: [p.first.note, SECOND_NOTES[lost]].filter(Boolean).join(' ') });
     else p.reject(err);
   }
   pending.clear();
@@ -504,7 +519,7 @@ function getWorker() {
     }
   };
   // The worker itself crashed (on iPhone often for lack of memory).
-  w.onerror = (e) => { if (worker === w) dropWorker(aiError(isOutOfMemory(e) ? 'memory' : 'failed'), true); };
+  w.onerror = (e) => { if (worker === w) dropWorker(aiError(isOutOfMemory(e) ? 'memory' : 'failed'), 'memory'); };
   return w;
 }
 
