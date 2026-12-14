@@ -11,9 +11,20 @@ import { cleanText, clipText, isolate, joinNames } from './plain.js';
 /** Long side, in pixels, of each copy as compared. */
 export const SIDE = 512;
 
+// Tight crops, under minScale: a fallback band searched only when nothing
+// else lines up (turn 0, both directions). `scales` log-spaced sizes from
+// minScale up to (not including) ALIGN.minScale, on a `coarse` grid; the best
+// `keep` peaks (one per few cells and scale steps) are scored again on a
+// `base` grid. Small templates match by chance more often, so a band match is
+// a crop only with NCC at or over `crop`, at least `cells` agreeing cells,
+// beating the best match more than `apart` base cells away by `margin`
+// (repeating texture), and a copy spread of at least `flat` times FLAT.
+export const TIGHT = { minScale: 0.2, scales: 12, coarse: 64, base: 128, keep: 24, apart: 2, margin: 0.05, crop: 0.92, cells: 10, flat: 2 };
+
 // Lining up. Same shape: the EXIF-thumbnail test (compareThumb). Otherwise a
 // search for one copy inside the other: normalised cross-correlation (NCC) on
 // a coarse grid at `scales` sizes from minScale to 1, refined on a finer grid.
+// Failing that, the tight band (TIGHT).
 export const ALIGN = {
   aspect: 0.01, // |log(aspect ratio)| under which the copies have the same shape
   score: 0.35, // compareThumb score at or under which they show the same picture
@@ -27,6 +38,7 @@ export const ALIGN = {
   scales: 17,
   minScale: 0.5,
   whole: 0.985, // a frame within 1.5% of the whole photo is no crop
+  tight: TIGHT,
 };
 
 // The difference map: the overlap on a grid of `grid` pixels (long side), in
@@ -146,8 +158,12 @@ function taps(start, size, n, limit) {
 export function resample(plane, w, h, rect, ow, oh) {
   const X = taps(rect.x, rect.w, ow, w);
   const Y = taps(rect.y, rect.h, oh, h);
-  const y0 = Math.max(0, Math.floor(rect.y));
-  const y1 = Math.min(h, Math.ceil(rect.y + rect.h));
+  // The rows the taps read: rounding in the steps may reach one row past
+  // rect.y + rect.h.
+  let y0 = h;
+  let y1 = 0;
+  for (const i of Y.idx) for (const p of i) { if (p < y0) y0 = p; if (p + 1 > y1) y1 = p + 1; }
+  if (y1 < y0) y0 = y1;
   const rows = new Float32Array((y1 - y0) * ow);
   for (let y = y0; y < y1; y++) {
     const src = y * w;
@@ -369,17 +385,112 @@ export function* nccSearch(big, small, scales = scaleList(), { long = ALIGN.grid
   return best;
 }
 
-/** A match refined on a grid of `long` cells: +-r cells and +-2 steps of scale around it. */
+/** A match refined on a grid of `long` cells: +-r cells and +-2 steps of scale
+ *  around it, a step being a cell of the template's width. A better match at
+ *  the edge of that window is followed a few times more (a crop just under
+ *  the scales searched is found at the smallest one). */
 function* refine(big, small, found, long, r = 2) {
-  const fine = [-2, -1, 0, 1, 2].map((k) => Math.min(1, found.s + k / long));
-  const best = yield* nccSearch(big, small, [...new Set(fine)], { long, near: { rect: found.rect, r } });
-  return best && best.ncc >= found.ncc - 0.02 ? best : found;
+  let cur = found;
+  for (let round = 0; round < 4; round++) {
+    const fine = [-2, -1, 0, 1, 2].map((k) => Math.min(1, cur.s + k / long));
+    const best = yield* nccSearch(big, small, [...new Set(fine)], { long, near: { rect: cur.rect, r } });
+    if (!best || best.ncc < cur.ncc - (round ? 0 : 0.02)) return cur;
+    const edge = round < 3 && best.ncc > cur.ncc && Math.abs(best.s - cur.s) > 1.5 / long;
+    cur = best;
+    if (!edge) return cur;
+  }
+  return cur;
 }
 
 /** The coarse search, refined on the fine grid. */
 function* findInside(big, small, scales) {
   const coarse = yield* nccSearch(big, small, scales);
   return coarse && (yield* refine(big, small, coarse, ALIGN.fine));
+}
+
+// ---------- tight crops ----------
+
+/** How often the tight band ran (for tests: normal cases never get there). */
+export const bandStats = { runs: 0 };
+
+/** The band's sizes: log-spaced from TIGHT.minScale, short of ALIGN.minScale. */
+export const tightScales = () => Array.from({ length: TIGHT.scales },
+  (_, i) => TIGHT.minScale * Math.pow(ALIGN.minScale / TIGHT.minScale, i / TIGHT.scales));
+
+/** Every position's NCC at each of `scales` on a `long` grid; the best `keep`
+ *  peaks, each more than 2 cells or a scale step from a better one. */
+function* bandPeaks(big, small, scales, long, keep) {
+  const grid = gridOf(big, long);
+  const src = Math.max(small.w, small.h) > 2 * long ? gridOf(small, 2 * long) : { g: small.y, w: small.w, h: small.h };
+  const all = [];
+  for (let k = 0; k < scales.length; k++) {
+    const [sw, sh] = footprint(big, small, grid, scales[k]);
+    if (sw < 4 || sh < 4 || sw > grid.w || sh > grid.h) continue;
+    const sn = normed(blur3(resample(src.g, src.w, src.h, { x: 0, y: 0, w: src.w, h: src.h }, sw, sh), sw, sh));
+    if (!sn) continue;
+    for (let oy = 0; oy <= grid.h - sh; oy++) {
+      for (let ox = 0; ox <= grid.w - sw; ox++) {
+        const v = nccAt(grid, sn, sw, sh, ox, oy);
+        if (v > 0) all.push({ ncc: v, k, cx: ox + sw / 2, cy: oy + sh / 2, rect: { x: ox / grid.w, y: oy / grid.h, w: sw / grid.w, h: sh / grid.h } });
+      }
+      yield;
+    }
+  }
+  all.sort((p, q) => q.ncc - p.ncc);
+  const kept = [];
+  for (const p of all) {
+    if (kept.length >= keep) break;
+    if (kept.some((q) => Math.abs(q.k - p.k) <= 1 && Math.abs(q.cx - p.cx) <= 2 && Math.abs(q.cy - p.cy) <= 2)) continue;
+    kept.push(p);
+  }
+  return kept;
+}
+
+/** The band in one direction: the best match of `small` inside `big` and the
+ *  best one more than TIGHT.apart base cells from it, or null. */
+function* tightInside(big, small) {
+  const scales = tightScales();
+  const peaks = yield* bandPeaks(big, small, scales, TIGHT.coarse, TIGHT.keep);
+  const grid = gridOf(big, TIGHT.base);
+  const scored = [];
+  for (const p of peaks) {
+    const near = scales.slice(Math.max(0, p.k - 1), p.k + 2);
+    const r = yield* nccSearch(big, small, near, { long: TIGHT.base, near: { rect: p.rect, r: 2 } });
+    if (r) scored.push(r);
+  }
+  if (!scored.length) return null;
+  scored.sort((p, q) => q.ncc - p.ncc);
+  const top = scored[0];
+  const centre = (r) => [(r.rect.x + r.rect.w / 2) * grid.w, (r.rect.y + r.rect.h / 2) * grid.h];
+  const [tx, ty] = centre(top);
+  const rival = scored.find((r) => { const [x, y] = centre(r); return Math.hypot(x - tx, y - ty) > TIGHT.apart; });
+  // Scale and place on the base grid, then on the difference map's grid.
+  const fine = yield* refine(big, small, top, TIGHT.base);
+  const best = yield* refine(big, small, fine, DIFF.grid, 1);
+  return { ...best, rival: rival ? rival.ncc : 0 };
+}
+
+/**
+ * Tight crops (TIGHT): copy b cut to under ALIGN.minScale of a, or a of b.
+ * Steps of a generator; an alignSteps-like 'crop', or null when the band
+ * finds nothing it may trust.
+ */
+export function* tightSteps(a, b) {
+  bandStats.runs++;
+  const inA = spread(b) >= TIGHT.flat * FLAT ? yield* tightInside(a, b) : null;
+  const inB = spread(a) >= TIGHT.flat * FLAT ? yield* tightInside(b, a) : null;
+  const picks = [inA && { ...inA, bigIsA: true }, inB && { ...inB, bigIsA: false }].filter(Boolean).sort((x, y) => y.ncc - x.ncc);
+  for (const pick of picks) {
+    // Under the band's floor a match is too small to trust, right or not.
+    if (pick.s < TIGHT.minScale * 0.95) continue;
+    if (pick.ncc < TIGHT.crop || pick.ncc < pick.rival + TIGHT.margin) continue;
+    const p = placed(pick, pick.bigIsA);
+    const agree = cellsAgree(a, b, pixelRect(p.rb, b), pixelRect(p.ra, a));
+    yield;
+    if (agree < TIGHT.cells) continue;
+    return { kind: 'crop', mirror: false, ncc: pick.ncc, scale: pick.s, ...p };
+  }
+  return null;
 }
 
 /** Turn "where one copy sits in the other" into the overlap in each and B's frame in A. */
@@ -790,6 +901,12 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
     }
     // A weak match seen only turned is unsure; its place is not kept.
     if (weak && al.kind === 'none') al = { ...weak, ra: null, rb: null, frame: null };
+    // Last, a crop tighter than the search covers (as it is, not turned). It
+    // may only make a crop: a weaker band match leaves the answer as it was.
+    if (turn === 0 && !ALIGNED.has(al.kind)) {
+      const tight = yield* tightSteps(a, b);
+      if (tight) al = tight;
+    }
   }
   // Pixel sizes as lined up: a quarter turn swaps the other copy's sides.
   const upB = turn % 2 ? { w: sizeB.h, h: sizeB.w } : sizeB;
@@ -928,7 +1045,7 @@ export function compareCard(r) {
   }
   if (!aligned) {
     out.title = 'These copies couldn’t be lined up.';
-    out.sub = 'They may be the same photo turned, seen at another angle, cut to less than half, or photographed off a screen. This check only compares copies it can line up.';
+    out.sub = 'They may be the same photo turned, seen at another angle, cut to less than a fifth, or photographed off a screen. This check only compares copies it can line up.';
     return out;
   }
   // What sets the copies apart besides edits.

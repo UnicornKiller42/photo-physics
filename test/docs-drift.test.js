@@ -91,11 +91,15 @@ test('both docs state the numbers Compare with another copy uses', () => {
   const cmp = read('src/compare.js');
   const A = constObject(cmp, 'ALIGN');
   const D = constObject(cmp, 'DIFF');
+  const T = constObject(cmp, 'TIGHT');
   const side = num(cmp, /export const SIDE = (\d+);/, 'SIDE');
   for (const [doc, name] of [[readme, 'README'], [howto, 'how-it-works']]) {
     assert.equal(num(doc, /drawn upright at (\d+) pixels/, `${name} side`), side);
     assert.equal(num(doc, /at (\d+) sizes from half to full width/, `${name} scales`), A.scales);
     assert.equal(A.minScale, 0.5, 'half');
+    assert.equal(num(doc, /a tighter crop is looked for at (\d+) more sizes from a fifth to half of the width/, `${name} band scales`), T.scales);
+    assert.equal(T.minScale, 0.2, 'a fifth');
+    assert.match(doc, /A crop to less than a fifth of the picture/);
     assert.equal(num(doc, /cross-correlation on a (\d+)-cell grid/, `${name} coarse grid`), A.grid);
     assert.equal(num(doc, /overlap[^.]*?(?:compared on|resampled to) a (\d+)-pixel grid/, `${name} diff grid`), D.grid);
     assert.equal(num(doc, /(\d+)-pixel block/, `${name} block`), D.block);
@@ -108,6 +112,14 @@ test('both docs state the numbers Compare with another copy uses', () => {
   assert.equal(num(howto, /more than (\d+)% of the blocks differ/, 'global share') / 100, D.global);
   assert.equal(num(howto, /with (\d+) or more agreeing it is a crop/, 'cells for a crop'), A.cells);
   assert.equal(num(howto, /with (\d+) or fewer the copies are different photos/, 'cells for none'), A.fewCells);
+  assert.equal(num(howto, /the best (\d+) places on the/, 'band peaks'), T.keep);
+  assert.equal(num(howto, /places on the (\d+)-cell grid are scored again/, 'band coarse grid'), T.coarse);
+  assert.equal(num(howto, /scored again on the (\d+)-cell grid/, 'band base grid'), T.base);
+  assert.equal(num(howto, /Such a crop counts only with a match of ([\d.]+) or more/, 'band NCC'), T.crop);
+  assert.equal(num(howto, /and (\d+) or more agreeing cells, and only/, 'band cells'), T.cells);
+  assert.equal(num(howto, /beats the best match more than (\d+) cells away/, 'band apart'), T.apart);
+  assert.equal(num(howto, /cells away by ([\d.]+), since/, 'band margin'), T.margin);
+  assert.equal(Math.round((Math.pow(A.minScale / T.minScale, 1 / T.scales) - 1) * 100), num(howto, /each about (\d+)% larger than the last/, 'band step'));
   assert.equal(num(howto, /outlined as C1 to C(\d+)/, 'most areas'), D.maxAreas);
 });
 
