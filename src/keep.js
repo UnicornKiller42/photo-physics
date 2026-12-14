@@ -110,7 +110,8 @@ export function offer(state, serialize, restore, say, store = local(), doc = glo
   };
   b.addEventListener('click', () => {
     end();
-    restore(new Blob([p.json], { type: 'application/json' }));
+    // Marked as kept marks, so src/app.js does not word it as a file opened.
+    restore(Object.assign(new Blob([p.json], { type: 'application/json' }), { kept: true }));
   });
   x.addEventListener('click', end);
   pill.append(t, b, x);

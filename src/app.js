@@ -5613,7 +5613,11 @@ async function loadAnalysisFile(file) {
   const named = name ? ` (${isolate(name)})` : '';
   const check = 'Check that the marks line up.';
   let msg;
-  if (scaled) {
+  if (file.kept) {
+    // From the Restore pill (src/keep.js): no file was opened, and it was only
+    // offered because the fingerprint matched.
+    msg = 'Your marks from earlier are back. Undo takes them away again.';
+  } else if (scaled) {
     msg = `Analysis loaded. It was made on a copy of another size${named}, so its marks were scaled to this one. ${check}`;
   } else if (img.sha256 && hash) {
     msg = img.sha256 === hash ? 'Analysis loaded. The file matches.'
