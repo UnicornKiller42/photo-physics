@@ -3469,7 +3469,10 @@ function drawPending() {
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  handle(s, state.mode === 'shadow' ? 'square' : 'circle', color, true, false);
+  // The shape its finished mark gives it: a cast shadow's tip is a square, an
+  // attached shadow's shade point a circle (see drawAttached).
+  const square = state.mode === 'shadow' && state.shadowKind !== 'attached';
+  handle(s, square ? 'square' : 'circle', color, true, false);
 }
 
 // The keyboard cursor: a crosshair with a gap, so its pixel stays visible.
