@@ -3337,7 +3337,12 @@ function drawLines() {
       if (!r.vp.infinite) {
         const q = toScreen(r.vp);
         const rr = stageRect();
-        if (q.x > 0 && q.x < rr.width && q.y > 0 && q.y < rr.height) {
+        // Shown means inside visibleRect(), the same box offscreenArrow()
+        // uses, so the active group's point under a bar or the phone's sheet
+        // gets the arrow. Other groups keep their marker anywhere on stage.
+        const vr = visibleRect();
+        const shown = q.x >= vr.x && q.x <= vr.x + vr.w && q.y >= vr.y && q.y <= vr.y + vr.h;
+        if (shown || (!active && q.x > 0 && q.x < rr.width && q.y > 0 && q.y < rr.height)) {
           ctx.lineWidth = 2;
           ctx.strokeStyle = g.color;
           ctx.beginPath();
