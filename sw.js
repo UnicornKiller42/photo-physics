@@ -446,17 +446,25 @@ async function page(event, url, path) {
     // A navigation may not be answered with a followed redirect; let the
     // browser follow it itself.
     if (res.redirected) return Response.redirect(res.url, 302);
+    // A proxy or captive gateway with no uplink, or a server outage, answers
+    // 502, 503 or 504 instead of failing: that is offline too, so the cached
+    // copy wins when there is one.
+    if (res.status >= 500) return (await pageCopy(url, shell, target).catch(() => undefined)) || res;
     if (res.ok && res.type === 'basic' && !url.search && IN_SHELL.has(target.href.slice(scope().length))) {
       checkShell(event, await shell.match(target).catch(() => undefined), res);
     }
     return res;
   } catch {
-    // A full example photo or a saved analysis opened in a tab of its own.
-    return (await caches.match(url.href, { cacheName: RUNTIME_CACHE }))
-      || (await shell.match(target, { ignoreSearch: true }))
-      || (await shell.match(new URL('index.html', scope())))
-      || Response.error();
+    return (await pageCopy(url, shell, target)) || Response.error();
   }
+}
+
+/** The cached copy of a page, or undefined. */
+async function pageCopy(url, shell, target) {
+  // A full example photo or a saved analysis opened in a tab of its own.
+  return (await caches.match(url.href, { cacheName: RUNTIME_CACHE }))
+    || (await shell.match(target, { ignoreSearch: true }))
+    || (await shell.match(new URL('index.html', scope())));
 }
 
 /**
@@ -477,6 +485,12 @@ async function asset(event, url, path) {
   }
   try {
     const res = await fetch(req, url.origin === location.origin ? { cache: 'no-cache' } : undefined);
+    // A gateway or server error is no file: the cached copy, as offline.
+    if (res.status >= 500) {
+      const hit = await assetCopy(req, shellFile).catch(() => undefined);
+      if (hit && shellFile) learn(event, path, hit, version);
+      return hit || res;
+    }
     if (res.ok && res.type === 'basic') {
       if (shellFile) {
         // Never written into a version's cache one file at a time: that is
@@ -491,14 +505,19 @@ async function asset(event, url, path) {
     }
     return res;
   } catch (err) {
-    const hit = (shellFile && await caches.match(req, { cacheName: SHELL_CACHE }))
-      || (await caches.match(req, { cacheName: RUNTIME_CACHE }));
+    const hit = await assetCopy(req, shellFile);
     if (hit) {
       if (shellFile) learn(event, path, hit, version);
       return hit;
     }
     throw err;
   }
+}
+
+/** This version's cached copy of a file, or undefined. */
+async function assetCopy(req, shellFile) {
+  return (shellFile && await caches.match(req, { cacheName: SHELL_CACHE }))
+    || (await caches.match(req, { cacheName: RUNTIME_CACHE }));
 }
 
 // ---------- shell files that changed on the server ----------
