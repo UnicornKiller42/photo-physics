@@ -58,16 +58,46 @@ export function saveKept(state, serialize, changed, store = local(), now = Date.
   try {
     const data = analysisOf(state, serialize);
     if (!countMarks(data)) { store.removeItem(key); return false; }
+    const fresh = store.getItem(key) === null;
+    const value = JSON.stringify({ at: now, analysis: data });
+    // Write first, so a write that fails never costs older entries.
+    if (!write(store, key, value)) return false;
     // Only a new photo can push out the oldest, so entries are read only then.
-    if (store.getItem(key) === null) {
-      const old = entries(store);
+    if (fresh) {
+      const old = entries(store).filter((e) => e.k !== key);
       for (const e of old.slice(0, Math.max(0, old.length - KEEP_MAX + 1))) store.removeItem(e.k);
     }
-    store.setItem(key, JSON.stringify({ at: now, analysis: data }));
     return true;
   } catch {
     return false;
   }
+}
+
+const isQuota = (e) => e?.name === 'QuotaExceededError' || e?.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e?.code === 22 || e?.code === 1014;
+
+/**
+ * setItem; when storage is full, our own older entries go one at a time,
+ * oldest first, until the write fits. If it never fits they are put back, so
+ * a failed write costs nothing. Other errors (storage blocked) and keys that
+ * are not ours are left alone.
+ */
+function write(store, key, value) {
+  const gone = [];
+  for (;;) {
+    try {
+      store.setItem(key, value);
+      return true;
+    } catch (e) {
+      const oldest = isQuota(e) && entries(store).find((x) => x.k !== key && !gone.some(([k]) => k === x.k));
+      if (!oldest) break;
+      gone.push([oldest.k, store.getItem(oldest.k)]);
+      store.removeItem(oldest.k);
+    }
+  }
+  for (const [k, v] of gone.reverse()) {
+    try { if (v !== null) store.setItem(k, v); } catch { /* nothing more to do */ }
+  }
+  return false;
 }
 
 /** What to offer back for the photo on screen, { n, json }, or null. */

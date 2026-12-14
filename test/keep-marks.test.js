@@ -2,7 +2,8 @@
 // background, so each history step and each trip to the background keeps the
 // marks, as Save analysis writes them, under the photo's fingerprint. The same
 // file opened again offers them back through the analysis loader. Never the
-// photo or its name; at most five photos; a full storage keeps nothing.
+// photo or its name; at most five photos; a full storage makes room by
+// dropping our own oldest entries, and a write that still fails costs nothing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,16 +21,20 @@ function slice(from, to) {
   return src.slice(a, b + to.length);
 }
 
-/** localStorage as a Map; `quota` makes setItem throw as a full storage does. */
-function fakeStorage({ quota = false } = {}) {
+/**
+ * localStorage as a Map; `quota` makes setItem throw as a full storage does,
+ * `cap` only when keys and values would pass that many characters.
+ */
+function fakeStorage({ quota = false, cap = Infinity } = {}) {
   const m = new Map();
+  const size = (skip) => [...m].reduce((n, [k, v]) => (k === skip ? n : n + k.length + v.length), 0);
   return {
     m,
     get length() { return m.size; },
     key: (i) => [...m.keys()][i] ?? null,
     getItem: (k) => (m.has(k) ? m.get(k) : null),
     setItem: (k, v) => {
-      if (quota) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      if (quota || size(k) + k.length + String(v).length > cap) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
       m.set(k, String(v));
     },
     removeItem: (k) => { m.delete(k); },
@@ -87,11 +92,73 @@ test(`at most ${KEEP_MAX} photos keep marks; the oldest goes first`, () => {
   assert.equal([...store.m.keys()].filter((k) => k.startsWith(PREFIX)).length, KEEP_MAX);
 });
 
-test('a full or blocked storage keeps nothing, quietly', () => {
+test('a storage that is full or blocked even after making room keeps nothing, quietly', () => {
   assert.equal(saveKept(marked(), serialize, true, fakeStorage({ quota: true })), false);
   const blocked = { get length() { throw new Error('SecurityError'); }, getItem() { throw new Error('x'); }, setItem() { throw new Error('x'); }, removeItem() {} };
   assert.doesNotThrow(() => saveKept(marked(), serialize, true, blocked));
   assert.equal(pendingRestore(photo(), serialize, blocked), null);
+});
+
+const hashOf = (i) => String(i).padStart(2, '0').repeat(32);
+const ours = (store) => [...store.m.keys()].filter((k) => k.startsWith(PREFIX)).sort();
+
+test('a full storage makes room by dropping our own oldest entries, one at a time', () => {
+  const roomy = fakeStorage();
+  saveKept(marked(), serialize, true, roomy, 1000);
+  const one = PREFIX.length + 64 + roomy.getItem(PREFIX + HASH).length; // an entry's size
+  // Room for three entries and a setting; four are kept.
+  const store = fakeStorage({ cap: 3 * one + 40 });
+  store.m.set('pp-howto', 'closed');
+  for (let i = 0; i < 4; i++) store.m.set(PREFIX + hashOf(i), JSON.stringify({ at: 1000 + i, analysis: JSON.parse(roomy.getItem(PREFIX + HASH)).analysis }));
+  const removed = [];
+  const rm = store.removeItem;
+  store.removeItem = (k) => { removed.push(k); rm(k); };
+  assert.equal(saveKept({ ...marked(), hash: 'ff'.repeat(32) }, serialize, true, store, 2000), true);
+  assert.deepEqual(removed, [PREFIX + hashOf(0), PREFIX + hashOf(1)], 'the two oldest, in order, and no more');
+  assert.deepEqual(ours(store), [PREFIX + hashOf(2), PREFIX + hashOf(3), PREFIX + 'ff'.repeat(32)].sort());
+  assert.equal(store.getItem('pp-howto'), 'closed', 'other settings stay');
+  assert.ok(readKept('ff'.repeat(32), store));
+});
+
+test('a write that fails even with all our entries gone puts them back and other keys stay', () => {
+  const store = fakeStorage({ cap: 2000 });
+  store.m.set('pp-howto', 'x'.repeat(100));
+  for (let i = 0; i < 3; i++) store.m.set(PREFIX + hashOf(i), JSON.stringify({ at: 1000 + i, analysis: { n: i } }));
+  const before = new Map(store.m);
+  const huge = { ...marked(), hash: 'ff'.repeat(32), constraints: Array.from({ length: 200 }, (_, i) => ({ s: { x: i, y: i }, o: { x: i + 1, y: i + 2 }, deg: 3 })) };
+  let r;
+  assert.doesNotThrow(() => { r = saveKept(huge, serialize, true, store, 2000); });
+  assert.equal(r, false);
+  assert.deepEqual(new Map([...store.m].sort()), new Map([...before].sort()), 'every entry as it was, nothing new');
+});
+
+test(`a new photo whose write fails costs none of the ${KEEP_MAX} kept, though it would push out the oldest`, () => {
+  const store = fakeStorage();
+  for (let i = 0; i < KEEP_MAX; i++) saveKept({ ...marked(), hash: hashOf(i) }, serialize, true, store, 1000 + i);
+  const before = new Map(store.m);
+  // Full to the brim: nothing more fits, and this photo's marks would not fit
+  // even with all five gone.
+  const full = fakeStorage({ cap: [...store.m].reduce((n, [k, v]) => n + k.length + v.length, 0) });
+  for (const [k, v] of store.m) full.m.set(k, v);
+  const huge = { ...marked(), hash: 'ff'.repeat(32), constraints: Array.from({ length: 400 }, (_, i) => ({ s: { x: i, y: i }, o: { x: i + 1, y: i + 2 }, deg: 3 })) };
+  assert.equal(saveKept(huge, serialize, true, full, 2000), false);
+  assert.deepEqual(new Map([...full.m].sort()), new Map([...before].sort()), 'all five still kept, unchanged');
+  assert.equal(saveKept({ ...marked(), hash: 'ff'.repeat(32) }, serialize, true, store, 2001), true);
+  assert.equal(ours(store).length, KEEP_MAX, 'the cap still holds once it fits');
+  assert.equal(readKept(hashOf(0), store), null, 'the oldest went then');
+});
+
+test('a blocked storage (not a quota error) drops nothing to make room, and removeItem failing never throws', () => {
+  const store = fakeStorage();
+  for (let i = 0; i < 2; i++) saveKept({ ...marked(), hash: hashOf(i) }, serialize, true, store, 1000 + i);
+  const before = ours(store);
+  store.setItem = () => { throw new DOMException('The operation is insecure.', 'SecurityError'); };
+  assert.equal(saveKept({ ...marked(), hash: 'ff'.repeat(32) }, serialize, true, store, 2000), false);
+  assert.deepEqual(ours(store), before);
+  store.setItem = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
+  store.removeItem = () => { throw new Error('nope'); };
+  assert.doesNotThrow(() => saveKept({ ...marked(), hash: 'ee'.repeat(32) }, serialize, true, store, 2001));
+  assert.deepEqual(ours(store), before);
 });
 
 test('the same file opened again, unmarked, is offered its marks; the loader reads them back', async () => {
