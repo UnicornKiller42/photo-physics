@@ -399,6 +399,8 @@ export function probeScore(x, probe) {
 let worker = null;
 let nextId = 1;
 const pending = new Map();
+// Checks given up on here whose job the worker has not yet said is over.
+const abandoned = new Set();
 // True while the worker holds a loaded model, so the next check needs no download.
 let ready = false;
 // Set while the second model runs: on iPhone running out of memory ends the tab silently.
@@ -465,7 +467,7 @@ function stopWatch() {
  * first model's result alone. Only a crash is taken as out of memory and kept
  * past this page; a stall is said as a stall.
  */
-function dropWorker(err, died = '') {
+function dropWorker(err, died = '', again = false) {
   stopWatch();
   if (worker) worker.terminate();
   worker = null;
@@ -474,11 +476,23 @@ function dropWorker(err, died = '') {
   inSecond = false;
   if (lost) skipSecond = lost;
   if (lost === 'stalled') runningSecond(false);
-  for (const p of pending.values()) {
+  // A crash or stall while an abandoned check was still running was most
+  // likely that check's: a newer one the worker never started is sent again
+  // (once) to a fresh worker rather than failed.
+  const retry = again || (!!died && abandoned.size > 0);
+  abandoned.clear();
+  const resend = [];
+  for (const [id, p] of pending) {
     if (lost && p.first) p.resolve({ ...p.first, onlyFirst: lost, note: [p.first.note, SECOND_NOTES[lost]].filter(Boolean).join(' ') });
+    else if (retry && !p.started && !p.retried) resend.push([id, p]);
     else p.reject(err);
   }
   pending.clear();
+  for (const [id, p] of resend) {
+    p.retried = true;
+    pending.set(id, p);
+    send(id, p);
+  }
 }
 
 function getWorker() {
@@ -488,6 +502,8 @@ function getWorker() {
   w.onmessage = (e) => {
     if (worker !== w) return;
     const d = e.data;
+    const old = abandoned.has(d.id);
+    if (d.type !== 'progress') abandoned.delete(d.id);
     if (watch) {
       watch.quiet = 0;
       if (d.type === 'progress' && QUIET_LIMIT[d.stage]) watch.stage = d.stage;
@@ -498,6 +514,10 @@ function getWorker() {
       runningSecond(true);
       const q = pending.get(d.id);
       if (q) q.first = d.first;
+    } else if (d.type === 'cancelled') {
+      // A check given up on mid-run: its second model ended without a crash.
+      if (inSecond) runningSecond(false);
+      inSecond = false;
     } else if (d.type !== 'progress') {
       inSecond = false;
       // The flag outlives the page only for a second model that ran out of
@@ -505,11 +525,18 @@ function getWorker() {
       if (d.onlyFirst !== 'memory') runningSecond(false);
     }
     // A failed load can leave the runtime half set up: start over next time.
-    if (d.type === 'error' && d.fatal) { dropWorker(aiError(d.code)); return; }
+    // An abandoned check's failure is not the newer one's: that one runs again.
+    if (d.type === 'error' && d.fatal) { dropWorker(aiError(d.code), '', old); return; }
+    // An abandoned check's messages (progress, result) never reach anyone.
     const p = pending.get(d.id);
     if (!p) return;
+    p.started = true;
     if (d.type === 'progress') p.onProgress?.(d);
-    else {
+    else if (d.type === 'cancelled') {
+      pending.delete(d.id);
+      p.reject(cancelled());
+      if (!pending.size) stopWatch();
+    } else {
       pending.delete(d.id);
       if (d.type === 'result') { ready = true; p.resolve(d); }
       else p.reject(aiError(d.code));
@@ -531,18 +558,56 @@ function getWorker() {
  */
 export function runAiSignal(blob, onProgress) {
   const id = nextId++;
+  // Only the newest check counts: older ones are given up on here, and the
+  // worker drops them at its next safe point once it sees this newer id.
+  abandon(id);
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject, onProgress });
-    // The Worker constructor can throw; the request must not stay pending then.
-    try {
-      const w = getWorker();
-      w.postMessage({ id, blob, base: new URL('../', import.meta.url).href, skip: skipSecond, tight: memoryTight() });
-      startWatch(w);
-    } catch {
-      pending.delete(id);
-      reject(aiError('failed'));
-    }
+    const p = { resolve, reject, onProgress, blob };
+    pending.set(id, p);
+    send(id, p);
   });
+}
+
+function send(id, p) {
+  // The Worker constructor can throw; the request must not stay pending then.
+  try {
+    const w = getWorker();
+    w.postMessage({ id, blob: p.blob, base: new URL('../', import.meta.url).href, skip: skipSecond, tight: memoryTight() });
+    startWatch(w);
+  } catch {
+    pending.delete(id);
+    p.reject(aiError('failed'));
+  }
+}
+
+/** The rejection of a check given up on for a newer one (code 'cancelled'; not shown). */
+function cancelled() {
+  const err = new Error('The check was given up for a newer one.');
+  err.code = 'cancelled';
+  return err;
+}
+
+// Rejects every check older than `before`; their later messages are dropped.
+function abandon(before) {
+  for (const [id, p] of pending) {
+    if (id >= before) continue;
+    pending.delete(id);
+    abandoned.add(id);
+    p.reject(cancelled());
+  }
+  if (!pending.size) stopWatch();
+}
+
+/**
+ * Gives up on every check still pending (they reject with code 'cancelled').
+ * The worker stops the running one at its next safe point and skips queued
+ * ones, but keeps its loaded models for the next check.
+ */
+export function cancelAiSignal() {
+  const before = nextId;
+  if (!pending.size) return;
+  abandon(before);
+  try { worker?.postMessage({ type: 'cancel', before }); } catch { /* a worker that cannot take it is dropped with the next check */ }
 }
 
 // ---------- worker side ----------
@@ -557,6 +622,14 @@ class AiError extends Error {
   constructor(code) {
     super(AI_ERRORS[code]);
     this.code = code;
+  }
+}
+
+// Thrown at a safe point once a newer check has been asked for.
+class Cancelled extends AiError {
+  constructor() {
+    super('cancelled');
+    this.message = 'The check was given up for a newer one.';
   }
 }
 
@@ -927,15 +1000,22 @@ export async function pixels(blob, env = globalThis) {
   }
 }
 
+// The running job's safe point (see jobRunner): awaited before each view and
+// after the last, so a check given up on stops between views. src/siglip.js
+// gets scoreViews through SECOND_HELPERS, so the first model's views there stop too.
+let checkpoint = null;
+
 /**
  * Runs the model on the five views one at a time and scores them with `probe`.
  * Each view is dropped once run, so `rgbViews` is emptied as it goes.
- * Resolves to {score, threshold, flagged, logit}.
+ * `check`, when given, is awaited before each view and after the last; it
+ * throws to stop. Resolves to {score, threshold, flagged, logit}.
  */
-export async function scoreViews(ort, session, probe, rgbViews, onView = () => {}) {
+export async function scoreViews(ort, session, probe, rgbViews, onView = () => {}, check = checkpoint) {
   const name = session.inputNames[0];
   const blocks = [];
   for (let i = 0; i < rgbViews.length; i++) {
+    if (check) await check();
     let input = new ort.Tensor('float32', toTensor(rgbViews[i]), [1, 3, CROP, CROP]);
     rgbViews[i] = null;
     const out = await session.run({ [name]: input });
@@ -949,6 +1029,7 @@ export async function scoreViews(ort, session, probe, rgbViews, onView = () => {
     for (const k of Object.keys(out)) out[k].dispose?.();
     onView(i + 1, rgbViews.length);
   }
+  if (check) await check();
   const x = features(blocks[0], blocks.slice(1));
   const score = probeScore(x, probe);
   return { score, threshold: probe.threshold, flagged: score >= probe.threshold, logit: blocks[0][VIEW_DIM - 1] };
@@ -957,55 +1038,108 @@ export async function scoreViews(ort, session, probe, rgbViews, onView = () => {
 // For src/siglip.js, which imports nothing.
 export const SECOND_HELPERS = { BILINEAR, resizeCropRGB, roundHalfEven, unpack, probeScore, scoreViews, isOutOfMemory, SECOND_NOTES };
 
-async function handle({ id, blob, base, skip, tight }) {
-  const progress = (p) => self.postMessage({ id, type: 'progress', ...p });
-  let stage = 'load';
-  let s = null;
-  try {
-    const t0 = performance.now();
-    const { fresh, ready: loading } = sharedSession(base, progress, { skip: skip || '', tight: tight !== false });
-    s = await loading;
-    const t1 = performance.now();
-    const S = s.second;
-    const two = !!(S && S.sg && !S.failed);
-    const n = two ? 6 : 5;
-    const extra = { cached: !fresh || s.cached, saved: s.saved };
-    progress({ stage: 'infer', loaded: 0, total: n });
-    stage = 'image';
-    let px = await pixels(blob);
-    // Judged on the photo as it is, not after the 16 MP cap: a long strip is not small.
-    const small = sizeNote(px.ow, px.oh);
-    // The views are cut before the decoded photo (up to 64 MB) is let go.
-    let L = longImage(px.data, px.w, px.h, 4);
-    const rgb = [centreRGB(px.data, px.w, px.h, 4, L), ...tilesRGB(px.data, px.w, px.h, 4)];
-    const sg = two ? S.sg.siglipRGB(L) : null;
-    px = null;
-    L = null;
-    stage = 'run';
-    const onView = (k) => progress({ stage: 'infer', loaded: k, total: n });
-    // The page keeps the first model's result in case the second ends the worker.
-    const onSecond = (r) => progress({ stage: 'infer', loaded: 5, total: n, second: true, first: { ...r, ...extra, note: [s.note, small].filter(Boolean).join(' '), timings: { load: t1 - t0, infer: performance.now() - t1 } } });
-    let r;
-    if (two) r = await S.sg.scoreBoth(s, rgb, sg, progress, onView, onSecond);
-    else {
-      if (!s.session) s.session = await s.reopen('first', progress);
-      r = await scoreViews(s.ort, s.session, s.probe, rgb, onView);
-      if (S) r = { ...r, onlyFirst: S.failed || 'runtime', note: SECOND_NOTES[S.failed] || SECOND_NOTES.runtime, restart: S.here };
+// A macrotask turn, so a 'cancel' or newer job message is seen; model runs
+// and preprocessing do not yield on their own.
+const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * The worker's job loop: returns the message handler. Jobs run one after
+ * another; a job's id, or a {type: 'cancel', before} message, makes every
+ * older job stale. A stale job still queued never starts; a running one stops
+ * at its next safe point: after the shared load, after decoding, between the
+ * preprocessed views, between model views, before the second model and before
+ * its run. A stale job says only {id, type: 'cancelled'}. Loaded models stay
+ * loaded for the next job. `deps` swaps browser pieces for test stubs.
+ */
+export function jobRunner(deps = {}) {
+  const post = deps.post || ((m) => self.postMessage(m));
+  const shared = deps.sharedSession || sharedSession;
+  const decode = deps.pixels || pixels;
+  const pause = deps.pause || turn;
+  const now = deps.now || (() => performance.now());
+  // Jobs with a smaller id are stale.
+  let floor = 0;
+  let queue = Promise.resolve();
+  // The shared load is the newest job's to wait for, whoever started it.
+  const loadProgress = (p) => post({ id: floor, type: 'progress', ...p });
+
+  async function handle({ id, blob, base, skip, tight }) {
+    const stale = () => id < floor;
+    if (stale()) { post({ id, type: 'cancelled', started: false }); return; }
+    const progress = (p) => post({ id, type: 'progress', ...p });
+    const alive = () => { if (stale()) throw new Cancelled(); };
+    const gate = async () => { await pause(); alive(); };
+    let stage = 'load';
+    let s = null;
+    checkpoint = gate;
+    try {
+      const t0 = now();
+      const { fresh, ready: loading } = shared(base, loadProgress, { skip: skip || '', tight: tight !== false });
+      s = await loading;
+      await gate();
+      const t1 = now();
+      const S = s.second;
+      const two = !!(S && S.sg && !S.failed);
+      const n = two ? 6 : 5;
+      const extra = { cached: !fresh || s.cached, saved: s.saved };
+      progress({ stage: 'infer', loaded: 0, total: n });
+      stage = 'image';
+      let px = await decode(blob);
+      await gate();
+      // Judged on the photo as it is, not after the 16 MP cap: a long strip is not small.
+      const small = sizeNote(px.ow, px.oh);
+      // The views are cut before the decoded photo (up to 64 MB) is let go.
+      let L = longImage(px.data, px.w, px.h, 4);
+      await gate();
+      const rgb = [centreRGB(px.data, px.w, px.h, 4, L)];
+      const T = tileBoxes(px.w, px.h);
+      for (const [x, y] of T.boxes) {
+        await gate();
+        rgb.push(resizeCropRGB(px.data, px.w, px.h, T.w, T.h, x, y, CROP, CROP, 4, BILINEAR));
+      }
+      const sg = two ? S.sg.siglipRGB(L) : null;
+      px = null;
+      L = null;
+      stage = 'run';
+      const onView = (k) => { alive(); progress({ stage: 'infer', loaded: k, total: n }); };
+      // The page keeps the first model's result in case the second ends the worker.
+      // Stale by now: stop before the second model starts (and before the page marks it running).
+      const onSecond = (r) => { alive(); progress({ stage: 'infer', loaded: 5, total: n, second: true, first: { ...r, ...extra, note: [s.note, small].filter(Boolean).join(' '), timings: { load: t1 - t0, infer: now() - t1 } } }); };
+      let r;
+      if (two) r = await S.sg.scoreBoth(s, rgb, sg, progress, onView, onSecond);
+      else {
+        if (!s.session) s.session = await s.reopen('first', progress);
+        r = await scoreViews(s.ort, s.session, s.probe, rgb, onView, gate);
+        if (S) r = { ...r, onlyFirst: S.failed || 'runtime', note: SECOND_NOTES[S.failed] || SECOND_NOTES.runtime, restart: S.here };
+      }
+      await gate();
+      const t2 = now();
+      const note = [s.note, r.note, small].filter(Boolean).join(' ');
+      post({ id, type: 'result', ...r, ...extra, saved: s.saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
+    } catch (err) {
+      if (err instanceof Cancelled) { post({ id, type: 'cancelled', started: true }); return; }
+      const code = err instanceof AiError ? err.code : isOutOfMemory(err) ? 'memory' : stage === 'image' ? 'image' : 'runtime';
+      // Anything but an unreadable photo may break the runtime: the page then ends this worker.
+      const failed = err?.onlyFirst || (s?.second?.here ? s.second.failed : '');
+      post({ id, type: 'error', code, fatal: stage !== 'image' || code === 'memory', onlyFirst: failed });
+    } finally {
+      if (checkpoint === gate) checkpoint = null;
     }
-    const t2 = performance.now();
-    const note = [s.note, r.note, small].filter(Boolean).join(' ');
-    self.postMessage({ id, type: 'result', ...r, ...extra, saved: s.saved, note, timings: { load: t1 - t0, infer: t2 - t1 } });
-  } catch (err) {
-    const code = err instanceof AiError ? err.code : isOutOfMemory(err) ? 'memory' : stage === 'image' ? 'image' : 'runtime';
-    // Anything but an unreadable photo may break the runtime: the page then ends this worker.
-    const failed = err?.onlyFirst || (s?.second?.here ? s.second.failed : '');
-    self.postMessage({ id, type: 'error', code, fatal: stage !== 'image' || code === 'memory', onlyFirst: failed });
   }
+
+  return (d) => {
+    if (d?.type === 'cancel') floor = Math.max(floor, d.before);
+    else {
+      floor = Math.max(floor, d.id);
+      queue = queue.then(() => handle(d));
+    }
+    return queue;
+  };
 }
 
 // Started once per worker, however often this module is evaluated.
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope && !self.aiSignalStarted) {
   self.aiSignalStarted = true;
-  let queue = Promise.resolve();
-  self.onmessage = (e) => { queue = queue.then(() => handle(e.data)); };
+  const take = jobRunner();
+  self.onmessage = (e) => { take(e.data); };
 }

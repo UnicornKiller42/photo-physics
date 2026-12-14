@@ -5757,6 +5757,9 @@ function applyAutoTicks() {
 
 
 function resetAi(img) {
+  // An older photo's check still running is given up on, so this photo never
+  // waits for a result nobody will see; the worker keeps its models.
+  if (ai.running && ai.img !== img) loadDetector().then((d) => d.cancelAiSignal?.(), () => {});
   // Only the latest reset's answer counts.
   const ask = ++ai.ask;
   ai.img = img;
