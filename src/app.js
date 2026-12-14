@@ -3320,7 +3320,10 @@ function drawLines() {
       ctx.lineWidth = 1;
       ctx.globalAlpha = base * (active ? 0.75 : 0.45);
       ctx.strokeStyle = g.color;
-      g.segments.forEach((sg) => {
+      g.segments.forEach((sg, i) => {
+        // A line with both ends on one spot has no direction and doesn't
+        // count, so no guide: one would look like a line that fits.
+        if (r.dead?.includes(i)) return;
         const m = { x: (sg.a.x + sg.b.x) / 2, y: (sg.a.y + sg.b.y) / 2 };
         const target = r.vp.infinite
           ? { x: m.x + r.vp.dx * state.w * 50, y: m.y + r.vp.dy * state.w * 50 }
