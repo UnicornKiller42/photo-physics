@@ -584,6 +584,44 @@ export function parseXmp(xml) {
 
 // ---------- C2PA / JUMBF ----------
 
+/**
+ * Reassemble the JUMBF boxes carried in JPEG APP11 segments (JPEG XT,
+ * ISO/IEC 18477-3, used by ISO/IEC 19566-5). Each segment payload is
+ * 'JP', En (box instance, 2 bytes), Z (packet sequence, 4 bytes), then the
+ * superbox's LBox/TBox (and XLBox when LBox is 1) repeated in every packet.
+ * Packets are grouped by En in order of first appearance and sorted by Z;
+ * the first packet keeps its box header, later ones lose theirs, so a
+ * string split across two segments reads whole. A repeated Z counts once.
+ * `segments` are the APP11 payloads, starting at 'JP'.
+ */
+export function joinJumbf(segments) {
+  const groups = new Map();
+  for (const seg of segments) {
+    if (seg.length < 8) continue;
+    const en = (seg[2] << 8) | seg[3];
+    const z = u32be(seg, 4);
+    if (!groups.has(en)) groups.set(en, new Map());
+    const g = groups.get(en);
+    if (!g.has(z)) g.set(z, seg);
+  }
+  const parts = [];
+  for (const g of groups.values()) {
+    const packets = [...g.entries()].sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    packets.forEach((p, k) => {
+      if (k === 0) { parts.push(p.subarray(8)); return; }
+      // A continuation repeats LBox/TBox, plus XLBox when LBox is 1.
+      const head = 8 + 8 + (p.length >= 12 && u32be(p, 8) === 1 ? 8 : 0);
+      if (p.length > head) parts.push(p.subarray(head));
+    });
+  }
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const all = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) { all.set(p, o); o += p.length; }
+  return all;
+}
+
 /** Unverified hints readable in a JUMBF/C2PA payload. */
 function c2paHints(u8) {
   const out = { label: indexOf(u8, 'c2pa') >= 0 ? 'c2pa' : 'jumbf', generator: null, aiSource: null };
@@ -1677,14 +1715,7 @@ export async function readFileInfo(input) {
   info.xmp = info.xmpRaw ? parseXmp(info.xmpRaw) : null;
   delete info.xmpRaw;
 
-  if (info.jumbf?.length) {
-    let total = 0;
-    for (const j of info.jumbf) total += j.length;
-    const all = new Uint8Array(total);
-    let o = 0;
-    for (const j of info.jumbf) { all.set(j, o); o += j.length; }
-    info.c2pa = c2paHints(all);
-  }
+  if (info.jumbf?.length) info.c2pa = c2paHints(joinJumbf(info.jumbf));
   delete info.jumbf;
   info.c2pa = info.c2pa || null;
   cleanStrings(info);
