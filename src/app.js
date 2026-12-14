@@ -1,4 +1,4 @@
-import { toGray, snapToEdge, snapRadius } from './snap.js';
+import { toGray, snapToEdge, snapRadius, snapCell } from './snap.js';
 import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, fitMargin, buttonEdges, fitPhoto } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { BLOCK, sigmaText } from './grain.js';
@@ -3001,11 +3001,17 @@ function drawLoupe() {
     dot(state.pending, 4);
   }
   if (state.snap) {
-    // Refined once per image pixel, not every frame; drawn only if it moves the point.
-    const k = `${Math.round(ip.x)},${Math.round(ip.y)},${state.view.scale}`;
-    if (loupeSnap.k !== k || loupeSnap.img !== state.img) loupeSnap = { k, img: state.img, q: refine(ip) };
+    // Refined once per image pixel, not every frame. The key is the same pixel
+    // the snap itself searches from, so the circle shows exactly where the
+    // point will land on release. Drawn only if snapping moves the point.
+    const cell = snapCell(ip);
+    const k = `${cell.x},${cell.y},${state.view.scale}`;
+    if (loupeSnap.k !== k || loupeSnap.img !== state.img) {
+      const r = refine(ip);
+      loupeSnap = { k, img: state.img, q: r === ip ? null : r };
+    }
     const q = loupeSnap.q;
-    if (Math.hypot(q.x - ip.x, q.y - ip.y) > 0.5) {
+    if (q && Math.hypot(q.x - ip.x, q.y - ip.y) > 0.5) {
       const s = L(q);
       ctx.strokeStyle = COLORS.sel;
       ctx.lineWidth = 1.5;

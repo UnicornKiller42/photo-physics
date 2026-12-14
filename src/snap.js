@@ -17,19 +17,25 @@ function mag(g, w, h, x, y) {
   return Math.hypot(gx, gy);
 }
 
+/** The photo pixel a point falls in: pixel (x, y) covers [x, x + 1) x [y, y + 1).
+ *  A snap depends only on this pixel, not on where inside it the point sits,
+ *  so the loupe can key its preview on it and still match the snap on release. */
+export function snapCell(p) {
+  return { x: Math.floor(p.x), y: Math.floor(p.y) };
+}
+
 // Returns the refined point, or the original when no edge is clearly present.
 // `minContrast` is the smallest Sobel magnitude that counts as an edge.
 export function snapToEdge(gray, w, h, p, radius = 6, minContrast = 60) {
-  // Pixel (x, y) covers [x, x + 1) x [y, y + 1); distances are measured to
-  // its centre, the point it snaps to.
-  const cx = Math.floor(p.x);
-  const cy = Math.floor(p.y);
+  // Search around the pixel the point falls in, and measure distances from
+  // that pixel's centre to each candidate's centre, the point it snaps to.
+  const { x: cx, y: cy } = snapCell(p);
   let best = null;
   let bestScore = 0;
   for (let y = cy - radius; y <= cy + radius; y++) {
     for (let x = cx - radius; x <= cx + radius; x++) {
       if (x < 0 || y < 0 || x >= w || y >= h) continue;
-      const d = Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y);
+      const d = Math.hypot(x - cx, y - cy);
       if (d > radius) continue;
       const m = mag(gray, w, h, x, y);
       if (m < minContrast) continue;
