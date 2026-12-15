@@ -82,6 +82,20 @@ test('snapping on the local window gives the same point as on the whole image', 
   }
 });
 
+test('the snap window holds the filter neighbours of a point past the middle of its pixel', () => {
+  // A step edge between columns 23 and 24; a point at x = 30.7 searches
+  // columns 24..36, and the filter at column 24 needs column 23.
+  const w = 60, h = 40, r = 6, g = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = x >= 24 ? 255 : 0;
+  for (const p of [{ x: 30.7, y: 20.5 }, { x: 30.5, y: 20.9 }]) {
+    const whole = snapToEdge(g, w, h, p, r);
+    assert.deepEqual(whole, { x: 24.5, y: Math.floor(p.y) + 0.5 });
+    const win = snapWindow(p, r, w, h);
+    const s = snapToEdge(crop(g, w, win), win.w, win.h, { x: p.x - win.x, y: p.y - win.y }, r);
+    assert.deepEqual({ x: s.x + win.x, y: s.y + win.y }, whole);
+  }
+});
+
 test('the snap window is small, whatever the photo size', () => {
   const win = snapWindow({ x: 3000, y: 2000 }, 8, 8064, 6048);
   assert.deepEqual(win, { x: 2991, y: 1991, w: 19, h: 19 });

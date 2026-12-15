@@ -36,7 +36,8 @@ export function fitCanvas(w, h, max = MAX_CANVAS_PIXELS, side = MAX_CANVAS_SIDE)
  * @returns {{x:number, y:number, w:number, h:number}}
  */
 export function snapWindow(p, radius, w, h) {
-  const cx = Math.round(p.x), cy = Math.round(p.y), r = radius + 1;
+  // The pixel the point falls in, as snapToEdge searches around (snapCell).
+  const cx = Math.floor(p.x), cy = Math.floor(p.y), r = radius + 1;
   const x0 = Math.max(0, Math.min(w - 1, cx - r));
   const y0 = Math.max(0, Math.min(h - 1, cy - r));
   const x1 = Math.max(x0 + 1, Math.min(w, cx + r + 1));
