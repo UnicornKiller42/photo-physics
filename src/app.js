@@ -170,7 +170,7 @@ const ai = { running: false, img: null, status: 'idle', score: null, threshold: 
 // download that then fails.
 const aiOk = aiSupport().ok;
 const MB = (n) => Math.round(n / 1e6);
-const aiSize = () => (ai.more ? `about ${ai.more} MB more` : 'about 200 MB once');
+const aiSize = () => (ai.more === 0 ? 'nothing more to download' : ai.more ? `about ${ai.more} MB more` : 'about 200 MB once');
 // Chromium says when data costs (Safari can't): the first download asks first.
 const dataCost = (c = navigator.connection) => (c?.saveData ? 'with Data Saver on' : c?.type === 'cellular' ? 'on mobile data' : '');
 const ACC = AI_ACCURACY;
@@ -5833,7 +5833,7 @@ function resetAi(img) {
   ai.dataAsk = '';
   renderAiCard();
   // Asked only where the check can run, so other browsers never load the detector.
-  const cached = aiOk ? loadDetector().then((d) => d.modelCached().then(async (c) => { ai.more = !c && d.missingMB ? await d.missingMB() : 0; return c; }), () => false) : Promise.resolve(false);
+  const cached = aiOk ? loadDetector().then((d) => d.modelCached().then(async (c) => { ai.more = c ? 0 : d.missingMB ? await d.missingMB() : null; return c; }), () => false) : Promise.resolve(false);
   cached.then((c) => {
     if (ask !== ai.ask) return;
     ai.cached = c;
@@ -5942,7 +5942,7 @@ function renderAiCard() {
   $('aiRun').textContent = ai.status === 'error' ? 'Try again' : ai.cached ? 'Run again' : ai.dataAsk || 'Check now';
   // After a failed run it says what is still missing, or that nothing is.
   $('aiCost').hidden = ai.status === 'done' || (ai.cached && ai.status !== 'error');
-  $('aiCost').textContent = ai.cached ? 'Nothing more to download. Runs on this device.' : `${ai.more ? `About ${ai.more} MB more` : 'About 200 MB'}, downloaded once. Runs on this device.`;
+  $('aiCost').textContent = ai.cached || ai.more === 0 ? 'Nothing more to download. Runs on this device.' : `${ai.more ? `About ${ai.more} MB more` : 'About 200 MB'}, downloaded once. Runs on this device.`;
   $('aiRun').hidden = ai.status === 'done';
   if (ai.status !== 'running') $('aiProg').hidden = true;
   if (ai.status === 'error') {
@@ -5982,7 +5982,7 @@ async function recountAi(img) {
     const d = await loadDetector();
     if (!d.modelCached) return;
     c = await d.modelCached();
-    more = !c && d.missingMB ? await d.missingMB() : 0;
+    more = c ? 0 : d.missingMB ? await d.missingMB() : null;
   } catch { return; }
   if (ai.running || ai.img !== img) return;
   ai.cached = c;
@@ -5994,7 +5994,8 @@ async function runAi() {
   const auto = ai.auto;
   ai.auto = false;
   if (!aiOk || !state.img || ai.running) return;
-  if (!auto && !ai.cached && !ai.dataOk && dataCost()) {
+  // Every file kept (only the checked note missing) downloads nothing, so it does not ask.
+  if (!auto && !ai.cached && ai.more !== 0 && !ai.dataOk && dataCost()) {
     if (!ai.dataAsk) {
       ai.dataAsk = `Download ${aiSize().replace(' once', '')} ${dataCost()}?`;
       ai.askedAt = Date.now();

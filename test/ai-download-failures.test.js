@@ -239,7 +239,7 @@ test('full storage and private browsing still run the check, say why it download
     assertBar(seen, what);
     if (caches.store) assert.equal(caches.store.size, 0, `${what}: what did fit is freed`);
     assert.equal(await modelCached(BASE, { caches }, files(t)), false, what);
-    assert.equal(await missingMB(BASE, { caches }, files(t)), 0, what);
+    assert.equal(await missingMB(BASE, { caches }, files(t)), null, what);
   }
 });
 
@@ -416,7 +416,7 @@ function costKit(detector) {
     slice('function renderAiCard() {', '\n}\n'),
     slice('async function runAi() {', '\n}\n'),
   ].join('\n');
-  return { env, els, api: lift(code, 'runAi', env) };
+  return { env, els, api: lift(code, 'runAi, renderAiCard', env) };
 }
 
 test('after a run fails, stalls or runs one model alone, the cost line says what is still missing', async () => {
@@ -424,7 +424,8 @@ test('after a run fails, stalls or runs one model alone, the cost line says what
   const ok = async () => ({ score: 3, threshold: 1, flagged: true, onlyFirst: 'damaged', note: SECOND_NOTES.damaged, timings: { load: 0, infer: 10 } });
   for (const [what, runAiSignal, cached, more, line, hidden] of [
     ['a connection that dropped halfway', fail('network'), false, 96, 'About 96 MB more, downloaded once. Runs on this device.', false],
-    ['a stalled download, nothing kept', fail('network'), false, 0, 'About 200 MB, downloaded once. Runs on this device.', false],
+    ['a stalled download, nothing kept', fail('network'), false, null, 'About 200 MB, downloaded once. Runs on this device.', false],
+    ['every file kept, the checked note missing', fail('failed'), false, 0, 'Nothing more to download. Runs on this device.', false],
     ['a failure after everything was kept', fail('failed'), true, 0, 'Nothing more to download. Runs on this device.', false],
     ['the second model damaged', ok, false, 96, 'About 96 MB more, downloaded once. Runs on this device.', true],
   ]) {
@@ -443,4 +444,36 @@ test('after a run fails, stalls or runs one model alone, the cost line says what
   assert.equal(src.includes('recountAi(img);'), true);
   assert.equal(k.env.ai.status, 'error');
   assert.equal(k.env.ai.more, 96);
+});
+
+test('every file kept but the checked note missing counts as nothing to download, not the full size', async () => {
+  const t = release();
+  const d = deps(t);
+  const { r } = await load(d);
+  assert.ok(r);
+  assert.equal(await modelCached(BASE, { caches: d.caches }, files(t)), true);
+  // A crash just before the note was written: every file is here, the note is not.
+  assert.ok(d.caches.store.delete(u('models/checked')), 'the note was written');
+  // A fresh page side: this one holds the loaded model, so it counts as cached.
+  const det = await import('../src/detector.js?notecrash');
+  assert.equal(await det.modelCached(BASE, { caches: d.caches }, files(t)), false);
+  assert.equal(await missingMB(BASE, { caches: d.caches }, files(t)), 0, 'all kept: nothing more');
+  assert.equal(await missingMB(BASE, { caches: fakeCaches() }, files(t)), null, 'nothing kept: the full size');
+  assert.equal(await missingMB(BASE, { caches: { has: async () => { throw new Error('x'); } } }, files(t)), null, 'never throws');
+  // The next run reads every file from this device and writes the note again.
+  const f = fakeFetch(t);
+  const again = await load({ ...d, fetch: f });
+  assert.ok(again.r);
+  assert.deepEqual(f.calls.filter((c) => c !== u('r/m')), [], 'nothing downloaded');
+  assert.equal(await modelCached(BASE, { caches: d.caches }, files(t)), true);
+  // The page says so, on the cost line, the button and the card, and asks nothing on mobile data.
+  const k = costKit({ runAiSignal: async () => ({}), modelCached: async () => false, missingMB: async () => 0 });
+  k.env.ai.more = 0;
+  k.env.navigator.connection = { type: 'cellular' };
+  k.api.renderAiCard();
+  assert.equal(k.els.aiCost.textContent, 'Nothing more to download. Runs on this device.');
+  assert.equal(k.els.aiCost.hidden, false);
+  const { plainCard } = await import('../src/cards.js');
+  assert.equal(plainCard('ai', [{ check: 'ai', key: 'off', status: 'info' }], { aiMore: 0 }).summary, 'Not checked. Nothing more to download.');
+  assert.equal(plainCard('ai', [{ check: 'ai', key: 'off', status: 'info' }], { aiMore: null }).summary, 'Not checked. Needs a one‑time 200 MB download.');
 });

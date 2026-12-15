@@ -467,13 +467,13 @@ test('the consent text asks only for what is new when the first model and runtim
   const caches = fakeCaches();
   const cache = await caches.open();
   const files = { model: MODEL, runtime: RUNTIME, second: SECOND };
-  assert.equal(await missingMB(BASE, { caches }, files), 0, 'nothing here: the full size applies');
+  assert.equal(await missingMB(BASE, { caches }, files), null, 'nothing here: the full size applies');
   for (const p of [RUNTIME.wasm, ...MODEL.parts]) await cache.put(u(p), new Response(new Uint8Array(1)));
   assert.equal(await missingMB(BASE, { caches }, files), Math.round(SECOND.bytes / 1e6));
   assert.equal(await missingMB(BASE, { caches }, files), 96);
   for (const p of SECOND.parts) await cache.put(u(p), new Response(new Uint8Array(1)));
-  assert.equal(await missingMB(BASE, { caches }, files), 0, 'all here');
-  assert.equal(await missingMB(BASE, {}, files), 0);
+  assert.equal(await missingMB(BASE, { caches }, files), 0, 'all here: nothing more to download');
+  assert.equal(await missingMB(BASE, {}, files), null);
   const app = read('src/app.js').toString('utf8');
   assert.match(app, /ai\.more \? `about \$\{ai\.more\} MB more` : 'about 200 MB once'/);
   assert.match(app, /label: ai\.dataAsk \|\| `Check now, \$\{aiSize\(\)\}`/);

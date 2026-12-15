@@ -46,7 +46,12 @@ const BUDGET = {
   // now precached so a page never pairs it with another release's modules
   // (test/offline-c2pa-version.test.js). Measured then: 1,356,152 raw,
   // 650,455 gzipped.
-  shell: { raw: 1_358_500, gzip: 655_100 },
+  // 2026-12-15 later: raised by 2,500 raw on purpose for how-it-works.html
+  // describing today's user-visible changes (hidden characters, hover text,
+  // the AI download's stall and what is still missing) and the AI helper that
+  // tells a fully kept download from none. Measured then: 1,359,232 raw,
+  // 651,407 gzipped; the gzip limit is unchanged.
+  shell: { raw: 1_361_000, gzip: 655_100 },
   thumb: 60_000,
   icon: 16_000,
 };

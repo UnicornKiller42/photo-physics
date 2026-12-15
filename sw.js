@@ -18,7 +18,7 @@
 // One page, one version: a page keeps getting the modules it loads later from
 // the cache of the version it started with (SHELL_VERSION in src/version.js).
 
-const VERSION = '4bccd6af07c0bb22';
+const VERSION = '5f3af26fcae3d624';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.

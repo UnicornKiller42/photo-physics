@@ -105,10 +105,14 @@ export async function modelCached(base = new URL('../', import.meta.url).href, e
   }
 }
 
-/** The megabytes still to come when part of the download is cached, else 0. Never throws. */
+/**
+ * The megabytes still to come: 0 when every file is kept (only the checked
+ * note is missing, so the next run reads and checks them without a download),
+ * null when nothing is kept or it cannot tell (the full size applies). Never throws.
+ */
 export async function missingMB(base = new URL('../', import.meta.url).href, env = globalThis, files = { model: MODEL, runtime: RUNTIME, second: SECOND }) {
   try {
-    if (!env.caches || !(await env.caches.has(CACHE_NAME))) return 0;
+    if (!env.caches || !(await env.caches.has(CACHE_NAME))) return null;
     const cache = await env.caches.open(CACHE_NAME);
     let miss = 0;
     let all = 0;
@@ -119,9 +123,10 @@ export async function missingMB(base = new URL('../', import.meta.url).href, env
         if (!(await cache.match(new URL(p, base).href))) miss += sizes[i];
       }
     }
-    return miss > 0 && miss < all ? Math.max(1, Math.round(miss / 1e6)) : 0;
+    if (miss === 0) return 0;
+    return miss < all ? Math.max(1, Math.round(miss / 1e6)) : null;
   } catch {
-    return 0;
+    return null;
   }
 }
 

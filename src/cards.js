@@ -355,7 +355,7 @@ export function plainCard(check, items, ctx = {}) {
       // Queued, not skipped: the report's not-checked line says still running too.
       p.print = 'Still running.';
     } else {
-      p.summary = Number.isFinite(ctx.aiMore) && ctx.aiMore > 0 ? `Not checked. Needs about ${ctx.aiMore} MB more to download.` : 'Not checked. Needs a one‑time 200 MB download.';
+      p.summary = ctx.aiMore === 0 ? 'Not checked. Nothing more to download.' : Number.isFinite(ctx.aiMore) && ctx.aiMore > 0 ? `Not checked. Needs about ${ctx.aiMore} MB more to download.` : 'Not checked. Needs a one‑time 200 MB download.';
       p.print = 'Not run.';
       p.body.push('The models are downloaded once and then run on this device for every photo, in a few seconds each. Nothing is uploaded.');
       p.body.push(mark);
