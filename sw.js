@@ -4,9 +4,11 @@
 // Pages go to the network first, then the cached copy. Other files in scope
 // (full example photos, saved analyses) are cached on first use in one cache
 // that outlives versions. The AI check's runtime and models (about 200 MB) and
-// the C2PA check (src/c2pa.js, its validator and trust lists) are left alone:
-// src/detector.js keeps the models itself, and src/c2pa.js is cached on first
-// use. src/siglip.js is precached, so a worker gets the copy of its version.
+// the C2PA check's validator and trust lists are left alone: src/detector.js
+// and src/c2pa.js keep them themselves. src/c2pa.js and src/siglip.js are
+// precached, so a page or worker gets the copy of its own version: a copy in
+// the unversioned runtime cache could be an older release's, missing what the
+// page's src/metadata.js calls (cancelChecks, added in a later release).
 //
 // VERSION is a hash of every SHELL file, never edited by hand: after changing
 // any of them, run `node scripts/shell-version.js --write` (test/pwa-update
@@ -16,7 +18,7 @@
 // One page, one version: a page keeps getting the modules it loads later from
 // the cache of the version it started with (SHELL_VERSION in src/version.js).
 
-const VERSION = 'cef4d8d291359a2f';
+const VERSION = 'cdd7f3c4833949dc';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -38,6 +40,7 @@ const SHELL = [
   'icons/apple-touch-icon.png',
   'src/app.js',
   'src/auto.js',
+  'src/c2pa.js',
   'src/canvas.js',
   'src/cards.js',
   'src/compare.js',

@@ -487,7 +487,7 @@ npm test
 
 There is no build step, so the browser runs the source as written. One test scans `src/` and `sw.js` for syntax and built-ins that Safari 16.0 lacks, such as regex lookbehind, and names the file and line of each.
 
-Only the modules the first screen needs load with the page; the analysis, report, metadata, sample and AI modules are loaded with `import()` when first wanted. The service worker still caches all of them, so the installed app works offline. The one exception is `src/c2pa.js`, the content-credentials check: it loads only for a file with credentials, needs its validator from the network the first time anyway, and so stays out of the precached shell and is cached on first use with the validator.
+Only the modules the first screen needs load with the page; the analysis, report, metadata, sample and AI modules are loaded with `import()` when first wanted. The service worker still caches all of them, so the installed app works offline, each page with the modules of its own version. That includes `src/c2pa.js`, the content-credentials check, which loads only for a file with credentials; its validator is downloaded and cached the first time it is needed.
 
 The service worker names its cache after a hash of every file it caches, so a change to any of them needs a new stamp, or the tests fail and say so:
 

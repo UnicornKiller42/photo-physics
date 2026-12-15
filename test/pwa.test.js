@@ -19,11 +19,11 @@ test('every precached file exists', () => {
   assert.equal(new Set(shell).size, shell.length, 'no duplicates');
 });
 
-// Modules loaded only for some files, and useless offline before their own
-// first download: src/c2pa.js checks content credentials and needs the 3.4 MB
-// validator from the network the first time anyway. Kept out of the shell's
-// budget; the service worker caches them on first use.
-const ON_DEMAND = new Set(['src/c2pa.js']);
+// Every module is precached, src/c2pa.js too though it loads only for a file
+// with content credentials: a copy cached on first use outlives versions, and
+// an older release's copy would meet a newer src/metadata.js offline
+// (test/offline-c2pa-version.test.js).
+const ON_DEMAND = new Set();
 
 test('the precache covers every module and thumbnail, and never the model', () => {
   const shell = new Set(shellList());

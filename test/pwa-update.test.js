@@ -146,9 +146,6 @@ test('every file the pages load, at startup or later, is precached or cached by 
   for (const p of reached) {
     assert.ok(existsSync(new URL(p, root)), `${p} is loaded but does not exist`);
     if (p === 'sw.js') continue; // the worker itself; the browser keeps it
-    // src/c2pa.js loads only for a file with content credentials and is
-    // cached on first use (see ON_DEMAND in test/pwa.test.js).
-    if (p === 'src/c2pa.js') { assert.ok(!shell.has(p)); continue; }
     assert.ok(shell.has(p) || SELF_CACHED.test(p), `${p} is loaded by the app but not precached in sw.js's SHELL list`);
   }
 });

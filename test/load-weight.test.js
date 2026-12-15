@@ -42,7 +42,11 @@ const BUDGET = {
   // 2026-12-13 evening: raised on purpose for the audit fixes (GPS reading,
   // animated-image note, clearer AI and credential wording, the how-it-works
   // summary). Measured then: 1,325,000 raw, 644,852 gzip.
-  shell: { raw: 1_327_500, gzip: 645_500 },
+  // 2026-12-15: raised by exactly src/c2pa.js (30,901 raw, 9,569 gzipped),
+  // now precached so a page never pairs it with another release's modules
+  // (test/offline-c2pa-version.test.js). Measured then: 1,356,152 raw,
+  // 650,455 gzipped.
+  shell: { raw: 1_358_500, gzip: 655_100 },
   thumb: 60_000,
   icon: 16_000,
 };
