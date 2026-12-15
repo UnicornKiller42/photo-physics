@@ -981,6 +981,8 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   color: var(--red-text);
   background: var(--red-fill);
 }
+/* The area chosen last: a tint wash and a bar at its edge, not colour alone. */
+#cmpAreas .row[aria-current="true"] { background: var(--tint-fill); box-shadow: inset 3px 0 0 var(--tint); }
 #vCompare .d-how { margin-top: 0; }
 #vCompare .cmp-caveat { margin-top: 10px; font-size: 14px; }
 #vCompare .d-details { margin-top: 18px; }
@@ -1495,6 +1497,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
   .hint-pill, .undo-pill, .undo-btn { border: 1px solid CanvasText; }
   .badge, .sum-glyph, .step-mark, .local::before { forced-color-adjust: none; }
   :focus-visible { outline-color: Highlight; }
+  #cmpAreas .row[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
 /* ---------- update pill (src/pwa.js) ---------- */

@@ -2035,6 +2035,8 @@ function renderCompare() {
     const li = document.createElement('li');
     const b = Object.assign(document.createElement('button'), { type: 'button', className: 'row' });
     b.dataset.area = String(i);
+    // The area chosen last, kept through a re-render (see showCompareArea).
+    b.setAttribute('aria-current', String(i === c.sel));
     const id = Object.assign(document.createElement('span'), { className: 'cmp-id', textContent: `C${i + 1}` });
     const text = Object.assign(document.createElement('span'), { className: 'row-text' });
     text.append(Object.assign(document.createElement('span'), { className: 'row-title', textContent: t.name }),
@@ -2074,6 +2076,8 @@ function showCompareArea(i, animate = true) {
   c.sel = i;
   c.show = 'diff';
   for (const b of $('cmpSeg').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.cmp === 'diff'));
+  // Its row in the list says it is the chosen one.
+  for (const b of $('cmpAreas').querySelectorAll('button')) b.setAttribute('aria-current', String(Number(b.dataset.area) === i));
   // The photo's description follows: it may have shown the other copy.
   labelCanvas();
   zoomToBox([a.x0 * state.w, a.y0 * state.h, a.x1 * state.w, a.y1 * state.h], animate);
@@ -2187,7 +2191,12 @@ function renderReflList() {
     const val = document.createElement('span');
     val.className = 'val';
     const caption = () => `\u00b1${k.deg.toFixed(1)}\u00b0`;
-    val.textContent = caption();
+    // The caption, and the words a screen reader says for the bare number.
+    const show = () => {
+      val.textContent = caption();
+      range.setAttribute('aria-valuetext', `${k.deg} degree${k.deg === 1 ? '' : 's'}`);
+    };
+    show();
     // One undo step per slide: the marks are saved at its first move.
     let before = null;
     // Closed early when a point drag starts (endSlide); a slider the list
@@ -2199,12 +2208,12 @@ function renderReflList() {
     };
     range.addEventListener('input', () => {
       // Not while a point is dragged: the drag's step holds the marks.
-      if (drag?.kind === 'point') return void (range.value = String(k.deg));
+      if (drag?.kind === 'point') return void ((range.value = String(k.deg)), show());
       before ||= takeMarks();
       sliding = true;
       endSlide = close;
       k.deg = Number(range.value);
-      val.textContent = caption();
+      show();
       slideSoon(range);
     });
     // During a point drag the slide's step is already closed, and the drop
@@ -2266,7 +2275,12 @@ function renderShadowList() {
     const val = document.createElement('span');
     val.className = 'val';
     const caption = () => `\u00b1${k.deg.toFixed(1)}\u00b0`;
-    val.textContent = caption();
+    // The caption, and the words a screen reader says for the bare number.
+    const show = () => {
+      val.textContent = caption();
+      range.setAttribute('aria-valuetext', `${k.deg} degree${k.deg === 1 ? '' : 's'}`);
+    };
+    show();
     // One undo step per slide: the marks are saved at its first move.
     let before = null;
     // Closed early when a point drag starts (endSlide); a slider the list
@@ -2278,12 +2292,12 @@ function renderShadowList() {
     };
     range.addEventListener('input', () => {
       // Not while a point is dragged: the drag's step holds the marks.
-      if (drag?.kind === 'point') return void (range.value = String(k.deg));
+      if (drag?.kind === 'point') return void ((range.value = String(k.deg)), show());
       before ||= takeMarks();
       sliding = true;
       endSlide = close;
       k.deg = solverMod.clampDeg(range.value);
-      val.textContent = caption();
+      show();
       slideSoon(range);
     });
     // During a point drag the slide's step is already closed, and the drop
