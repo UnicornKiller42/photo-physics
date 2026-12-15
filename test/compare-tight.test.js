@@ -158,3 +158,130 @@ test('resampling a rect whose steps round past its last row stays finite', () =>
   const out = resample(plane, 512, 384, { x: 26, y: 20, w: 106, h: 80 }, 48, 36);
   assert.ok(out.every((v) => Math.abs(v - 7) < 1e-4));
 });
+
+// ---------- review fixes ----------
+
+/** A smooth scene: low-frequency value noise only (lattices of 4 and 7
+ *  cells), as a heavily blurred photo: its match is one broad peak. */
+const smooth = (seed) => (u, v) => {
+  const t = 150 * (noise(seed + 4, 4, u, v) - 0.5) + 60 * (noise(seed + 7, 7, u, v) - 0.5);
+  const tint = 50 * (noise(seed + 3, 3, u, v) - 0.5);
+  return [120 + t + tint, 115 + t, 105 + t * 0.8 - tint];
+};
+
+test('a 0.3 crop of a smooth, blurred photo is found: a broad peak\'s shoulders are no rival', () => {
+  const f = smooth(11);
+  const whole = render(f, WHOLE, 512, 384);
+  const want = crop(0.35, 0.3, 0.3);
+  const r = runNow(compareCopies(whole, render(f, want, ...size(0.3), { seed: 5 })));
+  assert.equal(r.kind, 'crop', `${r.kind} ${r.ncc}`);
+  near(rectOf(r, true), want);
+});
+
+/** One object on a plain background: a disc (aspect e) of a textured scene. */
+const onPlain = ({ cx, cy, r, e = 1, seed, amp }) => {
+  const tex = textured(seed);
+  return (u, v) => {
+    const dx = (u - cx) / r;
+    const dy = ((v - cy) * 0.75) / (r * e);
+    if (dx * dx + dy * dy > 1) return [235, 235, 235];
+    const t = tex(u, v);
+    return [60 + amp * (t[0] - 120), 70 + amp * (t[1] - 110), 90 + amp * (t[2] - 100)];
+  };
+};
+
+test('two photos of different objects on a plain background are no crop', () => {
+  const one = render(onPlain({ cx: 0.5, cy: 0.5, r: 0.25, seed: 11, amp: 0.4 }), WHOLE, 512, 384);
+  const two = render(onPlain({ cx: 0.45, cy: 0.55, r: 0.1, e: 0.8, seed: 57, amp: 0.4 }), WHOLE, 300, 225, { seed: 4 });
+  assert.notEqual(runNow(compareCopies(one, two)).kind, 'crop');
+  assert.notEqual(runNow(compareCopies(two, one)).kind, 'crop');
+});
+
+test('a tight crop of a textured object on a plain background is still found', () => {
+  const f = onPlain({ cx: 0.5, cy: 0.5, r: 0.3, seed: 11, amp: 0.8 });
+  const whole = render(f, WHOLE, 512, 384);
+  const want = crop(0.25, 0.3, 0.3);
+  const r = runNow(compareCopies(whole, render(f, want, ...size(0.3), { seed: 5 })));
+  assert.equal(r.kind, 'crop', `${r.kind} ${r.ncc}`);
+  near(rectOf(r, true), want);
+});
+
+test('a match the usual search follows under half the width must pass the tight tests', () => {
+  // The same disc shape at about 0.48 of the size, with other detail inside.
+  const one = render(onPlain({ cx: 0.5, cy: 0.5, r: 0.25, seed: 11, amp: 0.4 }), WHOLE, 512, 384);
+  const two = render(onPlain({ cx: 0.5, cy: 0.5, r: 0.12, seed: 57, amp: 0.4 }), WHOLE, 512, 384, { seed: 4 });
+  assert.notEqual(runNow(compareCopies(two, one)).kind, 'crop');
+});
+
+test('a genuine 0.22 crop shows no differing areas; a pasted-in patch still shows', () => {
+  const want = crop(0.5, 0.3, 0.22);
+  const [w, h] = size(0.22);
+  const small = render(scene, want, w, h, { seed: 9 });
+  for (const r of [runNow(compareCopies(big, small)), runNow(compareCopies(small, big))]) {
+    assert.equal(r.kind, 'crop');
+    assert.equal(r.global, false);
+    assert.deepEqual(r.areas, []);
+  }
+  // A patch of another scene over a fifth of the crop's width.
+  const edited = { ...small, data: new Uint8ClampedArray(small.data) };
+  const patch = render(textured(57), crop(0.2, 0.2, 0.1), 60, 45, { seed: 2 });
+  for (let y = 0; y < 45; y++) for (let x = 0; x < 60; x++) for (let k = 0; k < 4; k++) {
+    edited.data[((y + 80) * w + x + 100) * 4 + k] = patch.data[(y * 60 + x) * 4 + k];
+  }
+  const r = runNow(compareCopies(edited, big));
+  assert.equal(r.kind, 'crop');
+  assert.equal(r.global, false);
+  assert.ok(r.areas.length >= 1, 'the patch shows');
+  const a = r.areas[0];
+  assert.ok(a.x0 < 160 / w && a.x1 > 100 / w && a.y0 < 125 / h && a.y1 > 80 / h, JSON.stringify(a));
+});
+
+// ---------- the usual search's crops: the detail test ----------
+
+test('two photos of one object on a plain background, about half the size apart, are no crop', () => {
+  // Discs whose radii are 0.56 apart, with other detail inside.
+  const one = render(onPlain({ cx: 0.5, cy: 0.5, r: 0.25, seed: 11, amp: 0.4 }), WHOLE, 512, 384);
+  const two = render(onPlain({ cx: 0.5, cy: 0.5, r: 0.14, seed: 57, amp: 0.4 }), WHOLE, 512, 384, { seed: 4 });
+  for (const r of [runNow(compareCopies(one, two)), runNow(compareCopies(two, one))]) assert.notEqual(r.kind, 'crop', `${r.kind} ${r.ncc} ${r.scale}`);
+});
+
+test('two strongly textured objects on a plain background that match at 0.53 are no crop', () => {
+  const one = render(onPlain({ cx: 0.4, cy: 0.5, r: 0.3, seed: 11, amp: 0.8 }), WHOLE, 512, 384);
+  const two = render(onPlain({ cx: 0.5, cy: 0.5, r: 0.12, seed: 57, amp: 0.8 }), WHOLE, 512, 384, { seed: 4 });
+  for (const r of [runNow(compareCopies(one, two)), runNow(compareCopies(two, one))]) assert.notEqual(r.kind, 'crop', `${r.kind} ${r.ncc} ${r.scale}`);
+});
+
+/** A flat sky over the top half of a scene. */
+const flatSky = (f) => (u, v) => (v < 0.5 ? [150, 180, 230] : f(u, v));
+
+for (const [name, f] of [['textured', scene], ['smooth', smooth(11)], ['half flat sky', flatSky(scene)]]) {
+  for (const [s, x, y] of [[0.6, 0.2, 0.1], [0.8, 0.1, 0.15]]) {
+    if (name === 'half flat sky' && s === 0.8) continue;
+    test(`a real ${s} crop of a ${name} photo is still a crop, both ways`, () => {
+      const whole = name === 'textured' ? big : render(f, WHOLE, 512, 384);
+      const want = crop(x, y, s);
+      const small = render(f, want, ...size(s), { seed: 5 });
+      const ab = runNow(compareCopies(whole, small));
+      assert.equal(ab.kind, 'crop', `${ab.kind} ${ab.ncc}`);
+      near(rectOf(ab, true), want);
+      const ba = runNow(compareCopies(small, whole));
+      assert.equal(ba.kind, 'crop', `${ba.kind} ${ba.ncc}`);
+      near(rectOf(ba, false), want);
+    });
+  }
+}
+
+test('a 0.6 crop with a pasted-in patch over a fifth of its width is still a crop', () => {
+  const want = crop(0.2, 0.1, 0.6);
+  const [w, h] = size(0.6);
+  const edited = render(scene, want, w, h, { seed: 5 });
+  const pw = Math.round(0.2 * w);
+  const ph = Math.round(0.2 * h);
+  const patch = render(textured(57), crop(0.2, 0.2, 0.1), pw, ph, { seed: 2 });
+  for (let y = 0; y < ph; y++) for (let x = 0; x < pw; x++) for (let k = 0; k < 4; k++) {
+    edited.data[((y + 90) * w + x + 120) * 4 + k] = patch.data[(y * pw + x) * 4 + k];
+  }
+  const r = runNow(compareCopies(big, edited));
+  assert.equal(r.kind, 'crop', `${r.kind} ${r.ncc}`);
+  assert.ok(r.areas.length >= 1, 'the patch shows');
+});

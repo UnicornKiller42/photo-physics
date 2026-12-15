@@ -17,9 +17,21 @@ export const SIDE = 512;
 // `keep` peaks (one per few cells and scale steps) are scored again on a
 // `base` grid. Small templates match by chance more often, so a band match is
 // a crop only with NCC at or over `crop`, at least `cells` agreeing cells,
-// beating the best match more than `apart` base cells away by `margin`
-// (repeating texture), and a copy spread of at least `flat` times FLAT.
-export const TIGHT = { minScale: 0.2, scales: 12, coarse: 64, base: 128, keep: 24, apart: 2, margin: 0.05, crop: 0.92, cells: 10, flat: 2 };
+// beating the best match more than `apart` of the cut-out's width away (and
+// at least `apartMin` base cells, past the peaks' spacing plus re-scoring, so
+// a broad peak's shoulders are no rival), and any separate peak nearer than
+// that (a repeat a period away), by `margin` on the base grid (repeating
+// texture), a cut-out copy spread of at least `flat` times FLAT, and, in
+// `fine` x `fine` cells of the cut-out, at least `minDetail` cells with detail
+// of their own in both copies (softened spread of `detail` levels or more), of
+// which at least `detailShare` match (the cell's own correlation at least
+// `local`): one object on a plain background otherwise matches another blob
+// to blob. Cells that don't match may be more when they are no more than
+// `edit` of them and sit together (one cluster, or a box under `editBox` of
+// the cells), as an edit does. A match the usual search follows down under
+// ALIGN.minScale must pass the same tests, unless it ends at `usual` or over
+// and passes the usual ones.
+export const TIGHT = { minScale: 0.2, scales: 12, coarse: 64, base: 128, keep: 24, apart: 0.25, apartMin: 7, margin: 0.05, crop: 0.92, cells: 10, fine: 8, detail: 0.5, local: 0.9, detailShare: 0.75, minDetail: 8, edit: 0.5, editBox: 0.4, usual: 0.45, flat: 2 };
 
 // Lining up. Same shape: the EXIF-thumbnail test (compareThumb). Otherwise a
 // search for one copy inside the other: normalised cross-correlation (NCC) on
@@ -39,12 +51,17 @@ export const ALIGN = {
   minScale: 0.5,
   whole: 0.985, // a frame within 1.5% of the whole photo is no crop
   tight: TIGHT,
+  // A usual crop under `under` of the size must pass a detail test (cropDetail).
+  cropDetail: { under: 0.95, floor: 0.15, k: 10 },
 };
 
-// The difference map: the overlap on a grid of `grid` pixels (long side), in
+// The difference map: the overlap on a grid of `grid` pixels (long side), or,
+// for a tight crop (under ALIGN.minScale), fewer when the smaller copy's
+// overlap has fewer real pixels (not under `minGrid`): blowing a small
+// overlap up makes blur look like edits. In
 // blocks of `block`. A block differs when its mean residual passes
 // max(floor, median + k * 1.4826 * MAD) of all blocks.
-export const DIFF = { grid: 256, block: 8, floor: 4, k: 6, global: 0.3, maxAreas: 9 };
+export const DIFF = { grid: 256, minGrid: 64, block: 8, floor: 4, k: 6, global: 0.3, maxAreas: 9 };
 
 // Pictures the check can't compare: under MIN_SIDE pixels on the short side,
 // or a colour spread (root of summed Y, Cb, Cr variance) under FLAT: a flat
@@ -235,24 +252,49 @@ const WHOLE = { x: 0, y: 0, w: 1, h: 1 };
  * How many of a 4 x 4 grid of cells agree, on the grid compareThumb uses:
  * rect ra of copy a against rect rb of copy b, both in pixels.
  */
-function cellsAgree(a, b, rb, ra = whole(a)) {
+const cellsAgree = (a, b, rb, ra = whole(a)) => cellStats(a, b, rb, ra).agree.filter(Boolean).length;
+
+/** Per cell of an n x n grid of cells (on a grid of `long` points): {agree,
+ *  tex, local}, tex whether the cell has detail of its own in both copies
+ *  (the smaller softened luma spread at least TIGHT.detail levels, so noise
+ *  on a plain background, or JPEG block steps and grain in one copy alone,
+ *  is no detail), local the two cells' own correlation. */
+function cellStats(a, b, rb, ra = whole(a), n = 4, long = 48) {
   const aspect = ra.w / ra.h;
-  const gw = aspect >= 1 ? 48 : Math.max(8, Math.round(48 * aspect));
-  const gh = aspect >= 1 ? Math.max(8, Math.round(48 / aspect)) : 48;
-  const za = zNorm(blur3(resample(a.y, a.w, a.h, ra, gw, gh), gw, gh));
-  const zb = zNorm(blur3(resample(b.y, b.w, b.h, rb, gw, gh), gw, gh));
-  const sum = new Float32Array(16);
-  const cnt = new Float32Array(16);
+  const gw = aspect >= 1 ? long : Math.max(2 * n, Math.round(long * aspect));
+  const gh = aspect >= 1 ? Math.max(2 * n, Math.round(long / aspect)) : long;
+  const ga = blur3(resample(a.y, a.w, a.h, ra, gw, gh), gw, gh);
+  const gb = blur3(resample(b.y, b.w, b.h, rb, gw, gh), gw, gh);
+  const za = zNorm(ga);
+  const zb = zNorm(gb);
+  const N = n * n;
+  const sum = new Float32Array(N);
+  const cnt = new Float32Array(N);
+  const m = [new Float64Array(N), new Float64Array(N)];
+  const m2 = [new Float64Array(N), new Float64Array(N)];
+  const mab = new Float64Array(N);
   for (let y = 0; y < gh; y++) {
     for (let x = 0; x < gw; x++) {
-      const c = Math.min(3, Math.floor((y / gh) * 4)) * 4 + Math.min(3, Math.floor((x / gw) * 4));
-      sum[c] += Math.abs(za[y * gw + x] - zb[y * gw + x]);
+      const c = Math.min(n - 1, Math.floor((y / gh) * n)) * n + Math.min(n - 1, Math.floor((x / gw) * n));
+      const i = y * gw + x;
+      sum[c] += Math.abs(za[i] - zb[i]);
       cnt[c]++;
+      m[0][c] += ga[i]; m2[0][c] += ga[i] * ga[i];
+      m[1][c] += gb[i]; m2[1][c] += gb[i] * gb[i];
+      mab[c] += ga[i] * gb[i];
     }
   }
-  let good = 0;
-  for (let c = 0; c < 16; c++) if (cnt[c] && sum[c] / cnt[c] <= ALIGN.cell) good++;
-  return good;
+  const sd = (k, c) => (cnt[c] > 0 ? Math.sqrt(Math.max(0, m2[k][c] / cnt[c] - (m[k][c] / cnt[c]) ** 2)) : 0);
+  const cells = Array.from({ length: N }, (_, c) => c);
+  return {
+    agree: cells.map((c) => cnt[c] > 0 && sum[c] / cnt[c] <= ALIGN.cell),
+    tex: cells.map((c) => Math.min(sd(0, c), sd(1, c)) >= TIGHT.detail),
+    // Each cell's own correlation: its detail, apart from its level.
+    local: cells.map((c) => {
+      const d = sd(0, c) * sd(1, c);
+      return d > 1e-6 ? (mab[c] / cnt[c] - (m[0][c] / cnt[c]) * (m[1][c] / cnt[c])) / d : 0;
+    }),
+  };
 }
 
 /** Copies of the same shape that show the same picture: B's picture area (bars trimmed), or null. */
@@ -391,10 +433,19 @@ export function* nccSearch(big, small, scales = scaleList(), { long = ALIGN.grid
  *  the scales searched is found at the smallest one). */
 function* refine(big, small, found, long, r = 2) {
   let cur = found;
+  // The match found may come from another grid: its own score on this one,
+  // so that "better" compares like with like.
+  // Within a cell either way: this grid's footprint may round a cell larger
+  // than the old one's, and a match at the right or bottom edge then has no
+  // position of its own. Failing that, the old score with some slack.
+  const own = yield* nccSearch(big, small, [cur.s], { long, near: { rect: cur.rect, r: 1 } });
+  let slack = 0.02;
+  if (own) { cur = own; slack = 0; }
   for (let round = 0; round < 4; round++) {
     const fine = [-2, -1, 0, 1, 2].map((k) => Math.min(1, cur.s + k / long));
     const best = yield* nccSearch(big, small, [...new Set(fine)], { long, near: { rect: cur.rect, r } });
-    if (!best || best.ncc < cur.ncc - (round ? 0 : 0.02)) return cur;
+    if (!best || best.ncc < cur.ncc - slack) return cur;
+    slack = 0;
     const edge = round < 3 && best.ncc > cur.ncc && Math.abs(best.s - cur.s) > 1.5 / long;
     cur = best;
     if (!edge) return cur;
@@ -446,8 +497,79 @@ function* bandPeaks(big, small, scales, long, keep) {
   return kept;
 }
 
-/** The band in one direction: the best match of `small` inside `big` and the
- *  best one more than TIGHT.apart base cells from it, or null. */
+/** How far, in base cells, a rival must sit from a match of `rect`: a
+ *  quarter of the cut-out's width, and past the peaks' spacing (2 coarse
+ *  cells, 4 base cells) plus re-scoring (2 base cells) and one more
+ *  (TIGHT.apartMin), so a broad peak's own shoulders are no rival. Nearer
+ *  repeats count through rivalAt's separate peaks. */
+const apartOf = (grid, rect) => Math.max(TIGHT.apartMin, TIGHT.apart * rect.w * grid.w);
+
+/** The centre of a match, in base cells of `big`'s base grid. */
+const centreOf = (grid, r) => [(r.rect.x + r.rect.w / 2) * grid.w, (r.rect.y + r.rect.h / 2) * grid.h];
+
+/** A match's score on the base grid: the scale it ends at, a cell either way. */
+function* baseScore(big, small, m) {
+  const r = yield* nccSearch(big, small, [m.s], { long: TIGHT.base, near: { rect: m.rect, r: 1 } });
+  return r ? r.ncc : 0;
+}
+
+/** Separate peaks nearer than apartOf: beyond re-scoring (this many base
+ *  cells from the match) and the best within PEAK cells around them. */
+const NEAR_MIN = 2.5;
+const PEAK = 2;
+
+/** The best match of `small` at scale s on `big`'s base grid, anywhere far
+ *  enough from `m` (apartOf) to be a rival, or nearer as a separate peak of
+ *  its own (repeating texture a period away, under apartOf); 0 when there is
+ *  none. */
+function* rivalAt(big, small, m) {
+  const grid = gridOf(big, TIGHT.base);
+  const src = Math.max(small.w, small.h) > 2 * TIGHT.base ? gridOf(small, 2 * TIGHT.base) : { g: small.y, w: small.w, h: small.h };
+  const [sw, sh] = footprint(big, small, grid, m.s);
+  if (sw < 4 || sh < 4 || sw > grid.w || sh > grid.h) return 0;
+  const sn = normed(blur3(resample(src.g, src.w, src.h, { x: 0, y: 0, w: src.w, h: src.h }, sw, sh), sw, sh));
+  if (!sn) return 0;
+  const [tx, ty] = centreOf(grid, m);
+  const apart = apartOf(grid, m.rect);
+  const W = grid.w - sw + 1;
+  const H = grid.h - sh + 1;
+  const map = new Float32Array(W * H);
+  const dist = (ox, oy) => Math.hypot(ox + sw / 2 - tx, oy + sh / 2 - ty);
+  let best = 0;
+  for (let oy = 0; oy < H; oy++) {
+    for (let ox = 0; ox < W; ox++) {
+      const v = nccAt(grid, sn, sw, sh, ox, oy);
+      map[oy * W + ox] = v;
+      if (v > best && dist(ox, oy) > apart) best = v;
+    }
+    yield;
+  }
+  // Nearer: a peak of its own (a broad peak's shoulders are none).
+  const r0 = Math.ceil(apart);
+  const cx = Math.round(tx - sw / 2);
+  const cy = Math.round(ty - sh / 2);
+  for (let oy = Math.max(0, cy - r0); oy <= Math.min(H - 1, cy + r0); oy++) {
+    for (let ox = Math.max(0, cx - r0); ox <= Math.min(W - 1, cx + r0); ox++) {
+      const v = map[oy * W + ox];
+      const d = dist(ox, oy);
+      if (v <= best || d <= NEAR_MIN || d > apart) continue;
+      let top = true;
+      for (let dy = -PEAK; dy <= PEAK && top; dy++) {
+        for (let dx = -PEAK; dx <= PEAK; dx++) {
+          const x = ox + dx;
+          const y = oy + dy;
+          if ((dx || dy) && x >= 0 && y >= 0 && x < W && y < H && map[y * W + x] > v) { top = false; break; }
+        }
+      }
+      if (top) best = v;
+    }
+  }
+  return best;
+}
+
+/** The band in one direction: the best match of `small` inside `big`, its
+ *  score on the base grid (base), and the best one far enough from it
+ *  (apartOf) on that grid (rival), or null. */
 function* tightInside(big, small) {
   const scales = tightScales();
   const peaks = yield* bandPeaks(big, small, scales, TIGHT.coarse, TIGHT.keep);
@@ -461,13 +583,119 @@ function* tightInside(big, small) {
   if (!scored.length) return null;
   scored.sort((p, q) => q.ncc - p.ncc);
   const top = scored[0];
-  const centre = (r) => [(r.rect.x + r.rect.w / 2) * grid.w, (r.rect.y + r.rect.h / 2) * grid.h];
-  const [tx, ty] = centre(top);
-  const rival = scored.find((r) => { const [x, y] = centre(r); return Math.hypot(x - tx, y - ty) > TIGHT.apart; });
+  const [tx, ty] = centreOf(grid, top);
+  const apart = apartOf(grid, top.rect);
+  const rival = scored.find((r) => { const [x, y] = centreOf(grid, r); return Math.hypot(x - tx, y - ty) > apart; });
   // Scale and place on the base grid, then on the difference map's grid.
   const fine = yield* refine(big, small, top, TIGHT.base);
   const best = yield* refine(big, small, fine, DIFF.grid, 1);
-  return { ...best, rival: rival ? rival.ncc : 0 };
+  // The margin compares base-grid scores alone; the peaks miss repeats a
+  // period away, nearer than apartOf.
+  const base = yield* baseScore(big, small, best);
+  const near = yield* rivalAt(big, small, best);
+  return { ...best, base, rival: Math.max(rival ? rival.ncc : 0, near) };
+}
+
+/**
+ * The tight tests (TIGHT) for a match {ncc, base, rival, s, rect, bigIsA} of
+ * one copy inside the other: an alignSteps-like 'crop', or null.
+ */
+function* tightAccept(a, b, pick) {
+  // Under the band's floor a match is too small to trust, right or not.
+  if (pick.s < TIGHT.minScale * 0.95) return null;
+  if (pick.ncc < TIGHT.crop || pick.base < pick.rival + TIGHT.margin) return null;
+  // The cut-out copy is the template: it needs detail, and the cells that
+  // agree must be ones with detail of their own in it.
+  if (spread(pick.bigIsA ? b : a) < TIGHT.flat * FLAT) return null;
+  const p = placed(pick, pick.bigIsA);
+  const ra = pixelRect(p.ra, a);
+  const rb = pixelRect(p.rb, b);
+  if (cellsAgree(a, b, rb, ra) < TIGHT.cells) return null;
+  yield;
+  // An object on a plain background matches another one blob to blob: most
+  // of the cut-out, in finer cells, must have detail that matches its own.
+  const f = cellStats(a, b, rb, ra, TIGHT.fine, 12 * TIGHT.fine);
+  yield;
+  if (!detailMatches(f, 1 - TIGHT.detailShare, TIGHT.minDetail)) return null;
+  return { kind: 'crop', mirror: false, ncc: pick.ncc, scale: pick.s, ...p, tight: true };
+}
+
+/** Whether the cells that don't match sit together, as one edit does: one
+ *  8-connected cluster, or a bounding box under TIGHT.editBox of the n x n
+ *  cells. A different object fails cells all over. */
+function together(cells, n) {
+  let x0 = n;
+  let y0 = n;
+  let x1 = -1;
+  let y1 = -1;
+  for (const c of cells) {
+    const x = c % n;
+    const y = (c - x) / n;
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) < TIGHT.editBox * n * n) return true;
+  const set = new Set(cells);
+  const seen = new Set([cells[0]]);
+  const stack = [cells[0]];
+  while (stack.length) {
+    const c = stack.pop();
+    const x = c % n;
+    const y = (c - x) / n;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx;
+        const yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= n || yy >= n) continue;
+        const k = yy * n + xx;
+        if (set.has(k) && !seen.has(k)) { seen.add(k); stack.push(k); }
+      }
+    }
+  }
+  return seen.size === cells.length;
+}
+
+/** The fine cells' detail test (cellStats in TIGHT.fine x TIGHT.fine cells):
+ *  at least `minDetail` cells with detail of their own in both copies, and of
+ *  those, the share that does not match (own correlation under TIGHT.local)
+ *  at most `allow`; or up to TIGHT.edit of them, and of the inner ones, when
+ *  they sit together, as a clone-stamped or filled-in patch does: the
+ *  difference map shows it. */
+function detailMatches(f, allow, minDetail = 0) {
+  const bad = [];
+  let T = 0;
+  for (let i = 0; i < f.local.length; i++) {
+    if (!f.tex[i]) continue;
+    T++;
+    if (f.local[i] < TIGHT.local) bad.push(i);
+  }
+  if (T < minDetail) return false;
+  if (!T || bad.length <= allow * T) return true;
+  if (bad.length > TIGHT.edit * T || !together(bad, TIGHT.fine)) return false;
+  // Inner cells, with detail all around: an edit leaves most of them
+  // matching; an object that matches another by its outline alone fails
+  // nearly all of them, matching only at its rim.
+  const n = TIGHT.fine;
+  const isBad = new Set(bad);
+  let inner = 0;
+  let innerBad = 0;
+  for (let i = 0; i < f.local.length; i++) {
+    if (!f.tex[i]) continue;
+    const x = i % n;
+    const y = (i - x) / n;
+    let all = true;
+    for (let dy = -1; dy <= 1 && all; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx;
+        const yy = y + dy;
+        if (xx >= 0 && yy >= 0 && xx < n && yy < n && !f.tex[yy * n + xx]) { all = false; break; }
+      }
+    }
+    if (!all) continue;
+    inner++;
+    if (isBad.has(i)) innerBad++;
+  }
+  return innerBad <= TIGHT.edit * inner;
 }
 
 /**
@@ -481,14 +709,8 @@ export function* tightSteps(a, b) {
   const inB = spread(a) >= TIGHT.flat * FLAT ? yield* tightInside(b, a) : null;
   const picks = [inA && { ...inA, bigIsA: true }, inB && { ...inB, bigIsA: false }].filter(Boolean).sort((x, y) => y.ncc - x.ncc);
   for (const pick of picks) {
-    // Under the band's floor a match is too small to trust, right or not.
-    if (pick.s < TIGHT.minScale * 0.95) continue;
-    if (pick.ncc < TIGHT.crop || pick.ncc < pick.rival + TIGHT.margin) continue;
-    const p = placed(pick, pick.bigIsA);
-    const agree = cellsAgree(a, b, pixelRect(p.rb, b), pixelRect(p.ra, a));
-    yield;
-    if (agree < TIGHT.cells) continue;
-    return { kind: 'crop', mirror: false, ncc: pick.ncc, scale: pick.s, ...p };
+    const crop = yield* tightAccept(a, b, pick);
+    if (crop) return crop;
   }
   return null;
 }
@@ -559,6 +781,20 @@ export function* alignSteps(a, b) {
   // The winner only, on the difference map's own grid, so its blocks line up.
   pick = { ...(yield* refine(pick.bigIsA ? a : b, pick.bigIsA ? b : a, pick, DIFF.grid, 1)), bigIsA: pick.bigIsA };
   const p = placed(pick, pick.bigIsA);
+  // Refining followed the match just under the sizes searched: a strong
+  // match whose cells agree goes on to the usual tests.
+  const under = pick.s < ALIGN.minScale - 1e-9;
+  const usual = under && pick.s >= TIGHT.usual && pick.ncc >= ALIGN.crop &&
+    cellsAgree(a, b, pixelRect(p.rb, b), pixelRect(p.ra, a)) >= ALIGN.cells;
+  if (under && !usual) {
+    // Further under them a small patch fits by chance more often, so the
+    // tight tests decide.
+    const [big, small] = pick.bigIsA ? [a, b] : [b, a];
+    const base = yield* baseScore(big, small, pick);
+    const rival = yield* rivalAt(big, small, pick);
+    const crop = yield* tightAccept(a, b, { ...pick, base, rival });
+    return crop || { kind: 'unsure', mirror: false, ncc: pick.ncc, scale: pick.s, ...p };
+  }
   if (pick.ncc < ALIGN.crop) {
     // In between, the cells decide: unrelated pictures may agree broadly but
     // hardly cell by cell.
@@ -568,7 +804,27 @@ export function* alignSteps(a, b) {
     if (agree < ALIGN.cells) return { kind: 'unsure', mirror: false, ncc: pick.ncc, scale: pick.s, ...p };
   }
   if (nearWhole(p.frame)) return { kind: 'same', mirror: false, ncc: pick.ncc, scale: 1, ra: WHOLE, rb: WHOLE, frame: WHOLE };
+  // The cut-out's share of the width or of the height: a crop of the top and
+  // bottom alone keeps the whole width.
+  if (Math.min(pick.rect.w, pick.rect.h) < ALIGN.cropDetail.under) {
+    const ok = cropDetail(a, b, pick, p);
+    yield;
+    if (!ok) return { kind: 'unsure', mirror: false, ncc: pick.ncc, scale: pick.s, ...p };
+  }
   return { kind: 'crop', mirror: false, ncc: pick.ncc, scale: pick.s, ...p };
+}
+
+/** The detail test for a usual crop (ALIGN.cropDetail), in TIGHT.fine x
+ *  TIGHT.fine cells of the cut-out: of the cells with detail of their own,
+ *  the share that does not match (own correlation under TIGHT.local) may be
+ *  at most `floor`, or `k` times what the match falls short of 1, or more
+ *  when they sit together (detailMatches). An edit that spoils many cells
+ *  also lowers the match or sits in one place; one object on a plain
+ *  background that matches another by its outline fails all over. */
+function cropDetail(a, b, pick, p) {
+  const f = cellStats(a, b, pixelRect(p.rb, b), pixelRect(p.ra, a), TIGHT.fine, 12 * TIGHT.fine);
+  const { floor, k } = ALIGN.cropDetail;
+  return detailMatches(f, Math.max(floor, k * (1 - pick.ncc)));
 }
 
 /** alignSteps at once: {kind, mirror, ncc, scale, ra, rb, frame}. */
@@ -709,12 +965,22 @@ export function diffAreas(flagged, gw, gh, res, T) {
   return areas.sort((p, q) => q.excess - p.excess).slice(0, DIFF.maxAreas);
 }
 
+/** The difference map's long side for overlaps pa and pb (pixels): for a
+ *  tight crop no more cells than the smaller overlap has pixels; otherwise
+ *  DIFF.grid, as before tight crops were found. */
+export function diffGrid(pa, pb, tight = false) {
+  if (!tight) return DIFF.grid;
+  const real = Math.min(Math.max(pa.w, pa.h), Math.max(pb.w, pb.h));
+  return Math.max(DIFF.minGrid, Math.min(DIFF.grid, Math.round(real)));
+}
+
 /** Resample the overlap of both copies onto one grid, levels matched; then
- *  the block map. `lumaOnly` leaves colour out (one copy is black and white). */
-function* differences(a, b, ra, rb, lumaOnly = false) {
+ *  the block map. `lumaOnly` leaves colour out (one copy is black and white);
+ *  `tight` sizes the grid by the overlap's real pixels (diffGrid). */
+function* differences(a, b, ra, rb, lumaOnly = false, tight = false) {
   const pa = pixelRect(ra, a);
   const pb = pixelRect(rb, b);
-  const long = DIFF.grid;
+  const long = diffGrid(pa, pb, tight);
   const w = pa.w >= pa.h ? long : Math.max(DIFF.block, Math.round((long * pa.w) / pa.h));
   const h = pa.w >= pa.h ? Math.max(DIFF.block, Math.round((long * pa.h) / pa.w)) : long;
   const A = [];
@@ -916,7 +1182,8 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
   if (ALIGNED.has(kind)) {
     if (al.mirror) b = flipCopy(b);
     // One copy black and white: its missing colour is no edit to point at.
-    const d = yield* differences(a, b, al.ra, al.rb, out.gray === 'this' || out.gray === 'other');
+    const tight = al.tight === true || (al.scale != null && al.scale < ALIGN.minScale - 1e-9);
+    const d = yield* differences(a, b, al.ra, al.rb, out.gray === 'this' || out.gray === 'other', tight);
     Object.assign(out, { areas: d.areas, global: d.global, T: d.T });
   }
   yield;
@@ -1040,12 +1307,12 @@ export function compareCard(r) {
   }
   if (r.kind === 'none') {
     out.title = 'Probably not the same photo.';
-    out.sub = 'These two pictures don’t line up, even turned. They may show the same place from another angle, or a different photo altogether. This check only compares copies of one photo.';
+    out.sub = 'These two pictures don’t line up, even turned. They may show the same place from another angle, or a different photo altogether. A very tight crop, or a crop that is also turned or mirrored, may not line up either. This check only compares copies of one photo.';
     return out;
   }
   if (!aligned) {
     out.title = 'These copies couldn’t be lined up.';
-    out.sub = 'They may be the same photo turned, seen at another angle, cut to less than a fifth, or photographed off a screen. This check only compares copies it can line up.';
+    out.sub = 'They may be the same photo turned, seen at another angle, cut very tightly, or photographed off a screen. Crops down to a fifth of the width are found only when the copy is not also turned or mirrored. This check only compares copies it can line up.';
     return out;
   }
   // What sets the copies apart besides edits.

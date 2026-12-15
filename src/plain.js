@@ -660,7 +660,7 @@ export const COMPARE_ROW = 'An earlier or original copy, for example from a reve
 export const COMPARE_LIMITS = [
   'Areas smaller than about 3% of the width are missed.',
   'An edit made to both copies is invisible here.',
-  'A crop to less than a fifth of the picture, a turn, a change of perspective, or a photo of a screen can’t be lined up.',
+  'Crops down to a fifth of the picture are found when the copy is not also turned or mirrored; a tighter crop, a turn, a change of perspective, or a photo of a screen can’t be lined up.',
   'Platforms strip metadata, so missing fields mean little.',
   'HEIC photos open only in Safari.',
   'On an iPhone, the photo picker may hand over a converted copy, not the file as it was saved.',

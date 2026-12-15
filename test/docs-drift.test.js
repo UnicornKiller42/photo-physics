@@ -99,9 +99,10 @@ test('both docs state the numbers Compare with another copy uses', () => {
     assert.equal(A.minScale, 0.5, 'half');
     assert.equal(num(doc, /a tighter crop is looked for at (\d+) more sizes from a fifth to half of the width/, `${name} band scales`), T.scales);
     assert.equal(T.minScale, 0.2, 'a fifth');
-    assert.match(doc, /A crop to less than a fifth of the picture/);
+    assert.match(doc, /Crops down to a fifth of the picture are found when the copy is not also turned or mirrored/);
     assert.equal(num(doc, /cross-correlation on a (\d+)-cell grid/, `${name} coarse grid`), A.grid);
     assert.equal(num(doc, /overlap[^.]*?(?:compared on|resampled to) a (\d+)-pixel grid/, `${name} diff grid`), D.grid);
+    assert.equal(num(doc, /fewer, down to (\d+), when the smaller copy/, `${name} diff grid floor`), D.minGrid);
     assert.equal(num(doc, /(\d+)-pixel block/, `${name} block`), D.block);
     assert.equal(num(doc, /at least (\d+) levels/, `${name} floor`), D.floor);
     assert.match(doc, /\bsix robust spreads\b/);
@@ -117,8 +118,14 @@ test('both docs state the numbers Compare with another copy uses', () => {
   assert.equal(num(howto, /scored again on the (\d+)-cell grid/, 'band base grid'), T.base);
   assert.equal(num(howto, /Such a crop counts only with a match of ([\d.]+) or more/, 'band NCC'), T.crop);
   assert.equal(num(howto, /and (\d+) or more agreeing cells, and only/, 'band cells'), T.cells);
-  assert.equal(num(howto, /beats the best match more than (\d+) cells away/, 'band apart'), T.apart);
-  assert.equal(num(howto, /cells away by ([\d.]+), since/, 'band margin'), T.margin);
+  assert.match(howto, /beats the best match more than a quarter of its width away/);
+  assert.equal(T.apart, 0.25, 'a quarter');
+  assert.equal(num(howto, /of its width away by ([\d.]+) on the/, 'band margin'), T.margin);
+  assert.equal(num(howto, /In an (\d+) × \d+ grid of the cut-out copy/, 'band fine cells'), T.fine);
+  assert.equal(num(howto, /at least (\d+) cells must have detail of their own in both copies/, 'band detail cells'), T.minDetail);
+  assert.match(howto, /at least three quarters of those must match/);
+  assert.equal(T.detailShare, 0.75, 'three quarters');
+  assert.equal(num(howto, /unless it ends at ([\d.]+) or more and passes the usual ones/, 'usual floor'), T.usual);
   assert.equal(Math.round((Math.pow(A.minScale / T.minScale, 1 / T.scales) - 1) * 100), num(howto, /each about (\d+)% larger than the last/, 'band step'));
   assert.equal(num(howto, /outlined as C1 to C(\d+)/, 'most areas'), D.maxAreas);
 });
