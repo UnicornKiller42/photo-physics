@@ -2419,6 +2419,8 @@ export function cameraName(make, model) {
 
 /** Longest value a File row shows, in characters. */
 export const ROW_MAX = 120;
+/** Most characters of a cut row's text kept for its tooltip. */
+export const TITLE_MAX = 2000;
 
 /** Rows for the inspector's File section: [label, value] pairs. */
 export function fileRows(info, ctx = {}) {
@@ -2478,6 +2480,10 @@ export function fileRows(info, ctx = {}) {
   rows.push(['Credentials', !c ? 'none' : c.check ? c.check.row : `${c.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, ${c.pending ? 'checking the signature' : 'not verified'}`]);
   // A GIF cannot hold EXIF, so "none" would read as taken out.
   if (!ex && info.format !== 'other' && info.format !== 'gif') rows.push(['EXIF', 'none']);
-  // Values come from the file: one line each, and never a wall of text.
-  return rows.map(([k, v]) => [k, clip(v, ROW_MAX)]);
+  // Values come from the file: one line each, and never a wall of text. A
+  // cut value brings its longer text (up to TITLE_MAX) as a third item.
+  return rows.map(([k, v]) => {
+    const t = clip(v, ROW_MAX);
+    return t !== clip(v, TITLE_MAX) ? [k, t, clip(v, TITLE_MAX)] : [k, t];
+  });
 }

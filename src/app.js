@@ -1715,12 +1715,13 @@ function renderFileCard() {
   // Rebuilt as the checks finish: focus on Open in map stays on it.
   const onMap = !!document.activeElement?.closest?.('#fileStats');
   el.textContent = '';
-  for (const [k, v] of metaMod.fileRows(info, { w: state.w, h: state.h, thumb: state.fileThumb })) {
+  for (const [k, v, full] of metaMod.fileRows(info, { w: state.w, h: state.h, thumb: state.fileThumb })) {
     const dt = document.createElement('dt');
     dt.textContent = k;
     const dd = document.createElement('dd');
     dd.textContent = v;
-    dd.title = v;
+    // A cut value keeps its longer text in the tooltip.
+    dd.title = full || v;
     const u = k === 'GPS' && metaMod.mapUrl(info.exif?.gps);
     if (u) {
       const a = Object.assign(document.createElement('a'), { href: u, target: '_blank', rel: 'noopener noreferrer', textContent: 'Open in map' });
@@ -1769,6 +1770,7 @@ function renderFileCard() {
     p.className = 'ftv';
     const s = String(v).replace(/\s+/g, ' ');
     p.textContent = clipText(s, 400);
+    if (p.textContent !== s) p.title = clipText(s, metaMod.TITLE_MAX);
     li.append(b, p);
     ul.append(li);
   }

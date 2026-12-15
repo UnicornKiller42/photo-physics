@@ -487,18 +487,27 @@ const INVISIBLE_RE = /[\u2060-\u2064\ufeff\u180e]/g;
 // Combining marks beyond the fourth on a letter ("Zalgo"): no script stacks
 // more, and hundreds smear over nearby rows.
 const MARKS_RE = /(\p{M}{4})\p{M}+/gu;
+// Zero-width space, non-joiner and joiner, soft hyphen and the grapheme
+// joiner next to plain ASCII: no script needs them there, and inside a word
+// they hide ("Photo\u200bshop" reads as Photoshop but matches no editor).
+const ZW_ASCII_RE = /([\x20-\x7e])[\u00ad\u034f\u200b-\u200d]+|[\u00ad\u034f\u200b-\u200d]+(?=[\x20-\x7e])/g;
+// Tag characters draw nothing and can carry hidden text; they stay only in
+// a flag sequence (black flag, tags, cancel tag), as in the Scotland flag.
+const TAGS_RE = /(\u{1f3f4}[\u{e0020}-\u{e007e}]+\u{e007f})|[\u{e0000}-\u{e007f}]/gu;
 
 /** Text from a file, safe to show: no control, bidi or invisible
  * characters (see INVISIBLE_RE), no broken surrogates, at most four marks on a letter. Keeps
  * tabs and line breaks. */
 export function cleanText(s) {
   if (s == null) return '';
-  return fixSurrogates(String(s)).replace(CONTROL_RE, ' ').replace(BIDI_RE, '').replace(INVISIBLE_RE, '').replace(MARKS_RE, '$1');
+  return fixSurrogates(String(s)).replace(CONTROL_RE, ' ').replace(BIDI_RE, '').replace(INVISIBLE_RE, '')
+    .replace(TAGS_RE, '$1').replace(ZW_ASCII_RE, '$1').replace(MARKS_RE, '$1');
 }
 
 /** True when text shows nothing: only spaces, zero-width spaces and
- * joiners, so a row of it would look empty. */
-export const blankText = (s) => !/[^\s\u200b-\u200d\u2060-\u2064\ufeff\u180e]/.test(String(s ?? ''));
+ * joiners, or blank fillers (Hangul fillers, the blank braille cell), so a
+ * row of it would look empty. */
+export const blankText = (s) => !/[^\s\u200b-\u200d\u2060-\u2064\ufeff\u180e\u115f\u1160\u3164\uffa0\u2800]/.test(String(s ?? ''));
 
 /** User-perceived characters of a string (emoji with modifiers stay whole). */
 export const graphemes = (s) => (typeof Intl !== 'undefined' && Intl.Segmenter
