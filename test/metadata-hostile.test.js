@@ -318,8 +318,10 @@ async function check(bytes, label, limit = 1000) {
       assert.equal(typeof v, 'string', `${label}: row value`);
       assert.ok([...v].length <= ROW_MAX, `${label}: row of ${v.length}`);
       assert.ok(!CONTROL.test(v), `${label}: control character in a row`);
+      assert.ok(!/\bNaN\b|\bInfinity\b/.test(v), `${label}: ${v}`);
     }
-    for (const x of items) assert.ok(!CONTROL.test(x.text), `${label}: control character in a finding`);
+    for (const k of ['width', 'height', 'bytes']) assert.ok(info[k] == null || Number.isFinite(info[k]), `${label}: ${k} ${info[k]}`);
+    for (const x of items) assert.ok(!CONTROL.test(x.text) && !/\bNaN\b|\bInfinity\b/.test(x.text), `${label}: finding ${x.text}`);
     for (const x of info.text) assert.ok(typeof x.value !== 'string' || !CONTROL.test(x.value), `${label}: control character in text`);
   } catch (e) {
     assert.fail(`${label}: threw ${e && e.stack}`);
@@ -757,4 +759,105 @@ test('seeded mutations of a small JPEG (300 at most, a few seconds at most)', as
   }
   const d = performance.now() - start;
   assert.equal(done, RUNS, `only ${done} of ${RUNS} mutations ran in ${Math.round(d)} ms`);
+});
+
+// ---------- signed values, odd rationals, sizes and thumbnails out of range ----------
+// Every row must read as a number a person can use: no NaN, no Infinity, no
+// negative read as about 4 billion. Each case gets 2 s at most.
+
+const rows = (info) => fileRows(info, { w: 16, h: 16 });
+const rat = (n, d) => [...le32(n), ...le32(d)];
+
+test('SLONG and SRATIONAL read signed; a negative EXIF size gives no size row', { timeout: 2000 }, async () => {
+  const cases = {
+    SLONG: [[0xa002, 9, le32(-5 >>> 0), 1], [0xa003, 9, le32(-7 >>> 0), 1]],
+    SRATIONAL: [[0xa002, 10, rat(-10 >>> 0, 1), 1], [0xa003, 10, rat(10, -1 >>> 0), 1]],
+  };
+  for (const [name, list] of Object.entries(cases)) {
+    const info = await check(jpeg(tiffLE([[[0x010f, 2, str('Canon')], [0x8769, 4, { ifd: 1 }]], list])), name);
+    assert.equal(info.exif.pixelX, null, name);
+    assert.equal(info.exif.pixelY, null, name);
+    assert.ok(!rows(info).some(([k]) => k === 'EXIF size'), `${name}: no EXIF size row`);
+  }
+  // A positive SLONG is still a size.
+  const ok = await check(jpeg(tiffLE([[[0x8769, 4, { ifd: 1 }]], [[0xa002, 9, le32(4000), 1], [0xa003, 9, le32(3000), 1]]])), 'SLONG 4000');
+  assert.deepEqual([ok.exif.pixelX, ok.exif.pixelY], [4000, 3000]);
+});
+
+test('a TIFF size of 2^63 (LONG8), 0/0 or 1/3 is not taken as the picture size', { timeout: 2000 }, async () => {
+  const le64 = (hi, lo) => [...le32(lo), ...le32(hi)];
+  const big = Uint8Array.from([...enc('II'), ...le16(43), ...le16(8), ...le16(0), ...le64(0, 16), ...le64(0, 2),
+    ...le16(256), ...le16(16), ...le64(0, 1), ...le64(0x80000000, 0),
+    ...le16(257), ...le16(16), ...le64(0, 1), ...le64(0xffffffff, 0xfffffff0), ...le64(0, 0)]);
+  const b = await check(big, 'BigTIFF LONG8 size');
+  assert.equal(b.width, 0);
+  assert.equal(b.height, 0);
+  for (const [w, h] of [[rat(0, 0), rat(1, 0)], [rat(1, 3), rat(7, 2)]]) {
+    const t = await check(Uint8Array.from(tiffLE([[[256, 5, w, 1], [257, 5, h, 1]]])), 'RATIONAL size');
+    assert.ok(Number.isSafeInteger(t.width) && Number.isSafeInteger(t.height), `${t.width} × ${t.height}`);
+  }
+});
+
+test('GPS rationals of 0/0, x/0 and 2^32-1 give "present", never NaN', { timeout: 2000 }, async () => {
+  const gps = (dms, alt) => tiffLE([[[0x8825, 4, { ifd: 1 }]],
+    [[1, 2, str('N')], [2, 5, dms, 3], [3, 2, str('E')], [4, 5, dms, 3], [5, 1, [0, 0, 0, 0], 1], [6, 5, alt, 1]]]);
+  const cases = {
+    '0/0': gps([...rat(0, 0), ...rat(0, 0), ...rat(0, 0)], rat(0, 0)),
+    'x/0': gps([...rat(5, 0), ...rat(1, 0), ...rat(1, 1)], rat(7, 0)),
+    'huge': gps([...rat(0xffffffff, 1), ...rat(1, 0xffffffff), ...rat(1, 1)], rat(0xffffffff, 1)),
+  };
+  for (const [name, t] of Object.entries(cases)) {
+    const info = await check(jpeg(t), `GPS ${name}`);
+    assert.deepEqual(rows(info).find(([k]) => k === 'GPS'), ['GPS', 'present'], name);
+  }
+  // A good position with an altitude of 5/2 still reads.
+  const ok = await check(jpeg(gps([...rat(52, 1), ...rat(30, 1), ...rat(0, 1)], rat(5, 2))), 'GPS good');
+  assert.equal(rows(ok).find(([k]) => k === 'GPS')[1], '52.5000° N, 52.5000° E · 3 m');
+});
+
+test('thumbnails pointing past the end, wrapping or at the header are not read', { timeout: 2000 }, async () => {
+  const thumbAt = (off, len) => tiffLE([[[0x010f, 2, str('Canon')]], [[0x0201, 4, le32(off)], [0x0202, 4, le32(len)]]], [1]);
+  for (const [off, len] of [[0xfffffff0, 32], [0xffffffff, 2], [8, 0xffffffff], [0, 40], [8, 0]]) {
+    const info = await check(jpeg(thumbAt(off, len)), `thumb ${off} + ${len}`);
+    assert.equal(info.exif.thumb, null, `thumb ${off} + ${len}`);
+    assert.ok(!rows(info).some(([k]) => k === 'Thumbnail'));
+  }
+});
+
+test('ISO-BMFF boxes of size 0, 1 (with a tiny or huge 64-bit size) and 4', { timeout: 2000 }, async () => {
+  const ftyp = box('ftyp', enc('heic'), be32(0), enc('mif1'));
+  const cases = {
+    'meta of size 0': [...ftyp, ...be32(0), ...enc('meta'), 0, 0, 0, 0, ...box('hdlr', be32(0), enc('pict'))],
+    'size 1, 64-bit size 0': [...ftyp, ...be32(1), ...enc('meta'), ...be32(0), ...be32(0)],
+    'size 1, 64-bit size 9': [...ftyp, ...be32(1), ...enc('meta'), ...be32(0), ...be32(9), 0, 0, 0, 0],
+    'size 1, 64-bit size 2^63': [...ftyp, ...be32(1), ...enc('meta'), ...be32(0x80000000), ...be32(0), 0, 0, 0, 0],
+    'size 4': [...ftyp, ...be32(4), ...enc('meta'), 0, 0, 0, 0],
+    'ftyp of size 0': [...be32(0), ...enc('ftyp'), ...enc('heic'), 0, 0, 0, 0, ...enc('mif1')],
+    'ftyp of 4 GB': [...be32(0xffffffff), ...enc('ftyp'), ...enc('avif'), 0, 0, 0, 0, ...enc('mif1')],
+    'ispe of 4 billion': [...ftyp, ...full('meta', 0, full('pitm', 0, be16(1)),
+      box('iprp', box('ipco', full('ispe', 0, be32(0xffffffff), be32(0xffffffff))), full('ipma', 0, be32(1), be16(1), [1], [0x81])))],
+  };
+  for (const [name, b] of Object.entries(cases)) {
+    const info = await check(Uint8Array.from(b), `BMFF ${name}`);
+    assert.ok(Number.isFinite(info.width) && Number.isFinite(info.height), name);
+  }
+});
+
+test('XMP character references to control and direction characters are cleaned', { timeout: 2000 }, async () => {
+  for (const v of ['&#27;[31mGIMP', '&#8238;GIMP&#8236;', '&#0;&#0;', '&#55296;x', '&#65279;&#8203;', '&#1114112;&#4294967296;w']) {
+    const xml = `<x:xmpmeta><rdf:RDF><rdf:Description xmp:CreatorTool="${v}"/></rdf:RDF></x:xmpmeta>`;
+    const info = await check(jpegOf(seg(0xe1, enc(XAP + xml))), `XMP ${v}`);
+    const c = info.xmp.creatorTool;
+    assert.ok(c == null || !CONTROL.test(c), `${v}: ${JSON.stringify(c)}`);
+  }
+});
+
+test('5000 extended XMP parts and a 4 GB claim stay bounded', { timeout: 2000 }, async () => {
+  const GUID = 'ABCDEF0123456789ABCDEF0123456789';
+  const main = seg(0xe1, enc(`${XAP}<x:xmpmeta xmpNote:HasExtendedXMP="${GUID}"/>`));
+  const ext = (full, offset, data) => seg(0xe1, [...enc(XMP_EXT_NS), ...enc(GUID), ...be32(full), ...be32(offset), ...data]);
+  const many = await check(jpegOf(main, ...Array.from({ length: 5000 }, (_, k) => ext(20_000, k * 4, [0x41, 0x41, 0x41, 0x41]))), '5000 parts');
+  assert.ok(many.xmpExtended.chunks <= 1024, `${many.xmpExtended.chunks} chunks kept`);
+  const claim = await check(jpegOf(main, ...Array.from({ length: 3 }, (_, k) => ext(0xffffffff, k * 60_000, new Array(60_000).fill(0x41)))), '4 GB claim');
+  assert.equal(claim.xmpExtended.status, 'missing');
 });

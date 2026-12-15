@@ -210,7 +210,8 @@ function tiffReader(u8) {
   /** Element i of an integer tag. */
   function num(type, at, i) {
     if (type === 3) return r16(at + 2 * i);
-    if (type === 4 || type === 9 || type === 13) return r32(at + 4 * i);
+    if (type === 4 || type === 13) return r32(at + 4 * i);
+    if (type === 9) return r32(at + 4 * i) | 0; // SLONG
     if (type === 16 || type === 18) return r64(at + 8 * i);
     if (type === 17) return s64(at + 8 * i);
     return null;
@@ -226,8 +227,10 @@ function tiffReader(u8) {
     }
     if ([3, 4, 9, 13, 16, 17, 18].includes(type)) return count === 1 ? num(type, at, 0) : Array.from({ length: Math.min(count, 16) }, (_, i) => num(type, at, i));
     if (type === 5 || type === 10) {
-      const d = r32(at + 4);
-      return d ? r32(at) / d : null;
+      // SRATIONAL is signed: a negative value must not read as about 4 billion.
+      const sg = type === 10 ? (x) => x | 0 : (x) => x;
+      const d = sg(r32(at + 4));
+      return d ? sg(r32(at)) / d : null;
     }
     // A copy: a view would keep the file's buffer alive.
     return u8.slice(at, at + Math.min(count, EXIF_BYTES_LIMIT));
@@ -276,6 +279,8 @@ export function parseExif(u8) {
     return clean(exifText(x, 0, Math.min(end, TEXT_LIMIT)));
   };
   const t0 = (tag) => text(ifd0.tags.get(tag));
+  /** A pixel count: a whole number above 0, else null. */
+  const size = (x) => (Number.isSafeInteger(x) && x > 0 ? x : null);
   const te = (tag) => text(exifIfd.tags.get(tag));
 
   const out = {
@@ -288,8 +293,8 @@ export function parseExif(u8) {
     dateTimeOriginal: te(0x9003),
     offsetTime: te(0x9010),
     offsetTimeOriginal: te(0x9011),
-    pixelX: Number.isSafeInteger(ve(0xa002)) ? ve(0xa002) : null,
-    pixelY: Number.isSafeInteger(ve(0xa003)) ? ve(0xa003) : null,
+    pixelX: size(ve(0xa002)),
+    pixelY: size(ve(0xa003)),
     lens: te(0xa434),
     userComment: decodeUserComment(view(exifIfd.tags.get(0x9286)), le),
     gps: null,
@@ -1628,7 +1633,8 @@ function parseTiff(u8) {
     const w = value(d.tags.get(256));
     const h = value(d.tags.get(257));
     const sub = value(d.tags.get(254));
-    if (typeof w === 'number' && typeof h === 'number') pics.push({ sub: typeof sub === 'number' ? sub : 0, w, h, child });
+    // Whole and above 0: a LONG8 past 2^53 reads as Infinity, a RATIONAL as a fraction.
+    if (Number.isSafeInteger(w) && Number.isSafeInteger(h) && w > 0 && h > 0) pics.push({ sub: typeof sub === 'number' ? sub : 0, w, h, child });
     return d;
   };
   const ifd0 = visit(first, false);
