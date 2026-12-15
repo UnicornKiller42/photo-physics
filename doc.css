@@ -7,6 +7,8 @@ html:has(body.doc-page) { scroll-padding-top: calc(var(--bar-h) + 24px); }
 /* Skip link: hidden until it has keyboard focus. */
 .skip:not(:focus) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip:focus { position: fixed; z-index: 50; top: calc(env(safe-area-inset-top, 0px) + 4px); left: max(12px, env(safe-area-inset-left)); display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 12px; background: var(--card); color: var(--tint); font-weight: 600; box-shadow: var(--shadow-float); text-decoration: none; }
+/* The skip link moves focus to main (tabindex="-1" for older Safari); main shows no ring. */
+main[tabindex="-1"]:focus { outline: none; }
 .doc-page .topbar { position: sticky; top: 0; z-index: 5; }
 .doc-page .fname { display: inline; }
 .doc-page a.wordmark { color: var(--text); text-decoration: none; }

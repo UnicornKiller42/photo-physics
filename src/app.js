@@ -4818,6 +4818,24 @@ keysDialog.addEventListener('close', () => {
   if (lost && el && el !== document.body && el.isConnected && !el.closest('[hidden], [inert]')) el.focus({ preventScroll: true });
 });
 $('keysBtn').addEventListener('click', showKeys);
+
+// Speech input types words as letters, which would fire the single-key
+// shortcuts (WCAG 2.1.4), so the shortcuts list can turn them off.
+let singleKeys = true;
+// Controls that name a single key stop naming it while those keys are off.
+const singleKeyEls = [...document.querySelectorAll('[aria-keyshortcuts]')].filter((el) => el.getAttribute('aria-keyshortcuts').length === 1);
+function setSingleKeys(on) {
+  singleKeys = on;
+  $('singleKeys').checked = on;
+  try { localStorage.setItem('pp-single-keys', on ? '1' : '0'); } catch {}
+  for (const el of singleKeyEls) {
+    if (!el.dataset.key) el.dataset.key = el.getAttribute('aria-keyshortcuts');
+    if (on) el.setAttribute('aria-keyshortcuts', el.dataset.key);
+    else el.removeAttribute('aria-keyshortcuts');
+  }
+}
+$('singleKeys').addEventListener('change', () => setSingleKeys($('singleKeys').checked));
+{ let v = '1'; try { v = localStorage.getItem('pp-single-keys') ?? '1'; } catch {} if (v !== '1') setSingleKeys(false); }
 for (const b of document.querySelectorAll('[data-keys]')) b.addEventListener('click', showKeys);
 keysDialog.querySelector('[data-close]').addEventListener('click', () => keysDialog.close());
 // A click on the backdrop lands on the dialog element itself.
@@ -4854,6 +4872,9 @@ window.addEventListener('keydown', (e) => {
   // A slider deletes its own mark, even if the mouse rests on another row.
   const delSel = sliderDelete && t.dataset.kind ? { kind: t.dataset.kind, i: Number(t.dataset.i) } : state.selected;
   if (keysDialog.open) return; // the dialog handles Esc itself
+  // With single keys off, only keys that type no character still act here:
+  // Esc, the arrows, Delete and Backspace. Undo and redo were handled above.
+  if (!singleKeys && e.key.length === 1) return;
   if (e.key === '?') { e.preventDefault(); showKeys(); return; }
   // Caps Lock or Shift should not break the letter shortcuts.
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;

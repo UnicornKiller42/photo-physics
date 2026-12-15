@@ -138,7 +138,7 @@ test('the examples gallery is announced as a modal dialog with a name', () => {
 test('the long page has a skip link to its main content, shown on focus', () => {
   const body = doc.slice(doc.indexOf('<body'));
   assert.match(body, /^<body[^>]*>\s*<a class="skip" href="#content">Skip to content<\/a>/);
-  assert.match(doc, /<main id="content">/);
+  assert.match(doc, /<main id="content" tabindex="-1">/);
   assert.match(rule(docCss, '.skip:not(:focus)'), /clip-path:\s*inset\(50%\)/);
   const shown = rule(docCss, '.skip:focus');
   assert.match(shown, /position:\s*fixed/);
