@@ -73,7 +73,13 @@ export function shrinker(w, h, lw, lh) {
   }
   return {
     rows(rgba, y0, n) {
-      for (let r = 0; r < n; r++) across(rgba, r * w * 4, mid, (y0 + r) * lw * 3, lw, tx.first, tx.at, tx.wts);
+      // One 32-bit read per pixel where the bytes allow it: same sums.
+      if (LITTLE && ArrayBuffer.isView(rgba) && rgba.BYTES_PER_ELEMENT === 1 && rgba.byteOffset % 4 === 0) {
+        const u32 = new Uint32Array(rgba.buffer, rgba.byteOffset, (n * w * 4) >> 2);
+        for (let r = 0; r < n; r++) across32(u32, r * w, mid, (y0 + r) * lw * 3, lw, tx.first, tx.at, tx.wts);
+      } else {
+        for (let r = 0; r < n; r++) across(rgba, r * w * 4, mid, (y0 + r) * lw * 3, lw, tx.first, tx.at, tx.wts);
+      }
     },
     result() {
       const steps = resultSteps();
@@ -99,6 +105,23 @@ function across(rgba, src, mid, o, lw, first, at, wts) {
     for (let j = at[i], e = at[i + 1], p = src + first[i] * 4; j < e; j++, p += 4) {
       const kj = wts[j];
       a0 += kj * rgba[p]; a1 += kj * rgba[p + 1]; a2 += kj * rgba[p + 2];
+    }
+    mid[o] = clip8(a0); mid[o + 1] = clip8(a1); mid[o + 2] = clip8(a2);
+  }
+}
+
+// Pixels read as 32-bit words keep red in the low byte only on little-endian
+// machines (all current browsers' platforms); elsewhere bytes are read one by one.
+const LITTLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+/** across, reading each RGBA pixel as one word of u32 from pixel index src.
+ *  The weights are whole numbers, so the sums are exact and equal across's. */
+function across32(u32, src, mid, o, lw, first, at, wts) {
+  for (let i = 0; i < lw; i++, o += 3) {
+    let a0 = HALF, a1 = HALF, a2 = HALF;
+    for (let j = at[i], e = at[i + 1], p = src + first[i]; j < e; j++, p++) {
+      const kj = wts[j], v = u32[p];
+      a0 += kj * (v & 255); a1 += kj * ((v >>> 8) & 255); a2 += kj * ((v >>> 16) & 255);
     }
     mid[o] = clip8(a0); mid[o + 1] = clip8(a1); mid[o + 2] = clip8(a2);
   }

@@ -158,3 +158,28 @@ test('the working-size grey image matches Pillow LANCZOS to the bit, fed in stri
     }
   }
 });
+
+// Rows on a 4-byte boundary are read a pixel per 32-bit word; others (and
+// plain arrays) a byte at a time. Both must give Pillow's numbers exactly.
+test('the shrink reads word-aligned, unaligned and plain-array rows to the same bits', () => {
+  const fixture = JSON.parse(readFileSync(new URL('fixtures/pil-lanczos.json', import.meta.url)));
+  for (const c of fixture.cases) {
+    const n = c.w * c.h * 4;
+    const backing = new Uint8Array(n + 1);
+    const odd = backing.subarray(1); // byteOffset 1: not word-aligned
+    for (let i = 0; i < c.w * c.h; i++) {
+      odd.set(c.rgb.slice(i * 3, i * 3 + 3), i * 4);
+      odd[i * 4 + 3] = 255;
+    }
+    const aligned = Uint8ClampedArray.from(odd);
+    const plain = Array.from(odd);
+    for (const rgba of [aligned, odd, plain]) {
+      const s = shrinker(c.w, c.h, c.ow, c.oh);
+      for (let y = 0; y < c.h; y += 3) {
+        const k = Math.min(3, c.h - y);
+        s.rows(rgba.subarray ? rgba.subarray(y * c.w * 4, (y + k) * c.w * 4) : rgba.slice(y * c.w * 4, (y + k) * c.w * 4), y, k);
+      }
+      assert.deepEqual([...s.result()], c.gray, `${c.w}x${c.h} from ${rgba.constructor.name} at offset ${rgba.byteOffset ?? '-'}`);
+    }
+  }
+});
