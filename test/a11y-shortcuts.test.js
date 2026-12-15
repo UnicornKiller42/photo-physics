@@ -50,7 +50,7 @@ function storage(init = {}) {
 }
 
 // Sets up the preference code and the key handler with one shared scope.
-function boot({ stored = {}, controls = [] } = {}) {
+function boot({ stored = {}, controls = [], rows = [] } = {}) {
   const box = new Input('checkbox');
   box.checked = true;
   const calls = [];
@@ -59,7 +59,11 @@ function boot({ stored = {}, controls = [] } = {}) {
   const env = {
     localStorage,
     HTMLInputElement: Input, HTMLTextAreaElement: TextArea, HTMLSelectElement: Select, HTMLButtonElement: class {},
-    document: { body: new El(), querySelectorAll: (q) => (q === '[aria-keyshortcuts]' ? controls : []) },
+    document: {
+      body: new El(), documentElement: { classList: Object.assign(new Set(), { toggle(c, on) { if (on) this.add(c); else this.delete(c); } }) },
+      querySelectorAll: (q) => (q === '[aria-keyshortcuts]' ? controls : q === '.keylist .k1 + dd' ? rows : []),
+      createElement: () => ({}),
+    },
     $: (id) => (id === 'singleKeys' ? Object.assign(box, { addEventListener: (t, f) => { listeners[t] = f; } }) : { hidden: true, contains: () => false }),
     keysDialog: { open: false },
     state: { selected: null, pending: null, mode: 'shadow', groups: [], snap: true, img: {} },
@@ -81,14 +85,16 @@ function boot({ stored = {}, controls = [] } = {}) {
     slice('let singleKeys = true;', '\n'),
     slice('const singleKeyEls =', '\n'),
     slice('function setSingleKeys(on) {', '\n}\n'),
+    slice('const keyOffs =', '\n'),
     slice("$('singleKeys').addEventListener('change'", '\n'),
+    slice("window.addEventListener('storage'", '\n'),
     slice("{ let v = '1'; try { v = localStorage.getItem('pp-single-keys')", '\n'),
     slice('const MODE_KEYS =', '\n'),
     slice('const MODE_SAID =', '\n'),
   ].join('\n');
   let handler;
-  env.window = { addEventListener: (type, f) => { if (type === 'keydown') handler = f; } };
-  const api = lift(`${code}\n${slice("window.addEventListener('keydown'", '\n});\n')}`, 'setSingleKeys', env);
+  env.window = { addEventListener: (type, f) => { if (type === 'keydown') handler = f; else listeners[type] = f; } };
+  const api = lift(`${code}\n${slice("window.addEventListener('keydown'", '\n});\n')}`, 'setSingleKeys, keyOffs', env);
   const press = (key, target = env.document.body, mods = {}) => {
     const e = { key, target, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, defaultPrevented: false,
       preventDefault() { this.defaultPrevented = true; }, getModifierState: () => false, ...mods };
@@ -170,8 +176,51 @@ test('controls stop naming a single key in aria-keyshortcuts while single keys a
   assert.equal(s.getAttribute('aria-keyshortcuts'), 'S');
 });
 
+test('with single keys off, tooltips and the list stop offering the keys, and say so again when on', () => {
+  const s = new El({ 'aria-keyshortcuts': 'S' });
+  s.title = 'Shadows (S)';
+  const undo = new El({ 'aria-keyshortcuts': 'Meta+Z Control+Z' });
+  undo.title = 'Undo (⌘Z / Ctrl+Z)';
+  const dd = { appendChild: (n) => n };
+  const k = boot({ stored: { 'pp-single-keys': '0' }, controls: [s, undo], rows: [dd, dd] });
+  const root = k.env.document.documentElement.classList;
+  assert.equal(s.title, 'Shadows');
+  assert.equal(undo.title, 'Undo (⌘Z / Ctrl+Z)', 'undo keeps its keys');
+  assert.ok(root.has('keys-off'), 'the class that hides the ? hints');
+  const offs = k.api.keyOffs;
+  assert.equal(offs.length, 2);
+  for (const o of offs) assert.deepEqual([o.textContent, o.hidden], [' (off)', false], 'the row says off in words');
+  k.api.setSingleKeys(true);
+  assert.equal(s.title, 'Shadows (S)');
+  assert.ok(!root.has('keys-off'));
+  assert.ok(offs.every((o) => o.hidden));
+});
+
+test('the key hints the class hides, and the rows it marks, are the single keys', () => {
+  const css = readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.keys-off #keysBtn > kbd, \.keys-off \[data-keys\] \+ kbd \{ display: none; \}/);
+  assert.match(index, /id="keysBtn"[^>]*>.*<kbd>\?<\/kbd><\/button>/);
+  assert.match(index, /<button[^>]*data-keys[^>]*>Keyboard shortcuts<\/button> <kbd>\?<\/kbd>/);
+  const marked = [...index.matchAll(/<dt class="k1">(.*?)<\/dt>/g)].map((m) => [...m[1].matchAll(/<kbd>([^<]*)<\/kbd>/g)].map((x) => x[1]).join(' '));
+  assert.deepEqual(marked, ['P', 'G', 'F', 'S L R', 'A', 'N', '[ ]', 'E', '+ &minus; 0', 'X', '?']);
+  assert.equal([...index.matchAll(/<dt>(.*?)<\/dt>/g)].filter((m) => /<kbd>[^<]<\/kbd>/.test(m[1]) && !/&[lr]arr;|&[ud]arr;|&#9003;/.test(m[1])).length, 0, 'no other row is a single key');
+});
+
+test('another tab turning single keys off or on is followed here', () => {
+  const k = boot();
+  k.localStorage.setItem('pp-single-keys', '0');
+  k.listeners.storage({ key: 'pp-single-keys', newValue: '0' });
+  assert.equal(k.box.checked, false);
+  k.press('p');
+  assert.deepEqual(k.calls, []);
+  k.listeners.storage({ key: 'other', newValue: '1' });
+  assert.equal(k.box.checked, false, 'other keys are ignored');
+  k.listeners.storage({ key: 'pp-single-keys', newValue: null });
+  assert.equal(k.box.checked, true, 'a cleared choice is the default, on');
+});
+
 test('the slice-start strings this file uses appear once in src/app.js', () => {
-  for (const s of ['let singleKeys = true;', 'const singleKeyEls =', 'function setSingleKeys(on) {', "$('singleKeys').addEventListener('change'",
+  for (const s of ['let singleKeys = true;', 'const singleKeyEls =', 'const keyOffs =', "window.addEventListener('storage'", 'function setSingleKeys(on) {', "$('singleKeys').addEventListener('change'",
     "{ let v = '1'; try { v = localStorage.getItem('pp-single-keys')", "window.addEventListener('keydown'"]) {
     assert.equal(src.split(s).length, 2, `${s} appears once`);
   }

@@ -488,9 +488,11 @@ const INVISIBLE_RE = /[\u2060-\u2064\ufeff\u180e]/g;
 // more, and hundreds smear over nearby rows.
 const MARKS_RE = /(\p{M}{4})\p{M}+/gu;
 // Zero-width space, non-joiner and joiner, soft hyphen and the grapheme
-// joiner next to plain ASCII: no script needs them there, and inside a word
-// they hide ("Photo\u200bshop" reads as Photoshop but matches no editor).
-const ZW_ASCII_RE = /([\x20-\x7e])[\u00ad\u034f\u200b-\u200d]+|[\u00ad\u034f\u200b-\u200d]+(?=[\x20-\x7e])/g;
+// joiner right after plain ASCII: no script needs them there, and inside a
+// word they hide ("Photo\u200bshop" reads as Photoshop but matches no editor).
+// Before ASCII only the soft hyphen and zero-width space go: Malayalam,
+// Devanagari and Urdu end words with a joiner.
+const ZW_ASCII_RE = /([\x20-\x7e])[\u00ad\u034f\u200b-\u200d]+|[\u00ad\u200b]+(?=[\x20-\x7e])/g;
 // Tag characters draw nothing and can carry hidden text; they stay only in
 // a flag sequence (black flag, tags, cancel tag), as in the Scotland flag.
 const TAGS_RE = /(\u{1f3f4}[\u{e0020}-\u{e007e}]+\u{e007f})|[\u{e0000}-\u{e007f}]/gu;

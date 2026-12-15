@@ -28,13 +28,13 @@ const bytesOf = (n, seed) => Uint8Array.from({ length: n }, (_, i) => (i * 7 + s
 const flush = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
 
 // A tiny release: runtime, first model in two parts, second model in one, both probes.
-function release() {
+function release(seed = 0) {
   const files = {};
   const add = (p, b) => { files[u(p)] = b; return b; };
-  const wasm = add('r/w', bytesOf(4, 1));
-  const a = add('m/a', bytesOf(5, 2));
-  const b = add('m/b', bytesOf(3, 3));
-  const c = add('s/a', bytesOf(6, 4));
+  const wasm = add('r/w', bytesOf(4, 1 + seed));
+  const a = add('m/a', bytesOf(5, 2 + seed));
+  const b = add('m/b', bytesOf(3, 3 + seed));
+  const c = add('s/a', bytesOf(6, 4 + seed));
   const p1 = add('m/p.json', readFileSync(new URL(MODEL.probe.path, root)));
   const p2 = add('s/p.json', readFileSync(new URL(SECOND.probe.path, root)));
   return {
@@ -48,13 +48,15 @@ function release() {
 /** Cache Storage with one cache; `putFails(url)` refuses a put like a full disk. */
 function fakeCaches({ putFails = () => false } = {}) {
   const store = new Map();
+  const heads = new Map();
   let exists = false;
   const cache = {
-    match: async (url) => (store.has(url) ? new Response(store.get(url).slice()) : undefined),
+    match: async (url) => (store.has(url) ? new Response(store.get(url).slice(), { headers: heads.get(url) }) : undefined),
     put: async (url, res) => {
       const b = new Uint8Array(await res.arrayBuffer());
       if (putFails(url)) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
       store.set(url, b);
+      heads.set(url, [...res.headers]);
     },
     delete: async (url) => store.delete(url),
   };
@@ -215,8 +217,8 @@ test('a set half cached by an interrupted run reports the rest, fetches only the
   const t = release();
   const d = deps(t);
   // The earlier run stored the second model, then the page was closed.
-  for (const p of ['r/w', 'm/p.json', 's/p.json', 's/a']) d.caches.store.set(u(p), t.files[u(p)].slice());
-  await d.caches.open();
+  const c = await d.caches.open();
+  for (const p of ['r/w', 'm/p.json', 's/p.json', 's/a']) await c.put(u(p), new Response(t.files[u(p)].slice(), { headers: { 'x-size': `${t.files[u(p)].length}` } }));
   assert.equal(await modelCached(BASE, { caches: d.caches }, files(t)), false);
   assert.equal(await missingMB(BASE, { caches: d.caches }, files(t)), 1, 'what is missing, at least 1 MB');
   const { r, seen } = await load(d);
@@ -260,17 +262,19 @@ test('a download that goes quiet is given up with the connection words, and the 
   };
   const pass = (secs) => { for (let s = 0; s < secs; s += 5) for (const t of [...ticks]) t.f(); };
   try {
-    for (const [stage, code] of [['runtime', 'network'], ['model', 'network'], ['prepare', 'failed']]) {
+    // Only a tick that came over the network makes a stall a connection problem;
+    // reading this device's copy (a cached model, a reopen) that hangs is not.
+    for (const [stage, code, cached] of [['runtime', 'network', false], ['model', 'network', false], ['prepare', 'failed'], ['model', 'failed', true], ['runtime', 'failed', true], ['runtime', 'failed']]) {
       let w = null;
       let id = 0;
       reply = (wk, m) => { w = wk; id = m.id; };
       let err = null;
       const seen = [];
       runAiSignal(new Blob([]), (p) => seen.push(p)).catch((e) => { err = e; });
-      w.onmessage({ data: { id, type: 'progress', stage, loaded: 2, total: 10 } });
+      w.onmessage({ data: { id, type: 'progress', stage, loaded: 2, total: 10, cached } });
       pass(QUIET_LIMIT[stage]);
       await flush();
-      assert.equal(err?.code, code, stage);
+      assert.equal(err?.code, code, `${stage} cached: ${cached}`);
       assert.equal(err.message, AI_ERRORS[code], stage);
       assert.ok(w.dead, `${stage}: the quiet worker is ended`);
       assert.equal(ticks.length, 0);
@@ -476,4 +480,61 @@ test('every file kept but the checked note missing counts as nothing to download
   const { plainCard } = await import('../src/cards.js');
   assert.equal(plainCard('ai', [{ check: 'ai', key: 'off', status: 'info' }], { aiMore: 0 }).summary, 'Not checked. Nothing more to download.');
   assert.equal(plainCard('ai', [{ check: 'ai', key: 'off', status: 'info' }], { aiMore: null }).summary, 'Not checked. Needs a one‑time 200 MB download.');
+});
+
+test('an older release kept at the same paths counts as the full download, so mobile data is asked about', async () => {
+  const old = release();
+  const d = deps(old);
+  assert.ok((await load(d)).r);
+  // The next release: same paths and sizes, new bytes (a retrained model, an onnxruntime upgrade).
+  const next = release(50);
+  const det = await import('../src/detector.js?stale');
+  assert.equal(await det.modelCached(BASE, { caches: d.caches }, files(next)), false);
+  assert.equal(await missingMB(BASE, { caches: d.caches }, files(next)), null, 'not "nothing more to download"');
+  // Without a note, a kept file of the wrong size counts as missing.
+  const t = release();
+  const e = deps(t);
+  assert.ok((await load(e)).r);
+  e.caches.store.delete(u('models/checked'));
+  await (await e.caches.open()).put(u('s/a'), new Response(bytesOf(2, 4), { headers: { 'x-size': '2' } }));
+  assert.equal(await missingMB(BASE, { caches: e.caches }, files(t)), 1, 'the short file comes again');
+  // The page asks before that download on mobile data.
+  const k = costKit({ runAiSignal: async () => ({}), modelCached: async () => false, missingMB: async () => null });
+  k.env.ai.more = null;
+  k.env.navigator.connection = { type: 'cellular' };
+  await k.api.runAi();
+  assert.notEqual(k.env.ai.dataAsk, '', 'the data question is asked first');
+});
+
+test('missingMB weighs kept files by their x-size header and never reads a body', async () => {
+  const t = release();
+  const kept = new Map();
+  let note = null;
+  const body = () => { throw new Error('a body was read'); };
+  const entry = (h) => ({ headers: new Headers(h), blob: body, arrayBuffer: body, text: body, body: null });
+  const cache = { match: async (url) => (url === u('models/checked') ? (note == null ? undefined : new Response(note)) : kept.get(url)) };
+  const caches = { has: async () => true, open: async () => cache };
+  const all = ['r/w', 'm/a', 'm/b', 's/a'];
+  const size = { 'r/w': 4, 'm/a': 5, 'm/b': 3, 's/a': 6 };
+  for (const p of all) kept.set(u(p), entry({ 'x-size': `${size[p]}` }));
+  assert.equal(await missingMB(BASE, { caches }, files(t)), 0, 'every size right');
+  kept.set(u('s/a'), entry({ 'x-size': '2' }));
+  assert.equal(await missingMB(BASE, { caches }, files(t)), 1, 'a wrong size counts as missing');
+  // Copies from before x-size: only this release's checked note vouches for them.
+  for (const p of all) kept.set(u(p), entry({}));
+  assert.equal(await missingMB(BASE, { caches }, files(t)), null, 'no note: all of it comes');
+  // The real note, as a load writes it.
+  const d = deps(t);
+  assert.ok((await load(d)).r);
+  note = new TextDecoder().decode(d.caches.store.get(u('models/checked')));
+  assert.equal(await missingMB(BASE, { caches }, files(t)), 0, 'this release checked them');
+  assert.equal(await missingMB(BASE, { caches }, files(release(50))), null, 'another release did not');
+});
+
+test('a kept file carries its byte count in x-size', async () => {
+  const t = release();
+  const d = deps(t);
+  assert.ok((await load(d)).r);
+  const res = await (await d.caches.open()).match(u('m/a'));
+  assert.equal(res.headers.get('x-size'), '5');
 });

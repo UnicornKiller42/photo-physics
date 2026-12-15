@@ -464,14 +464,19 @@ test('src/siglip.js is imported only from the bytes pinned in src/detector.js; a
 });
 
 test('the consent text asks only for what is new when the first model and runtime are already here', async () => {
-  const caches = fakeCaches();
-  const cache = await caches.open();
+  // Kept files by size only, so the test holds no 200 MB.
+  const kept = new Map();
+  const caches = { has: async () => kept.size > 0, open: async () => ({ match: async (url) => (kept.has(url) ? new Response(null, { headers: { 'x-size': `${kept.get(url)}` } }) : undefined) }) };
+  const keep = (M) => (M.parts || [M.wasm]).forEach((p, i) => kept.set(u(p), (M.sizes || [M.bytes])[i]));
   const files = { model: MODEL, runtime: RUNTIME, second: SECOND };
   assert.equal(await missingMB(BASE, { caches }, files), null, 'nothing here: the full size applies');
-  for (const p of [RUNTIME.wasm, ...MODEL.parts]) await cache.put(u(p), new Response(new Uint8Array(1)));
+  keep(RUNTIME);
+  keep(MODEL);
   assert.equal(await missingMB(BASE, { caches }, files), Math.round(SECOND.bytes / 1e6));
   assert.equal(await missingMB(BASE, { caches }, files), 96);
-  for (const p of SECOND.parts) await cache.put(u(p), new Response(new Uint8Array(1)));
+  for (const p of SECOND.parts) kept.set(u(p), 1);
+  assert.equal(await missingMB(BASE, { caches }, files), 96, 'copies of the wrong size count as missing');
+  keep(SECOND);
   assert.equal(await missingMB(BASE, { caches }, files), 0, 'all here: nothing more to download');
   assert.equal(await missingMB(BASE, {}, files), null);
   const app = read('src/app.js').toString('utf8');

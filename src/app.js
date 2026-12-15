@@ -4854,19 +4854,25 @@ $('keysBtn').addEventListener('click', showKeys);
 // Speech input types words as letters, which would fire the single-key
 // shortcuts (WCAG 2.1.4), so the shortcuts list can turn them off.
 let singleKeys = true;
-// Controls that name a single key stop naming it while those keys are off.
+// While single keys are off, controls stop naming them and the list marks them off.
 const singleKeyEls = [...document.querySelectorAll('[aria-keyshortcuts]')].filter((el) => el.getAttribute('aria-keyshortcuts').length === 1);
+const keyOffs = [...document.querySelectorAll('.keylist .k1 + dd')].map((d) => d.appendChild(Object.assign(document.createElement('span'), { textContent: ' (off)', hidden: true })));
 function setSingleKeys(on) {
   singleKeys = on;
   $('singleKeys').checked = on;
   try { localStorage.setItem('pp-single-keys', on ? '1' : '0'); } catch {}
+  document.documentElement.classList.toggle('keys-off', !on);
+  for (const s of keyOffs) s.hidden = on;
   for (const el of singleKeyEls) {
     if (!el.dataset.key) el.dataset.key = el.getAttribute('aria-keyshortcuts');
+    if (el.title && !el.dataset.title) el.dataset.title = el.title;
+    if (el.dataset.title) el.title = on ? el.dataset.title : el.dataset.title.replace(/ \(.\)$/, '');
     if (on) el.setAttribute('aria-keyshortcuts', el.dataset.key);
     else el.removeAttribute('aria-keyshortcuts');
   }
 }
 $('singleKeys').addEventListener('change', () => setSingleKeys($('singleKeys').checked));
+window.addEventListener('storage', (e) => { if (e.key === 'pp-single-keys') setSingleKeys((e.newValue ?? '1') === '1'); });
 { let v = '1'; try { v = localStorage.getItem('pp-single-keys') ?? '1'; } catch {} if (v !== '1') setSingleKeys(false); }
 for (const b of document.querySelectorAll('[data-keys]')) b.addEventListener('click', showKeys);
 keysDialog.querySelector('[data-close]').addEventListener('click', () => keysDialog.close());

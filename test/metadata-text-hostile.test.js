@@ -65,6 +65,19 @@ test('zero-width characters inside a Latin name go, so the editor shown is the e
   }
 });
 
+test('a joiner that ends a word before a space or ASCII punctuation stays', () => {
+  for (const [what, s] of [
+    ['Malayalam chillu (NA, virama, ZWJ) before a space', 'അവന്\u200d വന്നു'],
+    ['Malayalam chillu before a full stop', 'അവന്\u200d.'],
+    ['Devanagari half form before a hyphen', 'क्\u200d-'],
+    ['Urdu abbreviation before a full stop', 'ھ\u200d.'],
+    ['Persian ZWNJ before a digit', 'نسخه\u200c2'],
+  ]) assert.equal(cleanText(s), s, what);
+  // Right after ASCII they still go, and a soft hyphen or zero-width space before ASCII too.
+  assert.equal(cleanText('Photo\u200dshop'), 'Photoshop');
+  assert.equal(cleanText('Phot\u00f6\u200bshop \u00e9\u00adx'), 'Phot\u00f6shop \u00e9x');
+});
+
 test('tag characters carrying hidden text go, and flag emoji keep theirs', async () => {
   const hidden = [...'ignore this'].map((c) => String.fromCodePoint(0xe0000 + c.codePointAt(0))).join('');
   assert.equal(cleanText(`GIMP${hidden}\u{e0001}`), 'GIMP');

@@ -76,6 +76,7 @@ export const RUNTIME = {
   bytes: 14848852, // of the wasm file
   sha256: '4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d', // of the wasm file
   // The module's own size and hash. Update all four with any onnxruntime upgrade.
+  // New bytes here need a new CACHE_NAME (test/cache-key.test.js).
   moduleBytes: 76975,
   moduleSha256: '559822fa5b39375700ecf8014314c9d7cee64380a35b9ee80384a51a6f870ae0',
 };
@@ -106,21 +107,24 @@ export async function modelCached(base = new URL('../', import.meta.url).href, e
 }
 
 /**
- * The megabytes still to come: 0 when every file is kept (only the checked
- * note is missing, so the next run reads and checks them without a download),
- * null when nothing is kept or it cannot tell (the full size applies). Never throws.
+ * Megabytes still to come: 0 if all is kept (by x-size, never a body, or this
+ * release's note); null if none is, or another release's note. Never throws.
  */
 export async function missingMB(base = new URL('../', import.meta.url).href, env = globalThis, files = { model: MODEL, runtime: RUNTIME, second: SECOND }) {
   try {
     if (!env.caches || !(await env.caches.has(CACHE_NAME))) return null;
     const cache = await env.caches.open(CACHE_NAME);
+    const note = await cache.match(new URL(CHECKED, base).href);
+    if (note && (await note.text()) !== stamp(files.model, files.runtime, files.second)) return null;
     let miss = 0;
     let all = 0;
     for (const M of [files.runtime, files.model, files.second]) {
       const sizes = M.sizes || [M.bytes];
       for (const [i, p] of (M.parts || [M.wasm]).entries()) {
         all += sizes[i];
-        if (!(await cache.match(new URL(p, base).href))) miss += sizes[i];
+        const res = await cache.match(new URL(p, base).href);
+        const n = res?.headers.get('x-size');
+        if (!res || (n ? +n !== sizes[i] : !note)) miss += sizes[i];
       }
     }
     if (miss === 0) return 0;
@@ -454,8 +458,8 @@ function startWatch(w) {
     if (worker !== w || !pending.size) { stopWatch(); return; }
     if (globalThis.document?.hidden) return;
     wd.quiet += TICK / 1000;
-    // Quiet while downloading is a connection that stopped: say so, not "something went wrong".
-    if (wd.quiet >= (QUIET_LIMIT[wd.stage] || 180)) dropWorker(aiError(wd.stage === 'runtime' || wd.stage === 'model' ? 'network' : 'failed'), 'stalled');
+    // Quiet after a download tick is a connection that stopped: say so.
+    if (wd.quiet >= (QUIET_LIMIT[wd.stage] || 180)) dropWorker(aiError(wd.net ? 'network' : 'failed'), 'stalled');
   }, TICK);
   watch = wd;
 }
@@ -510,7 +514,7 @@ function getWorker() {
     if (d.type !== 'progress') abandoned.delete(d.id);
     if (watch) {
       watch.quiet = 0;
-      if (d.type === 'progress' && QUIET_LIMIT[d.stage]) watch.stage = d.stage;
+      if (d.type === 'progress' && QUIET_LIMIT[d.stage]) Object.assign(watch, { stage: d.stage, net: d.cached === false });
     }
     // A damaged download is fetched again by the next worker, not skipped.
     if (d.onlyFirst && d.onlyFirst !== 'damaged') skipSecond = d.onlyFirst;
@@ -689,7 +693,7 @@ async function forget(store, url) {
 async function keep(store, url, bytes) {
   if (!store.cache || store.why) return;
   try {
-    await store.cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream' } }));
+    await store.cache.put(url, new Response(bytes, { headers: { 'content-type': 'application/octet-stream', 'x-size': `${bytes.length}` } }));
   } catch {
     store.why = 'quota';
   }
@@ -847,7 +851,7 @@ export async function loadSession(base, progress, deps = {}) {
     progress({ stage: 'runtime', loaded: 0, total: 0 });
     ort = await importChecked(env, url(R.module), R);
     wasm = new Uint8Array(R.bytes);
-    const wasmBytes = (k) => progress({ stage: 'runtime', loaded: k, total: R.bytes });
+    const wasmBytes = (k, c) => progress({ stage: 'runtime', loaded: k, total: R.bytes, cached: c });
     let wasmCached = await loadFile(env, store, url(R.wasm), wasm, 0, R.bytes, true, wasmBytes);
     // A damaged cached binary is fetched again once; a damaged download is refused.
     if (R.sha256) {

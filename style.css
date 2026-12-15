@@ -1235,6 +1235,8 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
 .keys-opt { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--sep); font-size: 15px; }
 .keys-opt input { width: 20px; height: 20px; margin: 0; accent-color: var(--tint); }
 .keys-note { margin: 4px 0 0; font-size: 13px; color: var(--text-2); }
+.keys-off #keysBtn > kbd, .keys-off [data-keys] + kbd { display: none; }
+.keys-off .k1, .keys-off .k1 + dd { opacity: .6; }
 
 .safe-probe { position: fixed; left: -9px; bottom: 0; width: 1px; height: var(--sai-bottom); padding: 0 var(--sai-right) 0 var(--sai-left); pointer-events: none; visibility: hidden; }
 
