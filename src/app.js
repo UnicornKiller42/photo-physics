@@ -5979,11 +5979,14 @@ async function runAi() {
   if (!auto && !ai.cached && !ai.dataOk && dataCost()) {
     if (!ai.dataAsk) {
       ai.dataAsk = `Download ${aiSize().replace(' once', '')} ${dataCost()}?`;
+      ai.askedAt = Date.now();
       renderAiCard();
       renderVerdict();
       announce(`${ai.dataAsk} Press it again to go ahead.`);
       return;
     }
+    // A double tap is one press: going ahead takes a second, separate one.
+    if (Date.now() - ai.askedAt < 600) return;
     ai.dataOk = true;
   }
   ai.dataAsk = '';

@@ -448,7 +448,8 @@ function startWatch(w) {
     if (worker !== w || !pending.size) { stopWatch(); return; }
     if (globalThis.document?.hidden) return;
     wd.quiet += TICK / 1000;
-    if (wd.quiet >= (QUIET_LIMIT[wd.stage] || 180)) dropWorker(aiError('failed'), 'stalled');
+    // Quiet while downloading is a connection that stopped: say so, not "something went wrong".
+    if (wd.quiet >= (QUIET_LIMIT[wd.stage] || 180)) dropWorker(aiError(wd.stage === 'runtime' || wd.stage === 'model' ? 'network' : 'failed'), 'stalled');
   }, TICK);
   watch = wd;
 }
@@ -860,14 +861,17 @@ export async function loadSession(base, progress, deps = {}) {
       probe = parseProbe(new TextDecoder().decode(p.buf));
       stage = 'download';
     }
-    const total = M.bytes + (S ? S.bytes : 0);
     // The second model: anything but a broken download leaves the first to run alone.
     let second = null;
     let checked = !S;
+    // The bar counts only what this run reads: a second model never read adds nothing.
+    let total = M.bytes;
+    let after = 0;
     if (S) {
       second = { sg: null, probe: null, session: null, failed: env.skip, here: false };
       // Short of memory with nowhere to keep it, it would have to stay beside the first.
       if (!second.failed && env.tight && store.why) second.failed = 'storage';
+      if (!second.failed) total += S.bytes;
       if (!second.failed) {
         try {
           const p = await loadChecked(env, store, url(S.probe.path), S.probe);
@@ -878,7 +882,7 @@ export async function loadSession(base, progress, deps = {}) {
           second.probe = sg.parseSecond(new TextDecoder().decode(p.buf));
           second.sg = sg;
           // Read before the first model, so its buffer is gone before that one's.
-          const m = await loadModel(env, store, url, S, (k, c) => progress({ stage: 'model', loaded: k, total, cached: c }));
+          const m = await loadModel(env, store, url, S, (k, c) => { after = S.bytes; progress({ stage: 'model', loaded: k, total, cached: c }); });
           wasmCached &&= m.cached;
           checked = true;
           if (store.why && env.tight) second.failed = 'storage';
@@ -888,8 +892,10 @@ export async function loadSession(base, progress, deps = {}) {
           Object.assign(second, { sg: null, failed: isOutOfMemory(err) ? 'memory' : 'runtime', here: isOutOfMemory(err) });
         }
       }
+      // Never read: the first model alone fills the bar, from its start.
+      if (!after) total = M.bytes;
     }
-    const m = await loadModel(env, store, url, M, (k, c) => progress({ stage: 'model', loaded: (S ? S.bytes : 0) + k, total, cached: c }));
+    const m = await loadModel(env, store, url, M, (k, c) => progress({ stage: 'model', loaded: after + k, total, cached: c }));
     model = m.bytes;
     const cached = wasmCached && m.cached;
     // Only a release whose files were all checked here is recorded as such.

@@ -244,6 +244,9 @@ function dataKit(connection, ai = aiState()) {
     AI_ERRORS,
     said: [],
     downloads: 0,
+    // A clock the tests move: two taps in quick succession are one double tap.
+    clock: 0,
+    Date: { now: () => env.clock },
     announce: (t) => env.said.push(t),
     fetch: async () => ({ blob: async () => ({}) }),
     loadDetector: async () => ({ runAiSignal: async () => { env.downloads++; return { score: 0.1, threshold: 0.5, flagged: false, timings: { load: 0, infer: 10 } }; } }),
@@ -265,6 +268,7 @@ test('on mobile data the first tap asks, about 200 MB, and the second downloads'
   assert.equal(k.els.aiRun.textContent, 'Download about 200 MB on mobile data?');
   assert.equal(k.els.aiRun.disabled, false, 'the button waits for the second tap');
   assert.match(k.env.said[0], /^Download about 200 MB on mobile data\? Press it again/);
+  k.env.clock += 1000;
   await k.api.runAi();
   assert.equal(k.env.downloads, 1);
   assert.equal(k.env.ai.status, 'done');
