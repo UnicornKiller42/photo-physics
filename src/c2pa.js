@@ -26,7 +26,7 @@
 // failure of the checker itself, is 'error', which the File card words as the
 // plain unverified reading. A checker that breaks never reads as tampering.
 
-import { cleanText, clipText, isolate } from './plain.js';
+import { cleanText, clipText, isolate, blankText } from './plain.js';
 
 // Written by scripts/vendor-c2pa.js.
 export const LIB = {
@@ -85,11 +85,12 @@ const SOFT = new Set(['signingCredential.untrusted', 'signingCredential.expired'
 const AI_TYPES = /(?:^|\/)(trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia|algorithmicMedia|compositeSynthetic)$/;
 const CAPTURE_TYPES = /(?:^|\/)(digitalCapture|computationalCapture|negativeFilm|positiveFilm|print)$/;
 
-const codesOf = (list) => (Array.isArray(list) ? list.map((x) => (x && typeof x.code === 'string' ? x.code : null)).filter(Boolean) : []);
+// Codes reach the words, so they are cleaned; one that cleans to nothing still counts.
+const codesOf = (list) => (Array.isArray(list) ? list.map((x) => (x && typeof x.code === 'string' ? tidy(x.code) || 'unknown' : null)).filter(Boolean) : []);
 const tidy = (s, n = 80) => {
   if (typeof s !== 'string') return null;
   const t = cleanText(s).replace(/\s+/g, ' ').trim();
-  return t ? clipText(t, n) : null;
+  return t && !blankText(t) ? clipText(t, n) : null;
 };
 
 /** Every digitalSourceType in a manifest's actions assertions. */
