@@ -1563,7 +1563,7 @@ function goHome({ animate = true } = {}) {
   // Focus returns to what opened the page; a finding with no card left
   // sends it to Mark it yourself.
   const card = back && $('cards').querySelector(`[data-check="${back}"]`);
-  moveFocus(card || (fromMark || back ? $('markBtn') : fromCompare ? $('cmpFile') : null));
+  moveFocus(card || (fromMark || back ? $('markBtn') : fromCompare ? cmpRowControl() : null));
 }
 
 function setMarking(on) {
@@ -1806,7 +1806,22 @@ function renderCompareRow() {
   const done = c && !c.busy && c.result ? c : c?.prev || null;
   $('cmpRowTitle').textContent = done ? `Compared with ${isolate(clipText(done.name, 60))}` : 'Compare with another copy';
   $('cmpRowSub').textContent = c?.busy ? 'Comparing…' : done ? compareCard(done.result).title : COMPARE_ROW;
+  // With a result the row opens the comparison, so a button says so; the
+  // file picker leaves the tab order until Choose another copy needs it.
+  const open = !!c?.result;
+  const btn = $('cmpOpen');
+  const input = $('cmpFile');
+  if (btn.hidden === !open) return;
+  const had = document.activeElement === (open ? input : btn);
+  btn.hidden = !open;
+  if (open) input.tabIndex = -1;
+  else input.removeAttribute('tabindex');
+  input.toggleAttribute('aria-hidden', open);
+  if (had) (open ? btn : input).focus({ preventScroll: true });
 }
+
+/** The home row's control: the button once there is a result, else the picker. */
+const cmpRowControl = () => ($('cmpOpen').hidden ? $('cmpFile') : $('cmpOpen'));
 
 /** Frees a comparison's canvases, and those of the one it replaces. */
 function dropCompare(c) {
@@ -1834,7 +1849,7 @@ function pickCompare() {
 /** The File finding's way in: the comparison if there is one, else the picker. */
 function compareButton() {
   const has = !!state.cmp?.result;
-  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn tint', textContent: has ? 'Show the comparison' : 'Compare with another copy' });
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn tint', textContent: has ? 'Open the comparison' : 'Compare with another copy' });
   b.addEventListener('click', (e) => (state.cmp?.result ? openCompare({ animate: e.detail !== 0 }) : pickCompare()));
   return b;
 }
@@ -2054,11 +2069,12 @@ function renderCompare() {
   // What the files say differently.
   const dl = $('cmpMeta');
   dl.replaceChildren();
-  for (const [k, va, vb] of r.meta.rows) {
+  for (const [k, va, vb, full] of r.meta.rows) {
     const dt = Object.assign(document.createElement('dt'), { textContent: k });
     const dd = document.createElement('dd');
-    dd.append(Object.assign(document.createElement('span'), { className: 'cmp-v', textContent: `This photo: ${va}` }),
-      Object.assign(document.createElement('span'), { className: 'cmp-v', textContent: `Other copy: ${vb}` }));
+    // As in the File section, a cut value keeps its longer text in the tooltip.
+    dd.append(Object.assign(document.createElement('span'), { className: 'cmp-v', textContent: `This photo: ${va}`, title: `This photo: ${full?.a ?? va}` }),
+      Object.assign(document.createElement('span'), { className: 'cmp-v', textContent: `Other copy: ${vb}`, title: `Other copy: ${full?.b ?? vb}` }));
     dl.append(dt, dd);
   }
   const more = compareMetaMore(r.meta);
@@ -7144,6 +7160,9 @@ $('cmpFile').addEventListener('change', (e) => {
   const f = e.target.files[0];
   e.target.value = '';
   if (f) loadCompareFile(f);
+});
+$('cmpOpen').addEventListener('click', (e) => {
+  if (state.cmp?.result) openCompare({ animate: e.detail !== 0 });
 });
 $('cmpAgain').addEventListener('click', pickCompare);
 $('cmpRemove').addEventListener('click', (e) => {

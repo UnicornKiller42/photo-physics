@@ -762,6 +762,8 @@ body.no-img .panel { display: none; }
 .row:focus-visible { outline-offset: -3px; }
 @media (hover: hover) and (pointer: fine) { .row:hover:not(:disabled) { background: color-mix(in srgb, var(--card-press) 55%, var(--card)); } }
 label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-offset: -3px; }
+/* Once compared, the row's button takes focus in place of its file picker. */
+#cmpRow:has(~ #cmpOpen:focus-visible) { outline: 3px solid var(--tint); outline-offset: -3px; }
 .row-icon {
   width: 32px;
   height: 32px;
@@ -1468,7 +1470,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
     }
   }
   :focus-visible { outline: 3px solid var(--tint); }
-  label.bar-btn:has(+ .vh:focus-visible), label.btn:has(+ .vh:focus-visible), label.row:has(+ .vh:focus-visible) { outline-color: var(--tint); }
+  label.bar-btn:has(+ .vh:focus-visible), label.btn:has(+ .vh:focus-visible), label.row:has(+ .vh:focus-visible), #cmpRow:has(~ #cmpOpen:focus-visible) { outline-color: var(--tint); }
   .topbar, .gal-bar { box-shadow: 0 1px 0 var(--sep); }
   .zoom, .hint-pill, .undo-pill { box-shadow: 0 0 0 1px var(--sep); }
   .zbtn + .zbtn { box-shadow: 0 -1px 0 var(--sep); }

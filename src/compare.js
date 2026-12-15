@@ -5,7 +5,7 @@
 // compareCopies in slices (runSliced). The words are at the end
 // (compareCard). Loaded on first use.
 
-import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText } from './metadata.js';
+import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText, TITLE_MAX } from './metadata.js';
 import { cleanText, clipText, isolate, joinNames } from './plain.js';
 
 /** Long side, in pixels, of each copy as compared. */
@@ -1021,6 +1021,8 @@ const oneLine = (v) => (typeof v === 'string' || (typeof v === 'number' && Numbe
 const count = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const dims = (w, h) => (count(w) && count(h) ? `${w} × ${h}` : null);
 const text = (t) => (t ? isolate(clipText(t, 60)) : null);
+// The same text for a tooltip: longer, so a cut value can be read whole.
+const long = (t) => (t ? isolate(clipText(t, TITLE_MAX)) : null);
 
 /** The fields compared, in order: [label, (info, size) => text or null]. */
 export const META_FIELDS = [
@@ -1047,6 +1049,8 @@ export const META_FIELDS = [
  * rows [label, this photo's value, other copy's value] ('none' when a file
  * lacks it), same the number of fields that match (both empty ones
  * left out), unread which file could not be read ('this', 'other' or null).
+ * A row with a value cut for display carries a fourth item, full: the
+ * longer cleaned text of each side (up to TITLE_MAX) as {a, b}, for a tooltip.
  */
 export function metaDiff(infoA, infoB, { a = null, b = null } = {}) {
   const unread = !infoA ? 'this' : !infoB ? 'other' : null;
@@ -1060,7 +1064,13 @@ export function metaDiff(infoA, infoB, { a = null, b = null } = {}) {
     const tb = oneLine(get(infoB || {}, b));
     if (ta == null && tb == null) continue;
     if (ta === tb) same++;
-    else rows.push([label, text(ta) ?? 'none', text(tb) ?? 'none']);
+    else {
+      const va = text(ta) ?? 'none';
+      const vb = text(tb) ?? 'none';
+      const fa = long(ta) ?? 'none';
+      const fb = long(tb) ?? 'none';
+      rows.push(fa !== va || fb !== vb ? [label, va, vb, { a: fa, b: fb }] : [label, va, vb]);
+    }
   }
   return { rows, same, unread };
 }
