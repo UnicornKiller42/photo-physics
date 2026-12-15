@@ -1405,6 +1405,8 @@ function renderDetail() {
   for (const el of document.querySelectorAll('#vDetail [data-for]')) el.hidden = el.dataset.for !== c.id;
 
   const acts = $('dActions');
+  // The checks finishing rebuild these buttons: focus on one stays in its place.
+  const actAt = [...acts.children].indexOf(document.activeElement);
   acts.replaceChildren();
   if (CHECK_MODE[c.id] && c.id !== 'grain') {
     const b = document.createElement('button');
@@ -1416,6 +1418,7 @@ function renderDetail() {
   }
   if (c.id === 'file') acts.append(compareButton());
   acts.hidden = !acts.children.length;
+  if (actAt >= 0) (acts.children[Math.min(actAt, acts.children.length - 1)] || $('dTitle')).focus({ preventScroll: true });
 
   const ol = $('dTech');
   ol.replaceChildren();
@@ -1701,7 +1704,6 @@ const FILE_TEXT_MAX = 24;
 function renderFileCard() {
   const info = state.file;
   const el = $('fileStats');
-  el.textContent = '';
   const thumbs = $('fileThumbs');
   const text = $('fileText');
   if (!info) {
@@ -1710,6 +1712,9 @@ function renderFileCard() {
     text.hidden = true;
     return;
   }
+  // Rebuilt as the checks finish: focus on Open in map stays on it.
+  const onMap = !!document.activeElement?.closest?.('#fileStats');
+  el.textContent = '';
   for (const [k, v] of metaMod.fileRows(info, { w: state.w, h: state.h, thumb: state.fileThumb })) {
     const dt = document.createElement('dt');
     dt.textContent = k;
@@ -1724,6 +1729,7 @@ function renderFileCard() {
     }
     el.append(dt, dd);
   }
+  if (onMap) (el.querySelector('a') || $('dTitle')).focus({ preventScroll: true });
 
   const tc = state.fileThumb;
   thumbs.hidden = !tc?.thumbCanvas;

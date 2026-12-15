@@ -60,7 +60,7 @@ test('the walkthrough text keeps room on phones so Back and Next stay put', () =
 
 test('the start buttons are in sentence case like the rest of the app', () => {
   assert.match(index, /<label class="btn fill" for="file">Open a photo<\/label>/);
-  assert.match(index, /<button class="btn tint" id="demo2" type="button">Try an example<\/button>/);
+  assert.match(index, /<button class="btn tint" id="demo2" type="button" aria-haspopup="dialog">Try an example<\/button>/);
   assert.doesNotMatch(index, /Open a Photo|Try an Example/);
 });
 
