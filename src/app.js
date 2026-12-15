@@ -5940,8 +5940,9 @@ function renderAiCard() {
   }
   $('aiRun').disabled = !state.img || ai.running;
   $('aiRun').textContent = ai.status === 'error' ? 'Try again' : ai.cached ? 'Run again' : ai.dataAsk || 'Check now';
-  $('aiCost').hidden = ai.cached || ai.status === 'done';
-  $('aiCost').textContent = `${ai.more ? `About ${ai.more} MB more` : 'About 200 MB'}, downloaded once. Runs on this device.`;
+  // After a failed run it says what is still missing, or that nothing is.
+  $('aiCost').hidden = ai.status === 'done' || (ai.cached && ai.status !== 'error');
+  $('aiCost').textContent = ai.cached ? 'Nothing more to download. Runs on this device.' : `${ai.more ? `About ${ai.more} MB more` : 'About 200 MB'}, downloaded once. Runs on this device.`;
   $('aiRun').hidden = ai.status === 'done';
   if (ai.status !== 'running') $('aiProg').hidden = true;
   if (ai.status === 'error') {
@@ -5970,6 +5971,23 @@ function renderAiCard() {
     sub.textContent = `${aiMissLine(ACC)} ${AI_LIMITS}${tail}`;
   }
   el.replaceChildren(res, sub);
+}
+
+// After a run ends (done, failed or stalled), counts again what is still to
+// download: part of it may be on this device now, or a damaged part gone.
+async function recountAi(img) {
+  let c;
+  let more;
+  try {
+    const d = await loadDetector();
+    if (!d.modelCached) return;
+    c = await d.modelCached();
+    more = !c && d.missingMB ? await d.missingMB() : 0;
+  } catch { return; }
+  if (ai.running || ai.img !== img) return;
+  ai.cached = c;
+  ai.more = more;
+  if (state.img === img) { renderAiCard(); renderVerdict(); }
 }
 
 async function runAi() {
@@ -6039,6 +6057,7 @@ async function runAi() {
     setHint('The AI check could not run.');
   } finally {
     ai.running = false;
+    recountAi(img);
     if (hold) releaseSummary(hold);
     $('aiCard').removeAttribute('aria-busy');
     if (state.img === img) {

@@ -488,17 +488,18 @@ test('a second model that cannot be set up leaves the first to run alone; only a
   // Its probe damaged in the download, its module failing to load, or weights of another layout.
   const bad = (t) => { t.files[u('s/p.json')] = Buffer.from(t.files[u('s/p.json')]).fill(32, 0, 10); };
   const cases = [
-    ['probe', { prep: bad }],
+    ['probe', { prep: bad, why: 'damaged' }],
     ['module', { importSecond: async () => { throw new SyntaxError('Unexpected token'); } }],
     ['parse', { prep: (t) => { t.second.probe = t.model.probe; } }],
-    ['model', { prep: (t) => { t.files[u('s/a')] = new Uint8Array(6); } }],
+    ['model', { prep: (t) => { t.files[u('s/a')] = new Uint8Array(6); }, why: 'damaged' }],
   ];
-  for (const [what, { prep, ...over }] of cases) {
+  // A damaged download is named as such (and fetched again next check); the rest couldn't start.
+  for (const [what, { prep, why = 'runtime', ...over }] of cases) {
     const s = setup(over);
     prep?.(s.t);
     const r = await s.run();
     assert.ok(r.session, `${what}: the first model started`);
-    assert.deepEqual({ failed: r.second.failed, sg: r.second.sg, here: r.second.here }, { failed: 'runtime', sg: null, here: false }, what);
+    assert.deepEqual({ failed: r.second.failed, sg: r.second.sg, here: r.second.here }, { failed: why, sg: null, here: false }, what);
     // Not recorded as checked, so the page does not take it for cached (a
     // fresh page side: this one has seen a worker with a loaded model).
     const { modelCached: cachedNow } = await import('../src/detector.js?cached');

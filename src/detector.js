@@ -37,6 +37,7 @@ export const SECOND_NOTES = {
   runtime: `Only the first of the two models ran, because the second couldn't start in this browser. ${ALONE}`,
   storage: `Only the first of the two models ran, because there wasn't room to keep the second on this device. ${ALONE}`,
   stalled: `Only the first of the two models ran, because the second stopped responding. ${ALONE}`,
+  damaged: `Only the first of the two models ran, because the second model's download arrived damaged. It will be downloaded again on the next check. ${ALONE}`,
 };
 
 // Said with the result (r.note) when the short side is under 512 px.
@@ -506,7 +507,8 @@ function getWorker() {
       watch.quiet = 0;
       if (d.type === 'progress' && QUIET_LIMIT[d.stage]) watch.stage = d.stage;
     }
-    if (d.onlyFirst) skipSecond = d.onlyFirst;
+    // A damaged download is fetched again by the next worker, not skipped.
+    if (d.onlyFirst && d.onlyFirst !== 'damaged') skipSecond = d.onlyFirst;
     if (d.second) {
       inSecond = true;
       runningSecond(true);
@@ -873,14 +875,18 @@ export async function loadSession(base, progress, deps = {}) {
       if (!second.failed && env.tight && store.why) second.failed = 'storage';
       if (!second.failed) total += S.bytes;
       if (!second.failed) {
+        // Which of its downloads is being read: a damaged one is fetched again next check.
+        let reading = 'probe';
         try {
           const p = await loadChecked(env, store, url(S.probe.path), S.probe);
           wasmCached &&= p.cached;
           // From the pinned bytes only (a copy of another release is refused).
+          reading = '';
           const mod = await (env.importSecond ? env.importSecond() : importChecked(env, url(S.code.path), { moduleBytes: S.code.bytes, moduleSha256: S.code.sha256 }));
           const sg = mod.secondModel(SECOND_HELPERS);
           second.probe = sg.parseSecond(new TextDecoder().decode(p.buf));
           second.sg = sg;
+          reading = 'model';
           // Read before the first model, so its buffer is gone before that one's.
           const m = await loadModel(env, store, url, S, (k, c) => { after = S.bytes; progress({ stage: 'model', loaded: k, total, cached: c }); });
           wasmCached &&= m.cached;
@@ -889,7 +895,8 @@ export async function loadSession(base, progress, deps = {}) {
           else if (store.why) held = m.bytes;
         } catch (err) {
           if (err instanceof AiError && (err.code === 'network' || err.code === 'http')) throw err;
-          Object.assign(second, { sg: null, failed: isOutOfMemory(err) ? 'memory' : 'runtime', here: isOutOfMemory(err) });
+          const damaged = reading && err instanceof AiError && err.code === 'incomplete';
+          Object.assign(second, { sg: null, failed: damaged ? 'damaged' : isOutOfMemory(err) ? 'memory' : 'runtime', here: isOutOfMemory(err) });
         }
       }
       // Never read: the first model alone fills the bar, from its start.
@@ -1113,7 +1120,8 @@ export function jobRunner(deps = {}) {
       else {
         if (!s.session) s.session = await s.reopen('first', progress);
         r = await scoreViews(s.ort, s.session, s.probe, rgb, onView, gate);
-        if (S) r = { ...r, onlyFirst: S.failed || 'runtime', note: SECOND_NOTES[S.failed] || SECOND_NOTES.runtime, restart: S.here };
+        // A damaged download is not this browser's fault: a fresh worker fetches it again next check.
+        if (S) r = { ...r, onlyFirst: S.failed || 'runtime', note: SECOND_NOTES[S.failed] || SECOND_NOTES.runtime, restart: S.here || S.failed === 'damaged' };
       }
       await gate();
       const t2 = now();

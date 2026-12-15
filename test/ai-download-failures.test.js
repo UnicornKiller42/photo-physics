@@ -8,7 +8,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { loadSession, modelCached, missingMB, runAiSignal, QUIET_LIMIT, MODEL, SECOND, AI_NOTES, CACHE_NAME } from '../src/detector.js';
+import { loadSession, modelCached, missingMB, runAiSignal, jobRunner, QUIET_LIMIT, MODEL, SECOND, AI_NOTES, SECOND_NOTES, CACHE_NAME, FEATURE_DIM } from '../src/detector.js';
 import * as sgModule from '../src/siglip.js';
 import { AI_ERRORS } from '../src/plain.js';
 
@@ -162,7 +162,7 @@ test('with both models the bar runs from zero to the sum of both, once', async (
   // A second model that breaks after part of its download still never sends the bar back.
   const t2 = release();
   const half = await load(deps(t2, { fetch: fakeFetch(t2, { [u('s/a')]: bytesOf(6, 99) }) }));
-  assert.equal(half.r.second.failed, 'runtime');
+  assert.equal(half.r.second.failed, 'damaged');
   assertBar(half.seen, 'second damaged');
   assert.equal(assertBar(half.seen, 'second damaged').at(-1).loaded, t2.model.bytes + t2.second.bytes);
 });
@@ -327,4 +327,120 @@ test('on mobile data a double tap on Check now asks once and downloads nothing; 
   await runAi();
   assert.equal(env.downloads, 1);
   assert.equal(env.ai.status, 'done');
+});
+
+// ---------- after a run: what is still missing, and a damaged second model ----------
+
+test('a damaged download of the second model is named as such, and the next check fetches it again', async () => {
+  const t = release();
+  const d = deps(t, { tight: false, fetch: fakeFetch(t, { [u('s/a')]: bytesOf(6, 99) }) });
+  const { r, err } = await load(d);
+  assert.equal(err, undefined, 'the first model still runs');
+  assert.deepEqual({ failed: r.second.failed, here: r.second.here }, { failed: 'damaged', here: false });
+  assert.ok(!d.caches.store.has(u('s/a')), 'the damaged copy is not kept');
+  // A fresh page side: this one has seen a worker with a loaded model.
+  const det = await import('../src/detector.js?damaged');
+  assert.equal(await det.modelCached(BASE, { caches: d.caches }, files(t)), false);
+  assert.equal(await missingMB(BASE, { caches: d.caches }, files(t)), 1, 'the second model is still to come');
+  assert.match(SECOND_NOTES.damaged, /damaged/);
+  assert.match(SECOND_NOTES.damaged, /downloaded again/);
+  assert.doesNotMatch(SECOND_NOTES.damaged, /couldn't start|safe/);
+  // The worker says so with the result, and asks the page for a fresh worker.
+  const posts = [];
+  const OUT = () => ({ cls6: { data: new Float32Array(384) }, cls9: { data: new Float32Array(384) }, cls12: { data: new Float32Array(384) }, logits: { data: new Float32Array([0.5]) } });
+  const s = {
+    ort: { Tensor: class { constructor(type, data) { this.data = data; } } },
+    session: { inputNames: ['x'], run: async () => OUT() },
+    probe: { threshold: 0, intercept: 1, mean: new Float64Array(FEATURE_DIM), scale: new Float64Array(FEATURE_DIM).fill(1), coef: new Float64Array(FEATURE_DIM) },
+    second: r.second, cached: true, saved: true, tight: false, note: '',
+  };
+  const take = jobRunner({
+    post: (m) => posts.push(m),
+    sharedSession: () => ({ fresh: false, ready: Promise.resolve(s) }),
+    pixels: async () => ({ data: new Uint8ClampedArray(400 * 400 * 4).fill(128), w: 400, h: 400, ow: 400, oh: 400 }),
+    pause: async () => {},
+    now: () => 0,
+  });
+  await take({ id: 1, blob: {}, base: BASE, skip: '', tight: false });
+  const res = posts.find((m) => m.type === 'result');
+  assert.deepEqual({ onlyFirst: res.onlyFirst, restart: res.restart }, { onlyFirst: 'damaged', restart: true });
+  assert.ok(res.note.includes(SECOND_NOTES.damaged));
+  // The page ends that worker and does not tell the next one to skip the second model.
+  const saved = globalThis.Worker;
+  const made = [];
+  try {
+    globalThis.Worker = class {
+      constructor() { this.posted = []; this.ended = false; made.push(this); }
+      postMessage(m) {
+        this.posted.push(m);
+        const extra = made.length === 1 ? { onlyFirst: 'damaged', note: SECOND_NOTES.damaged, restart: true } : {};
+        queueMicrotask(() => this.onmessage({ data: { id: m.id, type: 'result', score: 3, threshold: 1, flagged: true, ...extra } }));
+      }
+      terminate() { this.ended = true; }
+    };
+    assert.equal((await det.runAiSignal(new Blob([]))).note, SECOND_NOTES.damaged);
+    assert.equal(made[0].ended, true);
+    await det.runAiSignal(new Blob([]));
+    assert.equal(made.length, 2);
+    assert.equal(made[1].posted[0].skip, '', 'the next check tries the second model again');
+  } finally {
+    globalThis.Worker = saved;
+  }
+  // That next check downloads only the second model again, and both run.
+  const f = fakeFetch(t);
+  const again = await load({ ...d, fetch: f });
+  assert.equal(again.r.second.failed, '');
+  assert.ok(f.calls.includes(u('s/a')));
+  assert.ok(!f.calls.includes(u('m/a')) && !f.calls.includes(u('m/b')), 'the first model is read from this device');
+  assert.equal(await (await import('../src/detector.js?damaged2')).modelCached(BASE, { caches: d.caches }, files(t)), true);
+});
+
+function costKit(detector) {
+  const els = {};
+  const el = (id) => (els[id] ||= { id, hidden: false, disabled: false, textContent: '', replaceChildren() {}, append() {}, setAttribute() {}, removeAttribute() {} });
+  const env = {
+    $: el,
+    document: { createElement: () => el(`new${Object.keys(els).length}`), activeElement: null },
+    navigator: {},
+    aiOk: true,
+    ai: new Function(`${src.match(/^const ai = \{[^\n]*\};$/m)[0]}\nreturn ai;`)(),
+    state: { img: { n: 1 }, src: 'blob:x' },
+    AI_ERRORS,
+    fetch: async () => ({ blob: async () => ({}) }),
+    loadDetector: async () => detector,
+  };
+  const code = [
+    src.match(/^const aiSize = [^\n]*$/m)[0],
+    src.match(/^const dataCost = [^\n]*$/m)[0],
+    slice('async function recountAi(img) {', '\n}\n'),
+    slice('function renderAiCard() {', '\n}\n'),
+    slice('async function runAi() {', '\n}\n'),
+  ].join('\n');
+  return { env, els, api: lift(code, 'runAi', env) };
+}
+
+test('after a run fails, stalls or runs one model alone, the cost line says what is still missing', async () => {
+  const fail = (code) => async () => { throw Object.assign(new Error(AI_ERRORS[code]), { code }); };
+  const ok = async () => ({ score: 3, threshold: 1, flagged: true, onlyFirst: 'damaged', note: SECOND_NOTES.damaged, timings: { load: 0, infer: 10 } });
+  for (const [what, runAiSignal, cached, more, line, hidden] of [
+    ['a connection that dropped halfway', fail('network'), false, 96, 'About 96 MB more, downloaded once. Runs on this device.', false],
+    ['a stalled download, nothing kept', fail('network'), false, 0, 'About 200 MB, downloaded once. Runs on this device.', false],
+    ['a failure after everything was kept', fail('failed'), true, 0, 'Nothing more to download. Runs on this device.', false],
+    ['the second model damaged', ok, false, 96, 'About 96 MB more, downloaded once. Runs on this device.', true],
+  ]) {
+    const k = costKit({ runAiSignal, modelCached: async () => cached, missingMB: async () => more });
+    await k.api.runAi();
+    if (runAiSignal !== ok) assert.equal(k.els.aiCost.textContent, 'About 200 MB, downloaded once. Runs on this device.', `${what}: not yet counted again`);
+    await flush();
+    assert.deepEqual({ cached: k.env.ai.cached, more: k.env.ai.more }, { cached, more }, what);
+    assert.equal(k.els.aiCost.textContent, line, what);
+    assert.equal(k.els.aiCost.hidden, hidden, `${what}: shown unless there is a result`);
+  }
+  // The check button's own words follow it too.
+  const k = costKit({ runAiSignal: fail('network'), modelCached: async () => false, missingMB: async () => 96 });
+  await k.api.runAi();
+  await flush();
+  assert.equal(src.includes('recountAi(img);'), true);
+  assert.equal(k.env.ai.status, 'error');
+  assert.equal(k.env.ai.more, 96);
 });
