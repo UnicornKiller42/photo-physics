@@ -3,31 +3,11 @@
 // points share one horizon; that is what the horizon check then tests.
 
 import { normalizer, lineThrough, cross, vanishingPointH, angleToVP, smallestNull } from './perspective.js';
-
-/** Small deterministic PRNG, so results do not change between runs. */
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** Runs a generator of steps to its end and returns its result. */
-function drain(steps) {
-  for (;;) {
-    const r = steps.next();
-    if (r.done) return r.value;
-  }
-}
+import { drain } from './segments.js';
+import { rng } from './lens.js';
 
 /**
  * @param {Array<{a,b,length}>} segs detected segments, image pixels
- * @param {number} w image width
- * @param {number} h image height
  * @param {{inlierDeg?: number, maxGroups?: number, iterations?: number}} [opt]
  * @returns {Array<{segments: Array, vph: number[], vp: object, vertical: boolean, support: number}>}
  */

@@ -13,8 +13,8 @@
 // file and the trust snapshot (together about 3.4 MB over the wire) come from
 // this site only, are checked against the size and SHA-256 pinned below
 // before use (scripts/vendor-c2pa.js and scripts/trust-snapshot.js write
-// them), and are kept in the Cache API. This module is not precached either:
-// the service worker keeps it once used. Fetching remote manifests and OCSP
+// them), and are kept in the Cache API. This module itself is
+// precached with the app shell. Fetching remote manifests and OCSP
 // are off, and the worker's fetch is blocked, so the check sends nothing
 // anywhere.
 //

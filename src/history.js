@@ -13,7 +13,6 @@ export function snapshotMarks({ constraints = [], groups = [], reflections = [],
   return structuredClone({ constraints, groups, reflections, activeGroup });
 }
 
-/** Whether two snapshots hold the same marks. */
 export function sameMarks(a, b) {
   return JSON.stringify(a) === JSON.stringify(b);
 }

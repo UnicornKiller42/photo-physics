@@ -26,10 +26,6 @@ export function grainGrid(w, h) {
  * Grey levels (bit-identical to toGray in segments.js) and channel clipping
  * for the first `m` RGBA pixels. clip[i] is 1 where any channel is 0 or 255:
  * a blown red sign has an ordinary grey level, but its grain is diluted.
- * @param {Uint8ClampedArray|Uint8Array} rgba
- * @param {Float32Array} gray
- * @param {Uint8Array} clip
- * @param {number} m
  */
 export function readPixels(rgba, gray, clip, m) {
   for (let i = 0, j = 0; i < m; i++, j += 4) {
@@ -57,11 +53,7 @@ export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
  * `skips.colour`, fine pixel patterns (sigma above SIGMA_MAX) in
  * `skips.pattern`, so the app can say why too little was measured.
  * @param {Float32Array} gray luminance 0..255
- * @param {number} w image width
  * @param {number} top image row that gray starts at
- * @param {number} by block row
- * @param {number} cols blocks per row
- * @param {Array} out
  * @param {Uint8Array} [clip] per-pixel channel clipping; without it only
  *   the grey level is checked
  * @param {{colour:number, pattern?:number}} [skips] counts blocks skipped
@@ -151,8 +143,6 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) 
 
 /**
  * @param {Float32Array} gray luminance 0..255, native resolution
- * @param {number} w
- * @param {number} h
  * @param {Uint8Array} [clip] channel clipping from toGrayClip; pass it when
  *   the image is in colour, or a blown single channel goes unnoticed
  * @returns {{blocks: Array<{x,y,sigma,mean,slope}>, cols:number, rows:number, measured:number,

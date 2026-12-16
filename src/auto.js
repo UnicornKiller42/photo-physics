@@ -31,10 +31,6 @@ const superseded = () => new Error('superseded');
  * passes). Line thresholds were tuned on that and detection is sensitive to
  * small differences, so the browser's downscale (which varies) is not used.
  * Rows come in strips, so the full image is never held at once.
- * @param {number} w full width
- * @param {number} h full height
- * @param {number} lw output width
- * @param {number} lh output height
  * @returns {{rows: (rgba: ArrayLike<number>, y0: number, n: number) => void, result: () => Float32Array, resultSteps: () => Generator<void, Float32Array>}}
  */
 export function shrinker(w, h, lw, lh) {
@@ -286,9 +282,6 @@ export async function measureGrain(img, fit, stale = () => false) {
 }
 
 /**
- * @param {HTMLImageElement} img
- * @param {number} w natural width
- * @param {number} h natural height
  * @param {(step:string)=>void} [onStep] progress callback
  * @param {()=>boolean} [stale] true once the result is no longer wanted
  *   (another photo opened); the work then stops early and runAuto rejects.
@@ -352,10 +345,6 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
  * and the horizon test, on straightened edges when the lens clearly bends.
  * @param {Array} found segments detected in the working-size grey image
  * @param {Float32Array} small that grey image
- * @param {number} lw working width
- * @param {number} lh working height
- * @param {number} w full width
- * @param {number} h full height
  * @param {object} [opt] options for autoHorizon
  */
 export function analyzeLines(found, small, lw, lh, w, h, opt = {}) {

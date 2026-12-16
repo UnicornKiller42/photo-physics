@@ -1750,7 +1750,6 @@ const hex = (u8, a, b) => {
 
 /**
  * The file kind its first bytes say: 'empty', an image format, or null.
- * @param {ArrayBuffer|Uint8Array} input
  */
 export function sniffFormat(input) {
   const u8 = toU8(input);
@@ -1776,7 +1775,6 @@ export function sniffFormat(input) {
 
 /**
  * Read everything the File check needs from a file's bytes.
- * @param {ArrayBuffer|Uint8Array} input
  */
 export async function readFileInfo(input) {
   const u8 = toU8(input);

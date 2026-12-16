@@ -239,7 +239,8 @@ function chainMisfit(pts, k1, fr) {
   return lineMisfit(xs, ys);
 }
 
-function rng(seed) {
+/** Small deterministic PRNG, so results do not change between runs. */
+export function rng(seed) {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -253,8 +254,6 @@ function rng(seed) {
 /**
  * Estimate k1 from chains of edge points.
  * @param {Array<Array<{x,y}>>} chains points along edges that are straight in the world
- * @param {number} w
- * @param {number} h
  * @param {{kMax?:number, cap?:number}} [opt] cap: largest RMS misfit (px)
  *   a chain may contribute
  * @returns {{k1:number, sigma:number, used:number, chains:number, atBound:boolean, flat?:boolean}}
@@ -328,8 +327,6 @@ export function* fitK1Steps(chains, w, h, opt = {}) {
 /**
  * Measure lens distortion in an image from its detected segments.
  * @param {Array<{a,b,length}>} segs detected segments, in the grey image's pixels
- * @param {number} w
- * @param {number} h
  * @param {{gray?: Float32Array, minSpan?: number, minLines?: number, minK?: number}} [opt]
  *   gray: luminance to locate edges precisely; else points on the segments
  * @returns {{status:'ok'|'info', measured:boolean, significant:boolean,

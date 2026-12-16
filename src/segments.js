@@ -5,14 +5,7 @@
 
 const TAU = (22.5 * Math.PI) / 180; // angle tolerance for growing a region
 
-/** Luminance of RGBA pixel data as a Float32Array. */
-export function toGray(rgba, w, h) {
-  const g = new Float32Array(w * h);
-  for (let i = 0, j = 0; i < g.length; i++, j += 4) {
-    g[i] = 0.299 * rgba[j] + 0.587 * rgba[j + 1] + 0.114 * rgba[j + 2];
-  }
-  return g;
-}
+export { toGray } from './snap.js';
 
 /** Separable Gaussian blur, sigma in pixels. */
 export function blur(src, w, h, sigma) {
@@ -23,7 +16,7 @@ export function blur(src, w, h, sigma) {
 const BAND = 64;
 
 /** Runs a generator of steps to its end and returns its result. */
-function drain(steps) {
+export function drain(steps) {
   for (;;) {
     const r = steps.next();
     if (r.done) return r.value;
@@ -89,8 +82,6 @@ function blurCols(tmp, out, w, h, y0, y1, k, r, acc) {
 /**
  * Detect line segments in a grey image.
  * @param {Float32Array} gray luminance, 0..255
- * @param {number} w
- * @param {number} h
  * @param {{minLength?: number, minMag?: number}} [opt]
  * @returns {Array<{a:{x,y}, b:{x,y}, length:number, width:number}>}
  */
