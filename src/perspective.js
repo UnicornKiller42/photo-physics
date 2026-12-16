@@ -100,6 +100,22 @@ export function vanishingPointH(segments, N) {
   return smallestNull(lines);
 }
 
+/** N with its origin moved to image point (mx, my), same scale. */
+function shifted(N, mx, my) {
+  const n = normalizer(2 * mx, 2 * my);
+  n.s = N.s;
+  n.to = (p) => [(p.x - mx) / N.s, (p.y - my) / N.s, 1];
+  n.from = (v) => {
+    const len = Math.hypot(v[0], v[1], v[2]) || 1;
+    if (Math.abs(v[2]) / len < 1e-9) {
+      const d = Math.hypot(v[0], v[1]) || 1;
+      return { infinite: true, dx: v[0] / d, dy: v[1] / d };
+    }
+    return { x: (v[0] / v[2]) * N.s + mx, y: (v[1] / v[2]) * N.s + my };
+  };
+  return n;
+}
+
 /**
  * Angle in degrees between a segment and the direction from its midpoint to
  * a vanishing point (image coordinates, as returned by N.from).
@@ -539,7 +555,16 @@ function clip(poly, c0, c1, c2) {
  * directions; if the fitting arc covers a quarter turn or more, they do not
  * say where they meet (and the least-squares point may call good lines bad).
  */
-function together(segments, N) {
+function together(segments, N0) {
+  // Sample the circle in a frame centred on the lines (photo scale kept):
+  // centred on the photo, the same marks moved elsewhere would get another
+  // answer.
+  let mx = 0;
+  let my = 0;
+  for (const sg of segments) { mx += (sg.a.x + sg.b.x) / 2; my += (sg.a.y + sg.b.y) / 2; }
+  mx /= segments.length;
+  my /= segments.length;
+  const N = shifted(N0, mx, my);
   const m = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
   for (const sg of segments) {
     const r = lineThrough(N.to(sg.a), N.to(sg.b));
