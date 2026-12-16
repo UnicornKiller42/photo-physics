@@ -142,7 +142,8 @@ function toU8(input) {
 const EXIF_BYTES_LIMIT = 64 * 1024;
 
 // 13 is IFD (an offset, like LONG); 16-18 are BigTIFF's 8-byte types.
-const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8 };
+// 129 is EXIF 3.0's UTF-8 text, read like ASCII (2).
+const TYPE_SIZE = { 1: 1, 2: 1, 129: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 13: 4, 16: 8, 17: 8, 18: 8 };
 
 /**
  * Readers over a classic or BigTIFF structure, or null for another header.
@@ -219,7 +220,7 @@ function tiffReader(u8) {
   function value(t) {
     if (!t) return null;
     const { type, count, at } = t;
-    if (type === 2) {
+    if (type === 2 || type === 129) {
       // Cut at the first NUL: padding must not decide UTF-8 versus Latin-1.
       let end = at;
       while (end < at + count && u8[end] !== 0) end++;
@@ -258,7 +259,7 @@ export function parseExif(u8) {
   const { le, first, readIfd, value } = rd;
   /** A byte-type tag's bytes as a view, for decoding on the spot; never stored. */
   function view(t) {
-    if (!t || [2, 3, 4, 5, 9, 10, 13, 16, 17, 18].includes(t.type)) return null;
+    if (!t || [2, 3, 4, 5, 9, 10, 13, 16, 17, 18, 129].includes(t.type)) return null;
     return u8.subarray(t.at, t.at + Math.min(t.count, 8 + 2 * TEXT_LIMIT));
   }
 
@@ -380,12 +381,30 @@ function decodeUserComment(raw, le) {
 
 // ---------- XMP ----------
 
+const XML_NAMED = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+/** One pass, so "&#38;amp;" stays "&amp;"; hex and astral references too.
+ * A reference past U+10FFFF is left as written. */
 function xmlDecode(s) {
-  return s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&');
+  return s.replace(/&(?:(lt|gt|quot|apos|amp)|#x([0-9a-fA-F]{1,8})|#(\d{1,10}));/g, (r, n, h, d) => {
+    if (n) return XML_NAMED[n];
+    const c = h ? parseInt(h, 16) : +d;
+    return c <= 0x10ffff ? String.fromCodePoint(c) : r;
+  });
 }
 
 // Every XMP search is indexOf-based and linear: lazy regexes rescan to the
 // end for each unclosed tag, which a hostile file turns into a frozen tab.
+
+/** The prefix `xmlns:p="uri"` binds, or `fallback`: legacy Adobe files
+ * (Photoshop 7 to CS2) bind the xmp and xmpMM namespaces to "xap" / "xapMM". */
+function xmpPrefix(xml, uri, fallback) {
+  for (let i = xml.indexOf(uri), n = 0; i >= 0 && n < 8; i = xml.indexOf(uri, i + 1), n++) {
+    if (xml[i + uri.length] !== '"' && xml[i + uri.length] !== "'") continue;
+    const m = /xmlns:([A-Za-z_][\w.-]{0,40})\s*=\s*["']$/.exec(xml.slice(Math.max(0, i - 60), i));
+    if (m) return m[1];
+  }
+  return fallback;
+}
 
 /** Longest XMP text read, in characters. */
 export const XMP_LIMIT = 512 * 1024;
@@ -535,10 +554,11 @@ export function parseXmp(xml, limit = XMP_LIMIT) {
   if (!xml) return null;
   if (xml.length > limit) xml = xml.slice(0, limit);
   if (!/x:xmpmeta|rdf:RDF/.test(xml)) return null;
+  const xmp = xmpPrefix(xml, 'http://ns.adobe.com/xap/1.0/', 'xmp');
   const out = {
-    creatorTool: xmpProp(xml, 'xmp:CreatorTool'),
-    createDate: xmpProp(xml, 'xmp:CreateDate'),
-    modifyDate: xmpProp(xml, 'xmp:ModifyDate'),
+    creatorTool: xmpProp(xml, `${xmp}:CreatorTool`),
+    createDate: xmpProp(xml, `${xmp}:CreateDate`),
+    modifyDate: xmpProp(xml, `${xmp}:ModifyDate`),
     dateCreated: xmpProp(xml, 'photoshop:DateCreated'),
     digitalSourceType: xmpProp(xml, 'Iptc4xmpExt:DigitalSourceType'),
     aigc: xmpAigc(xml),
@@ -555,7 +575,7 @@ export function parseXmp(xml, limit = XMP_LIMIT) {
   const depth = xml.indexOf('GDepth:Data') >= 0;
   const image = xml.indexOf('GImage:Data') >= 0;
   if (depth || image) out.embedded = { depth, image };
-  const hist = xmpElement(xml, 'xmpMM:History');
+  const hist = xmpElement(xml, `${xmpPrefix(xml, 'http://ns.adobe.com/xap/1.0/mm/', 'xmpMM')}:History`);
   if (hist != null) {
     let noClose = -1; // from here on there is no </rdf:li>
     let lastGt = -2; // the last '>' searched for (-1: none left)
@@ -2080,7 +2100,8 @@ const q = (s) => `“${isolate(clip(s, 90))}”`;
 
 function exifDate(s) {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s || '');
-  if (!m) return null;
+  // "0000:00:00 00:00:00" is a camera with its clock unset: no date, as in dateText.
+  if (!m || +m[1] < 1 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59 || +m[6] > 60) return null;
   // Date.UTC reads years 0-99 as 1900-1999: year 1 would be measured from 1901.
   const d = new Date(Date.UTC(2000, 0, 1));
   d.setUTCFullYear(+m[1], +m[2] - 1, +m[3]);
