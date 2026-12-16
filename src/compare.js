@@ -128,14 +128,17 @@ export function runNow(steps) {
 
 // ---------- pixels ----------
 
-/** An ImageData-like {data, width, height} as Y, Cb and Cr planes (0..255). */
+/** An ImageData-like {data, width, height} as Y, Cb and Cr planes (0..255);
+ *  m marks pixels not fully opaque (or null). */
 export function channels(img) {
   const { data, width: w, height: h } = img;
   const n = w * h;
   const y = new Float32Array(n);
   const cb = new Float32Array(n);
   const cr = new Float32Array(n);
+  let m = null;
   for (let i = 0, j = 0; j < n; i += 4, j++) {
+    if (data[i + 3] < 255) (m ||= new Uint8Array(n))[j] = 1;
     const r = data[i];
     const g = data[i + 1];
     const b = data[i + 2];
@@ -143,7 +146,7 @@ export function channels(img) {
     cb[j] = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
     cr[j] = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
   }
-  return { w, h, y, cb, cr };
+  return { w, h, y, cb, cr, m };
 }
 
 /** One axis of an area average: for each output cell, its source indices and weights. */
@@ -216,7 +219,7 @@ function flipX(a, w, h) {
   return out;
 }
 
-const flipCopy = (c) => ({ w: c.w, h: c.h, y: flipX(c.y, c.w, c.h), cb: flipX(c.cb, c.w, c.h), cr: flipX(c.cr, c.w, c.h) });
+const flipCopy = (c) => ({ w: c.w, h: c.h, y: flipX(c.y, c.w, c.h), cb: flipX(c.cb, c.w, c.h), cr: flipX(c.cr, c.w, c.h), m: c.m && flipX(c.m, c.w, c.h) });
 
 /** A plane turned clockwise by q quarter turns (1, 2 or 3); w and h are the plane's own. */
 function turnPlane(a, w, h, q) {
@@ -241,6 +244,7 @@ function* turnSteps(c, q) {
     out[k] = turnPlane(c[k], c.w, c.h, q);
     yield;
   }
+  out.m = c.m && turnPlane(c.m, c.w, c.h, q);
   return out;
 }
 const whole = (c) => ({ x: 0, y: 0, w: c.w, h: c.h });
@@ -864,8 +868,8 @@ function fitLevels(a, b, use = null) {
 
 /** Fit b's levels to a's in place, refitting without pixels the first fit
  *  left far out (a large edit would pull it off). */
-function matchLevels(a, b) {
-  let [g, o] = fitLevels(a, b);
+function matchLevels(a, b, keep = null) {
+  let [g, o] = fitLevels(a, b, keep);
   // The typical misfit, from a histogram of quarter levels.
   const hist = new Uint32Array(256);
   for (let i = 0; i < a.length; i++) hist[Math.min(255, Math.floor(Math.abs(a[i] - (g * b[i] + o)) * 4))]++;
@@ -873,7 +877,7 @@ function matchLevels(a, b) {
   for (let k = 0, seen = 0; k < 256; k++) { seen += hist[k]; if (seen * 2 >= a.length) { med = (k + 0.5) / 4; break; } }
   const far = Math.max(2, 4 * med);
   const use = new Uint8Array(a.length);
-  for (let i = 0; i < a.length; i++) use[i] = Math.abs(a[i] - (g * b[i] + o)) <= far ? 1 : 0;
+  for (let i = 0; i < a.length; i++) use[i] = (!keep || keep[i]) && Math.abs(a[i] - (g * b[i] + o)) <= far ? 1 : 0;
   [g, o] = fitLevels(a, b, use);
   for (let i = 0; i < b.length; i++) b[i] = g * b[i] + o;
 }
@@ -981,15 +985,23 @@ function* differences(a, b, ra, rb, lumaOnly = false, tight = false) {
   const pa = pixelRect(ra, a);
   const pb = pixelRect(rb, b);
   const long = diffGrid(pa, pb, tight);
-  const w = pa.w >= pa.h ? long : Math.max(DIFF.block, Math.round((long * pa.w) / pa.h));
-  const h = pa.w >= pa.h ? Math.max(DIFF.block, Math.round((long * pa.h) / pa.w)) : long;
+  // Whole blocks, so diffSteps reaches every cell.
+  const snap = (v) => Math.max(DIFF.block, DIFF.block * Math.round(v / DIFF.block));
+  const w = snap(pa.w >= pa.h ? long : (long * pa.w) / pa.h);
+  const h = snap(pa.w >= pa.h ? (long * pa.h) / pa.w : long);
+  // Cells not opaque in either copy match.
+  const ma = a.m && resample(a.m, a.w, a.h, pa, w, h);
+  const mb = b.m && resample(b.m, b.w, b.h, pb, w, h);
+  const keep = (ma || mb) && Uint8Array.from({ length: w * h }, (_, i) => !(ma?.[i] || mb?.[i]));
   const A = [];
   const B = [];
   for (const k of ['y', 'cb', 'cr']) {
-    A.push(resample(a[k], a.w, a.h, pa, w, h));
+    const ak = resample(a[k], a.w, a.h, pa, w, h);
+    A.push(ak);
     yield;
     const bk = resample(b[k], b.w, b.h, pb, w, h);
-    matchLevels(A[A.length - 1], bk);
+    matchLevels(ak, bk, keep);
+    if (keep) for (let i = 0; i < ak.length; i++) if (!keep[i]) ak[i] = bk[i];
     B.push(bk);
     yield;
   }
@@ -1122,6 +1134,15 @@ export function earlierCopy(infoA, infoB, cmp = {}) {
 
 // ---------- all of it ----------
 
+/** c's pixels not opaque from o laid over it, so lining up leaves them out. */
+function fillFrom(c, o) {
+  if (!c.m || c.m.reduce((s, v) => s + v, 0) > 0.9 * c.m.length) return;
+  for (const k of ['y', 'cb', 'cr']) {
+    const p = resample(o[k], o.w, o.h, whole(o), c.w, c.h);
+    for (let i = 0; i < p.length; i++) if (c.m[i]) c[k][i] = p[i];
+  }
+}
+
 export const ALIGNED = new Set(['same', 'scaled', 'mirror', 'crop']);
 
 /**
@@ -1143,6 +1164,8 @@ export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA =
   yield;
   let b = channels(imgB);
   yield;
+  fillFrom(a, b);
+  fillFrom(b, a);
   // A size that isn't two positive numbers is not used: the decoded one is.
   const sized = (s, c) => (count(s?.w) && count(s?.h) ? s : { w: c.w, h: c.h });
   sizeA = sized(sizeA, a);
