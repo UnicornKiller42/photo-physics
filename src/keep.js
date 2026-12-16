@@ -166,9 +166,10 @@ export function crashText(v) {
 /** The photo sw.js kept from the share sheet, as a File, with the entry gone; null without one. */
 export async function takeShared(cs = globalThis.caches, base = new URL('../', import.meta.url)) {
   const res = await (await cs.open(SHARE_CACHE)).match(new URL('__share/photo', base).href);
-  // Read before the cache goes, so its body is not dropped with it.
-  const blob = await res?.blob();
-  await cs.delete(SHARE_CACHE);
+  // Read before the cache goes, so its body is not dropped with it. The entry
+  // goes even when the read fails, so a broken photo is not kept around.
+  let blob;
+  try { blob = await res?.blob(); } finally { await cs.delete(SHARE_CACHE); }
   if (!res) return null;
   let name = '';
   try { name = decodeURIComponent(res.headers.get('x-name') || ''); } catch { /* broken name */ }
@@ -178,7 +179,10 @@ export async function takeShared(cs = globalThis.caches, base = new URL('../', i
 /** Photos handed to the app (?shared from Android, or launchQueue) go to `open`. */
 export async function incoming(open, say, w = globalThis.window) {
   w.launchQueue?.setConsumer?.(async (p) => {
-    const f = await p?.files?.[0]?.getFile?.();
+    let f = null;
+    try { f = await p?.files?.[0]?.getFile?.(); } catch {
+      say('The photo could not be opened. Open it from Photo Physics instead.');
+    }
     if (f) open(f);
   });
   const q = new URLSearchParams(w.location.search);
