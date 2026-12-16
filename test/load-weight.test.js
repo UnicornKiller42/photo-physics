@@ -51,7 +51,11 @@ const BUDGET = {
   // the AI download's stall and what is still missing) and the AI helper that
   // tells a fully kept download from none. Measured then: 1,359,232 raw,
   // 651,407 gzipped; the gzip limit is unchanged.
-  shell: { raw: 1_361_000, gzip: 655_100 },
+  // 2026-12-16: raised by 20,000 raw on Erik's decision, instead of trimming
+  // comments that give reasons, after duplicate helpers and restating JSDoc
+  // were removed. Gzip raised by 7,000 to match (about 35% of raw). Measured
+  // then: 1,360,447 raw, 651,874 gzipped.
+  shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,
 };
