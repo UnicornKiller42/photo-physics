@@ -255,6 +255,20 @@ export function autoHorizon(groups, w, h, opt = {}) {
   return drain(horizonSteps(groups, w, h, opt));
 }
 
+/**
+ * One bootstrap draw: the segments resampled with replacement. Draws of fewer
+ * than 3 different edges fix no point (one line: any point on it; two: just
+ * their crossing) and would inflate the spread, so they are redrawn, up to 20 times.
+ */
+function resample(segs, rand) {
+  let s;
+  for (let t = 0; t < 20; t++) {
+    s = segs.map(() => segs[Math.floor(rand() * segs.length)]);
+    if (new Set(s).size >= 3) break;
+  }
+  return s;
+}
+
 /** autoHorizon as a generator that yields between steps. */
 export function* horizonSteps(groups, w, h, opt = {}) {
   const minDeg = opt.minDeg ?? 6; // real level lines scatter a few degrees (sagging, curving streets)
@@ -266,7 +280,7 @@ export function* horizonSteps(groups, w, h, opt = {}) {
   const boot = (g) => {
     const out = [];
     for (let b = 0; b < 40; b++) {
-      const s = g.segments.map(() => g.segments[Math.floor(rand() * g.segments.length)]);
+      const s = resample(g.segments, rand);
       out.push(vanishingPointH(s, N));
     }
     return out;
@@ -484,7 +498,7 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
     const inl = d.segments, vph = d.vph;
     const own = [], hs = [];
     for (let b = 0; b < 40; b++) {
-      const s = inl.map(() => inl[Math.floor(rand() * inl.length)]);
+      const s = resample(inl, rand);
       own.push(offHorizon(vanishingPointH(s, N), line));
       if (hboot.length) hs.push(offHorizon(vph, hboot[b]));
     }
@@ -539,8 +553,8 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
   const firmShift = (A, B) => {
     const xs = [];
     for (let b = 0; b < 40; b++) {
-      const pa = A.segments.map(() => A.segments[Math.floor(rand() * A.segments.length)]);
-      const pb = B.segments.map(() => B.segments[Math.floor(rand() * B.segments.length)]);
+      const pa = resample(A.segments, rand);
+      const pb = resample(B.segments, rand);
       xs.push(vpAngle(cross(vanishingPointH(pa, N), vanishingPointH(pb, N)), hboot.length ? hboot[b] : line));
     }
     const shift = vpAngle(cross(A.vph, B.vph), line);
@@ -750,14 +764,9 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
       // If most edges point at a scene level point, it is that direction fitted badly.
       rec.explained = Math.min(Infinity, ...onHorizon.map((g) => median(inl.map((s) => angleToVP(s, g.vp)))));
       if (rec.explained <= explainDeg) { rec.why = 'scene direction'; continue; }
-      // Bootstrap draws of fewer than 3 different edges are redrawn: two lines always meet.
       const own = [], hs = [];
       for (let b = 0; b < 40; b++) {
-        let s;
-        for (let t = 0; t < 20; t++) {
-          s = inl.map(() => inl[Math.floor(rand() * inl.length)]);
-          if (new Set(s).size >= 3) break;
-        }
+        const s = resample(inl, rand);
         own.push(offHorizon(vanishingPointH(s, N), line));
         if (hboot.length) hs.push(offHorizon(vph, hboot[b]));
       }
