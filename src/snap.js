@@ -10,11 +10,43 @@ export function toGray(rgba, w, h) {
   return g;
 }
 
-function mag(g, w, h, x, y) {
+// Sobel gradient [gx, gy] at (x, y), clamping reads at the border.
+function sobel(g, w, h, x, y) {
   const at = (xx, yy) => g[Math.min(h - 1, Math.max(0, yy)) * w + Math.min(w - 1, Math.max(0, xx))];
   const gx = -at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1) + at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1);
   const gy = -at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1) + at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1);
-  return Math.hypot(gx, gy);
+  return [gx, gy];
+}
+
+function mag(g, w, h, x, y) {
+  return Math.hypot(...sobel(g, w, h, x, y));
+}
+
+// Sobel peaks beside an edge, not on it: a step edge gives two equal peaks
+// either side of the boundary, a 1-px line two peaks one pixel either side of
+// the line (and ~0 on it). Snap to the boundary or the line between them, not
+// to whichever peak the scan met first. Steps across the edge only.
+function refinePeak(g, w, h, b) {
+  const m = mag(g, w, h, b.x, b.y);
+  const [gx, gy] = sobel(g, w, h, b.x, b.y);
+  const [ux, uy] = Math.abs(gx) >= Math.abs(gy) ? [1, 0] : [0, 1];
+  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
+  const side = (s) => (inside(b.x + s * ux, b.y + s * uy) ? mag(g, w, h, b.x + s * ux, b.y + s * uy) : 0);
+  const mp = side(1), mm = side(-1);
+  // Both neighbours strong and neither above it: a soft edge peaking on this
+  // pixel, so it stays (stepping to one side would shift it half a pixel).
+  if (mp >= 0.9 * m || mm >= 0.9 * m) {
+    if (mp >= 0.9 * m && mm >= 0.9 * m && Math.max(mp, mm) <= m) return { x: b.x + 0.5, y: b.y + 0.5 };
+    const s = mp >= mm ? 1 : -1;
+    return { x: b.x + 0.5 + s * ux / 2, y: b.y + 0.5 + s * uy / 2 };
+  }
+  for (const s of [1, -1]) {
+    const x1 = b.x + s * ux, y1 = b.y + s * uy, x2 = b.x + 2 * s * ux, y2 = b.y + 2 * s * uy;
+    if (!inside(x1, y1)) continue;
+    const m1 = s === 1 ? mp : mm;
+    if (inside(x2, y2) && m1 < 0.5 * m && mag(g, w, h, x2, y2) >= 0.9 * m) return { x: x1 + 0.5, y: y1 + 0.5 };
+  }
+  return { x: b.x + 0.5, y: b.y + 0.5 };
 }
 
 /** The photo pixel a point falls in: pixel (x, y) covers [x, x + 1) x [y, y + 1).
@@ -27,6 +59,7 @@ export function snapCell(p) {
 // Returns the refined point, or the original when no edge is clearly present.
 // `minContrast` is the smallest Sobel magnitude that counts as an edge.
 export function snapToEdge(gray, w, h, p, radius = 6, minContrast = 60) {
+  if (!(radius >= 1)) return { x: p.x, y: p.y };
   // Search around the pixel the point falls in, and measure distances from
   // that pixel's centre to each candidate's centre, the point it snaps to.
   const { x: cx, y: cy } = snapCell(p);
@@ -43,7 +76,7 @@ export function snapToEdge(gray, w, h, p, radius = 6, minContrast = 60) {
       if (score > bestScore) { bestScore = score; best = { x, y }; }
     }
   }
-  return best ? { x: best.x + 0.5, y: best.y + 0.5 } : { x: p.x, y: p.y };
+  return best ? refinePeak(gray, w, h, best) : { x: p.x, y: p.y };
 }
 
 // Largest search radius in photo pixels: the search costs radius squared,

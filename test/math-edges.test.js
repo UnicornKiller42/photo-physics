@@ -57,15 +57,16 @@ test('shadow check ignores a match whose two points coincide, without NaN', () =
   for (const p of r.front) assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y));
 });
 
-test('snapping keeps the click inside its pixel when the edge runs through it', () => {
-  // Step edge between columns 19 and 20; Sobel responds equally on both.
-  // Pixel (19, 20) has its centre at (19.5, 20.5) and contains the click.
+test('snapping lands on the edge itself when the edge runs through the click', () => {
+  // Step edge between columns 19 and 20; Sobel responds equally on both, so
+  // the snap goes to the boundary x = 20 from either side, not to the centre
+  // of the clicked pixel (which skewed lines by 0.5 px per end).
   const w = 40, h = 40;
   const g = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = x < 20 ? 20 : 220;
-  assert.deepEqual(snapToEdge(g, w, h, { x: 19.6, y: 20.7 }), { x: 19.5, y: 20.5 });
-  // Mirror case: a click just right of the edge stays right of it.
-  assert.deepEqual(snapToEdge(g, w, h, { x: 20.4, y: 20.2 }), { x: 20.5, y: 20.5 });
+  assert.deepEqual(snapToEdge(g, w, h, { x: 19.6, y: 20.7 }), { x: 20, y: 20.5 });
+  // Mirror case: a click just right of the edge lands on the same boundary.
+  assert.deepEqual(snapToEdge(g, w, h, { x: 20.4, y: 20.2 }), { x: 20, y: 20.5 });
 });
 
 test('automatic horizon is exact when level vanishing points lie close together', () => {

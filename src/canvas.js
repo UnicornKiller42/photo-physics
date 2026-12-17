@@ -30,14 +30,15 @@ export function fitCanvas(w, h, max = MAX_CANVAS_PIXELS, side = MAX_CANVAS_SIDE)
 }
 
 /**
- * The crop edge snapping needs around p: every pixel within `radius`, plus one
- * for the edge filter, clipped to the image. Snapping here matches snapping on
- * the whole photo.
+ * The crop edge snapping needs around p: every pixel within `radius`, two more
+ * that the edge refinement reads across a line (src/snap.js), and one for the
+ * edge filter, clipped to the image. Snapping here matches snapping on the
+ * whole photo.
  * @returns {{x:number, y:number, w:number, h:number}}
  */
 export function snapWindow(p, radius, w, h) {
   // The pixel the point falls in, as snapToEdge searches around (snapCell).
-  const cx = Math.floor(p.x), cy = Math.floor(p.y), r = radius + 1;
+  const cx = Math.floor(p.x), cy = Math.floor(p.y), r = radius + 3;
   const x0 = Math.max(0, Math.min(w - 1, cx - r));
   const y0 = Math.max(0, Math.min(h - 1, cy - r));
   const x1 = Math.max(x0 + 1, Math.min(w, cx + r + 1));

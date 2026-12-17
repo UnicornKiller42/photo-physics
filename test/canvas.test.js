@@ -89,16 +89,29 @@ test('the snap window holds the filter neighbours of a point past the middle of 
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) g[y * w + x] = x >= 24 ? 255 : 0;
   for (const p of [{ x: 30.7, y: 20.5 }, { x: 30.5, y: 20.9 }]) {
     const whole = snapToEdge(g, w, h, p, r);
-    assert.deepEqual(whole, { x: 24.5, y: Math.floor(p.y) + 0.5 });
+    assert.deepEqual(whole, { x: 24, y: Math.floor(p.y) + 0.5 }); // the boundary (refinePeak)
     const win = snapWindow(p, r, w, h);
     const s = snapToEdge(crop(g, w, win), win.w, win.h, { x: p.x - win.x, y: p.y - win.y }, r);
     assert.deepEqual({ x: s.x + win.x, y: s.y + win.y }, whole);
   }
 });
 
+test('the snap window holds what the edge refinement reads across a thin line', () => {
+  // A 1-px line at column 37: from x = 30.5 the search (radius 6) meets the
+  // peak beside it at column 36, and the refinement reads columns 37 and 38.
+  const w = 60, h = 40, r = 6, g = new Float32Array(w * h).fill(255);
+  for (let y = 0; y < h; y++) g[y * w + 37] = 0;
+  const p = { x: 30.5, y: 20.5 };
+  const whole = snapToEdge(g, w, h, p, r);
+  assert.deepEqual(whole, { x: 37.5, y: 20.5 });
+  const win = snapWindow(p, r, w, h);
+  const s = snapToEdge(crop(g, w, win), win.w, win.h, { x: p.x - win.x, y: p.y - win.y }, r);
+  assert.deepEqual({ x: s.x + win.x, y: s.y + win.y }, whole);
+});
+
 test('the snap window is small, whatever the photo size', () => {
   const win = snapWindow({ x: 3000, y: 2000 }, 8, 8064, 6048);
-  assert.deepEqual(win, { x: 2991, y: 1991, w: 19, h: 19 });
+  assert.deepEqual(win, { x: 2989, y: 1989, w: 23, h: 23 });
 });
 
 test('the AI check is offered only with WebAssembly SIMD and OffscreenCanvas 2d', () => {
