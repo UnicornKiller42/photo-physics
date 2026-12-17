@@ -163,7 +163,11 @@ export function offer(state, serialize, restore, say, store = local(), doc = glo
 export function crashText(v) {
   const s = String(v);
   const n = /^\d+$/.test(s) ? Number(s) : 0;
-  return `The last photo (${n ? `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB` : s.slice(0, 40)}) may have been too large for this device's memory. Try a smaller copy, or a computer.`;
+  // Under 1 MB in KB (or bytes), so a small photo never reads as 0.0 MB.
+  const bytes = n < 1e3 ? `${n} byte${n === 1 ? '' : 's'}`
+    : n < 999500 ? `${Math.round(n / 1e3)} KB`
+      : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
+  return `The last photo (${n ? bytes : s.slice(0, 40)}) may have been too large for this device's memory. Try a smaller copy, or a computer.`;
 }
 
 /** The photo sw.js kept from the share sheet, as a File, with the entry gone; null without one. */

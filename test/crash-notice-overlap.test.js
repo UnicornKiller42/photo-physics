@@ -46,8 +46,9 @@ function kit() {
     listFocus: () => () => {},
     autoMod: { runAuto: () => new Promise((resolve, reject) => runs.push({ resolve, reject })) },
   };
-  const code = `${slice('const opening = (v) =>', 'catch {} };')}\n${slice('function startAuto() {', '\n}\n')}`;
-  const api = lift(code, 'opening, startAuto', env);
+  const code = `${slice('const opening = (v) =>', 'catch {} };')}\n${slice('function startAuto() {', '\n}\n')}`
+    + `\n${slice('async function demo() {', '\n}\n')}\n${slice('async function openCase(c) {', '\n}\n')}`;
+  const api = lift(code, 'opening, startAuto, demo, openCase', env);
   return { env, api, runs, note: () => sessionStorage.getItem('pp-opening') };
 }
 
@@ -95,4 +96,66 @@ test('an example on its way leaves no note of its own, so the photo\'s goes', as
   k.runs[0].resolve(DONE);
   await flush();
   assert.equal(k.note(), null);
+});
+
+// Photo B is picked, then an example is clicked before B decodes. B is left
+// behind; if the example then fails to load, B's note must not stay until the
+// page closes, or a later start blames B for a crash it never had.
+function abandonB(k) {
+  k.api.opening('4032×3024');
+  k.api.startAuto();
+  k.api.opening('48213000');
+  k.env.loadSeq = 2;
+  k.env.state.loadingOwn = true;
+}
+
+test('an example that fails to load after B was left behind removes B\'s note', async () => {
+  const k = kit();
+  abandonB(k);
+  k.runs[0].resolve(DONE);
+  await flush();
+  assert.equal(k.note(), '48213000', 'the overlap fix still holds');
+  k.env.fetch = async () => { throw new Error('offline'); };
+  k.env.loadReport = async () => ({ parseAnalysis: (d) => d });
+  await k.api.openCase({ id: 'x', title: 'X' });
+  assert.equal(k.note(), null);
+});
+
+test('the same when the example\'s report module fails to load', async () => {
+  const k = kit();
+  abandonB(k);
+  k.runs[0].resolve(DONE);
+  await flush();
+  k.env.fetch = async () => ({ ok: true, json: async () => ({}), blob: async () => ({}) });
+  k.env.loadReport = async () => { throw new Error('x'); };
+  await k.api.openCase({ id: 'x', title: 'X' });
+  assert.equal(k.note(), null);
+});
+
+test('the same when the drawn sample fails to load', async () => {
+  const k = kit();
+  abandonB(k);
+  k.runs[0].resolve(DONE);
+  await flush();
+  k.env.loadDemo = async () => { throw new Error('x'); };
+  await k.api.demo();
+  assert.equal(k.note(), null);
+});
+
+test('a failed example that a newer photo replaced leaves that photo\'s note', async () => {
+  const k = kit();
+  abandonB(k);
+  k.runs[0].resolve(DONE);
+  await flush();
+  let fail;
+  k.env.fetch = () => new Promise((_, reject) => { fail = reject; });
+  k.env.loadReport = async () => ({ parseAnalysis: (d) => d });
+  const p = k.api.openCase({ id: 'x', title: 'X' });
+  // Photo C is picked while the example is on its way.
+  k.api.opening('9000000');
+  k.env.loadSeq += 1;
+  k.env.state.loadingOwn = true;
+  fail(new Error('offline'));
+  await p;
+  assert.equal(k.note(), '9000000');
 });

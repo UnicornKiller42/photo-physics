@@ -6415,7 +6415,8 @@ async function demo() {
   try {
     d = (await loadDemo()).renderDemo();
   } catch {
-    if (seq === loadSeq) { settledSeq = seq; setHint(MODULE_ERROR); }
+    // A photo of the user's own left opening for this one is not opening any more.
+    if (seq === loadSeq) { settledSeq = seq; opening(); setHint(MODULE_ERROR); }
     return;
   }
   // Another photo was opened while the sample loaded.
@@ -6577,11 +6578,12 @@ async function openCase(c) {
     if (!res.ok) throw new Error(res.statusText);
     const data = await res.json();
     let report;
-    try { report = await reportP; } catch { if (seq === loadSeq) { settledSeq = seq; setHint(MODULE_ERROR); } return; }
+    try { report = await reportP; } catch { if (seq === loadSeq) { settledSeq = seq; opening(); setHint(MODULE_ERROR); } return; }
     preset = report.parseAnalysis(data);
     blob = await photoP;
   } catch {
-    if (seq === loadSeq) { settledSeq = seq; setHint('This example could not be loaded. Check your connection and try again.'); }
+    // A photo of the user's own left opening for this one is not opening any more.
+    if (seq === loadSeq) { settledSeq = seq; opening(); setHint('This example could not be loaded. Check your connection and try again.'); }
     return;
   }
   // Another photo was opened while this one loaded.
