@@ -195,7 +195,6 @@ function tiffReader(u8) {
       const tag = r16(e);
       const type = r16(e + 2);
       const count = rOff(e + 4);
-      if (count > 1e6) continue;
       const size = (TYPE_SIZE[type] || 1) * count;
       const at = size <= inline ? e + valAt : rOff(e + valAt);
       if (at + size > u8.length) {
@@ -240,12 +239,14 @@ function tiffReader(u8) {
   function item(t, i) {
     return [3, 4, 13, 16, 18].includes(t.type) ? num(t.type, t.at, i) : null;
   }
-  /** First n elements of a (S)RATIONAL tag, null where the denominator is 0. */
-  function rationals(t, n) {
+  /** First n elements of a (S)RATIONAL tag, null where the denominator is 0;
+   * with zeroZero, 0/0 after the first element reads as 0. */
+  function rationals(t, n, zeroZero = false) {
     if (!t || (t.type !== 5 && t.type !== 10) || t.count < n) return null;
     return Array.from({ length: n }, (_, i) => {
       const a = t.at + 8 * i;
       const d = t.type === 10 ? r32(a + 4) | 0 : r32(a + 4);
+      if (!d && zeroZero && i > 0 && !r32(a)) return 0;
       return d ? (t.type === 10 ? r32(a) | 0 : r32(a)) / d : null;
     });
   }
@@ -329,7 +330,8 @@ function parseGps(rd, g) {
   const coord = (refTag, valTag, pos, neg, max) => {
     const r = ref(tag(refTag));
     const sign = r === pos ? 1 : r === neg ? -1 : 0;
-    const dms = rd.rationals(tag(valTag), 3);
+    // A minute or second written 0/0 counts as 0; any other x/0 is damage.
+    const dms = rd.rationals(tag(valTag), 3, true);
     if (!sign || !dms || dms.some((x) => x == null || !Number.isFinite(x) || x < 0)) return null;
     const [d, m, s] = dms;
     if (m >= 60 || s >= 60) return null;
@@ -341,11 +343,15 @@ function parseGps(rd, g) {
   if (lat == null || lon == null || (lat === 0 && lon === 0)) return out;
   out.lat = lat;
   out.lon = lon;
-  // Altitude ref: 0 above (or missing), 1 below; EXIF 3.0's 2 and 3 are the same over the ellipsoid.
+  // Altitude ref: 0 above (or missing), 1 below sea level; EXIF 3.0's 2 and 3
+  // are the same over the WGS 84 ellipsoid, which is not sea level.
   const a = rd.rationals(tag(0x0006), 1)?.[0];
   const rv = tag(0x0005) ? rd.value(tag(0x0005)) : 0;
   const aref = rv instanceof Uint8Array ? rv[0] : rv;
-  if (a != null && Number.isFinite(a) && a >= 0 && a < 100000 && [0, 1, 2, 3].includes(aref)) out.alt = aref % 2 ? -a : a;
+  if (a != null && Number.isFinite(a) && a >= 0 && a < 100000 && [0, 1, 2, 3].includes(aref)) {
+    out.alt = aref % 2 ? -a : a;
+    if (aref >= 2) out.altEllipsoid = true;
+  }
   const day = rd.value(tag(0x001d));
   const hms = rd.rationals(tag(0x0007), 3);
   const dm = typeof day === 'string' ? /^(\d{4})[:-](\d{2})[:-](\d{2})$/.exec(day.trim()) : null;
@@ -578,14 +584,20 @@ export function parseXmp(xml, limit = XMP_LIMIT) {
   const hist = xmpElement(xml, `${xmpPrefix(xml, 'http://ns.adobe.com/xap/1.0/mm/', 'xmpMM')}:History`);
   if (hist != null) {
     let noClose = -1; // from here on there is no </rdf:li>
-    let lastGt = -2; // the last '>' searched for (-1: none left)
     let i = hist.indexOf('<rdf:li');
     // One step past the limit tells whether there are more.
     while (i >= 0 && out.history.length <= HISTORY_MAX) {
       const k = i + 7;
-      // Reuse the last '>' while ahead: else many unclosed '<rdf:li ' each search to it.
-      if (!isWord(hist[k]) && lastGt !== -1 && lastGt < k) lastGt = hist.indexOf('>', k);
-      const gt = isWord(hist[k]) ? -2 : lastGt;
+      // The tag ends at the last '>' before the next '<': an attribute value
+      // may hold an unescaped '>' but never a '<'. Each scan stops at the
+      // next '<', so many unclosed '<rdf:li ' stay linear.
+      let gt = -2;
+      if (!isWord(hist[k])) {
+        const lt = hist.indexOf('<', k);
+        gt = lt < 0 ? hist.length : lt;
+        while (--gt >= k && hist[gt] !== '>');
+        if (gt < k) gt = lt < 0 ? -1 : -2;
+      }
       if (gt === -1) break;
       let next = k;
       let chunk = null;
@@ -2381,7 +2393,8 @@ export function phonePhoto(ex) {
 }
 
 /** A GPS position as text: "52.5163° N, 13.3777° E", with the altitude
- * after it when the file has one ("· 34 m", "· 12 m below sea level").
+ * after it when the file has one ("· 34 m", "· 12 m below sea level", or for
+ * EXIF 3.0's refs 2 and 3 "· 12 m below the GPS ellipsoid (not sea level)").
  * "present" when the file has GPS data but no position that reads. */
 export function gpsText(gps) {
   if (!gps) return null;
@@ -2390,7 +2403,8 @@ export function gpsText(gps) {
   let t = `${deg(gps.lat, 'N', 'S')}, ${deg(gps.lon, 'E', 'W')}`;
   if (Number.isFinite(gps.alt)) {
     const m = Math.round(gps.alt);
-    t += m < 0 ? ` · ${-m} m below sea level` : ` · ${m} m`;
+    if (gps.altEllipsoid) t += ` · ${Math.abs(m)} m ${m < 0 ? 'below' : 'above'} the GPS ellipsoid (not sea level)`;
+    else t += m < 0 ? ` · ${-m} m below sea level` : ` · ${m} m`;
   }
   return t;
 }
