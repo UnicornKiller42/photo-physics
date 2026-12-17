@@ -114,6 +114,9 @@ export function pendingRestore(state, serialize, store = local()) {
 
 let pill = null;
 let offered = null; // the hash whose marks are on offer: saveKept leaves them
+/** True while the Restore pill is on screen. */
+export const shown = () => !!pill;
+
 /** Ends the offer: src/app.js calls it on each change to the marks and for another photo. */
 export function hide() {
   pill?.remove();

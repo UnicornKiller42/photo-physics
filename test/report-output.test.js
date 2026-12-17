@@ -124,7 +124,7 @@ test('the report path has no HTML sink and sends only the PNG', () => {
   const slice = (head) => { const a = app.indexOf(head); assert.ok(a >= 0, head); return app.slice(a, app.indexOf('\n}\n', a)); };
   const build = slice('async function buildReport() {');
   assert.match(build, /page\.toBlob\(resolve, 'image\/png'\)/);
-  assert.match(build, /filename: `\$\{baseName\(state\.name\)\}-photo-physics-report\.png`/);
+  assert.match(build, /filename: `\$\{baseName\(name\)\}-photo-physics-report\.png`/);
   const share = slice('async function shareReport() {');
   // Only the file goes to the share sheet: no title or text carrying the name.
   assert.match(share, /const data = \{ files: \[new File\(\[r\.blob\], r\.filename, \{ type: 'image\/png' \}\)\] \};/);

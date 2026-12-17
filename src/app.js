@@ -718,7 +718,8 @@ function autoItems() {
     const squares = gr.blocks.filter((b) => b.sigma < 1).length;
     items.push({ check: 'grain', key: 'level-grainy', status: 'info', data: { squares }, text: `Grain: smooth areas show grain like a camera's (grain strength σ ${sig}).` });
   } else {
-    const shrunk = gr.reduced ? Math.round(gr.scale * 100) : null;
+    // A reduced copy is never said as 100%: 16.1 MP rounds there (scale 0.996).
+    const shrunk = gr.reduced ? Math.min(99, Math.round(gr.scale * 100)) : null;
     items.push({
       check: 'grain', key: gr.level === 'clean' ? 'level-clean' : 'level-fairly',
       status: 'info', data: { shrunk },
@@ -5481,6 +5482,7 @@ function sameReport(k) {
 /** The report page as a PNG blob, with its file name and headline. */
 async function buildReport() {
   const img = state.img;
+  const name = state.name;
   const { renderReport, figureChecks, baseName } = reportMod;
   const run = state.fileRun;
   const hash = await state.hashPromise;
@@ -5497,7 +5499,7 @@ async function buildReport() {
   let page;
   try {
     page = renderReport(figure, {
-      name: state.name,
+      name,
       w: state.w,
       h: state.h,
       hash,
@@ -5512,8 +5514,9 @@ async function buildReport() {
   }
   const blob = await new Promise((resolve) => page.toBlob(resolve, 'image/png'));
   releaseCanvas(page);
-  if (!blob) return null;
-  return { img, blob, filename: `${baseName(state.name)}-photo-physics-report.png`, headline: summary.title, at: Date.now(), key };
+  // Another photo opened while it encoded: the caller says it could not be made.
+  if (!blob || img !== state.img) return null;
+  return { img, blob, filename: `${baseName(name)}-photo-physics-report.png`, headline: summary.title, at: Date.now(), key };
 }
 
 // Building takes about a second; a second press meanwhile does nothing.
@@ -6037,13 +6040,17 @@ async function runAi() {
   renderVerdict();
   try {
     const blob = await (await fetch(state.src)).blob();
+    // Another photo opened meanwhile: this one's check stops before the model.
+    if (state.img !== img) return;
     let detector;
     try {
       detector = await loadDetector();
     } catch {
+      if (state.img !== img) return;
       // Offline before the detector was ever fetched: say so plainly.
       throw Object.assign(new Error(AI_ERRORS.network), { code: 'network' });
     }
+    if (state.img !== img) return;
     const r = await detector.runAiSignal(blob, (p) => { if (state.img === img) aiProgress(p); });
     ai.cached = true;
     if (state.img !== img) return;
@@ -6079,8 +6086,10 @@ async function runAi() {
       if (ai.img !== state.img) {
         ai.img = state.img;
         ai.status = 'idle';
-        renderAiCard();
       }
+      // Its Check now buttons were drawn disabled while this one ran.
+      renderAiCard();
+      renderVerdict();
       if (ai.status === 'idle') maybeAutoAi();
     }
   }
@@ -6157,6 +6166,9 @@ function readPhotoBytes(bytes) {
   ];
 }
 
+// The photo whose Restore pill a request still opening hid.
+let keptHidden = null;
+
 // A request that did not open: free its URL; if latest, settle, drop its notes
 // and say why. True when it was the latest.
 function failLoad(seq, url, owned, tour = false, why = null) {
@@ -6166,6 +6178,9 @@ function failLoad(seq, url, owned, tour = false, why = null) {
   opening();
   dropNotes(tour);
   if (why) setHint(why);
+  // The photo still shown gets back the Restore pill this request hid.
+  if (keptHidden === state.fileRun && state.img && !touched) offerKept(keptHidden);
+  keptHidden = null;
   return true;
 }
 
@@ -6184,6 +6199,7 @@ function pageFocus() {
 }
 
 function loadImage(url, name, preset = null, bytes = null, hint = null, { mode = null, owned = false } = {}) {
+  if (keepMod?.shown?.()) keptHidden = state.fileRun;
   const img = new Image();
   const seq = ++loadSeq;
   keepMod?.hide?.();

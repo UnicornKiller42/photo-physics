@@ -2,7 +2,7 @@
 // Split out of src/plain.js because cards only exist once a photo is open,
 // so src/app.js loads this with the photo modules rather than at startup.
 // Leads are never verdicts.
-import { statusOf, fileKey, AI_UNSUPPORTED, AI_SMALL } from './plain.js';
+import { statusOf, fileKey, AI_UNSUPPORTED, AI_SMALL, AI_ERRORS } from './plain.js';
 
 const has = (items, key) => items.find((x) => x.key === key);
 
@@ -347,7 +347,8 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('The model scored this image below its threshold, but it misses some AI images, so this does not mean the photo is genuine.');
       p.body.push(mark);
     } else if (f('error')) {
-      p.summary = "Couldn't run. Try again.";
+      // A photo that couldn't be prepared fails the same way every time.
+      p.summary = ctx.aiError === AI_ERRORS.image ? "Couldn't run on this photo." : "Couldn't run. Try again.";
       p.print = 'Could not run.';
       p.body.push(ctx.aiError || 'The check could not run in this browser.');
     } else if (f('wait')) {
