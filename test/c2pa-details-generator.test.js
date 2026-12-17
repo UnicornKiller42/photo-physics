@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { mapResult, describe } from '../src/c2pa.js';
 
 const src = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
-const FROM = 'for (const h of info.xmp?.history || [])';
+const FROM = 'for (const g of info.generators)';
 const TO = 'const seen = new Set();';
 
 /** The lines renderFileCard (src/app.js) lists for a file's own text, lifted. */
@@ -17,7 +17,7 @@ function listed(info) {
   const a = src.indexOf(FROM);
   const b = src.indexOf(TO, a);
   assert.ok(a > 0 && b > a, 'the text list code is where the test expects');
-  return new Function('info', 'lines', `${src.slice(a, b)} return lines;`)(info, []);
+  return new Function('info', 'lines', `${src.slice(a, b)} return lines;`)({ generators: [], text: [], ...info }, []);
 }
 
 /** A store whose active manifest (named by Photoshop) is signed and trusted. */
@@ -57,4 +57,22 @@ test('before the check, or when it could not run, the hint is listed as not veri
   assert.deepEqual(listed({ xmp: null, c2pa: { label: 'c2pa', generator: 'ChatGPT' } }), [['C2PA claim generator', 'ChatGPT (not verified)']]);
   const r = { state: 'error', reason: 'offline', codes: [] };
   assert.deepEqual(listed(checked(r, 'ChatGPT')), [['C2PA claim generator', 'ChatGPT (not verified)']]);
+});
+
+test('the claim generator is listed once, as the known generator and its check together', () => {
+  // src/metadata.js also lists the raw-box hint among the known generators.
+  const gen = (name) => [{ where: 'C2PA claim generator', name, text: name }];
+  const r = mapResult(store());
+  const cases = [
+    [{ ...checked(r, 'Adobe Photoshop'), generators: gen('Adobe Photoshop') }, 'Adobe Photoshop (signature checks out)'],
+    [{ ...checked(r, 'Leica M11'), generators: gen('Leica M11') }, 'Adobe Photoshop (signature checks out)'],
+    [{ xmp: null, c2pa: { label: 'c2pa', generator: 'ChatGPT' }, generators: gen('ChatGPT') }, 'ChatGPT (not verified)'],
+  ];
+  for (const [info, want] of cases) {
+    const rows = listed(info).filter(([k]) => k === 'C2PA claim generator');
+    assert.deepEqual(rows, [['C2PA claim generator', want]]);
+  }
+  // Other known generators stay.
+  const other = { xmp: null, c2pa: null, generators: [{ where: 'EXIF Software', name: 'Midjourney', text: 'Midjourney v6' }] };
+  assert.deepEqual(listed(other), [['EXIF Software', 'Midjourney v6']]);
 });

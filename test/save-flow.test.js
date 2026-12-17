@@ -285,6 +285,21 @@ test('the drawn sample opens under its gallery name', async () => {
   assert.equal(EXAMPLES.find((c) => c.id === 'sample').title, 'Drawn sample scene');
 });
 
+test('a face lead says how close the object\'s other edges come to the horizon, not that they meet on it', () => {
+  const code = slice('// The automatic leads name the view', '\n  return items;\n}\n');
+  const run = (r) => {
+    const env = { state: { auto: { groups: [], linesFailed: true, horizon: { regions: [{ kind: 'face', errors: [14], x0: 1, y0: 1, x1: 9, y1: 9, ...r }] } } }, joinList: (x) => x.join(', ') };
+    return lift(code, 'autoItems', env).autoItems().find((x) => x.key === 'region');
+  };
+  const near = run({ otherMiss: 2.3 });
+  for (const t of [near.text, near.print]) {
+    assert.doesNotMatch(t, /meet on it/);
+    assert.match(t, /while the object's other edges meet within 3° of it\./);
+  }
+  // A saved analysis from before the measurement was kept still reads true.
+  assert.match(run({}).text, /while the object's other edges meet near it\./);
+});
+
 test('the report wording of the automatic leads names the labels on its photo', () => {
   const code = slice('// The automatic leads name the view', '\n  return items;\n}\n');
   const env = {

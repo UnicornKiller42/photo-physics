@@ -169,10 +169,14 @@ const q = (s) => `“${isolate(s)}”`;
  */
 export function describe(r, hint = null) {
   const date = listDate();
+  // The hint is the store's first claim generator from the raw box (in an
+  // edited file an earlier manifest's), so the words for a checked manifest
+  // use only the name the validator read from it; unverified ones may say the hint.
   const gen = r.generator || tidy(hint);
+  const signed = r.generator;
   const by = r.signer ? q(r.signer) : 'an unnamed signer';
   const S = r.signer ? isolate(r.signer) : 'an unnamed signer';
-  const names = gen ? ` They name ${q(gen)}.` : '';
+  const names = signed ? ` They name ${q(signed)}.` : '';
   const madeBy = r.partAi ? 'AI made part of it' : 'it was made by AI';
   if (r.state === 'trusted') {
     const where = `a signer on the C2PA trust list (snapshot of ${date})`;
@@ -192,7 +196,7 @@ export function describe(r, hint = null) {
           card: {
             summary: `Signed by ${S} as ${r.partAi ? 'partly ' : ''}AI-generated; the signature checks out.`,
             body: [
-              `The file carries content credentials (C2PA) that say ${madeBy}${gen ? ` (${q(gen)})` : ''}. They are signed by ${by}, ${where}, and the file has not changed since.`,
+              `The file carries content credentials (C2PA) that say ${madeBy}${signed ? ` (${q(signed)})` : ''}. They are signed by ${by}, ${where}, and the file has not changed since.`,
               'Credentials are easy to remove but not practical to forge with a trusted signature, so this is a strong lead. Their absence would prove nothing.',
             ],
             also: `Its content credentials, signed by ${by}, say ${madeBy}.`,
@@ -201,7 +205,7 @@ export function describe(r, hint = null) {
       };
     }
     const what = r.capture
-      ? `They say it was taken with a camera${gen ? ` (${q(gen)})` : ''}.`
+      ? `They say it was taken with a camera${signed ? ` (${q(signed)})` : ''}.`
       : `They don't declare it AI-generated, but makers can leave that out.${names}`;
     return {
       covers: true,

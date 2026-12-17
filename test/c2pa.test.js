@@ -121,6 +121,27 @@ test('a trusted camera manifest is a note that says where the file came from, no
   assert.equal(both.body.at(-1), 'Its content credentials are signed by “Google LLC” and check out.');
 });
 
+test('a checked manifest that names no generator does not borrow the raw-file name as its own', () => {
+  // The hint is the store's first claim generator, read from the raw box; in
+  // an edited file that is an earlier manifest's, not the signed one's.
+  const bare = (s) => { delete s.manifests['urn:x'].claim_generator_info; return s; };
+  for (const st of [
+    store({ state: 'Trusted' }),
+    store({ state: 'Trusted', source: AI }),
+    store({ state: 'Trusted', source: CAMERA }),
+    store({ state: 'Valid', failure: ['signingCredential.untrusted'] }),
+    store({ state: 'Invalid', failure: ['assertion.dataHash.mismatch'] }),
+  ]) {
+    const r = mapResult(bare(st));
+    assert.equal(r.generator, null);
+    const d = describe(r, 'Leica M11');
+    const all = [d.finding.text, ...(d.finding.card?.body || []), d.finding.card?.also || ''].join(' ');
+    assert.doesNotMatch(all, /Leica M11/, `${r.state}: ${all}`);
+  }
+  // The signed manifest's own name is still given.
+  assert.match(describe(mapResult(store({ state: 'Trusted', gen: 'Adobe Photoshop' })), 'Leica M11').finding.text, /They name “Adobe Photoshop”\./);
+});
+
 test('changed after signing and a broken signature are leads that do not accuse', () => {
   const ch = describe(mapResult(store({ state: 'Invalid', failure: ['assertion.dataHash.mismatch'] })));
   assert.equal(ch.finding.status, 'lead');

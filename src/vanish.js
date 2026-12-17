@@ -662,7 +662,8 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
  * scene group lies on the object's own horizon, and neither end of the
  * upright edge runs on (a T-junction, not a corner).
  * @returns {Array} regions as regionSteps, kind 'face'; sceneMiss is the
- *   median angle (degrees) to the nearest scene level point.
+ *   median angle (degrees) to the nearest scene level point, otherMiss the
+ *   angle (degrees) of the object's other direction off the horizon.
  */
 function* faceSteps(groups, line, hboot, w, h, opt) {
   const N = normalizer(w, h);
@@ -801,7 +802,7 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
       const segs = [...inl, u];
       found.push({
         ...segBox(segs),
-        inl, vph, e, sigma, explained: rec.explained, score: inl.reduce((a, s) => a + s.length, 0),
+        inl, vph, e, sigma, explained: rec.explained, otherMiss: D.error, score: inl.reduce((a, s) => a + s.length, 0),
       });
     }
   }
@@ -813,7 +814,7 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
     out.push({
       kind: 'face', x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1,
       groups: [{ segments: f.inl.map(strip), vph: f.vph, vp: N.from(f.vph), support: f.score }],
-      errors: [f.e], sigmas: [f.sigma], shift: null, shiftSigma: null, sceneMiss: f.explained,
+      errors: [f.e], sigmas: [f.sigma], shift: null, shiftSigma: null, sceneMiss: f.explained, otherMiss: f.otherMiss,
     });
   }
   return out;

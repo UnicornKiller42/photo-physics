@@ -190,6 +190,13 @@ test('a face whose edges point at one of the scene\'s own points is not a lead',
   assert.equal(tight.regions.filter((r) => r.kind === 'face').length, 1);
 });
 
+test('a face records how far the object\'s other direction sits from the horizon', () => {
+  const { segs } = scene({ x: 2400, y: 0 }, { x: -1700, y: HORIZON });
+  const face = autoHorizon(groupByVanishingPoint(segs, W, H), W, H).regions.find((r) => r.kind === 'face');
+  assert.ok(face, 'the face is found');
+  assert.ok(face.otherMiss >= 0 && face.otherMiss <= 6, JSON.stringify(face.otherMiss));
+});
+
 test('a ramp (sloped edges ending on level ones) is not a lead', () => {
   const { segs } = scene({ x: 2600, y: HORIZON }, { x: -1700, y: HORIZON }, (add, level, cross) => ramp(add, level, cross, { x: 2600, y: 0 }));
   const { horizon } = run(segs);

@@ -691,8 +691,11 @@ function autoItems() {
 
   (a.horizon?.regions || []).forEach((r, i) => {
     const off = Math.min(...r.errors).toFixed(0);
+    // The other direction only has to come within the lead threshold (6°),
+    // so it is "within N°", rounded up; a saved analysis without it, "near".
+    const other = r.otherMiss == null ? 'near it' : `within ${Math.max(1, Math.ceil(r.otherMiss))}° of it`;
     const what = r.kind === 'face'
-      ? `the top and bottom edges of an upright face meet ${off}° off the scene's horizon, while the object's other edges meet on it`
+      ? `the top and bottom edges of an upright face meet ${off}° off the scene's horizon, while the object's other edges meet ${other}`
       : `edges run in two directions whose vanishing points both sit at least ${off}° off the scene's horizon`;
     items.push({
       check: 'perspective', key: 'region', data: { i, kind: r.kind }, box: [r.x0, r.y0, r.x1, r.y1],
@@ -1760,7 +1763,8 @@ function renderFileCard() {
   const ul = $('fileTextList');
   ul.textContent = '';
   const lines = [];
-  for (const g of info.generators) lines.push([g.where, g.text]);
+  // The claim generator is listed once, below, with the check's word.
+  for (const g of info.generators) if (g.where !== 'C2PA claim generator') lines.push([g.where, g.text]);
   for (const tx of info.text) if (!info.generators.some((g) => g.where.includes(tx.key))) lines.push([tx.key, tx.value]);
   for (const h of info.xmp?.history || []) lines.push(['XMP history', [h.action, h.agent, h.when].filter(Boolean).join(' · ')]);
   // The check's word goes only with the name the validator read from the
