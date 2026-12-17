@@ -82,7 +82,7 @@ test('opening a file notes its size before it decodes, and its pixel size on loa
 
 test('the note goes when the automatic pass ends or the open fails, and on a reload', () => {
   const fin = slice('function startAuto() {', '\n}\n');
-  assert.match(fin, /\.finally\(\(\) => \{\n\s*if \(run !== state\.autoRun\) return;\n\s*opening\(\);/);
+  assert.match(fin, /\.finally\(\(\) => \{\n\s*if \(run !== state\.autoRun\) return;\n(\s*\/\/[^\n]*\n)?\s*if \(settledSeq === loadSeq \|\| !state\.loadingOwn\) opening\(\);/);
   assert.match(slice('function failLoad(', '\n}\n'), /if \(seq !== loadSeq\) return false;\n\s*settledSeq = seq;\n\s*opening\(\);/);
   assert.match(src, /addEventListener\('pagehide', \(\) => opening\(\)\);/);
 });

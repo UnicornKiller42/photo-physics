@@ -564,7 +564,8 @@ function startAuto() {
     })
     .finally(() => {
       if (run !== state.autoRun) return;
-      opening();
+      // A photo of the user's own still opening holds the note: its size.
+      if (settledSeq === loadSeq || !state.loadingOwn) opening();
       document.body.classList.remove('analysing');
       const back = listFocus();
       // Mid point drag stay quiet, so the drop says the whole change.
@@ -3114,7 +3115,9 @@ function drawShadows() {
       ctx.strokeStyle = COLORS.regionEdge;
       ctx.stroke();
     }
-    if (state.mode === 'shadow') offscreenArrow(nearestToAll(pieces, { x: state.w / 2, y: state.h / 2 }), shadowArrowText(!res.front.length), COLORS.regionEdge, tagQueue);
+    // The report's photo (rectOverride) always has it: it must not depend on
+    // what the screen showed when it was saved.
+    if (state.mode === 'shadow' || rectOverride) offscreenArrow(nearestToAll(pieces, { x: state.w / 2, y: state.h / 2 }), shadowArrowText(!res.front.length), COLORS.regionEdge, tagQueue);
   }
 
   const odd = res?.outliers?.length === 1 ? res.outliers[0] : -1;
