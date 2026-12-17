@@ -60,7 +60,13 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('The straight edges in the photo meet where one camera would put them. Small groups of a few edges are not judged, because they can meet by chance.');
     } else if (f('nohz')) {
       p.summary = 'Not enough level lines to judge.';
-      p.body.push('The photo has straight edges, but not enough level ones in different directions to test a horizon.');
+      // The reason the measurement gave (autoItems in src/app.js).
+      const why = f('nohz').data?.why;
+      p.body.push(why === 'no-vertical'
+        ? 'The photo has straight edges, but nothing upright (buildings, posts, frames) to show which of them are level, so a horizon can’t be tested.'
+        : why === 'not-square'
+          ? 'The photo has straight edges, but no horizon they suggest sits square to the upright edges, so some of them are probably not level (roofs, slopes, wires) and a horizon can’t be tested.'
+          : 'The photo has straight edges, but not enough level ones in different directions to test a horizon.');
     } else {
       p.summary = 'No straight edges to check.';
       p.body.push('This check needs buildings, roads, furniture or other straight edges.');

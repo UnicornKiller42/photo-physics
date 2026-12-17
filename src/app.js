@@ -633,7 +633,12 @@ function autoItems() {
       const g = hz.flagged.length && shown(hz.flagged[0]) ? found[hz.flagged[0]] : null;
       if (g) {
         const e = hz.errors[hz.flat.indexOf(hz.flagged[0])];
-        const others = hz.flat.filter((i) => i !== hz.flagged[0] && shown(i));
+        // Only groups on that horizon share it: a small group far off it is
+        // not judged, but is not named as agreeing either. 6° is the lead
+        // threshold (minDeg in horizonSteps, src/vanish.js).
+        const near = (i) => !(hz.errors[hz.flat.indexOf(i)] > 6);
+        const listed = hz.flat.filter((i) => i !== hz.flagged[0] && shown(i));
+        const others = listed.filter(near).length >= 2 ? listed.filter(near) : listed;
         items.push({
           check: 'perspective', key: 'flag', data: { err: e }, box: groupBox(g),
           status: 'lead',
@@ -665,7 +670,9 @@ function autoItems() {
           : hz.reason === 'weak-horizon'
             ? 'the vanishing points are too close together to fix a horizon.'
             : 'it needs three level directions.';
-        items.push({ check: 'perspective', key: 'nohz', status: 'info', text: `Perspective (automatic): found ${groups.length} line group${groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. No horizon test: ${why}` });
+        // The card says the same reason (src/cards.js).
+        const nowhy = hz.reason === 'no-vertical' ? 'no-vertical' : hz.reason === 'weak-horizon' && hz.detail === 'not-square' ? 'not-square' : null;
+        items.push({ check: 'perspective', key: 'nohz', status: 'info', data: { why: nowhy }, text: `Perspective (automatic): found ${groups.length} line group${groups.length === 1 ? '' : 's'} from ${a.segCount} straight edges. No horizon test: ${why}` });
       }
       // The ticked groups point (nearly) the same way: too few directions.
       if (strict?.close) {
@@ -1756,7 +1763,12 @@ function renderFileCard() {
   for (const g of info.generators) lines.push([g.where, g.text]);
   for (const tx of info.text) if (!info.generators.some((g) => g.where.includes(tx.key))) lines.push([tx.key, tx.value]);
   for (const h of info.xmp?.history || []) lines.push(['XMP history', [h.action, h.agent, h.when].filter(Boolean).join(' · ')]);
-  if (info.c2pa?.generator) lines.push(['C2PA claim generator', `${info.c2pa.generator} (${info.c2pa.check?.short || 'not verified'})`]);
+  // The check's word goes only with the name the validator read from the
+  // active manifest. The hint read from the raw box is the store's first
+  // claim generator, in an edited file an earlier manifest's: never checked.
+  const cg = info.c2pa?.result?.generator;
+  if (cg) lines.push(['C2PA claim generator', `${cg} (${info.c2pa.check?.short || 'not verified'})`]);
+  else if (info.c2pa?.generator) lines.push(['C2PA claim generator', `${info.c2pa.generator} (not verified)`]);
   const seen = new Set();
   const unique = lines.filter(([k, v]) => {
     const key = `${k}|${v}`;
