@@ -26,12 +26,16 @@ export function grainGrid(w, h) {
  * Grey levels (bit-identical to toGray in segments.js) and channel clipping
  * for the first `m` RGBA pixels. clip[i] is 1 where any channel is 0 or 255:
  * a blown red sign has an ordinary grey level, but its grain is diluted.
+ * It is 2 where the pixel is not fully opaque: a transparent pixel reads as
+ * black, and a semi-transparent one's colour is rounded by the browser, so
+ * neither holds the photo's grain.
  */
 export function readPixels(rgba, gray, clip, m) {
   for (let i = 0, j = 0; i < m; i++, j += 4) {
     const r = rgba[j], g = rgba[j + 1], b = rgba[j + 2];
     gray[i] = 0.299 * r + 0.587 * g + 0.114 * b;
-    clip[i] = r === 0 || r === 255 || g === 0 || g === 255 || b === 0 || b === 255 ? 1 : 0;
+    clip[i] = rgba[j + 3] !== 255 ? 2
+      : r === 0 || r === 255 || g === 0 || g === 255 || b === 0 || b === 255 ? 1 : 0;
   }
 }
 
@@ -51,20 +55,23 @@ export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
  * clipped. A pixel is clipped when its grey is below 1 or above 254, or `clip`
  * marks a channel. Blocks skipped only for a channel (strong colour) count in
  * `skips.colour`, fine pixel patterns (sigma above SIGMA_MAX) in
- * `skips.pattern`, so the app can say why too little was measured.
+ * `skips.pattern`, and blocks with a pixel that is not fully opaque in
+ * `skips.clear` (not part of the photo, so not in the returned count either),
+ * so the app can say why too little was measured.
  * @param {Float32Array} gray luminance 0..255
  * @param {number} top image row that gray starts at
  * @param {Uint8Array} [clip] per-pixel channel clipping; without it only
  *   the grey level is checked
- * @param {{colour:number, pattern?:number}} [skips] counts blocks skipped
- *   for colour alone, and for a fine pixel pattern
+ * @param {{colour:number, pattern?:number, clear?:number}} [skips] counts
+ *   blocks skipped for colour alone, for a fine pixel pattern, and for
+ *   transparency
  */
 export function grainRow(gray, w, top, by, cols, out, clip, skips) {
   let total = 0;
   const n = BLOCK * BLOCK;
   for (let bx = 0; bx < cols; bx++) {
     const x0 = 1 + bx * BLOCK, y0 = 1 + by * BLOCK;
-    let sum = 0, mean = 0, slope = 0, clipped = 0, dark = 0;
+    let sum = 0, mean = 0, slope = 0, clipped = 0, dark = 0, clear = 0;
     for (let y = y0; y < y0 + BLOCK; y++) {
       const r = (y - top) * w;
       // The 3x3 window slides: each step reads one new column.
@@ -77,6 +84,7 @@ export function grainRow(gray, w, top, by, cols, out, clip, skips) {
         mean += v;
         if (v < 1 || v > 254) { dark++; clipped++; } // black or blown grey
         else if (clip && clip[i]) clipped++; // a single channel at 0 or 255
+        if (clip && clip[i] === 2) clear++; // not fully opaque
         // 3x3 kernel [1 -2 1; -2 4 -2; 1 -2 1]
         const k = a - 2 * b + c
           - 2 * d + 4 * v - 2 * e
@@ -87,6 +95,8 @@ export function grainRow(gray, w, top, by, cols, out, clip, skips) {
         a = b; b = c; d = v; v = e; f = g; g = hh;
       }
     }
+    // Transparent (cut-out background) or see-through: not the photo at all.
+    if (clear) { if (skips) skips.clear = (skips.clear || 0) + 1; continue; }
     mean /= n;
     slope /= n;
     // No grain survives in black shadows or blown highlights. A half-blown
@@ -113,7 +123,8 @@ export const sigmaText = (s) => (Math.floor(s * 100 + 1e-9) / 100).toFixed(2);
 /**
  * The verdict from the measured blocks. `colour` counts skipped blocks with
  * only a channel clipped (the rest were too dark or too bright); `pattern`
- * counts fine-pattern blocks.
+ * counts fine-pattern blocks; `clear` counts transparent blocks, which are
+ * neither measured nor in `total`.
  *
  * `why` explains level 'none' (else null): 'flat' when enough were measured
  * but most are perfectly flat (and pattern blocks are no more than the
@@ -121,7 +132,7 @@ export const sigmaText = (s) => (Math.floor(s * 100 + 1e-9) / 100).toFixed(2);
  *
  * Level 'none' has no patches: an odd area needs measurable grain around it.
  */
-export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) {
+export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0, clear = 0) {
   const measured = blocks.length;
   const sig = blocks.map((b) => b.sigma).sort((a, b) => a - b);
   const median = measured ? sig[Math.floor(measured / 2)] : null;
@@ -138,7 +149,7 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) 
     : flat && measured >= enough && measured >= pattern ? 'flat'
       : pattern > 0 && measured + pattern >= enough ? 'pattern' : 'few';
   const patches = level === 'none' ? [] : findPatches(blocks);
-  return { blocks, cols, rows, measured, total, colour, median, level, patches, why };
+  return { blocks, cols, rows, measured, total, colour, clear, median, level, patches, why };
 }
 
 /**
@@ -146,16 +157,16 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0) 
  * @param {Uint8Array} [clip] channel clipping from toGrayClip; pass it when
  *   the image is in colour, or a blown single channel goes unnoticed
  * @returns {{blocks: Array<{x,y,sigma,mean,slope}>, cols:number, rows:number, measured:number,
- *   total:number, colour:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array,
+ *   total:number, colour:number, clear:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array,
  *   why:'flat'|'pattern'|'few'|null}}
  */
 export function analyzeGrain(gray, w, h, clip) {
   const { cols, rows } = grainGrid(w, h);
   const blocks = [];
   let total = 0;
-  const skips = { colour: 0, pattern: 0 };
+  const skips = { colour: 0, pattern: 0, clear: 0 };
   for (let by = 0; by < rows; by++) total += grainRow(gray, w, 0, by, cols, blocks, clip, skips);
-  return grainResult(blocks, cols, rows, total, skips.colour, skips.pattern);
+  return grainResult(blocks, cols, rows, total, skips.colour, skips.pattern, skips.clear);
 }
 
 /** Connected patches of at least six smooth blocks with far less grain than

@@ -134,7 +134,7 @@ test('measured grain has why null and every other field unchanged', () => {
     const { why: w2, ...before } = grainResult(gr.blocks, gr.cols, gr.rows, gr.total, gr.colour);
     assert.equal(w2, null);
     assert.deepEqual(rest, before);
-    assert.deepEqual(Object.keys(rest), ['blocks', 'cols', 'rows', 'measured', 'total', 'colour', 'median', 'level', 'patches']);
+    assert.deepEqual(Object.keys(rest), ['blocks', 'cols', 'rows', 'measured', 'total', 'colour', 'clear', 'median', 'level', 'patches']);
     assert.ok(!grainItems(gr).some((x) => x.key === 'level-none'));
   }
 });

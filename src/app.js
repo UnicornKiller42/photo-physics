@@ -701,7 +701,8 @@ function autoItems() {
   if (gr.level === 'none') {
     // Clipped blocks aren't measured; when they are most of the grid the
     // larger kind is the reason, or both when neither is twice the other.
-    const all = gr.cols * gr.rows, skipped = all - gr.total;
+    // Transparent blocks (a cut-out's background) are not the photo.
+    const all = gr.cols * gr.rows, skipped = all - gr.total - (gr.clear || 0);
     const colour = gr.colour || 0, tone = skipped - colour;
     const why = all < 8 ? 'small' : gr.why === 'flat' || gr.why === 'pattern' ? gr.why : skipped <= gr.total ? 'texture'
       : tone >= 2 * colour ? 'clipped' : colour >= 2 * tone ? 'colour' : 'mixed';
@@ -2436,7 +2437,7 @@ function renderGrainCard() {
   // Of the whole grid: blocks too dark, too bright or too strongly coloured
   // to measure count too. With none measured, give the Grain card's reason
   // (autoItems' level-none), by the same rule.
-  const all = gr.cols * gr.rows, skipped = all - gr.total;
+  const all = gr.cols * gr.rows, skipped = all - gr.total - (gr.clear || 0);
   const colour = gr.colour || 0, tone = skipped - colour;
   const rows = [
     ['Smooth areas', gr.level !== 'none' ? `${Math.round((gr.measured / Math.max(1, all)) * 100)}% of the photo`
@@ -2450,7 +2451,8 @@ function renderGrainCard() {
     ['Typical grain', gr.median == null || gr.level === 'none' ? '–' : `σ ${sigmaText(gr.median)}`],
     ['Odd areas', gr.level === 'none' ? '–' : String(gr.patches.length)],
   ];
-  if (gr.reduced) rows.push(['Measured at', `${Math.round(gr.scale * 100)}% size`]);
+  // As the finding says it: a reduced copy is never 100% (16.1 MP is 0.996).
+  if (gr.reduced) rows.push(['Measured at', `${Math.min(99, Math.round(gr.scale * 100))}% size`]);
   for (const [k, v] of rows) {
     const dt = document.createElement('dt');
     dt.textContent = k;
