@@ -1,6 +1,7 @@
 // GPS in EXIF: the GPS IFD's position, altitude and fix time, read from
 // small JPEGs built here. Damaged GPS data (no reference, a zero
-// denominator, values out of range) falls back to "present". A phone photo
+// denominator, values out of range) falls back to "present"; a position of
+// zeros only is blank (see gps-blank.test.js). A phone photo
 // without GPS gets a note, as browsers often take the location out.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -124,7 +125,6 @@ test('damaged GPS data falls back to "present", without a map link or a time row
     'seconds of 60 or more': position({ lon: dms(13, 22, 61) }),
     'no latitude value': position({ lat: null }),
     'only two rationals': position({ lat: [[52, 1], [30, 1]] }),
-    'zeros only (no fix)': position({ lat: dms(0, 0, 0), lon: dms(0, 0, 0) }),
     'an empty GPS IFD': [],
   };
   for (const [what, gps] of Object.entries(cases)) {

@@ -250,7 +250,14 @@ function tiffReader(u8) {
       return d ? (t.type === 10 ? r32(a) | 0 : r32(a)) / d : null;
     });
   }
-  return { le, big, first, readIfd, value, item, rationals };
+  /** True when a (S)RATIONAL tag holds only zeros (0/1, 0/100); 0/0 is
+   * damage, not a zero. */
+  function zeros(t) {
+    if (!t || (t.type !== 5 && t.type !== 10) || !t.count) return false;
+    for (let i = 0; i < Math.min(t.count, 3); i++) if (r32(t.at + 8 * i) || !r32(t.at + 8 * i + 4)) return false;
+    return true;
+  }
+  return { le, big, first, readIfd, value, item, rationals, zeros };
 }
 
 /** Parse a TIFF/EXIF block. Never throws on damaged data. */
@@ -316,7 +323,9 @@ export function parseExif(u8) {
  * The GPS position: { lat, lon, alt, time }, signed degrees (S and W
  * negative), metres, and UTC "YYYY:MM:DD HH:MM:SS". A missing reference, a
  * zero denominator or a value out of range leaves lat and lon null; so does
- * 0° N, 0° E, which devices write without a fix. Never throws.
+ * 0° N, 0° E, which devices write without a fix. A latitude and longitude of
+ * zeros only (0/1, not the damaged 0/0), references or not, also set blank:
+ * phones write that without a fix. Never throws.
  */
 function parseGps(rd, g) {
   const out = { lat: null, lon: null, alt: null, time: null };
@@ -338,6 +347,10 @@ function parseGps(rd, g) {
     const v = d + m / 60 + s / 3600;
     return v <= max ? sign * v : null;
   };
+  if (rd.zeros(tag(0x0002)) && rd.zeros(tag(0x0004))) {
+    out.blank = true;
+    return out;
+  }
   const lat = coord(0x0001, 0x0002, 'N', 'S', 90);
   const lon = coord(0x0003, 0x0004, 'E', 'W', 180);
   if (lat == null || lon == null || (lat === 0 && lon === 0)) return out;
@@ -2412,6 +2425,9 @@ export function fileFindings(info, ctx = {}) {
   // A phone photo without a location: often the browser took it out.
   if (!ex?.gps && phonePhoto(ex)) {
     items.push({ status: 'info', text: 'File: the camera data names a phone, but there is no location (GPS). Browsers on Android, and sometimes on iOS, remove the location when a photo is picked, so this says nothing on its own.' });
+  } else if (ex?.gps?.blank && phonePhoto(ex)) {
+    // Zeros are what a phone writes when it has no fix.
+    items.push({ status: 'info', text: 'File: the camera data names a phone, but there is no location (GPS): its GPS fields hold only zeros, as phones write when they have no fix or the location is turned off. That says nothing on its own.' });
   }
 
   // A cut-off file: the browser shows what arrived and fills the rest.
@@ -2472,9 +2488,12 @@ export function phonePhoto(ex) {
 /** A GPS position as text: "52.5163° N, 13.3777° E", with the altitude
  * after it when the file has one ("· 34 m", "· 12 m below sea level", or for
  * EXIF 3.0's refs 2 and 3 "· 12 m below the GPS ellipsoid (not sea level)").
- * "present" when the file has GPS data but no position that reads. */
+ * "zeros only, no position" when the position is blank, "present" when the
+ * file has GPS data but no position that reads. */
+export const GPS_BLANK = 'zeros only, no position';
 export function gpsText(gps) {
   if (!gps) return null;
+  if (gps.blank) return GPS_BLANK;
   if (!Number.isFinite(gps.lat) || !Number.isFinite(gps.lon)) return 'present';
   const deg = (v, pos, neg) => `${Math.abs(v).toFixed(4)}° ${v < 0 ? neg : pos}`;
   let t = `${deg(gps.lat, 'N', 'S')}, ${deg(gps.lon, 'E', 'W')}`;

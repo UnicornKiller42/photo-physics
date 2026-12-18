@@ -5,7 +5,7 @@
 // compareCopies in slices (runSliced). The words are at the end
 // (compareCard). Loaded on first use.
 
-import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText, TITLE_MAX } from './metadata.js';
+import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText, TITLE_MAX, GPS_BLANK } from './metadata.js';
 import { cleanText, clipText, isolate, joinNames } from './plain.js';
 
 /** Long side, in pixels, of each copy as compared. */
@@ -1047,7 +1047,8 @@ export const META_FIELDS = [
   ['Software', (i) => i.exif?.software],
   ['Taken', (i) => (i.exif?.dateTimeOriginal ? dateText(i.exif.dateTimeOriginal, i.exif.offsetTimeOriginal) : null)],
   ['Modified', (i) => (i.exif?.modifyDate ? dateText(i.exif.modifyDate, i.exif.offsetTime) : null)],
-  ['GPS', (i) => (i.exif?.gps ? 'present' : null)],
+  // A position of zeros is none: such a copy differs from one with a position.
+  ['GPS', (i) => (i.exif?.gps ? (i.exif.gps.blank ? GPS_BLANK : 'present') : null)],
   ['EXIF thumbnail', (i) => (i.exif?.thumb ? dims(i.exif.thumb.width, i.exif.thumb.height) ?? 'present' : null)],
   ['Creator tool', (i) => i.xmp?.creatorTool],
   ['Editing history', (i) => (Array.isArray(i.xmp?.history) && i.xmp.history.length ? `${i.xmp.history.length}${i.xmp.historyMore ? '+' : ''} ${i.xmp.history.length === 1 ? 'step' : 'steps'}` : null)],
