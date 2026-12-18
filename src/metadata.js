@@ -883,6 +883,9 @@ function parseSof(u8, p, len, marker) {
 
 function subsampling(comps) {
   if (!comps || comps.length < 3) return comps?.length === 1 ? 'grey' : null;
+  // Four components are CMYK (or YCCK, CMYK stored as YCC plus K): print
+  // inks, not luma and chroma, so there is no chroma subsampling to give.
+  if (comps.length === 4) return null;
   const [y, cb] = comps;
   const h = y.h / cb.h;
   const v = y.v / cb.v;
@@ -954,7 +957,7 @@ function onePicture(u8, s, end) {
 /** Walk the segments of a JPEG up to the first scan. */
 export function parseJpeg(u8, { nested = false } = {}) {
   const out = {
-    format: 'jpeg', width: 0, height: 0, progressive: false, subsampling: null,
+    format: 'jpeg', width: 0, height: 0, progressive: false, subsampling: null, cmyk: false,
     tables: [], quality: null, exif: null, exifBlocks: 0, xmpRaw: null, xmpExt: [], comments: [], jumbf: [], adobe: false,
     truncated: false,
   };
@@ -1005,6 +1008,7 @@ export function parseJpeg(u8, { nested = false } = {}) {
       out.progressive = sof.progressive;
       comps = sof.components;
       out.subsampling = subsampling(comps);
+      out.cmyk = comps.length === 4;
     } else if (m === 0xda) {
       // Scan data follows. Inside it 0xFF is always followed by 0x00 or a
       // restart marker, so FF D9 is the end.
@@ -2311,6 +2315,12 @@ export function fileFindings(info, ctx = {}) {
     }
   }
 
+  // CMYK is for print: no camera or phone saves a photo that way. Worded so
+  // that fileKey reads it as 'resaved'.
+  if (info.format === 'jpeg' && info.cmyk) {
+    items.push({ status: 'info', text: 'File: the JPEG stores its colours as CMYK, the inks of print. Cameras and phones save their photos in RGB colours, so it was saved again by software such as a photo editor, as is usual for pictures prepared for print. That says nothing about what was changed.' });
+  }
+
   // Re-saving signs in the tables.
   const mq = info.quality;
   const tq = ex?.thumb?.quality;
@@ -2479,7 +2489,7 @@ export function fileRows(info, ctx = {}) {
   const fmt = formatName(info) || KIND_NAME[info.kind] || 'Other';
   const kb = !Number.isFinite(info.bytes) ? 'size unknown' : info.bytes >= 1e6 ? `${(info.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(info.bytes / 1e3))} KB`;
   let f = `${fmt} · ${kb}`;
-  if (info.format === 'jpeg') f = `${fmt}${info.progressive ? ' prog.' : ''}${info.subsampling ? ` · ${info.subsampling}` : ''} · ${kb}`;
+  if (info.format === 'jpeg') f = `${fmt}${info.progressive ? ' prog.' : ''}${info.cmyk ? ' · CMYK' : info.subsampling ? ` · ${info.subsampling}` : ''} · ${kb}`;
   if (info.truncated) f += ' · cut off';
   rows.push(['Format', f]);
   if (info.noEnd) rows.push(['File end', 'no PNG end chunk (IEND); the picture data is complete']);
