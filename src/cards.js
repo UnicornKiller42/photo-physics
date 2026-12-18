@@ -116,6 +116,9 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('Smooth areas show the fine grain a camera sensor would leave, and no area stands out.');
       // drawGrain still marks the blocks below 1, so say what they are.
       if (lvl.data?.squares) p.body.push("Blue squares on the photo mark smooth areas with less grain than the rest. A few are normal in any photo, and here they don't gather into an odd area.");
+    } else if (lvl?.data?.why === 'palette') {
+      p.summary = 'No grain to measure: the file holds at most 256 colours.';
+      p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. This file holds at most 256 colours, as GIF files and palette PNGs do. Saving a photo that way replaces its grain with colour steps or dithering, which can read as more grain or less than the photo had, so it isn't measured. A copy in JPEG, PNG or WebP with full colour, if you can find one, can be measured.");
     } else if (lvl?.data?.why === 'small') {
       p.summary = 'Too small to measure.';
       p.body.push('Grain is measured in squares of 32 pixels in smooth areas. This photo is too small to hold enough of them.');

@@ -131,6 +131,7 @@ export const sigmaText = (s) => (Math.floor(s * 100 + 1e-9) / 100).toFixed(2);
  * measured ones), 'pattern' when pattern blocks alone cost enough, else 'few'.
  *
  * Level 'none' has no patches: an odd area needs measurable grain around it.
+ * (paletteGrain gives why 'palette' when the file holds at most 256 colours.)
  */
 export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0, clear = 0) {
   const measured = blocks.length;
@@ -150,6 +151,18 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0, 
       : pattern > 0 && measured + pattern >= enough ? 'pattern' : 'few';
   const patches = level === 'none' ? [] : findPatches(blocks);
   return { blocks, cols, rows, measured, total, colour, clear, median, level, patches, why };
+}
+
+/**
+ * The result for a file that holds at most 256 colours (a GIF, or a PNG with
+ * a colour palette). Saving a photo that way replaces its grain with colour
+ * steps or dithering, which read as more grain or less than the photo had and
+ * can outline areas that were never odd, so nothing is measured: level 'none',
+ * why 'palette', and no blocks or patches. The grid size and scale stay.
+ */
+export function paletteGrain(gr) {
+  if (!gr || gr.why === 'palette') return gr;
+  return { ...gr, blocks: [], measured: 0, median: null, level: 'none', patches: [], why: 'palette' };
 }
 
 /**

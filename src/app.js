@@ -1,7 +1,7 @@
 import { toGray, snapToEdge, snapRadius, snapCell } from './snap.js';
 import { fitCanvas, snapWindow, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, fitMargin, buttonEdges, fitPhoto } from './canvas.js';
 import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
-import { BLOCK, sigmaText } from './grain.js';
+import { BLOCK, sigmaText, paletteGrain } from './grain.js';
 import { aiSupport, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
 import { CHECKS, ORDER, RANK as CHECK_RANK, overall, nextStep, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
@@ -504,6 +504,13 @@ function sayHeldTick() {
   heldTick = '';
 }
 
+// A file of at most 256 colours (GIF, palette PNG) has no grain to measure:
+// its grain result becomes level 'none', why 'palette'. Run when either the
+// automatic checks or the file's details arrive, whichever comes last.
+function paletteCheck() {
+  if (state.file?.palette && state.auto?.grain) state.auto.grain = paletteGrain(state.auto.grain);
+}
+
 function startAuto() {
   const run = ++state.autoRun;
   // Detect again says its result even when it reads as before.
@@ -541,6 +548,7 @@ function startAuto() {
         flagged: res.horizon.flagged.includes(i),
       }));
       state.auto = res;
+      paletteCheck();
       const tickNote = applyAutoTicks();
       if (same) state.baseMarks = marksKey();
       else if (waiting) {
@@ -717,9 +725,10 @@ function autoItems() {
     // Transparent blocks (a cut-out's background) are not the photo.
     const all = gr.cols * gr.rows, skipped = all - gr.total - (gr.clear || 0);
     const colour = gr.colour || 0, tone = skipped - colour;
-    const why = all < 8 ? 'small' : gr.why === 'flat' || gr.why === 'pattern' ? gr.why : skipped <= gr.total ? 'texture'
+    const why = gr.why === 'palette' ? 'palette' : all < 8 ? 'small' : gr.why === 'flat' || gr.why === 'pattern' ? gr.why : skipped <= gr.total ? 'texture'
       : tone >= 2 * colour ? 'clipped' : colour >= 2 * tone ? 'colour' : 'mixed';
-    const text = why === 'small' ? 'Grain: the photo is too small to measure.'
+    const text = why === 'palette' ? 'Grain: this file holds at most 256 colours, as GIF files and palette PNGs do. Saving a photo that way replaces its grain with colour steps or dithering, so there is no grain to measure.'
+      : why === 'small' ? 'Grain: the photo is too small to measure.'
       : why === 'clipped' ? 'Grain: most of the photo is too dark or too bright to measure, as no grain survives in black shadows or blown highlights.'
       : why === 'colour' ? 'Grain: most of the photo has colours too strong to measure, as no grain survives where a colour channel sits at 0 or 255.'
       : why === 'flat' ? 'Grain: the smooth areas are flat or smoothly shaded, as in a drawing or screenshot, so there is no grain to measure.'
@@ -2462,6 +2471,7 @@ function renderGrainCard() {
   const colour = gr.colour || 0, tone = skipped - colour;
   const rows = [
     ['Smooth areas', gr.level !== 'none' ? `${Math.round((gr.measured / Math.max(1, all)) * 100)}% of the photo`
+      : gr.why === 'palette' ? 'not measured, the file holds at most 256 colours'
       : all < 8 ? 'photo too small to measure'
       : gr.why === 'flat' ? 'flat or smoothly shaded, no grain'
       : gr.why === 'pattern' ? 'a pixel pattern, no grain'
@@ -6276,6 +6286,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     infoP?.then((info) => {
       if (!info || fileRun !== state.fileRun) return fileFail(fileRun, info);
       state.file = info;
+      paletteCheck();
       metaMod.verifyCredentials(info)?.then(() => {
         if (fileRun !== state.fileRun || !state.img) return;
         const back = listFocus();

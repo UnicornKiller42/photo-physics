@@ -1290,6 +1290,8 @@ async function parsePng(u8) {
   out.xmpRaw = out.xmpRaw || textXmp;
   // Frame headers that arrived (the acTL count can be anything); no acTL: one image.
   out.frames = animFrames >= 0 ? fctls : 1;
+  // A colour palette, or grey in fewer than 8 bits: at most 256 colours.
+  out.palette = !!ihdr && (ihdr.colour === 3 || (ihdr.colour === 0 && ihdr.depth < 8));
   return out;
 }
 
@@ -1715,7 +1717,8 @@ function gifSkip(u8, p) {
 function parseGif(u8) {
   // Shorter than its header and screen descriptor: named, not read.
   if (u8.length < 13) return null;
-  const out = { format: 'gif', width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: true };
+  // Every GIF frame draws from a palette of at most 256 colours.
+  const out = { format: 'gif', width: 0, height: 0, exif: null, xmpRaw: null, c2pa: null, truncated: true, palette: true };
   out.width = u8[6] | (u8[7] << 8);
   out.height = u8[8] | (u8[9] << 8);
   let p = 13;

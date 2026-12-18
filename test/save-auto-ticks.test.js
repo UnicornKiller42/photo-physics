@@ -136,7 +136,8 @@ test('the app passes the ticks to serialize, and applies them when detection fin
   const save = slice('async function exportAnalysis() {', '\n}\n');
   assert.match(save, /serialize\(\{[^)]*autoGround/);
   const run = slice('function startAuto() {', '\n}\n');
-  assert.match(run, /state\.auto = res;\s*const tickNote = applyAutoTicks\(\);/);
+  // The grain palette check runs between the two, on the new result.
+  assert.match(run, /state\.auto = res;\s*(?:paletteCheck\(\);\s*)?const tickNote = applyAutoTicks\(\);/);
   const load = slice('async function loadAnalysisFile(file) {', '\n}\n');
   // Ticks go on before the step is committed, so they are part of it.
   assert.ok(load.indexOf('applyAutoTicks()') < load.indexOf("commit(before, 'analysis loaded')"));
