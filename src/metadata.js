@@ -2271,11 +2271,21 @@ export function fileFindings(info, ctx = {}) {
     const zone = (o) => { const m = /^([+-])(\d{2}):(\d{2})$/.exec(typeof o === 'string' ? o.trim() : ''); return m ? (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]) * 60_000 : null; };
     const za = zone(ex.offsetTimeOriginal);
     const zb = zone(ex.offsetTime);
-    if (a != null && b != null && za != null && zb != null) { a -= za; b -= zb; }
+    const zoned = a != null && b != null && za != null && zb != null;
+    if (zoned) { a -= za; b -= zb; }
+    const spanOf = (ms) => {
+      const days = ms / 86_400_000;
+      return days >= 2 ? `${Math.round(days)} days` : days >= 1 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
+    };
+    const both = `EXIF DateTimeOriginal ${isolate(clip(ex.dateTimeOriginal, 40))}, ModifyDate ${isolate(clip(ex.modifyDate, 40))}`;
     if (a != null && b != null && b - a > 120_000) {
-      const days = (b - a) / 86_400_000;
-      const span = days >= 2 ? `${Math.round(days)} days` : days >= 1 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
-      items.push({ status: 'info', text: `File: saved again ${span} after it was taken (EXIF DateTimeOriginal ${isolate(clip(ex.dateTimeOriginal, 40))}, ModifyDate ${isolate(clip(ex.modifyDate, 40))}).` });
+      items.push({ status: 'info', text: `File: saved again ${spanOf(b - a)} after it was taken (${both}).` });
+    } else if (a != null && b != null && a - b > 120_000) {
+      // Saved before it was taken: one date is wrong. Worded so that fileKey
+      // reads it as 'dates', not 'resaved'. A time zone is named as a cause
+      // only when the file does not give both offsets.
+      const causes = zoned ? 'a camera clock set wrong or a date changed by hand' : 'a camera clock set wrong, a date changed by hand, or software that wrote one date in another time zone';
+      items.push({ status: 'info', text: `File: last saved ${spanOf(a - b)} before it was taken (${both}). A file can't be saved before it is taken, so one of the two dates is wrong. That happens with ${causes}, so it is not proof of an edit.` });
     }
   }
 

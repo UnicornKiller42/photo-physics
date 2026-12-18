@@ -78,6 +78,7 @@ const CASES = [
   ['editor', 'file', [{ check: 'file', status: 'info', text: 'File: the metadata names an editor (Photoshop).' }], {}, 'The file names an editing app.', 'The file names an editing app.'],
   ['unread', 'file', [{ check: 'file', status: 'info', text: 'File: metadata in BMP files is not read.' }], {}, "This file type's metadata isn't read here.", "This file type's metadata isn't read here."],
   ['nometa', 'file', [{ check: 'file', status: 'info', text: 'File: JPEG with no camera metadata.' }], {}, 'No camera data. Common, and harmless on its own.', 'No camera data. Common, and harmless on its own.'],
+  ['dates', 'file', [{ check: 'file', status: 'info', text: 'File: last saved 4 days before it was taken.' }], {}, "The file's dates are out of order.", "The file's dates are out of order."],
   ['resaved', 'file', [{ check: 'file', status: 'info', text: 'File: re-saved by other software.' }], {}, 'Saved again after it was taken. That is routine.', 'Saved again after it was taken. That is routine.'],
   ['resized', 'file', [{ check: 'file', status: 'info', text: 'File: EXIF says 4000 × 3000.' }], {}, 'Saved again after it was taken. That is routine.', 'Saved again after it was taken. That is routine.'],
   ['thumb-ok', 'file', [{ check: 'file', status: 'info', text: 'File: the thumbnail matches the photo.' }], {}, 'Nothing unusual in the file. Metadata is easy to fake.', 'Nothing unusual in the file. Metadata is easy to fake.'],

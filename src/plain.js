@@ -130,6 +130,7 @@ export function fileKey(text) {
   if (/no camera metadata/.test(text)) return 'nometa';
   if (/metadata in \w+ files is not read/.test(text)) return 'unread';
   if (/content credentials/.test(text)) return 'c2pa';
+  if (/last saved .* before it was taken/.test(text)) return 'dates';
   if (/saved again|re-saved|standard library tables/.test(text)) return 'resaved';
   if (/EXIF says/.test(text)) return 'resized';
   if (/file ends early/.test(text)) return 'truncated';
