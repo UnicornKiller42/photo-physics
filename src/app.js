@@ -6392,7 +6392,7 @@ function dropNotes(tour) {
 
 // Some systems hand over photos without a MIME type, or as
 // application/octet-stream; trust the extension then.
-const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|hei[cf])$/i;
+const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|hei[cf]|jxl)$/i;
 
 function loadFile(file) {
   // Hide the gallery now so the hint shows if the file is refused or fails.

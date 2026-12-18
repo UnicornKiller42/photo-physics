@@ -1848,6 +1848,8 @@ export function sniffFormat(input) {
     if (/hei[cfsx]|hev[cx]|mif1|msf1/.test(brands)) return 'heic';
     return null; // MP4, MOV and other ISO media
   }
+  // JPEG XL: the ISO BMFF-style container's signature box, or a bare codestream.
+  if (ascii(u8, 0, 12) === '\0\0\0\x0cJXL \r\n\x87\n' || (u8[0] === 0xff && u8[1] === 0x0a)) return 'jxl';
   // SVG: the root element near the start, after any declaration, comments or BOM.
   const head = utf8(u8, 0, Math.min(u8.length, 1024));
   if (/<svg[\s>]/i.test(head) && /^\s*(\ufeff)?\s*(<\?xml|<!--|<!doctype svg|<svg)/i.test(head)) return 'svg';
@@ -1867,7 +1869,12 @@ export async function readFileInfo(input) {
   else if (ascii(u8, 0, 4) === 'GIF8') info = parseGif(u8);
   else if (/^(II[*+]\0|MM\0[*+])$/.test(ascii(u8, 0, 4))) info = parseTiff(u8);
   // Formats without a reader here (BMP, SVG, ...) still get their name shown.
-  if (!info) return { format: 'other', kind: sniffFormat(u8), bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
+  if (!info) {
+    const kind = sniffFormat(u8);
+    // A bare JPEG XL codestream, unlike the container, has no place for metadata.
+    const bare = kind === 'jxl' && u8[0] === 0xff ? { bare: true } : {};
+    return { format: 'other', kind, ...bare, bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
+  }
   info.bytes = u8.length;
   info.text = info.text || [];
 
@@ -2289,8 +2296,13 @@ export function fileFindings(info, ctx = {}) {
 
   // Missing metadata: a note only.
   const hasExif = ex && (ex.make || ex.model || ex.software || ex.dateTimeOriginal || ex.modifyDate);
-  const unread = info.format === 'other' && UNREAD_KINDS[info.kind];
-  if (unread) {
+  const unread = info.format === 'other' && !info.bare && UNREAD_KINDS[info.kind];
+  if (info.format === 'other' && info.kind === 'jxl' && info.bare) {
+    items.push({
+      status: 'info',
+      text: 'File: a bare JPEG XL codestream with no camera metadata. This form of JPEG XL has no place for camera data (EXIF) or XMP, so that says nothing on its own about where the picture came from.',
+    });
+  } else if (unread) {
     items.push({
       status: 'info',
       text: `File: the metadata in ${unread} files is not read here, so camera data, dates and editing software are not checked. A copy converted to JPEG keeps most of it and can be checked.`,
@@ -2419,8 +2431,8 @@ export function fileFindings(info, ctx = {}) {
   return items;
 }
 
-/** Formats with metadata not read here: unread HEIC/AVIF brands, BigTIFF with offset size not 8. */
-const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'BigTIFF' };
+/** Formats with metadata not read here: unread HEIC/AVIF brands, BigTIFF with offset size not 8, JPEG XL. */
+const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'BigTIFF', jxl: 'JPEG XL' };
 
 /** Names of the formats read here. */
 const FORMAT_NAME = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF', tiff: 'TIFF', gif: 'GIF' };
@@ -2483,7 +2495,7 @@ export function mapUrl(gps) {
   return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
 }
 
-const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEIC', avif: 'AVIF' };
+const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEIC', avif: 'AVIF', jxl: 'JPEG XL' };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

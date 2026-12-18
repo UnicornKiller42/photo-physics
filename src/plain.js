@@ -96,6 +96,7 @@ export const OPEN_ERRORS = {
   heic: "This browser can't open HEIC photos. Save it as JPEG first; Safari on iPhone and Mac opens it.",
   avif: "This browser can't open AVIF pictures. Export it as JPEG or PNG first.",
   tiff: "This browser can't open TIFF pictures. Export it as JPEG or PNG first.",
+  jxl: "This browser can't open JPEG XL pictures. Export it as JPEG or PNG first; Safari opens it.",
   damaged: "This picture is damaged, so the browser can't open it. Try the original file.",
   notImage: "This file isn't a picture this browser can open.",
   tooBig: 'This picture is too large for this browser to open. Try a smaller copy.',
@@ -112,6 +113,7 @@ export function openError(sniffed, name = '', size = {}) {
   if (sniffed === 'heic' || (!sniffed && /\.hei[cf]$/i.test(name))) return OPEN_ERRORS.heic;
   if (sniffed === 'avif') return OPEN_ERRORS.avif;
   if (sniffed === 'tiff') return OPEN_ERRORS.tiff;
+  if (sniffed === 'jxl' || (!sniffed && /\.jxl$/i.test(name))) return OPEN_ERRORS.jxl;
   // Browsers give up on pictures of a few hundred megapixels.
   if (size.w * size.h > 2.5e8) return OPEN_ERRORS.tooBig;
   if (sniffed) return OPEN_ERRORS.damaged;
@@ -128,7 +130,7 @@ export function fileKey(text) {
   if (/^Lead: the embedded EXIF thumbnail/.test(text)) return 'thumb';
   if (/thumbnail matches/.test(text)) return 'thumb-ok';
   if (/no camera metadata/.test(text)) return 'nometa';
-  if (/metadata in \w+ files is not read/.test(text)) return 'unread';
+  if (/metadata in \w+( \w+)? files is not read/.test(text)) return 'unread';
   if (/content credentials/.test(text)) return 'c2pa';
   if (/last saved .* before it was taken/.test(text)) return 'dates';
   if (/saved again|re-saved|standard library tables/.test(text)) return 'resaved';

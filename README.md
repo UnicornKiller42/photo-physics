@@ -207,7 +207,7 @@ C2PA updates its official list about monthly. `scripts/trust-snapshot.js` rebuil
 #### File formats
 
 - **Read in full:** JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF (and DNG), BigTIFF and GIF files. A GIF has no place for camera data, but XMP in it is read.
-- **Recognised and named:** BMP and SVG files are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser.
+- **Recognised and named:** BMP, SVG and JPEG XL files are recognised from their first bytes and named, whatever the file name says, but whether they open at all depends on the browser. Metadata in a JPEG XL file is not read, and the File finding says so rather than reporting none; a bare JPEG XL codestream, which has no place for metadata, is named as such. A browser that cannot open JPEG XL says so and suggests exporting a JPEG or PNG, since Safari opens it.
 - **TIFF, HEIC and AVIF:** most browsers cannot open TIFF, Safari can. HEIC photos open only where the browser can decode them, as Safari can; elsewhere the tool says so and suggests saving or exporting it as JPEG first, since Safari on iPhone and Mac opens it as is. A browser too old for AVIF gets the same kind of message.
 - **Animations:** an animated GIF, WebP or PNG, or an AVIF or HEIF image sequence, gets a note with its number of frames, since the checks look at the first frame only.
 - **SVG:** an SVG opens as a drawing, not a photo. The checks look at it as the browser draws it, but grain and camera data do not apply. An SVG without a width and height has no size in pixels and is refused.
