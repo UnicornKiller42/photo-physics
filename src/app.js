@@ -475,9 +475,9 @@ function compute() {
   if (flat.length >= 2) {
     const vphs = flat.map((x) => x.r.vph);
     const hr = perspMod.analyzeHorizon(vphs, state.w, state.h);
-    // Draw the horizon without the worst outlier.
+    // Draw the horizon without the odd one out, when only one group is.
     hr.drawLine = hr.line;
-    if (hr.outliers.length) {
+    if (hr.outliers.length === 1) {
       hr.drawLine = perspMod.analyzeHorizon(vphs.filter((_, j) => j !== hr.outliers[0]), state.w, state.h).line;
     }
     // On ground groups with no vanishing point yet, so the card doesn't ask for them.
@@ -622,8 +622,11 @@ function autoItems() {
       if (strict.status === 'ok') items.push({ check: 'perspective', key: 'strict-ok', status: 'ok', text: `Perspective: the detected groups marked On ground (${names(strict.groups)}) share one horizon.` });
       else {
         let t = `Perspective: the detected groups marked On ground (${names(strict.groups)}) cannot share one horizon.`;
-        if (strict.outliers.length) t += ` Without ${groups[strict.groups[strict.outliers[0]]].name}, the others agree.`;
-        items.push({ check: 'perspective', key: 'strict-bad', status: 'bad', text: t, box: groupBox(groups[strict.groups[strict.outliers[0] ?? 0]]) });
+        // Several groups that could each be left out name none of them.
+        const one = strict.outliers.length === 1;
+        if (one) t += ` Without ${groups[strict.groups[strict.outliers[0]]].name}, the others agree.`;
+        else if (strict.outliers.length) t += ` Leaving out any one of ${names(strict.outliers.map((j) => strict.groups[j]).sort((p, q) => p - q))} lets the others agree, so the lines don\u2019t show which one is off.`;
+        items.push({ check: 'perspective', key: 'strict-bad', status: 'bad', text: t, box: groupBox(groups[strict.groups[one ? strict.outliers[0] : 0]]) });
       }
     } else {
       // Indices refer to a.found; a group removed since (×) is not named.
@@ -974,9 +977,11 @@ function verdictItems() {
       items.push({ check: 'lines', key: 'hz-ok', status: 'ok', text: `Horizon: the groups marked On ground (${joinList(names)}) share one horizon.` });
     } else if (hr.status === 'bad') {
       let t = `Horizon: groups ${joinList(names)} cannot all be on the same ground. One of them may not really be level, or may come from another photo.`;
-      if (hr.outliers.length) t += ` Without group ${names[hr.outliers[0]]}, the others share one horizon, so it is the likeliest odd one out.`;
+      // Only one group that alone breaks it is named; with several, any of them could be.
+      if (hr.outliers.length === 1) t += ` Without group ${names[hr.outliers[0]]}, the others share one horizon, so it is the likeliest odd one out.`;
+      else if (hr.outliers.length) t += ` Leaving out any one of ${joinList([...hr.outliers].sort((p, q) => p - q).map((j) => names[j]))} lets the others share one horizon, so the lines don\u2019t show which one is off.`;
       else if (names.length === 3) t += ' Mark a fourth group On ground to find out which one.';
-      const odd = hr.outliers.length ? state.groups[hr.groups[hr.outliers[0]]] : null;
+      const odd = hr.outliers.length === 1 ? state.groups[hr.groups[hr.outliers[0]]] : null;
       items.push({ check: 'lines', key: 'hz-bad', status: 'bad', text: t, box: odd ? groupBox(odd) : null });
     } else {
       const waiting = (hr.waiting || []).map((i) => state.groups[i].name);
@@ -2585,7 +2590,7 @@ function markLists() {
     const r = state.groupResults[gi];
     const hr = state.horizonResult;
     const hrBad = hr?.status === 'bad' && hr.groups.includes(gi) &&
-      (!hr.outliers.length || hr.groups[hr.outliers[0]] === gi);
+      (hr.outliers.length !== 1 || hr.groups[hr.outliers[0]] === gi);
     fit(li, r?.status === 'bad' || hrBad, li.querySelector('.gpick'), () => li.querySelector('.gname')?.nextSibling);
     const txt = li.querySelector('.gtxt');
     const g = state.groups[gi];
@@ -3287,7 +3292,7 @@ function drawAuto() {
   }
   a.groups.forEach((g, gi) => {
     const flagged = g.flagged && !state.autoStrict;
-    const bad = state.autoStrict?.status === 'bad' && state.autoStrict.outliers.length && state.autoStrict.groups[state.autoStrict.outliers[0]] === gi;
+    const bad = state.autoStrict?.status === 'bad' && state.autoStrict.outliers.length === 1 && state.autoStrict.groups[state.autoStrict.outliers[0]] === gi;
     const col = flagged || bad ? COLORS.bad : g.color;
     const sel = state.selected?.kind === 'auto' && state.selected.g === gi;
     ctx.strokeStyle = col;
@@ -3381,7 +3386,7 @@ function drawLines() {
   const hr = state.horizonResult;
   if (hr?.drawLine) {
     const seg = perspMod.horizonSegment(hr.drawLine, state.w, state.h);
-    const trusted = hr.status !== 'bad' || hr.outliers.length > 0;
+    const trusted = hr.status !== 'bad' || hr.outliers.length === 1;
     ctx.setLineDash([10, 6]);
     ctx.lineWidth = 2;
     ctx.strokeStyle = trusted ? COLORS.horizon : COLORS.bad;
@@ -4529,7 +4534,7 @@ function seeMarks() {
 function markNow() {
   const hr = state.horizonResult;
   let hz = 'none';
-  if (hr) hz = hr.status === 'ok' ? 'ok' : hr.status === 'bad' ? `bad${hr.outliers.length ? hr.groups[hr.outliers[0]] : ''}` : hr.close ? (hr.line ? 'close-line' : 'close') : 'need';
+  if (hr) hz = hr.status === 'ok' ? 'ok' : hr.status === 'bad' ? `bad${hr.outliers.length === 1 ? hr.groups[hr.outliers[0]] : ''}` : hr.close ? (hr.line ? 'close-line' : 'close') : 'need';
   // Which shadows conflict, as named when bad; a quick result keeps the last full set.
   const sr = state.shadowResult;
   const cf = sr?.quick ? markSeen?.cf : [...(sr?.conflict || [])].sort((a, b) => a - b).join();
@@ -4543,7 +4548,7 @@ function horizonNews(was, now) {
   if (!hr) return '';
   if (hr.status === 'ok') return 'The groups On ground share one horizon.';
   if (hr.status === 'bad') {
-    const odd = hr.outliers.length ? state.groups[hr.groups[hr.outliers[0]]] : null;
+    const odd = hr.outliers.length === 1 ? state.groups[hr.groups[hr.outliers[0]]] : null;
     return odd
       ? `The groups On ground don\u2019t share one horizon. ${odd.name} is the likeliest odd one out.`
       : 'The groups On ground don\u2019t share one horizon.';

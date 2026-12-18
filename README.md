@@ -462,7 +462,7 @@ Edges that are parallel in the world meet beyond both ends of every drawn line, 
 
 Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked **On ground**, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre.
 
-Groups that point nearly the same way, such as two kerbs of one street marked as two groups, have vanishing points too close together to fix a horizon: any line through them fits. So two vanishing points must lie more than twice the tolerance apart before a horizon is drawn, and the test needs three that are all that far apart; until then the finding says which groups point the same way and asks for one that runs in another direction. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on.
+Groups that point nearly the same way, such as two kerbs of one street marked as two groups, have vanishing points too close together to fix a horizon: any line through them fits. So two vanishing points must lie more than twice the tolerance apart before a horizon is drawn, and the test needs three that are all that far apart; until then the finding says which groups point the same way and asks for one that runs in another direction. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on. That needs exactly one such group: when leaving out any one of several groups would let the rest agree, as happens when all of them sit a little off, the finding lists those groups, names none of them as the odd one out, and draws the horizon in red.
 
 See [`src/perspective.js`](src/perspective.js).
 
