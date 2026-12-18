@@ -1498,6 +1498,43 @@ function itemWhole(u8, item, idat) {
   return true;
 }
 
+/**
+ * Frames in the longest picture track ('pict' handler) of a moov box: the
+ * sample count of its stsz or stz2 box, no more than its size table holds.
+ * Alpha ('auxv') and other tracks are not counted. 0 when there is none.
+ */
+function sequenceFrames(u8, moov, st) {
+  let most = 0;
+  const kids = (box, fn) => heifBoxes(u8, box.s, box.e, st, (t, s, e) => fn(t, { s, e }));
+  kids(moov, (t, trak) => {
+    if (t !== 'trak') return;
+    let pict = false;
+    let count = 0;
+    kids(trak, (t2, mdia) => {
+      if (t2 !== 'mdia') return;
+      kids(mdia, (t3, b3) => {
+        if (t3 === 'hdlr' && b3.s + 12 <= b3.e) pict = ascii(u8, b3.s + 8, b3.s + 12) === 'pict';
+        else if (t3 === 'minf') {
+          kids(b3, (t4, stbl) => {
+            if (t4 !== 'stbl') return;
+            kids(stbl, (t5, b5) => {
+              // Full boxes: stsz has a sample size before its count, stz2 a
+              // field size. A size table counts only the entries that arrived.
+              if ((t5 !== 'stsz' && t5 !== 'stz2') || b5.s + 12 > b5.e) return;
+              const n = u32be(u8, b5.s + 8);
+              const bits = t5 === 'stz2' ? u8[b5.s + 7] : u32be(u8, b5.s + 4) === 0 ? 32 : 0;
+              if (t5 === 'stz2' && !bits) return;
+              count = bits ? Math.min(n, Math.floor(((b5.e - b5.s - 12) * 8) / bits)) : n;
+            });
+          });
+        }
+      });
+    });
+    if (pict && count > most) most = count;
+  });
+  return most;
+}
+
 /** HEIF brands named in the ftyp box: major brand and compatible ones. */
 function heifBrands(u8) {
   if (ascii(u8, 4, 8) !== 'ftyp') return null;
@@ -1520,10 +1557,15 @@ function parseHeif(u8) {
   };
   const st = { boxes: 0, items: 0, truncated: false, damaged: false };
   let meta = null;
+  let moov = null;
   heifBoxes(u8, 0, u8.length, st, (type, s, e) => {
     if (type === 'meta' && !meta) meta = { s, e };
+    else if (type === 'moov' && !moov) moov = { s, e };
     else if (type === 'uuid' && !out.c2pa && hex(u8, s - 16, s) === C2PA_UUID) out.c2pa = c2paHints(u8.subarray(s, e));
   });
+  // An image sequence (animated AVIF or HEIF) keeps its frames in a picture
+  // track; the browser draws only one of them on a canvas.
+  out.frames = moov ? Math.max(1, sequenceFrames(u8, moov, st)) : 1;
   if (!meta) {
     out.truncated = st.truncated;
     return out;
