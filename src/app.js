@@ -5817,8 +5817,10 @@ async function loadAnalysisFile(file) {
   } else if (scaled) {
     msg = `Analysis loaded. It was made on a copy of another size${named}, so its marks were scaled to this one. ${check}`;
   } else if (img.sha256 && hash) {
-    msg = img.sha256 === hash ? 'Analysis loaded. The file matches.'
-      : `Analysis loaded, but it was made on a different file${named}. ${check}`;
+    // The same file at another size, e.g. turned by its EXIF orientation in one browser only.
+    msg = img.sha256 !== hash ? `Analysis loaded, but it was made on a different file${named}. ${check}`
+      : img.width && img.height && (img.width !== state.w || img.height !== state.h) ? `Analysis loaded. The file matches, but it was saved at another size. ${check}`
+        : 'Analysis loaded. The file matches.';
   } else if (img.width && img.height) {
     msg = img.width === state.w && img.height === state.h ? 'Analysis loaded. The photo size matches.'
       : `Analysis loaded, but it was made on a photo of another size${named}. ${check}`;

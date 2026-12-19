@@ -217,7 +217,8 @@ test('the photo the fingerprint names is never rescaled', async () => {
   const a = app({ w: 800, h: 600, hash: HASH });
   await a.open({ format: FORMAT, image: { name: 'x.jpg', width: 400, height: 300, sha256: HASH }, shadows: [cast(100)] });
   assert.deepEqual(a.state.constraints[0].s, { x: 100, y: 900 });
-  assert.deepEqual(a.env.hints, ['Analysis loaded. The file matches.']);
+  // Kept as saved, but the size it gives differs, so the marks are to be checked.
+  assert.deepEqual(a.env.hints, ['Analysis loaded. The file matches, but it was saved at another size. Check that the marks line up.']);
   // Another file of the same shape is still scaled.
   const b = app({ w: 800, h: 600, hash: 'b'.repeat(64) });
   await b.open({ format: FORMAT, image: { name: 'x.jpg', width: 400, height: 300, sha256: HASH }, shadows: [cast(100)] });
