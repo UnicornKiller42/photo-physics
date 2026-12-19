@@ -343,7 +343,8 @@ const deg = (v) => `\u00b1${Number(v.toFixed(1))}\u00b0`;
  */
 export function toleranceText(marks) {
   const all = (marks || []).filter((k) => Number.isFinite(k.deg) && Number.isFinite(k.dflt));
-  const odd = all.filter((k) => Math.abs(k.deg - k.dflt) > 1e-9);
+  // Compared as shown: 3.04 is not "wider" than a default of ±3°.
+  const odd = all.filter((k) => deg(k.deg) !== deg(k.dflt));
   if (!odd.length) return '';
   const [k] = odd;
   if (odd.length === all.length && odd.every((x) => x.deg === k.deg && x.dflt === k.dflt)) {
