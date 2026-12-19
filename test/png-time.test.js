@@ -33,7 +33,7 @@ test('a PNG tIME shows as a dated File row in UTC', async () => {
 });
 
 test('a tIME with a field out of range is left out', async () => {
-  for (const bad of [tIME(2024, 13, 5, 9, 0, 0), tIME(2024, 0, 5, 9, 0, 0), tIME(2024, 6, 0, 9, 0, 0), tIME(2024, 6, 5, 24, 0, 0), tIME(2024, 6, 5, 9, 60, 0), tIME(2024, 6, 5, 9, 0, 61), tIME(0, 6, 5, 9, 0, 0)]) {
+  for (const bad of [tIME(2024, 13, 5, 9, 0, 0), tIME(2024, 0, 5, 9, 0, 0), tIME(2024, 6, 0, 9, 0, 0), tIME(2024, 6, 5, 24, 0, 0), tIME(2024, 6, 5, 9, 60, 0), tIME(2024, 6, 5, 9, 0, 61), tIME(0, 6, 5, 9, 0, 0), tIME(10000, 6, 5, 9, 0, 0), tIME(65535, 6, 5, 9, 0, 0)]) {
     const info = await readFileInfo(png([bad]));
     assert.equal(info.time, null, String(bad[1]));
     assert.equal(row(info), undefined, String(bad[1]));

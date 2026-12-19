@@ -3,7 +3,8 @@
 // the File row said "31 Feb 2024". A time zone offset no zone has (+99:00,
 // +05:75) used to be read as one, so two identical times read as "saved
 // again 4 days after it was taken". Both are now left unread: the row shows
-// the file's own text, and no note is built on them.
+// the file's own text (an impossible offset may itself be a sign of
+// tampering), and no note is built on them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileFindings, fileRows, dateText } from '../src/metadata.js';
@@ -33,11 +34,11 @@ test('leap days and month ends that exist still read', () => {
   assert.match(n[0].text, /saved again 2 days after/);
 });
 
-test('an offset no time zone has is ignored, not read as hours', () => {
+test('an offset no time zone has is shown as written, not read as hours', () => {
   for (const bad of ['+99:00', '+05:75', '-13:00', '+14:30', '+24:00']) {
     const exif = { dateTimeOriginal: '2024:06:05 10:00:00', offsetTimeOriginal: bad, modifyDate: '2024:06:05 10:00:00', offsetTime: '+00:00' };
     assert.deepEqual(dateNotes(exif), [], bad);
-    assert.equal(row(exif, 'Taken'), '5 Jun 2024, 10:00', bad);
+    assert.equal(row(exif, 'Taken'), `5 Jun 2024, 10:00 ${bad}`, bad);
   }
 });
 

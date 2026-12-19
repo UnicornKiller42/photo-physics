@@ -1265,7 +1265,7 @@ async function parsePng(u8) {
       const y = u16be(u8, s);
       const [mo, d, h, mi, sec] = u8.subarray(s + 2, s + 7);
       const p2 = (n) => String(n).padStart(2, '0');
-      if (y && mo && mo <= 12 && d && d <= 31 && h < 24 && mi < 60 && sec <= 60) out.time = `${String(y).padStart(4, '0')}:${p2(mo)}:${p2(d)} ${p2(h)}:${p2(mi)}:${p2(Math.min(sec, 59))}`;
+      if (y && y <= 9999 && mo && mo <= 12 && d && d <= 31 && h < 24 && mi < 60 && sec <= 60) out.time = `${String(y).padStart(4, '0')}:${p2(mo)}:${p2(d)} ${p2(h)}:${p2(mi)}:${p2(Math.min(sec, 59))}`;
     } else if (type === 'IDAT') {
       const v = u8.subarray(s, e);
       idat.push(v);
@@ -2537,7 +2537,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function dateText(raw, offset) {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})/.exec(raw || '');
   if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > monthDays(+m[1], +m[2]) || +m[4] > 23 || +m[5] > 59) return raw;
-  const off = offsetMinutes(offset) != null ? ` ${offset.trim()}` : '';
+  const off = typeof offset === 'string' && /^[+-]\d{2}:\d{2}$/.test(offset.trim()) ? ` ${offset.trim()}` : '';
   return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}, ${m[4]}:${m[5]}${off}`;
 }
 
