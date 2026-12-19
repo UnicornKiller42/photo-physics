@@ -63,9 +63,9 @@ On a phone the findings sit in a sheet under the photo. Drag it, or tap its hand
 - **Worth a closer look** means a lead: an automatic check, the file or the AI check found something that edits and generators often cause, but genuine photos sometimes do too. A Perspective or Grain finding shows where to look; a File or AI finding says what it is based on. It is not proof. With one lead, the summary names the check it came from. When the file's content credentials carry a trusted signature that says it was made by AI, the summary says so first, **The file says it was made by AI**, naming the signer, and it is still a lead.
 - **Nothing stood out** means exactly that. It is **not** proof the photo is real. A careful forger, or a generator that happens to get it right, will pass. Many AI images come back this way, so it is shown in grey with a level dash, not in green with a tick, and the line under it says so.
 - **Looks consistent**, on a finding card, means this one check passed. It carries the same grey dash. Like **Nothing stood out**, it is not proof.
+- **Note**, on a finding card, means it only reports something, such as missing metadata or a lens that bends lines. Notes never change the answer.
 
 Red marks a check that doesn't add up and amber a lead. On screen, a pass is never green.
-- **Note**, on a finding card, means it only reports something, such as missing metadata or a lens that bends lines. Notes never change the answer.
 
 Only your own marks, or detected line groups you tick **On ground**, can lead to **Doesn't add up**. On their own, the automatic checks, the file and the AI check raise leads at most.
 
@@ -303,7 +303,7 @@ Under **Detected lines**, × leaves a detected group out of the test (Undo bring
 If a reverse image search turns up another copy of the photo, perhaps an earlier one, choose **Compare with another copy** under the findings and pick it (or drop or paste it while the compare page is open). Both copies are lined up on this device, nothing is uploaded, and the page says:
 
 - **whether they line up**: the same picture, the same at another size, mirrored, a different crop (with the other copy's frame drawn as a dashed outline), or probably not the same photo;
-- **which areas differ** by more than re-saving explains, outlined on the photo as C1, C2 and so on; each row zooms to its area, and **Other copy** shows the other copy lined up in place, to flip between the two;
+- **which areas differ** by more than re-saving explains, outlined on the photo as C1, C2 and so on, up to C9; each row zooms to its area, and **Other copy** shows the other copy lined up in place, to flip between the two;
 - **what the files say** differently: format, size, JPEG quality, camera and lens, software and creator tool, dates, GPS, thumbnail, editing history, credentials and any generator named;
 - **which looks earlier**, from its size, how much of the scene it shows, its camera data and quality and whether it names an editor. One copy is named only when it leads clearly, and it is a hint, not proof: metadata can be copied, and a copy can be enlarged.
 
@@ -510,7 +510,7 @@ Two tests in `test/metadata.test.js` run over local photo sets that are not in t
 PHOTO_SETS=/path/to/sets npm test
 ```
 
-`test/e2e-real.test.js` runs the AI check's real worker code with the real runtime and both real models on four research photos, through a stand-in for the browser's fetch, Cache Storage and blob imports. It checks the scores against the research numbers and tries the fallback, low-memory and storage-full paths. It takes a few minutes and needs the research folder, so it is skipped unless `AI_E2E=1` is set:
+`test/e2e-real.test.js` runs the AI check's real worker code with the real runtime and both real models on four research photos, through a stand-in for the browser's fetch, Cache Storage and blob imports. It checks the scores against the research numbers and tries the fallback, low-memory and storage-full paths. It takes a few minutes and needs the research folder. It looks for it at `$AI_E2E_RESEARCH`, then at `$PHOTO_SETS/research`, then next to the repo's parent folder. It is skipped unless `AI_E2E=1` is set:
 
 ```bash
 AI_E2E=1 node --test test/e2e-real.test.js
