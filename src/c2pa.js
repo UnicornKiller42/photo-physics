@@ -531,18 +531,6 @@ export async function loadValidator(base = new URL('../', import.meta.url).href,
   return { lib, module, trust, cached: mod.cached && wasm.cached && tr.cached };
 }
 
-/** True when the validator costs no download: everything is in the cache. Never throws. */
-export async function validatorCached(base = new URL('../', import.meta.url).href, env = globalThis) {
-  try {
-    if (!env.caches || !(await env.caches.has(CACHE_NAME))) return false;
-    const cache = await env.caches.open(CACHE_NAME);
-    const n = await cache.match(new URL(CHECKED, base).href);
-    return !!n && (await n.text()) === stamp(LIB, TRUST);
-  } catch {
-    return false;
-  }
-}
-
 // ---------- running it ----------
 
 const MIME = { jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif', avif: 'image/avif', tiff: 'image/tiff', gif: 'image/gif' };

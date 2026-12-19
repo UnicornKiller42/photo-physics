@@ -55,6 +55,11 @@ const BUDGET = {
   // comments that give reasons, after duplicate helpers and restating JSDoc
   // were removed. Gzip raised by 7,000 to match (about 35% of raw). Measured
   // then: 1,360,447 raw, 651,874 gzipped.
+  // 2026-12-19: 1,380,995 raw (5 bytes under), 658,790 gzipped. Not raised:
+  // room was made by removing code nothing ships uses (validatorCached in
+  // src/c2pa.js, feasibleRegion in src/solver.js, getMeta in sw.js) and the
+  // helpers src/vanish.js defined three times. Measured then: 1,379,225 raw,
+  // 658,579 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

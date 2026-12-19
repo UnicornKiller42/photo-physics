@@ -167,19 +167,6 @@ export function feasibleRegions(constraints, flip = false, center = { x: 0, y: 0
   return out;
 }
 
-/**
- * Where the light can be, given a list of shadow constraints.
- * @param {Array} constraints cast {s, o, deg} or attached {type:'attached', p, n, deg}
- * @param {boolean} flip true for a light behind the camera
- * @param {{x:number,y:number}} [center] centre of the search area
- * @returns {Array<{x,y}>} the largest feasible polygon, empty if there is none
- */
-export function feasibleRegion(constraints, flip = false, center = { x: 0, y: 0 }) {
-  const all = feasibleRegions(constraints, flip, center);
-  if (!all.length) return [];
-  return all.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a));
-}
-
 /** A mark with both points on one spot has no direction and constrains
  *  nothing; nor does one with a non-finite point, whose wedge would be NaN
  *  and clip every region away (a false conflict). */

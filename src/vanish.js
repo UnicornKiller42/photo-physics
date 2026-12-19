@@ -127,6 +127,25 @@ export function* groupSteps(segs, w, h, opt = {}) {
   return out;
 }
 
+// Population standard deviation.
+const sd = (xs) => { const m = xs.reduce((p, q) => p + q, 0) / xs.length; return Math.sqrt(xs.reduce((p, q) => p + (q - m) ** 2, 0) / xs.length); };
+
+// Distance (pixels) from a point to the image line through segment r.
+function distTo(r, x, y) {
+  const dx = r.b.x - r.a.x, dy = r.b.y - r.a.y;
+  return Math.abs(dx * (y - r.a.y) - dy * (x - r.a.x)) / (Math.hypot(dx, dy) || 1);
+}
+
+// Distinct lines in a set: pieces of one broken edge (ends within sepPx of a
+// longer one's line) count once.
+function distinct(set, sepPx) {
+  const reps = [];
+  for (const s of [...set].sort((p, q) => q.length - p.length)) {
+    if (!reps.some((r) => distTo(r, s.a.x, s.a.y) < sepPx && distTo(r, s.b.x, s.b.y) < sepPx)) reps.push(s);
+  }
+  return reps.length;
+}
+
 /** Angle in degrees between two vanishing points seen from the camera. */
 export function vpAngle(v1, v2) {
   const d = Math.abs(v1[0] * v2[0] + v1[1] * v2[1] + v1[2] * v2[2]);
@@ -327,7 +346,6 @@ export function* horizonSteps(groups, w, h, opt = {}) {
       const l2 = fitHorizon(rest.map((i) => samples[flat.indexOf(i)][b]));
       rs.push(offHorizon(groups[gi].vph, l2));
     }
-    const sd = (xs) => { const m = xs.reduce((p, q) => p + q, 0) / xs.length; return Math.sqrt(xs.reduce((p, q) => p + (q - m) ** 2, 0) / xs.length); };
     const sigma = Math.hypot(sd(own), sd(rs));
     errors.push(e);
     sigmas.push(sigma);
@@ -464,28 +482,14 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
   const sin2 = Math.sin((tol * Math.PI) / 180) ** 2;
   if (pool.length < 2 * minLines) return [];
 
-  // Distance (pixels) from a point to the image line through segment r.
-  const distTo = (r, x, y) => {
-    const dx = r.b.x - r.a.x, dy = r.b.y - r.a.y;
-    return Math.abs(dx * (y - r.a.y) - dy * (x - r.a.x)) / (Math.hypot(dx, dy) || 1);
-  };
-  // Distinct lines in a set: pieces of one broken edge count once.
-  const distinct = (set) => {
-    const reps = [];
-    for (const s of [...set].sort((p, q) => q.length - p.length)) {
-      if (!reps.some((r) => distTo(r, s.a.x, s.a.y) < sepPx && distTo(r, s.b.x, s.b.y) < sepPx)) reps.push(s);
-    }
-    return reps.length;
-  };
   const inliersOf = (set, vp) => set.filter((s) => angleToVP(s, vp) <= tol);
   const isGlobal = (vph) => globals.some((g) => vpAngle(g, vph) < 3);
   const rand = rng(4242);
-  const sd = (xs) => { const m = xs.reduce((p, q) => p + q, 0) / xs.length; return Math.sqrt(xs.reduce((p, q) => p + (q - m) ** 2, 0) / xs.length); };
 
   const judge = (set, v) => {
     let inl = inliersOf(set, N.from(v));
     for (let it = 0; it < 2 && inl.length >= 2; it++) inl = inliersOf(set, N.from(vanishingPointH(inl, N)));
-    if (inl.length < minLines || distinct(inl) < minLines) return null;
+    if (inl.length < minLines || distinct(inl, sepPx) < minLines) return null;
     const vph = vanishingPointH(inl, N);
     if (isGlobal(vph)) return null;
     const e = offHorizon(vph, line);
@@ -694,17 +698,6 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
   const upright = (s) => verts.some((v) => angleToVP(s, v) <= 1.5);
   const ups = all.filter((s) => s.length >= minUp && upright(s));
   const flatish = all.filter((s) => Math.abs(s.b.x - s.a.x) > T * Math.abs(s.b.y - s.a.y) && !upright(s));
-  const distTo = (r, x, y) => {
-    const dx = r.b.x - r.a.x, dy = r.b.y - r.a.y;
-    return Math.abs(dx * (y - r.a.y) - dy * (x - r.a.x)) / (Math.hypot(dx, dy) || 1);
-  };
-  const distinct = (set) => {
-    const reps = [];
-    for (const s of [...set].sort((p, q) => q.length - p.length)) {
-      if (!reps.some((r) => distTo(r, s.a.x, s.a.y) < sepPx && distTo(r, s.b.x, s.b.y) < sepPx)) reps.push(s);
-    }
-    return reps.length;
-  };
   const inliersOf = (set, vp) => set.filter((s) => angleToVP(s, vp) <= tol);
   const refit = (set, v) => {
     let inl = inliersOf(set, N.from(v));
@@ -713,7 +706,6 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
   };
   const isGlobal = (vph) => globals.some((g) => vpAngle(g, vph) < 3);
   const rand = rng(4243);
-  const sd = (xs) => { const m = xs.reduce((p, q) => p + q, 0) / xs.length; return Math.sqrt(xs.reduce((p, q) => p + (q - m) ** 2, 0) / xs.length); };
   // Either difference over cornerPx is too far already, so most pairs skip the hypot.
   const near = (p, q) => {
     const dx = p.x - q.x, dy = p.y - q.y;
@@ -753,7 +745,7 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
       yield; // each candidate pair's refit, bootstrap and search is a step
       const inl = refit(win, v);
       if (!inl.includes(p.s) || !inl.includes(q.s)) continue; // the face's own edges must belong
-      if (inl.length < minLines || distinct(inl) < minLines) continue;
+      if (inl.length < minLines || distinct(inl, sepPx) < minLines) continue;
       const vph = vanishingPointH(inl, N);
       const key = inl.map((s) => all.indexOf(s)).sort((a, b) => a - b).join(',');
       if (tried.has(key)) continue;
@@ -785,7 +777,7 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
           const v2 = cross(a.line, b.line);
           if (Math.hypot(...v2) < 1e-12 || vpAngle(v2, vph) < 20) continue;
           const di = refit(rest, v2);
-          if (di.length < 3 || distinct(di) < 3 || di.filter(touches).length < 2) continue;
+          if (di.length < 3 || distinct(di, sepPx) < 3 || di.filter(touches).length < 2) continue;
           const sup = di.reduce((acc, s) => acc + s.length, 0);
           if (!D || sup > D.sup) D = { sup, segments: di };
         }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  wedgeHalfPlanes, clipPolygon, feasibleRegion, analyzeShadows,
+  wedgeHalfPlanes, clipPolygon, feasibleRegions, analyzeShadows,
   minimalConflict, polygonArea, bigBox,
 } from '../src/solver.js';
 
@@ -122,7 +122,7 @@ test('search area is centred where asked', () => {
   const b = bigBox(5, 7);
   assert.equal((b[0].x + b[2].x) / 2, 5);
   assert.equal((b[0].y + b[2].y) / 2, 7);
-  assert.ok(feasibleRegion([], false).length === 4);
+  assert.ok(feasibleRegions([], false)[0].length === 4);
 });
 
 // Attached shadow at p whose lit side faces a given light (normal points

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { mapResult, describe, loadValidator, validatorCached, settingsFor, listDate, LIB, TRUST, CACHE_NAME } from '../src/c2pa.js';
+import { mapResult, describe, loadValidator, settingsFor, listDate, LIB, TRUST, CACHE_NAME } from '../src/c2pa.js';
 import { fileFindings, fileRows, verifyCredentials } from '../src/metadata.js';
 import { plainCard } from '../src/cards.js';
 import { fileKey } from '../src/plain.js';
@@ -305,13 +305,6 @@ test('a damaged cached copy is dropped and downloaded again; offline, the reason
   const off = setup();
   off.deps.fetch = async () => { throw new TypeError('Failed to fetch'); };
   await assert.rejects(loadValidator(BASE, off.deps), (e) => e.reason === 'offline');
-});
-
-test('validatorCached says whether the shipped files are already kept', async () => {
-  assert.equal(await validatorCached(BASE, { caches: fakeCaches() }), false);
-  const note = `${LIB.moduleSha256} ${LIB.wasmSha256} ${TRUST.sha256}`;
-  assert.equal(await validatorCached(BASE, { caches: fakeCaches({ [u('vendor/c2pa-checked')]: new TextEncoder().encode(note) }) }), true);
-  assert.equal(await validatorCached(BASE, {}), false);
 });
 
 // ---------- settings and the vendored files ----------
