@@ -2179,10 +2179,20 @@ export function compareThumb(thumb, main) {
 
 const q = (s) => `“${isolate(clip(s, 90))}”`;
 
+/** Days in month mo (1-12) of year y. */
+const monthDays = (y, mo) => (mo === 2 ? (y % 4 || (!(y % 100) && y % 400) ? 28 : 29) : 30 + ((mo + (mo > 7)) % 2));
+
+/** An EXIF offset ("+05:30") in minutes, or null outside -12:00 to +14:00. */
+function offsetMinutes(o) {
+  const m = /^([+-])(\d\d):([0-5]\d)$/.exec(typeof o === 'string' ? o.trim() : '');
+  const v = m ? (m[1] === '-' ? -1 : 1) * (m[2] * 60 + +m[3]) : NaN;
+  return v >= -720 && v <= 840 ? v : null;
+}
+
 function exifDate(s) {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s || '');
-  // "0000:00:00 00:00:00" is a camera with its clock unset: no date, as in dateText.
-  if (!m || +m[1] < 1 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59 || +m[6] > 60) return null;
+  // "0000:00:00 00:00:00" (clock unset) and 31 February are no dates, as in dateText.
+  if (!m || +m[1] < 1 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > monthDays(+m[1], +m[2]) || +m[4] > 23 || +m[5] > 59 || +m[6] > 60) return null;
   // Date.UTC reads years 0-99 as 1900-1999: year 1 would be measured from 1901.
   const d = new Date(Date.UTC(2000, 0, 1));
   d.setUTCFullYear(+m[1], +m[2] - 1, +m[3]);
@@ -2342,7 +2352,7 @@ export function fileFindings(info, ctx = {}) {
     let b = exifDate(ex.modifyDate);
     // Each in its own zone when both offsets are known: a phone that crossed
     // zones between taking and editing would otherwise add hours.
-    const zone = (o) => { const m = /^([+-])(\d{2}):(\d{2})$/.exec(typeof o === 'string' ? o.trim() : ''); return m ? (m[1] === '-' ? -1 : 1) * (+m[2] * 60 + +m[3]) * 60_000 : null; };
+    const zone = (o) => { const v = offsetMinutes(o); return v == null ? null : v * 60_000; };
     const za = zone(ex.offsetTimeOriginal);
     const zb = zone(ex.offsetTime);
     const zoned = a != null && b != null && za != null && zb != null;
@@ -2522,8 +2532,8 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  * offset. Fixed English months, not the locale's; unparsed text as it is. */
 export function dateText(raw, offset) {
   const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})/.exec(raw || '');
-  if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > 31 || +m[4] > 23 || +m[5] > 59) return raw;
-  const off = typeof offset === 'string' && /^[+-]\d{2}:\d{2}$/.test(offset.trim()) ? ` ${offset.trim()}` : '';
+  if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > monthDays(+m[1], +m[2]) || +m[4] > 23 || +m[5] > 59) return raw;
+  const off = offsetMinutes(offset) != null ? ` ${offset.trim()}` : '';
   return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}, ${m[4]}:${m[5]}${off}`;
 }
 
