@@ -1261,8 +1261,11 @@ async function parsePng(u8) {
     } else if (type === 'caBX') {
       out.c2pa = c2paHints(u8.subarray(s, e));
     } else if (type === 'tIME' && len === 7) {
+      // UTC, written as EXIF dates are for dateText; out of range, unread.
       const y = u16be(u8, s);
-      out.time = `${y}-${String(u8[s + 2]).padStart(2, '0')}-${String(u8[s + 3]).padStart(2, '0')} ${String(u8[s + 4]).padStart(2, '0')}:${String(u8[s + 5]).padStart(2, '0')}`;
+      const [mo, d, h, mi, sec] = u8.subarray(s + 2, s + 7);
+      const p2 = (n) => String(n).padStart(2, '0');
+      if (y && mo && mo <= 12 && d && d <= 31 && h < 24 && mi < 60 && sec <= 60) out.time = `${String(y).padStart(4, '0')}:${p2(mo)}:${p2(d)} ${p2(h)}:${p2(mi)}:${p2(Math.min(sec, 59))}`;
     } else if (type === 'IDAT') {
       const v = u8.subarray(s, e);
       idat.push(v);
@@ -2593,6 +2596,7 @@ export function fileRows(info, ctx = {}) {
   // The location is private: on screen and in Copy as text, never in the report image.
   if (ex?.gps) rows.push(['GPS', gpsText(ex.gps)]);
   if (ex?.gps?.time && Number.isFinite(ex.gps.lat)) rows.push(['GPS time', `${dateText(ex.gps.time)} UTC`]);
+  if (info.format === 'png' && info.time) rows.push(['PNG modified', `${dateText(info.time)} UTC`]);
   if (ex?.thumb) {
     // No frame header read (a damaged thumbnail): no size to give.
     let t = ex.thumb.width && ex.thumb.height ? `${ex.thumb.width} × ${ex.thumb.height}` : 'present, size unread';
