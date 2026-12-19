@@ -2357,9 +2357,10 @@ export function fileFindings(info, ctx = {}) {
     const zb = zone(ex.offsetTime);
     const zoned = a != null && b != null && za != null && zb != null;
     if (zoned) { a -= za; b -= zb; }
+    // Hours and days from two up, so a count is never 1 ("1 hours").
     const spanOf = (ms) => {
       const days = ms / 86_400_000;
-      return days >= 2 ? `${Math.round(days)} days` : days >= 1 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
+      return days >= 2 ? `${Math.round(days)} days` : days >= 2 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
     };
     const both = `EXIF DateTimeOriginal ${isolate(clip(ex.dateTimeOriginal, 40))}, ModifyDate ${isolate(clip(ex.modifyDate, 40))}`;
     if (a != null && b != null && b - a > 120_000) {
