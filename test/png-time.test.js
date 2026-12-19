@@ -2,7 +2,7 @@
 // the picture, in UTC. It was read but never shown, and kept in another
 // form ("2024-06-05 10:00") than the EXIF dates. It now shows in the File
 // rows as "PNG modified", worded like the other dates; a tIME with a field
-// out of range is left out.
+// out of range, or a day the month lacks, is left out.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateSync } from 'node:zlib';
@@ -33,16 +33,16 @@ test('a PNG tIME shows as a dated File row in UTC', async () => {
 });
 
 test('a tIME with a field out of range is left out', async () => {
-  for (const bad of [tIME(2024, 13, 5, 9, 0, 0), tIME(2024, 0, 5, 9, 0, 0), tIME(2024, 6, 0, 9, 0, 0), tIME(2024, 6, 5, 24, 0, 0), tIME(2024, 6, 5, 9, 60, 0), tIME(2024, 6, 5, 9, 0, 61), tIME(0, 6, 5, 9, 0, 0), tIME(10000, 6, 5, 9, 0, 0), tIME(65535, 6, 5, 9, 0, 0)]) {
+  for (const bad of [tIME(2024, 13, 5, 9, 0, 0), tIME(2024, 0, 5, 9, 0, 0), tIME(2024, 6, 0, 9, 0, 0), tIME(2024, 6, 5, 24, 0, 0), tIME(2024, 6, 5, 9, 60, 0), tIME(2024, 6, 5, 9, 0, 61), tIME(0, 6, 5, 9, 0, 0), tIME(10000, 6, 5, 9, 0, 0), tIME(65535, 6, 5, 9, 0, 0), tIME(2024, 2, 31, 9, 0, 0), tIME(2023, 2, 29, 9, 0, 0), tIME(2024, 4, 31, 9, 0, 0)]) {
     const info = await readFileInfo(png([bad]));
     assert.equal(info.time, null, String(bad[1]));
     assert.equal(row(info), undefined, String(bad[1]));
   }
 });
 
-test('a leap second is kept within the minute, and a day the month lacks shows as written', async () => {
+test('a leap second is kept within the minute, and 29 February only in a leap year', async () => {
   assert.equal(row(await readFileInfo(png([tIME(2016, 12, 31, 23, 59, 60)]))), '31 Dec 2016, 23:59 UTC');
-  assert.equal(row(await readFileInfo(png([tIME(2024, 2, 31, 9, 0, 0)]))), '2024:02:31 09:00:00 UTC');
+  assert.equal(row(await readFileInfo(png([tIME(2024, 2, 29, 9, 0, 0)]))), '29 Feb 2024, 09:00 UTC');
 });
 
 test('a PNG without tIME has no such row, and the row adds no finding', async () => {

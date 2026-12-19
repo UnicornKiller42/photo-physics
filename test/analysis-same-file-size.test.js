@@ -50,5 +50,5 @@ test('the same file at the size it was saved at matches', async () => {
 test('the same file at another size says to check the marks', async () => {
   const [hint] = await load(3000, 4000);
   assert.doesNotMatch(hint, /The file matches\.$/);
-  assert.match(hint, /another size.*Check that the marks line up\.$/);
+  assert.match(hint, /the analysis was saved with the photo at another size \(it may be turned\)\. Check that the marks line up\.$/);
 });

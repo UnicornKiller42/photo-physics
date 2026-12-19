@@ -10,3 +10,8 @@ test('a tolerance that rounds to its default is not named', () => {
   assert.equal(toleranceText([{ label: 'S1', deg: 2.96, dflt: 3 }, { label: 'S2', deg: 20, dflt: 3 }]),
     'S2 was checked with a wider tolerance of ±20° (default ±3°).');
 });
+
+test('marks whose tolerances differ only past the shown decimal get the single sentence', () => {
+  assert.equal(toleranceText([{ label: 'S1', deg: 2.51, dflt: 3 }, { label: 'S2', deg: 2.54, dflt: 3 }]),
+    'Checked with a tolerance of ±2.5° (default ±3°).');
+});

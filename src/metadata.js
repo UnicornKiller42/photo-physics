@@ -1265,7 +1265,7 @@ async function parsePng(u8) {
       const y = u16be(u8, s);
       const [mo, d, h, mi, sec] = u8.subarray(s + 2, s + 7);
       const p2 = (n) => String(n).padStart(2, '0');
-      if (y && y <= 9999 && mo && mo <= 12 && d && d <= 31 && h < 24 && mi < 60 && sec <= 60) out.time = `${String(y).padStart(4, '0')}:${p2(mo)}:${p2(d)} ${p2(h)}:${p2(mi)}:${p2(Math.min(sec, 59))}`;
+      if (y && y <= 9999 && mo && mo <= 12 && d && d <= monthDays(y, mo) && h < 24 && mi < 60 && sec <= 60) out.time = `${String(y).padStart(4, '0')}:${p2(mo)}:${p2(d)} ${p2(h)}:${p2(mi)}:${p2(Math.min(sec, 59))}`;
     } else if (type === 'IDAT') {
       const v = u8.subarray(s, e);
       idat.push(v);

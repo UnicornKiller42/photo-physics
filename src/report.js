@@ -347,7 +347,7 @@ export function toleranceText(marks) {
   const odd = all.filter((k) => deg(k.deg) !== deg(k.dflt));
   if (!odd.length) return '';
   const [k] = odd;
-  if (odd.length === all.length && odd.every((x) => x.deg === k.deg && x.dflt === k.dflt)) {
+  if (odd.length === all.length && odd.every((x) => deg(x.deg) === deg(k.deg) && deg(x.dflt) === deg(k.dflt))) {
     return `Checked with a tolerance of ${deg(k.deg)} (default ${deg(k.dflt)}).`;
   }
   if (odd.length === 1) {

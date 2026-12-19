@@ -5819,7 +5819,7 @@ async function loadAnalysisFile(file) {
   } else if (img.sha256 && hash) {
     // The same file at another size, e.g. turned by its EXIF orientation in one browser only.
     msg = img.sha256 !== hash ? `Analysis loaded, but it was made on a different file${named}. ${check}`
-      : img.width && img.height && (img.width !== state.w || img.height !== state.h) ? `Analysis loaded. The file matches, but it was saved at another size. ${check}`
+      : img.width && img.height && (img.width !== state.w || img.height !== state.h) ? `Analysis loaded. The file matches, but the analysis was saved with the photo at another size (it may be turned). ${check}`
         : 'Analysis loaded. The file matches.';
   } else if (img.width && img.height) {
     msg = img.width === state.w && img.height === state.h ? 'Analysis loaded. The photo size matches.'
