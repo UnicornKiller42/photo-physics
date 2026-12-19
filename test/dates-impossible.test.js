@@ -69,3 +69,10 @@ test('a date shown without seconds is also checked', () => {
   assert.equal(n.length, 1);
   assert.match(n[0].text, /last saved 4 days before/);
 });
+
+test('Compare tells copies apart whose dates differ only in seconds', async () => {
+  const { metaDiff } = await import('../src/compare.js');
+  const i = (d) => ({ format: 'jpeg', exif: { dateTimeOriginal: d } });
+  assert.deepEqual(metaDiff(i('2024:06:05 10:00:00'), i('2024:06:05 10:00:45')).rows, [['Taken', '5 Jun 2024, 10:00', '5 Jun 2024, 10:00:45']]);
+  assert.deepEqual(metaDiff(i('2024:06:05 10:00:00'), i('2024:06:05 10:00')).rows, []);
+});

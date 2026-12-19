@@ -138,6 +138,6 @@ test('Compare shows a blanked copy apart from one with a position', async () => 
   const m = metaDiff(a, b, { a: { w: 64, h: 48 }, b: { w: 64, h: 48 } });
   const r = m.rows.find((x) => x[0] === 'GPS');
   assert.ok(r, 'GPS differs');
-  assert.equal(r[1], 'present');
+  assert.equal(r[1], '52.5163° N, 13.3777° E');
   assert.equal(r[2], 'zeros only, no position');
 });

@@ -5,7 +5,7 @@
 // compareCopies in slices (runSliced). The words are at the end
 // (compareCard). Loaded on first use.
 
-import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText, TITLE_MAX, GPS_BLANK } from './metadata.js';
+import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText, TITLE_MAX, gpsText } from './metadata.js';
 import { cleanText, clipText, isolate, joinNames } from './plain.js';
 
 /** Long side, in pixels, of each copy as compared. */
@@ -1036,6 +1036,9 @@ const text = (t) => (t ? isolate(clipText(t, 60)) : null);
 // The same text for a tooltip: longer, so a cut value can be read whole.
 const long = (t) => (t ? isolate(clipText(t, TITLE_MAX)) : null);
 
+// The rows show minutes, but copies whose seconds differ are not the same.
+const when = (d, o) => { const t = dateText(d, o); const s = /^.{16}:(\d\d)/.exec(d)?.[1]; return t !== d && +s ? t.replace(/\d\d:\d\d/, `$&:${s}`) : t; };
+
 /** The fields compared, in order: [label, (info, size) => text or null]. */
 export const META_FIELDS = [
   ['Format', (i) => FORMAT[i.format] || (i.kind ? String(i.kind).toUpperCase() : null)],
@@ -1045,16 +1048,17 @@ export const META_FIELDS = [
   ['Camera', (i) => (i.exif ? cameraName(i.exif.make, i.exif.model) : null)],
   ['Lens', (i) => i.exif?.lens],
   ['Software', (i) => i.exif?.software],
-  ['Taken', (i) => (i.exif?.dateTimeOriginal ? dateText(i.exif.dateTimeOriginal, i.exif.offsetTimeOriginal) : null)],
-  ['Modified', (i) => (i.exif?.modifyDate ? dateText(i.exif.modifyDate, i.exif.offsetTime) : null)],
-  // A position of zeros is none: such a copy differs from one with a position.
-  ['GPS', (i) => (i.exif?.gps ? (i.exif.gps.blank ? GPS_BLANK : 'present') : null)],
+  ['Taken', (i) => (i.exif?.dateTimeOriginal ? when(i.exif.dateTimeOriginal, i.exif.offsetTimeOriginal) : null)],
+  ['Modified', (i) => (i.exif?.modifyDate ? when(i.exif.modifyDate, i.exif.offsetTime) : null)],
+  ['PNG modified', (i) => (i.format === 'png' && i.time ? `${when(i.time)} UTC` : null)],
+  // The position, so copies placed apart differ; zeros are none, not a position.
+  ['GPS', (i) => (i.exif?.gps ? gpsText(i.exif.gps) : null)],
   ['EXIF thumbnail', (i) => (i.exif?.thumb ? dims(i.exif.thumb.width, i.exif.thumb.height) ?? 'present' : null)],
   ['Creator tool', (i) => i.xmp?.creatorTool],
   ['Editing history', (i) => (Array.isArray(i.xmp?.history) && i.xmp.history.length ? `${i.xmp.history.length}${i.xmp.historyMore ? '+' : ''} ${i.xmp.history.length === 1 ? 'step' : 'steps'}` : null)],
   // A checked signature says how it went: "not verified" for both would match a signed copy with an unsigned one.
   ['Credentials', (i) => (i.c2pa ? `${i.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, ${(typeof i.c2pa.check?.short === 'string' && i.c2pa.check.short) || 'not verified'}` : null)],
-  ['Generators', (i) => (Array.isArray(i.generators) ? [...new Set(i.generators.map((g) => g?.name).filter((n) => typeof n === 'string' && n.trim()))].join(', ') || null : null)],
+  ['Generators', (i) => (Array.isArray(i.generators) ? [...new Set(i.generators.map((g) => g?.name).filter((n) => typeof n === 'string' && n.trim()))].sort().join(', ') || null : null)],
 ];
 
 /**

@@ -2511,7 +2511,8 @@ export function gpsText(gps) {
   if (!gps) return null;
   if (gps.blank) return GPS_BLANK;
   if (!Number.isFinite(gps.lat) || !Number.isFinite(gps.lon)) return 'present';
-  const deg = (v, pos, neg) => `${Math.abs(v).toFixed(4)}° ${v < 0 ? neg : pos}`;
+  // The side of what is shown: -0.00001 is 0.0000° N, as +0.00001 is.
+  const deg = (v, pos, neg, r = Math.abs(v).toFixed(4)) => `${r}° ${v < 0 && +r ? neg : pos}`;
   let t = `${deg(gps.lat, 'N', 'S')}, ${deg(gps.lon, 'E', 'W')}`;
   if (Number.isFinite(gps.alt)) {
     const m = Math.round(gps.alt);
