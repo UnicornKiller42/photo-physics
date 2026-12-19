@@ -50,3 +50,22 @@ test('real offsets at the ends of the range still count', () => {
   assert.equal(row(exif, 'Modified'), '5 Jun 2024, 08:00 -12:00');
   assert.equal(dateText('2024:06:05 10:00:00', '+05:45'), '5 Jun 2024, 10:00 +05:45');
 });
+
+test('year 0 and a second past 60 show as written, as the notes leave them out', () => {
+  for (const bad of ['0000:06:05 10:00:00', '0000:02:29 10:00:00', '2024:06:05 10:00:61', '2024:06:05 10:00:99']) {
+    assert.equal(dateText(bad, '+02:00'), bad, bad);
+    assert.equal(row({ dateTimeOriginal: bad }, 'Taken'), bad, bad);
+  }
+  assert.equal(dateText('2016:12:31 23:59:60'), '31 Dec 2016, 23:59');
+  assert.equal(dateText('2024:06:05 10:00'), '5 Jun 2024, 10:00');
+});
+
+test('a date shown without seconds is also checked', () => {
+  // The row read "5 Jun 2024, 10:00", but the notes skipped the date, so a
+  // file saved 4 days before it was taken got no note.
+  const exif = { dateTimeOriginal: '2024:06:05 10:00', modifyDate: '2024:06:01 10:00:00' };
+  assert.equal(row(exif, 'Taken'), '5 Jun 2024, 10:00');
+  const n = dateNotes(exif);
+  assert.equal(n.length, 1);
+  assert.match(n[0].text, /last saved 4 days before/);
+});

@@ -2192,14 +2192,16 @@ function offsetMinutes(o) {
   return v >= -720 && v <= 840 ? v : null;
 }
 
+// Seconds optional, as dateText shows such a date: it is checked as shown.
+const DATE_RE = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/;
 function exifDate(s) {
-  const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/.exec(s || '');
-  // "0000:00:00 00:00:00" (clock unset) and 31 February are no dates, as in dateText.
+  const m = DATE_RE.exec(s || '');
+  // "0000:00:00 00:00:00" (clock unset) and 31 February are no dates.
   if (!m || +m[1] < 1 || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > monthDays(+m[1], +m[2]) || +m[4] > 23 || +m[5] > 59 || +m[6] > 60) return null;
   // Date.UTC reads years 0-99 as 1900-1999: year 1 would be measured from 1901.
   const d = new Date(Date.UTC(2000, 0, 1));
   d.setUTCFullYear(+m[1], +m[2] - 1, +m[3]);
-  d.setUTCHours(+m[4], +m[5], +m[6]);
+  d.setUTCHours(+m[4], +m[5], +m[6] || 0);
   return d.getTime();
 }
 
@@ -2535,8 +2537,9 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** An EXIF date ("2024:06:05 09:39:00") as "5 Jun 2024, 09:39", plus any
  * offset. Fixed English months, not the locale's; unparsed text as it is. */
 export function dateText(raw, offset) {
-  const m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2})/.exec(raw || '');
-  if (!m || +m[2] < 1 || +m[2] > 12 || +m[3] < 1 || +m[3] > monthDays(+m[1], +m[2]) || +m[4] > 23 || +m[5] > 59) return raw;
+  // Only what exifDate reads, so a row never shows a date the notes skip.
+  const m = exifDate(raw) != null && DATE_RE.exec(raw);
+  if (!m) return raw;
   const off = typeof offset === 'string' && /^[+-]\d{2}:\d{2}$/.test(offset.trim()) ? ` ${offset.trim()}` : '';
   return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}, ${m[4]}:${m[5]}${off}`;
 }
