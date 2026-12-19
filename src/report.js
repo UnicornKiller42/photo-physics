@@ -96,8 +96,11 @@ export function matchAutoTicks(saved, groups, maxDeg = TICK_MATCH_DEG) {
 
 /** Validate a saved analysis into the app's preset shape; throws a readable Error. */
 export function parseAnalysis(obj) {
-  if (!obj || typeof obj !== 'object') throw new Error('This file is not a Photo Physics analysis.');
-  if (typeof obj.format !== 'string') throw new Error('That file is not a Photo Physics analysis.');
+  if (!obj || typeof obj !== 'object' || typeof obj.format !== 'string') throw new Error('That file is not a Photo Physics analysis.');
+  // A newer release's file, e.g. in a stale offline copy.
+  if (/^photo-physics\/[1-9]\d{0,5}$/.test(obj.format) && +obj.format.slice(14) > +FORMAT.slice(14)) {
+    throw new Error('This analysis is from a newer version of Photo Physics. Reload the page while online, then open it again.');
+  }
   if (obj.format !== FORMAT) {
     // Cleaned before it is cut, so hidden characters do not count.
     throw new Error(`Unsupported analysis format: ${clipText(cleanText(String(obj.format).slice(0, 1000)).trim(), 40)}`);
