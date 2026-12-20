@@ -871,15 +871,17 @@ function verdictItems() {
   } else if (n >= 2 && sr.consistent) {
     // Behind the camera the green area is where the shadows point.
     const behind = !sr.front.length;
+    // Both fit (near-parallel shadows): don't pick one.
+    const either = !behind && sr.behind?.length > 0;
     let t = behind
       ? `Shadows: all ${n} can come from one light source behind the camera. The green area marks where the shadows point, opposite the light.`
-      : `Shadows: all ${n} can come from one light source in front of the camera.`;
+      : `Shadows: all ${n} can come from one light source in front of ${either ? 'or behind ' : ''}the camera.${either ? ' The green area shows where it can be if in front.' : ''}`;
     if (n === 2) t += `${why} Two seldom disagree, so add a third for a real test.`;
     // Pairs along one line count once (see sameLine in src/solver.js).
     const same = sr.why === 'same-line';
     // "Two" only when exactly two; with more, pairs may share two lines.
     if (same) t += `${why} ${n === 3 && sr.more === 1 ? 'Two' : 'Some'} of these pairs lie along the same line, so they count once. Mark ${sr.more !== 1 ? 'two more pairs away from that line' : n === 3 ? 'one more pair away from that line' : 'one more pair on a line of its own'} for a real test.`;
-    const it = { check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: n >= 3 ? { behind } : { behind, more: 1 }, box: shadowLightBox(sr) };
+    const it = { check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: n >= 3 ? { behind, either } : { behind, more: 1 }, box: shadowLightBox(sr) };
     if (same) Object.assign(it, { key: 'two', status: 'info', data: { behind, more: sr.more, same } });
     items.push(it);
   } else if (n >= 2) {

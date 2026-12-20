@@ -2219,11 +2219,9 @@ const ratioName = (r) => {
   return r.toFixed(2);
 };
 
-const AREA = [['top', 'upper middle', 'lower middle', 'bottom'], ['left', 'left of centre', 'right of centre', 'right']];
 function cellName(at) {
   const rows = ['top', 'upper', 'lower', 'bottom'];
   const cols = ['left', 'centre-left', 'centre-right', 'right'];
-  void AREA;
   return `${rows[at.row]} ${cols[at.col]}`;
 }
 
@@ -2368,12 +2366,17 @@ export function fileFindings(info, ctx = {}) {
     const zb = zone(ex.offsetTime);
     const zoned = a != null && b != null && za != null && zb != null;
     if (zoned) { a -= za; b -= zb; }
-    // Hours and days from two up, so a count is never 1 ("1 hours").
+    // Hours and days from two up, so a count is never 1 ("1 hours"); from
+    // two years on, years ("24 years", not "8766 days").
     const spanOf = (ms) => {
       const days = ms / 86_400_000;
-      return days >= 2 ? `${Math.round(days)} days` : days >= 2 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
+      return days >= 730 ? `${Math.round(days / 365.25)} years` : days >= 2 ? `${Math.round(days)} days` : days >= 2 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
     };
-    const both = `EXIF DateTimeOriginal ${isolate(clip(ex.dateTimeOriginal, 40))}, ModifyDate ${isolate(clip(ex.modifyDate, 40))}`;
+    // Read in their zones, the dates are quoted with their offsets, so the
+    // clock times shown add up.
+    const off = (o) => (zoned ? ` ${o.trim()}` : '');
+    const apart = zoned && za !== zb ? '; each read in its own time zone' : '';
+    const both = `EXIF DateTimeOriginal ${isolate(clip(ex.dateTimeOriginal, 40) + off(ex.offsetTimeOriginal))}, ModifyDate ${isolate(clip(ex.modifyDate, 40) + off(ex.offsetTime))}${apart}`;
     if (a != null && b != null && b - a > 120_000) {
       items.push({ status: 'info', text: `File: saved again ${spanOf(b - a)} after it was taken (${both}).` });
     } else if (a != null && b != null && a - b > 120_000) {

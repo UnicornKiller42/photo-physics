@@ -242,8 +242,8 @@ test('extreme or broken numbers never show as NaN, undefined or Infinity in the 
 test('a photo taken in year 1 is measured from year 1, not 1901', () => {
   const info = fileInfo({ dateTimeOriginal: '0001:01:01 00:00:00', modifyDate: '2001:01:01 00:00:00' });
   const saved = fileFindings(info).find((f) => /saved again/.test(f.text));
-  // 2,000 years is about 730,485 days; from 1901 it would be 36,525.
-  assert.match(saved.text, /saved again 730485 days/);
+  // About 2,000 years; from 1901 it would be 100.
+  assert.match(saved.text, /saved again 2000 years/);
 });
 
 test('cards never say NaN, undefined or Infinity for broken counts, angles or sizes', () => {

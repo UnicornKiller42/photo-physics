@@ -166,7 +166,8 @@ export function plainCard(check, items, ctx = {}) {
       if (f('ok').data?.behind) {
         p.body.push(`${all} It is behind the photographer, so the shadows point away from it. The green area marks the point they all point towards, which lies opposite the light; when it is off screen, an arrow points to it, and the light is the other way.`);
       } else {
-        p.body.push(`${all} The green area shows where the light can be; when it is off screen, an arrow points to it.`);
+        const where = f('ok').data?.either ? 'It can be in front of the camera or behind it, as with near-parallel shadows from a distant sun. The green area shows where it can be if in front' : 'The green area shows where the light can be';
+        p.body.push(`${all} ${where}; when it is off screen, an arrow points to it.`);
       }
     } else if (f('two')?.data?.same) {
       p.summary = f('two').data.more === 2 ? 'Mark two more pairs on different lines.' : 'Mark a pair away from the others.';
