@@ -60,6 +60,10 @@ const BUDGET = {
   // src/c2pa.js, feasibleRegion in src/solver.js, getMeta in sw.js) and the
   // helpers src/vanish.js defined three times. Measured then: 1,379,225 raw,
   // 658,579 gzipped.
+  // 2026-12-20: after the 20 December patches, 6 bytes under. Not raised:
+  // room was made by sharing helpers written twice (src/cards.js, compare.js,
+  // metadata.js, vanish.js) and dropping a duplicate CSS rule. Measured then:
+  // 1,379,926 raw, 659,337 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

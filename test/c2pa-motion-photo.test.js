@@ -39,6 +39,32 @@ test('a motion photo without its video is marked; with it, or a plain photo, is 
   assert.equal((await readFileInfo(jpeg(PLAIN))).c2pa.still, false);
 });
 
+test('a still with motion turned off is no motion photo', async () => {
+  // Pixel writes MotionPhoto="0" on stills; the element form counts like the attribute.
+  for (const off of ['GCamera:MotionPhoto="0"', 'GCamera:MicroVideo="0"']) {
+    assert.equal((await readFileInfo(jpeg(`xmlns:GCamera="http://ns.google.com/photos/1.0/camera/" ${off}`))).c2pa.still, false, off);
+  }
+  const element = (v) => Uint8Array.from([0xff, 0xd8, ...seg(0xe1, enc(`http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:GCamera="http://ns.google.com/photos/1.0/camera/"><GCamera:MotionPhoto>${v}</GCamera:MotionPhoto></rdf:Description></rdf:RDF></x:xmpmeta>`)), ...c2pa(), ...dqt(), ...sof(), ...sos(), 0, 0, 0xff, 0xd9]);
+  assert.equal((await readFileInfo(element(1))).c2pa.still, true);
+  assert.equal((await readFileInfo(element(0))).c2pa.still, false);
+  assert.equal((await readFileInfo(element(' 1 '))).c2pa.still, true);
+});
+
+test('single quotes and spaces around = still mark a motion photo', async () => {
+  const ns = (p, q = '"') => `xmlns:${p}=${q}http://ns.google.com/photos/1.0/camera/${q}`;
+  for (const props of [
+    `${ns('GCamera', "'")} GCamera:MotionPhoto='1'`,
+    `${ns('Camera')} Camera:MotionPhoto = "1"`,
+    `${ns('GCamera')} GCamera:MicroVideo =\n '1'`,
+    `${ns('MyCam')} MyCam:MotionPhoto="1"`,
+  ]) assert.equal((await readFileInfo(jpeg(props))).c2pa.still, true, props);
+  for (const props of [
+    `${ns('GCamera')} GCamera:MotionPhoto='0'`,
+    `${ns('Camera')} Camera:MotionPhoto = "0"`,
+    `${ns('GCamera')} GCamera:MotionPhotoVersion="1"`,
+  ]) assert.equal((await readFileInfo(jpeg(props))).c2pa.still, false, props);
+});
+
 const changed = () => mapResult({
   active_manifest: 'm',
   manifests: { m: { claim_generator: 'Pixel Camera', signature_info: { issuer: 'Google LLC' } } },

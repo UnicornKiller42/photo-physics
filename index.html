@@ -120,7 +120,7 @@
       window.addEventListener('load', function () { setTimeout(decide, 1000); });
     })();
   </script>
-  <!-- The modules src/app.js imports up front, fetched alongside it instead of one level at a time. Keep in step with its static imports; the ones it loads with import() are left out, so they are fetched only when needed. -->
+  <!-- src/app.js's static imports, fetched alongside it (test/pwa.test.js keeps the list in step). -->
   <link rel="modulepreload" href="src/app.js">
   <link rel="modulepreload" href="src/grain.js">
   <link rel="modulepreload" href="src/snap.js">

@@ -1359,22 +1359,19 @@ export function compareCard(r) {
       : r.kind === 'scaled' ? `The same picture at a different size (${sizeText(r.sizeA)} versus ${sizeText(r.sizeB)}).` : '';
   const turned = turnText(r.turn);
   const grayed = grayText(r.gray);
+  const notes = (...xs) => { for (const x of xs) if (x) out.notes.push(x); };
   const n = r.areas.length;
   if (n) {
     out.status = 'lead';
     out.title = n === 1 ? '1 area differs.' : `${n} areas differ.`;
     out.sub = `The copies show the same picture, but ${n === 1 ? 'one area differs' : `${n} areas differ`} by more than re-saving explains, outlined as ${areaIds(n)}. Something may have been added, removed or retouched in one of them.`;
-    if (turned) out.notes.push(turned);
-    if (shape) out.notes.push(shape);
-    if (grayed) out.notes.push(grayed);
+    notes(turned, shape, grayed);
     return out;
   }
   if (r.global) {
     out.title = 'Too much differs to point at areas.';
     out.sub = 'The copies show the same picture, but most of it differs, as after a filter, a colour change or heavy compression.';
-    if (turned) out.notes.push(turned);
-    if (shape) out.notes.push(shape);
-    if (grayed) out.notes.push(grayed);
+    notes(turned, shape, grayed);
     return out;
   }
   const rest = 'Apart from size and compression, nothing differs that this check can see.';
@@ -1382,8 +1379,7 @@ export function compareCard(r) {
     out.status = r.kind === 'same' && !grayed ? 'ok' : 'info';
     out.title = 'The same photo, turned.';
     out.sub = `${turned} ${rest}`;
-    if (shape) out.notes.push(shape);
-    if (grayed) out.notes.push(grayed);
+    notes(shape, grayed);
     return out;
   }
   // Colour taken out is a change: no "no edits" for it.

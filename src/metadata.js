@@ -1068,6 +1068,21 @@ const PNG_WHOLE_LIMIT = 256 * 1024 * 1024;
 /** Compressed bytes per step; deflate's ~1032:1 caps a step's output near 1 MB. */
 const INFLATE_STEP = 1024;
 
+/** A reader of zlib pieces decompressed, fed INFLATE_STEP bytes at a time. */
+function inflater(pieces) {
+  let i = 0;
+  let at = 0;
+  const source = new ReadableStream({
+    pull(ctrl) {
+      while (i < pieces.length && at >= pieces[i].length) { i++; at = 0; }
+      if (i >= pieces.length) { ctrl.close(); return; }
+      ctrl.enqueue(pieces[i].slice(at, at + INFLATE_STEP));
+      at += INFLATE_STEP;
+    },
+  }, { highWaterMark: 0 });
+  return source.pipeThrough(new DecompressionStream('deflate')).getReader();
+}
+
 /**
  * Decompress zlib data to at most `limit` bytes, fed in small pieces so a
  * decompression bomb stops early. Null if it cannot be read.
@@ -1076,15 +1091,7 @@ export async function inflate(bytes, limit = TEXT_LIMIT) {
   if (typeof DecompressionStream === 'undefined') return null;
   let reader = null;
   try {
-    let at = 0;
-    const source = new ReadableStream({
-      pull(ctrl) {
-        if (at >= bytes.length) { ctrl.close(); return; }
-        ctrl.enqueue(bytes.slice(at, at + INFLATE_STEP));
-        at += INFLATE_STEP;
-      },
-    }, { highWaterMark: 0 });
-    reader = source.pipeThrough(new DecompressionStream('deflate')).getReader();
+    reader = inflater([bytes]);
     const parts = [];
     let total = 0;
     while (total < limit) {
@@ -1117,17 +1124,7 @@ async function inflatedSize(pieces, limit) {
   if (typeof DecompressionStream === 'undefined') return null;
   let reader = null;
   try {
-    let i = 0;
-    let at = 0;
-    const source = new ReadableStream({
-      pull(ctrl) {
-        while (i < pieces.length && at >= pieces[i].length) { i++; at = 0; }
-        if (i >= pieces.length) { ctrl.close(); return; }
-        ctrl.enqueue(pieces[i].slice(at, at + INFLATE_STEP));
-        at += INFLATE_STEP;
-      },
-    }, { highWaterMark: 0 });
-    reader = source.pipeThrough(new DecompressionStream('deflate')).getReader();
+    reader = inflater(pieces);
     let total = 0;
     for (;;) {
       const { done, value } = await reader.read();
@@ -1922,7 +1919,10 @@ export async function readFileInfo(input) {
       bytes: j.bytes,
     };
   }
-  const still = /MotionPhoto|MicroVideo/.test(info.xmpRaw) && indexOf(u8, 'ftyp') < 0;
+  // MotionPhoto="1" (older: MicroVideo), as attribute or element, under
+  // whatever prefix binds Google's camera namespace; Pixel stills say "0".
+  const cam = info.xmpRaw && xmpPrefix(info.xmpRaw, 'http://ns.google.com/photos/1.0/camera/', 'GCamera');
+  const motion = !!cam && ['MotionPhoto', 'MicroVideo'].some((k) => xmpProp(info.xmpRaw, `${cam}:${k}`) === '1');
   delete info.xmpRaw;
   delete info.xmpExt;
 
@@ -1932,7 +1932,7 @@ export async function readFileInfo(input) {
   cleanStrings(info);
   // Credentials keep the file's bytes for their signature check
   // (verifyCredentials), unlisted so nothing walks or copies them.
-  if (info.c2pa?.label === 'c2pa') Object.defineProperty(info.c2pa, 'source', { value: u8, writable: true, configurable: true }).still = still;
+  if (info.c2pa?.label === 'c2pa') Object.defineProperty(info.c2pa, 'source', { value: u8, writable: true, configurable: true }).still = motion && indexOf(u8, 'ftyp') < 0;
   // A text chunk's key is 1 to 79 characters by the PNG spec; files break it.
   info.text = info.text.filter((t) => t.value).map((t) => ({ key: clip(t.key || 'Text', 79), value: t.value }));
 

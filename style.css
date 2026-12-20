@@ -167,7 +167,7 @@ kbd {
 /* A solid ring, 3:1 on every surface. */
 :focus-visible { outline: 3px solid var(--tint); outline-offset: 2px; }
 
-/* Link blue is ~1.2:1 against --text-2, so links are underlined. */
+/* Link blue is ~1.2:1 against --text-2 (dark: under 3:1 against --text), so links are underlined. */
 .colophon a, .hero-foot a, .notes-credit a, .stats a, .doc-page .foot a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 
 .gl { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; display: block; }
@@ -778,7 +778,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 .row-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
 .row-title { font-size: 16px; letter-spacing: -0.012em; overflow-wrap: anywhere; }
 .row-sub { font-size: 13px; color: var(--text-2); }
-.row .chev { width: 15px; height: 15px; color: var(--text-3); stroke-width: 2.2; transition: transform 200ms var(--ease-out); }
+.row .chev, .d-details > summary .chev, .method > summary .chev { width: 15px; height: 15px; color: var(--text-3); stroke-width: 2.2; transition: transform 200ms var(--ease-out); }
 .row kbd { margin-left: auto; }
 .list > li[hidden] + li::before { display: none; }
 .row.primary .row-title { color: var(--tint-text); font-weight: 600; }
@@ -793,10 +793,6 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 
 .colophon { padding: 18px 16px 0; color: var(--text-2); font-size: 12px; line-height: 1.5; }
 .colophon p { margin: 0 0 6px; }
-/* Dark link blue is under 3:1 against --text: keep the underline. */
-@media (prefers-color-scheme: dark) {
-  .colophon a, .hero-foot a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-}
 .colophon .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-2); }
 .colophon .mono { font-size: 11px; }
 /* The tap highlight is cleared, so a press dims links. */
@@ -868,7 +864,6 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
   cursor: pointer;
 }
 .d-details > summary::-webkit-details-marker, .method > summary::-webkit-details-marker { display: none; }
-.d-details > summary .chev, .method > summary .chev { width: 15px; height: 15px; color: var(--text-3); stroke-width: 2.2; transition: transform 200ms var(--ease-out); }
 .d-details[open] > summary .chev, .method[open] > summary .chev { transform: rotate(90deg); }
 .d-details > summary:active, .method > summary:active { background: var(--card-press); }
 .d-details > summary:focus-visible, .method > summary:focus-visible { outline-offset: -3px; border-radius: var(--r-card); }

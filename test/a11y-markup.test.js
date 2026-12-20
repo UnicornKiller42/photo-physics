@@ -220,8 +220,8 @@ test('links in running text are underlined where colour alone is under 3:1', () 
   assert.ok(linkVsText < 3, 'the dark link blue needs a second cue');
   const darkDoc = mediaBlock(docCss, '(prefers-color-scheme: dark)', 'text-decoration');
   assert.match(darkDoc, /\.doc main :is\(p, li, dd\) a \{[^}]*text-decoration:\s*underline/);
-  const darkApp = mediaBlock(css, '(prefers-color-scheme: dark)', '.colophon a');
-  assert.match(darkApp, /\.colophon a, \.hero-foot a \{[^}]*text-decoration:\s*underline/);
+  // The app's links are underlined in both themes (one rule, no dark override needed).
+  assert.match(css, /^\.colophon a, \.hero-foot a[^{]*\{[^}]*text-decoration:\s*underline/m);
 });
 
 test('reduced motion stops the spinners and press movement', () => {

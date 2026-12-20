@@ -288,6 +288,16 @@ function resample(segs, rand) {
   return s;
 }
 
+/** The spread of a miss off the horizon, over 40 draws of the edges and the horizon. */
+function bootSigma(inl, vph, line, hboot, N, rand) {
+  const own = [], hs = [];
+  for (let b = 0; b < 40; b++) {
+    own.push(offHorizon(vanishingPointH(resample(inl, rand), N), line));
+    if (hboot.length) hs.push(offHorizon(vph, hboot[b]));
+  }
+  return Math.hypot(sd(own), hs.length ? sd(hs) : 0);
+}
+
 /** autoHorizon as a generator that yields between steps. */
 export function* horizonSteps(groups, w, h, opt = {}) {
   const minDeg = opt.minDeg ?? 6; // real level lines scatter a few degrees (sagging, curving streets)
@@ -499,14 +509,7 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
   // Is the miss larger than its uncertainty? Run last: the bootstrap is expensive.
   const firm = (d) => {
     if (d.sigma !== null) return d.error > k * d.sigma;
-    const inl = d.segments, vph = d.vph;
-    const own = [], hs = [];
-    for (let b = 0; b < 40; b++) {
-      const s = resample(inl, rand);
-      own.push(offHorizon(vanishingPointH(s, N), line));
-      if (hboot.length) hs.push(offHorizon(vph, hboot[b]));
-    }
-    d.sigma = Math.hypot(sd(own), hs.length ? sd(hs) : 0);
+    d.sigma = bootSigma(d.segments, d.vph, line, hboot, N, rand);
     return d.error > k * d.sigma;
   };
 
@@ -757,13 +760,7 @@ function* faceSteps(groups, line, hboot, w, h, opt) {
       // If most edges point at a scene level point, it is that direction fitted badly.
       rec.explained = Math.min(Infinity, ...onHorizon.map((g) => median(inl.map((s) => angleToVP(s, g.vp)))));
       if (rec.explained <= explainDeg) { rec.why = 'scene direction'; continue; }
-      const own = [], hs = [];
-      for (let b = 0; b < 40; b++) {
-        const s = resample(inl, rand);
-        own.push(offHorizon(vanishingPointH(s, N), line));
-        if (hboot.length) hs.push(offHorizon(vph, hboot[b]));
-      }
-      const sigma = Math.hypot(sd(own), hs.length ? sd(hs) : 0);
+      const sigma = bootSigma(inl, vph, line, hboot, N, rand);
       rec.sigma = sigma;
       if (e <= k * sigma) continue;
       const ends = [...inl, u].flatMap((s) => [s.a, s.b]);
