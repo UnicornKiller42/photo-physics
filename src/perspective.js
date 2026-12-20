@@ -10,11 +10,11 @@
 /** Default angular tolerance for a drawn line, in degrees. */
 export const LINE_DEG = 1;
 
-/** Normalization for an image of the given size. */
 export function normalizer(w, h) {
-  const cx = w / 2;
-  const cy = h / 2;
-  const s = Math.max(w, h) / 2 || 1;
+  return frame(w / 2, h / 2, Math.max(w, h) / 2 || 1);
+}
+
+function frame(cx, cy, s) {
   return {
     cx, cy, s,
     to: (p) => [(p.x - cx) / s, (p.y - cy) / s, 1],
@@ -102,18 +102,7 @@ export function vanishingPointH(segments, N) {
 
 /** N with its origin moved to image point (mx, my), same scale. */
 function shifted(N, mx, my) {
-  const n = normalizer(2 * mx, 2 * my);
-  n.s = N.s;
-  n.to = (p) => [(p.x - mx) / N.s, (p.y - my) / N.s, 1];
-  n.from = (v) => {
-    const len = Math.hypot(v[0], v[1], v[2]) || 1;
-    if (Math.abs(v[2]) / len < 1e-9) {
-      const d = Math.hypot(v[0], v[1]) || 1;
-      return { infinite: true, dx: v[0] / d, dy: v[1] / d };
-    }
-    return { x: (v[0] / v[2]) * N.s + mx, y: (v[1] / v[2]) * N.s + my };
-  };
-  return n;
+  return frame(mx, my, N.s);
 }
 
 /**

@@ -275,6 +275,8 @@ function rowsKit() {
     analyze: () => env.renderGroupList(),
   });
   const code = [
+    slice('function groupRow(', '\n}\n'),
+    slice('function groundBox(g) {', '\n}\n'),
     slice('function renderGroupList() {', '\n}\n'),
     slice('function deleteButton(aria, onClick) {', '\n}\n'),
     slice('const SECTION_FOCUS =', '\n'),
@@ -310,7 +312,8 @@ test('ticking On ground keeps focus on the rebuilt checkbox', () => {
 test('detected groups keep focus on their button and checkbox the same way', () => {
   const pick = slice("    pick.addEventListener('click', () => {\n      const back = listFocus(pick);", '});');
   assert.match(pick, /renderAutoGroups\(\);\s+back\(\);/);
-  const auto = slice('function renderAutoGroups() {', '\n}\n');
+  assert.match(slice('function renderAutoGroups() {', '\n}\n'), /groundBox\(g\)/);
+  const auto = slice('function groundBox(g) {', '\n}\n');
   assert.match(auto, /const back = listFocus\(cb\);[\s\S]*analyze\(\);\s+back\(\);/);
 });
 

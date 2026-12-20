@@ -52,7 +52,7 @@ test('file text is cleaned, cut to 60 characters and isolated when right to left
   // An emoji family is never cut in half; duplicate generators are named once.
   assert.ok(rows.Generators[0].startsWith('Adobe [31mevil Photoshop'));
   assert.equal(rows['Pixel size'].join('|'), '1 × 40000|40000 × 1');
-  assert.equal(rows['File size'].join('|'), '5300.0 MB|1 KB');
+  assert.equal(rows['File size'].join('|'), '5300.0 MB|12 bytes');
   assert.equal(rows['Editing history'][0], '1 step');
   for (const k of ['Lens', 'Camera', 'GPS', 'EXIF thumbnail', 'Credentials']) assert.equal(rows[k][1], 'none', k);
   assert.equal(compareMetaMore(d), '');

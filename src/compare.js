@@ -5,7 +5,7 @@
 // compareCopies in slices (runSliced). The words are at the end
 // (compareCard). Loaded on first use.
 
-import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText, TITLE_MAX, gpsText } from './metadata.js';
+import { compareThumb, zNorm, blur3, qualityText, cameraName, dateText, TITLE_MAX, gpsText, bytesText } from './metadata.js';
 import { cleanText, clipText, isolate, joinNames } from './plain.js';
 
 /** Long side, in pixels, of each copy as compared. */
@@ -367,6 +367,18 @@ function footprint(big, small, grid, s) {
   return [sw, sh];
 }
 
+// Each scale comes from a copy twice the grid's size: re-averaging the full
+// pixels per scale costs more than the search.
+const templateSource = (small, long) => (Math.max(small.w, small.h) > 2 * long ? gridOf(small, 2 * long) : { g: small.y, w: small.w, h: small.h });
+
+/** The small copy at scale s on `grid`, normed: {sn, sw, sh}; null when it does not fit or is flat. */
+function template(big, small, grid, src, s) {
+  const [sw, sh] = footprint(big, small, grid, s);
+  if (sw < 4 || sh < 4 || sw > grid.w || sh > grid.h) return null;
+  const sn = normed(blur3(resample(src.g, src.w, src.h, { x: 0, y: 0, w: src.w, h: src.h }, sw, sh), sw, sh));
+  return sn && { sn, sw, sh };
+}
+
 function nccAt(grid, sn, sw, sh, ox, oy) {
   const W = grid.w + 1;
   const n = sw * sh;
@@ -398,16 +410,13 @@ const scaleList = () => Array.from({ length: ALIGN.scales }, (_, i) => ALIGN.min
  */
 export function* nccSearch(big, small, scales = scaleList(), { long = ALIGN.grid, near = null } = {}) {
   const grid = gridOf(big, long);
-  // Each scale comes from a copy twice the grid's size: re-averaging the full
-  // pixels per scale costs more than the search.
-  const src = Math.max(small.w, small.h) > 2 * long ? gridOf(small, 2 * long) : { g: small.y, w: small.w, h: small.h };
+  const src = templateSource(small, long);
   let best = null;
   for (const s of scales) {
     if (s <= 0 || s > 1.001) continue;
-    const [sw, sh] = footprint(big, small, grid, s);
-    if (sw < 4 || sh < 4 || sw > grid.w || sh > grid.h) continue;
-    const sn = normed(blur3(resample(src.g, src.w, src.h, { x: 0, y: 0, w: src.w, h: src.h }, sw, sh), sw, sh));
-    if (!sn) continue;
+    const t = template(big, small, grid, src, s);
+    if (!t) continue;
+    const { sn, sw, sh } = t;
     let x0 = 0;
     let x1 = grid.w - sw;
     let y0 = 0;
@@ -476,13 +485,12 @@ export const tightScales = () => Array.from({ length: TIGHT.scales },
  *  peaks, each more than 2 cells or a scale step from a better one. */
 function* bandPeaks(big, small, scales, long, keep) {
   const grid = gridOf(big, long);
-  const src = Math.max(small.w, small.h) > 2 * long ? gridOf(small, 2 * long) : { g: small.y, w: small.w, h: small.h };
+  const src = templateSource(small, long);
   const all = [];
   for (let k = 0; k < scales.length; k++) {
-    const [sw, sh] = footprint(big, small, grid, scales[k]);
-    if (sw < 4 || sh < 4 || sw > grid.w || sh > grid.h) continue;
-    const sn = normed(blur3(resample(src.g, src.w, src.h, { x: 0, y: 0, w: src.w, h: src.h }, sw, sh), sw, sh));
-    if (!sn) continue;
+    const t = template(big, small, grid, src, scales[k]);
+    if (!t) continue;
+    const { sn, sw, sh } = t;
     for (let oy = 0; oy <= grid.h - sh; oy++) {
       for (let ox = 0; ox <= grid.w - sw; ox++) {
         const v = nccAt(grid, sn, sw, sh, ox, oy);
@@ -528,11 +536,9 @@ const PEAK = 2;
  *  none. */
 function* rivalAt(big, small, m) {
   const grid = gridOf(big, TIGHT.base);
-  const src = Math.max(small.w, small.h) > 2 * TIGHT.base ? gridOf(small, 2 * TIGHT.base) : { g: small.y, w: small.w, h: small.h };
-  const [sw, sh] = footprint(big, small, grid, m.s);
-  if (sw < 4 || sh < 4 || sw > grid.w || sh > grid.h) return 0;
-  const sn = normed(blur3(resample(src.g, src.w, src.h, { x: 0, y: 0, w: src.w, h: src.h }, sw, sh), sw, sh));
-  if (!sn) return 0;
+  const t = template(big, small, grid, templateSource(small, TIGHT.base), m.s);
+  if (!t) return 0;
+  const { sn, sw, sh } = t;
   const [tx, ty] = centreOf(grid, m);
   const apart = apartOf(grid, m.rect);
   const W = grid.w - sw + 1;
@@ -1026,7 +1032,6 @@ function* differences(a, b, ra, rb, lumaOnly = false, tight = false) {
 // ---------- what the files say ----------
 
 const FORMAT = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF', tiff: 'TIFF', gif: 'GIF' };
-const fileSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 // Shown after "This photo: ": cleaned, one line, cut, and isolated when right to left.
 // Only text and finite numbers: a damaged file or reader can give NaN or objects.
 const oneLine = (v) => (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)) ? cleanText(v).replace(/\s+/g, ' ').trim() : '') || null;
@@ -1043,7 +1048,7 @@ const when = (d, o) => { const t = dateText(d, o); const s = /^.{16}:(\d\d)/.exe
 export const META_FIELDS = [
   ['Format', (i) => FORMAT[i.format] || (i.kind ? String(i.kind).toUpperCase() : null)],
   ['Pixel size', (i, s) => dims(s?.w, s?.h) ?? dims(i.width, i.height)],
-  ['File size', (i) => (count(i.bytes) ? fileSize(i.bytes) : null)],
+  ['File size', (i) => (count(i.bytes) ? bytesText(i.bytes) : null)],
   ['Quality', (i) => (Number.isFinite(i.quality?.quality) ? qualityText(i.quality) : null)],
   ['Camera', (i) => (i.exif ? cameraName(i.exif.make, i.exif.model) : null)],
   ['Lens', (i) => i.exif?.lens],

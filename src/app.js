@@ -925,6 +925,8 @@ function verdictItems() {
   if (rr) {
     const k = state.reflections.length;
     const dead = rr.dead || [];
+    const offBy = (i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`;
+    const separately = (off) => (off.length ? ` Separately, ${joinList(off.map(offBy))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.` : '');
     if (rr.status === 'need-more' && rr.together) {
       items.push({ check: 'reflections', key: 'need', status: 'info', data: { together: true }, text: `Reflections: the ${k - dead.length} lines lie too close to one line to show where they meet. Add pairs farther apart.` });
     } else if (rr.why === 'same-line') {
@@ -952,7 +954,7 @@ function verdictItems() {
         : ' Either side may have been marked reflection first, or belong to another surface.')
         : rev.length !== 1 ? ' They may have been marked reflection first, or they belong to another surface.'
           : ' It may have been marked reflection first, or it belongs to another surface.';
-      if (off.length) t += ` Separately, ${joinList(off.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.`;
+      t += separately(off);
       if (bw.length) t += ` Separately, the lines meet ${betweenOf(bw)}, which one flat surface can\u2019t do.`;
       const data = { outliers: rr.outliers.length, reversed: rev.length, tie };
       if (off.length) data.misses = off.length;
@@ -963,10 +965,10 @@ function verdictItems() {
       const bw = rr.between;
       const off = rr.bad.filter((i) => !bw.includes(i));
       let t = `The lines meet ${betweenOf(bw)}: ${REFL_BETWEEN} ${bw.length === 1 ? 'A point of that pair may be misplaced, or it' : 'A point may be misplaced, or they'} may belong to another surface.`;
-      if (off.length) t += ` Separately, ${joinList(off.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.`;
+      t += separately(off);
       items.push({ check: 'reflections', key: 'bad', status: 'bad', text: t, box: segBox(rr.bad.map((i) => state.reflections[i])), data: { outliers: 0, between: bw.length, misses: off.length } });
     } else {
-      const worst = rr.bad.map((i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`);
+      const worst = rr.bad.map(offBy);
       let t = `Reflections do not meet at one point: ${joinList(worst)}. One flat surface cannot produce this.`;
       // Name one odd pair only when it is the only one, as the hint does.
       if (rr.outliers.length === 1) t += ` The likeliest odd one out is R${rr.outliers[0] + 1}.`;
@@ -1875,7 +1877,6 @@ function clearCompare() {
   renderCompareRow();
 }
 
-/** Opens the picker for the other copy. */
 function pickCompare() {
   cmpPicking = true;
   try { $('cmpFile').click(); } finally { cmpPicking = false; }
@@ -2020,7 +2021,6 @@ async function loadCompareFile(file) {
   announce(`${card.title} ${card.sub}`);
 }
 
-/** The compare page. */
 function openCompare({ animate = true } = {}) {
   if (!state.img || !state.cmp) return;
   const from = ui.view;
@@ -2330,6 +2330,51 @@ function renderShadowList() {
   markLists();
 }
 
+// A group row and its button, for the detected and the marked groups. The
+// button's name is the visible words, so voice control matches what is shown.
+function groupRow(g, swatch, pressed, action) {
+  const li = document.createElement('li');
+  li.className = 'group';
+  const pick = document.createElement('button');
+  pick.type = 'button';
+  pick.className = 'gpick';
+  pick.style.setProperty('--g', g.color);
+  pick.setAttribute('aria-pressed', String(pressed));
+  const sw = document.createElement('span');
+  sw.className = swatch;
+  const nm = document.createElement('span');
+  nm.className = 'gname';
+  nm.textContent = g.name;
+  const txt = document.createElement('span');
+  txt.className = 'gtxt';
+  const vh = (t) => Object.assign(document.createElement('span'), { className: 'vh', textContent: t });
+  pick.append(sw, vh('Group '), nm, vh(', '), txt, vh(action));
+  return { li, pick, txt };
+}
+
+// A group's On ground tick.
+function groundBox(g) {
+  const flat = document.createElement('label');
+  flat.className = 'gflat';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = g.flat;
+  // Every row has one: the name says whose it is.
+  cb.setAttribute('aria-label', `On ground, group ${g.name}`);
+  cb.addEventListener('change', () => {
+    // Not while a point is dragged: the drag's step holds the marks.
+    if (drag?.kind === 'point') { cb.checked = g.flat; return; }
+    const back = listFocus(cb);
+    const before = takeMarks();
+    g.flat = cb.checked;
+    commit(before, `group ${g.name} ${g.flat ? 'on' : 'not on'} the ground`);
+    analyze();
+    back();
+  });
+  flat.append(cb, document.createTextNode('On ground'));
+  return flat;
+}
+
 function renderAutoGroups() {
   const wrap = $('autoGroups');
   wrap.innerHTML = '';
@@ -2339,25 +2384,9 @@ function renderAutoGroups() {
       : 'No straight edges found. You can still mark edges yourself above.';
   if (!a?.groups) return;
   a.groups.forEach((g, gi) => {
-    const li = document.createElement('li');
-    li.className = 'group';
-    const pick = document.createElement('button');
-    pick.type = 'button';
-    pick.className = 'gpick';
-    pick.style.setProperty('--g', g.color);
     const selected = state.selected?.kind === 'auto' && state.selected.g === gi;
-    pick.setAttribute('aria-pressed', String(selected));
-    const sw = document.createElement('span');
-    sw.className = 'gswatch';
-    const nm = document.createElement('span');
-    nm.className = 'gname';
-    nm.textContent = g.name;
-    const txt = document.createElement('span');
-    txt.className = 'gtxt';
+    const { li, pick, txt } = groupRow(g, 'gswatch', selected, ': highlight');
     txt.textContent = `${g.segments.length} line${g.segments.length === 1 ? '' : 's'}${g.vertical ? ' · vertical' : ''}`;
-    // The name is the visible words, so voice control matches what is shown.
-    const vh = (t) => Object.assign(document.createElement('span'), { className: 'vh', textContent: t });
-    pick.append(sw, vh('Group '), nm, vh(', '), txt, vh(': highlight'));
     pick.addEventListener('click', () => {
       const back = listFocus(pick);
       // Read now, not when the row was built: a tap on the photo can change it since.
@@ -2367,30 +2396,7 @@ function renderAutoGroups() {
       back();
       draw();
     });
-    li.append(pick);
-    if (!g.vertical) {
-      const flat = document.createElement('label');
-      flat.className = 'gflat';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = g.flat;
-      // Every row has one: the name says whose it is.
-      cb.setAttribute('aria-label', `On ground, group ${g.name}`);
-      cb.addEventListener('change', () => {
-        // Not while a point is dragged: the drag's step holds the marks.
-        if (drag?.kind === 'point') { cb.checked = g.flat; return; }
-        const back = listFocus(cb);
-        const before = takeMarks();
-        g.flat = cb.checked;
-        commit(before, `group ${g.name} ${g.flat ? 'on' : 'not on'} the ground`);
-        analyze();
-        back();
-      });
-      flat.append(cb, document.createTextNode('On ground'));
-      li.append(flat);
-    } else {
-      li.append(document.createElement('span'));
-    }
+    li.append(pick, g.vertical ? document.createElement('span') : groundBox(g));
     li.append(deleteButton(`Remove group ${g.name}`, () => {
       // One step in the history: Undo brings the group back, with its tick.
       // The detection's own list is kept aside the first time, so restoreMarks
@@ -2466,45 +2472,10 @@ function renderGroupList() {
   renderLensStats();
   wrap.innerHTML = '';
   state.groups.forEach((g, gi) => {
-    const li = document.createElement('li');
-    li.className = 'group';
-    const pick = document.createElement('button');
-    pick.type = 'button';
-    pick.className = 'gpick';
-    pick.style.setProperty('--g', g.color);
-    pick.setAttribute('aria-pressed', String(gi === state.activeGroup));
-    const sw = document.createElement('span');
-    sw.className = g.dots ? 'gswatch dots' : 'gswatch';
-    const nm = document.createElement('span');
-    nm.className = 'gname';
-    nm.textContent = g.name;
-    const txt = document.createElement('span');
-    txt.className = 'gtxt';
-    // As the detected groups' buttons: the visible words, then hidden ones.
-    const vh = (t) => Object.assign(document.createElement('span'), { className: 'vh', textContent: t });
-    pick.append(sw, vh('Group '), nm, vh(', '), txt, vh(': draw into it'));
+    const { li, pick } = groupRow(g, g.dots ? 'gswatch dots' : 'gswatch', gi === state.activeGroup, ': draw into it');
     // The rows are rebuilt, so focus goes back to this group's new button.
     pick.addEventListener('click', (e) => { state.activeGroup = gi; const back = listFocus(pick); state.pending = null; renderGroupList(); syncMarkButtons(); back(); setLinesHint(); lowerSheet(e.detail !== 0); draw(); });
-
-    const flat = document.createElement('label');
-    flat.className = 'gflat';
-    const cb = document.createElement('input');
-    cb.type = 'checkbox';
-    cb.checked = g.flat;
-    // Every row has one: the name says whose it is.
-    cb.setAttribute('aria-label', `On ground, group ${g.name}`);
-    cb.addEventListener('change', () => {
-      // Not while a point is dragged: the drag's step holds the marks.
-      if (drag?.kind === 'point') { cb.checked = g.flat; return; }
-      const back = listFocus(cb);
-      const before = takeMarks();
-      g.flat = cb.checked;
-      commit(before, `group ${g.name} ${g.flat ? 'on' : 'not on'} the ground`);
-      analyze();
-      back();
-    });
-    flat.append(cb, document.createTextNode('On ground'));
-
+    const flat = groundBox(g);
     const del = deleteButton(`Remove group ${g.name}`, () => removeGroup(gi));
     // The group's row can remove its selected line, for touch (no Delete key).
     const rm = document.createElement('button');

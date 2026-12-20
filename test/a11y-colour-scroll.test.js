@@ -92,6 +92,8 @@ const spoken = (e) => (e.getAttribute?.('aria-hidden') === 'true' ? '' : e._text
 function kit(state) {
   const ids = { groups: new El('ul'), autoGroups: new El('ul'), groupCard: new El('div'), autoNote: new El('p'), reflList: new El('ul'), list: new El('ul') };
   const code = [
+    slice('function groupRow(', '\n}\n'),
+    slice('function groundBox(g) {', '\n}\n'),
     slice('function renderAutoGroups() {', '\n}\n'),
     slice('function renderGroupList() {', '\n}\n'),
     slice('function syncGroupPressed() {', '\n}\n'),

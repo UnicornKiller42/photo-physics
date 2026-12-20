@@ -171,7 +171,6 @@ export function parseAnalysis(obj) {
 /** How long a download's blob URL is kept, in ms (FileSaver.js uses 40 s). */
 export const REVOKE_DELAY = 60000;
 
-/** Trigger a download of a Blob under a file name. */
 export function download(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

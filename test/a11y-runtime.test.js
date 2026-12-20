@@ -71,6 +71,8 @@ function kit(state) {
   const ids = { groups: new El('ul'), autoGroups: new El('ul'), groupCard: new El('div'), autoNote: new El('p'), reflList: new El('ul'), list: new El('ul') };
   const env = { state, document, $: (id) => ids[id], drag: null };
   const code = [
+    slice('function groupRow(', '\n}\n'),
+    slice('function groundBox(g) {', '\n}\n'),
     slice('function renderAutoGroups() {', '\n}\n'),
     slice('function renderGroupList() {', '\n}\n'),
     slice('function syncGroupPressed() {', '\n}\n'),
@@ -168,7 +170,7 @@ test('the notes credit link reads its text, then the new-tab hint', () => {
 });
 
 test('no group button sets an aria-label that would hide its visible words', () => {
-  for (const fn of ['function renderAutoGroups() {', 'function renderGroupList() {']) {
+  for (const fn of ['function groupRow(', 'function renderAutoGroups() {', 'function renderGroupList() {']) {
     assert.doesNotMatch(slice(fn, '\n}\n'), /pick\.setAttribute\('aria-label'/);
   }
 });

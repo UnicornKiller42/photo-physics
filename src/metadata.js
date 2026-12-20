@@ -147,8 +147,8 @@ const TYPE_SIZE = { 1: 1, 2: 1, 129: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4
 
 /**
  * Readers over a classic or BigTIFF structure, or null for another header.
- * Never throws. readIfd(off) gives { tags, next, cut, past }: cut when the IFD
- * runs past the end, past the tags whose values do. Each IFD is read once.
+ * Never throws. readIfd(off) gives { tags, next, cut, past, bad }: cut when the IFD
+ * runs past the end, past the tags whose values do, bad for over 1000 entries. Each IFD is read once.
  */
 function tiffReader(u8) {
   if (u8.length < 8) return null;
@@ -188,7 +188,7 @@ function tiffReader(u8) {
     if (off + head > u8.length) return { tags, next: 0, cut: true, past };
     seen.add(off);
     const n = big ? r64(off) : r16(off);
-    if (n > 1000) return { tags, next: 0, cut: false, past };
+    if (n > 1000) return { tags, next: 0, cut: false, past, bad: true };
     for (let i = 0; i < n; i++) {
       const e = off + head + i * entry;
       if (e + entry > u8.length) break;
@@ -308,6 +308,8 @@ export function parseExif(u8) {
     userComment: decodeUserComment(view(exifIfd.tags.get(0x9286)), le),
     gps: null,
     thumb: null,
+    // IFD0 or the EXIF IFD unreadable, or a camera or date field past the end or of no known type.
+    damaged: !first || [ifd0, exifIfd].some((d) => d.cut || d.bad || [0x010f, 0x0110, 0x0131, 0x0132, 0x9003].some((t) => d.past.has(t) || (d.tags.has(t) && !TYPE_SIZE[d.tags.get(t).type]))),
   };
   const tOff = v1(0x0201);
   const tLen = v1(0x0202);
@@ -983,28 +985,33 @@ export function parseJpeg(u8, { nested = false } = {}) {
   if (u8[0] !== 0xff || u8[1] !== 0xd8) return null;
   let p = 2;
   let comps = null;
-  let lost = false; // a segment length did not end on a marker
+  let lost = 0; // bytes skipped after a segment length that did not end on a marker
+  let junk = 0; // of those, the ones not zero: zero padding is a known writer quirk
   for (;;) {
     if (p + 4 > u8.length) {
       // Ended in the headers: cut off, unless an end marker makes it header-only.
       if (!nested) out.truncated = !(u8[p] === 0xff && u8[p + 1] === 0xd9);
       break;
     }
-    if (u8[p] !== 0xff) { lost = true; p++; continue; } // tolerate padding
+    if (u8[p] !== 0xff) { lost++; if (u8[p]) junk++; p++; continue; } // tolerate padding
     const m = u8[p + 1];
     if (m === 0xff) { p++; continue; }
     // Out of step after a damaged length, FF D8 is an embedded picture: stop
     // rather than read its size and tables as the photo's.
     if (lost && m === 0xd8) {
       if (!nested) out.truncated = !hasEnd(u8, p);
+      if (junk > 3) out.damaged = true;
       break;
     }
     if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { p += 2; continue; }
     if (m === 0xd9) break;
     const len = u16be(u8, p + 2);
+    // A length that skips bytes, is too short, or runs past a file that still
+    // ends: damaged headers, so later metadata may go unread.
+    if (junk > 3 || len < 2) out.damaged = true;
     if (len < 2) break;
     if (p + 2 + len > u8.length) {
-      if (!nested) out.truncated = !hasEnd(u8, p + 4);
+      if (!nested) out.damaged = !(out.truncated = !hasEnd(u8, p + 4));
       break;
     }
     const s = p + 4; // payload start
@@ -1460,7 +1467,7 @@ function parseIloc(u8, s, e, st) {
   for (let i = 0; i < count; i++) {
     const idSize = v < 2 ? 2 : 4;
     const fixed = idSize + (v >= 1 ? 2 : 0) + 2 + baseSize + 2;
-    if (p + fixed > e || st.items++ > HEIF_ITEMS) { st.damaged = p + fixed > e; return items; }
+    if (p + fixed > e || st.items++ > HEIF_ITEMS) { if (p + fixed > e) st.damaged = true; return items; }
     const id = v < 2 ? u16be(u8, p) : u32be(u8, p);
     p += idSize;
     let method = 0;
@@ -1473,7 +1480,7 @@ function parseIloc(u8, s, e, st) {
     const extents = [];
     const each = idxSize + offSize + lenSize;
     for (let k = 0; k < n; k++) {
-      if (p + each > e || st.items++ > HEIF_ITEMS) { st.damaged = p + each > e; return items; }
+      if (p + each > e || st.items++ > HEIF_ITEMS) { if (p + each > e) st.damaged = true; return items; }
       p += idxSize;
       const off = uintBE(u8, p, offSize);
       p += offSize;
@@ -1588,6 +1595,7 @@ function parseHeif(u8) {
   out.frames = moov ? Math.max(1, sequenceFrames(u8, moov, st)) : 1;
   if (!meta) {
     out.truncated = st.truncated;
+    out.damaged = st.damaged;
     return out;
   }
   // meta is a full box; QuickTime writes it without version and flags.
@@ -1650,6 +1658,7 @@ function parseHeif(u8) {
   });
   if (handler && handler !== 'pict') {
     out.truncated = st.truncated;
+    out.damaged = st.damaged;
     return out;
   }
   // Size and turn of the primary image (for a grid, the grid's own ispe).
@@ -1681,9 +1690,12 @@ function parseHeif(u8) {
   out.xmpRaw = xmp || null;
   // Cut off: any item's data not all in the file, or the primary image's data missing.
   for (const item of iloc.values()) if (!itemWhole(u8, item, idat)) st.truncated = true;
-  // An 'iden' item is derived from another and has no data of its own.
-  if (primary != null && !iloc.has(primary) && !st.ilocPartial && infos.get(primary)?.type !== 'iden') st.truncated = true;
+  // An 'iden' item is derived from another and has no data of its own. After
+  // damage the iloc box may just be unread, which says nothing about the end.
+  if (primary != null && !iloc.has(primary) && !st.ilocPartial && !st.damaged && infos.get(primary)?.type !== 'iden') st.truncated = true;
   out.truncated = st.truncated;
+  // A box or item past its parent: what it held may be unread.
+  out.damaged = st.damaged;
   return out;
 }
 
@@ -2339,6 +2351,11 @@ export function fileFindings(info, ctx = {}) {
   // Missing metadata: a note only.
   const hasExif = ex && (ex.make || ex.model || ex.software || ex.dateTimeOriginal || ex.modifyDate);
   const unread = info.format === 'other' && !info.bare && UNREAD_KINDS[info.kind];
+  // Damaged, not cut off (that has its own note): what is missing may not have been taken out.
+  const damaged = !info.truncated && (info.damaged || ex?.damaged);
+  if (damaged) {
+    items.push({ status: 'info', text: `File: the ${fmt || 'image'} file's metadata is damaged (a length or position in it is wrong), so part of it could not be read. Camera data, dates or software may be missing for that reason rather than taken out. The picture itself may be fine.` });
+  }
   if (info.format === 'other' && info.kind === 'jxl' && info.bare) {
     items.push({
       status: 'info',
@@ -2355,6 +2372,8 @@ export function fileFindings(info, ctx = {}) {
       status: 'info',
       text: 'File: GIF with no camera metadata. The GIF format has no place for camera data (EXIF), and this file has no XMP, so that is normal for a GIF and says nothing about where the picture came from.',
     });
+  } else if (damaged) {
+    // Noted above.
   } else if (!hasExif && !info.xmp && !info.c2pa && !info.text.length) {
     const what = ex ? 'its EXIF has no camera, date or software fields, and there is no XMP or content credentials' : 'no EXIF, XMP or content credentials';
     items.push({
@@ -2594,13 +2613,16 @@ export const ROW_MAX = 120;
 /** Most characters of a cut row's text kept for its tooltip. */
 export const TITLE_MAX = 2000;
 
+/** A byte count as text: bytes under 1 KB, so a tiny or empty file never reads as 1 KB. */
+export const bytesText = (n) => (n < 1e3 ? `${n} byte${n === 1 ? '' : 's'}` : n < 999500 ? `${Math.round(n / 1e3)} KB` : `${(n / 1e6).toFixed(1)} MB`);
+
 /** Rows for the inspector's File section: [label, value] pairs. */
 export function fileRows(info, ctx = {}) {
   if (!info) return [];
   const rows = [];
   const ex = info.exif;
   const fmt = formatName(info) || KIND_NAME[info.kind] || 'Other';
-  const kb = !Number.isFinite(info.bytes) ? 'size unknown' : info.bytes >= 1e6 ? `${(info.bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(info.bytes / 1e3))} KB`;
+  const kb = Number.isFinite(info.bytes) && info.bytes >= 0 ? bytesText(info.bytes) : 'size unknown';
   let f = `${fmt} · ${kb}`;
   if (info.format === 'jpeg') f = `${fmt}${info.progressive ? ' prog.' : ''}${info.cmyk ? ' · CMYK' : info.subsampling ? ` · ${info.subsampling}` : ''} · ${kb}`;
   if (info.truncated) f += ' · cut off';
@@ -2638,7 +2660,7 @@ export function fileRows(info, ctx = {}) {
   if (emb) rows.push(['Embedded', `contains an embedded ${[emb.depth && 'depth map', emb.image && 'image'].filter(Boolean).join(' and ')} (not decoded)`]);
   const xe = info.xmpExtended;
   if (xe) {
-    const kb = `${Math.max(1, Math.round(xe.bytes / 1e3))} KB`;
+    const kb = bytesText(xe.bytes);
     rows.push(['Extended XMP', {
       ok: `${xe.chunks} chunk${xe.chunks === 1 ? '' : 's'}, ${kb}, read`,
       capped: `${kb}, only the first ${XMP_EXT_LIMIT / 1024 / 1024} MB read`,
@@ -2653,7 +2675,8 @@ export function fileRows(info, ctx = {}) {
   const c = info.c2pa;
   rows.push(['Credentials', !c ? 'none' : c.check ? c.check.row : `${c.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, ${c.pending ? 'checking the signature' : 'not verified'}`]);
   // A GIF cannot hold EXIF, so "none" would read as taken out.
-  if (!ex && info.format !== 'other' && info.format !== 'gif') rows.push(['EXIF', 'none']);
+  if (ex?.damaged) rows.push(['EXIF', 'damaged, partly read']);
+  else if (!ex && info.format !== 'other' && info.format !== 'gif') rows.push(['EXIF', info.damaged ? 'not read, file damaged' : 'none']);
   // Values come from the file: one line each, and never a wall of text. A
   // cut value brings its longer text (up to TITLE_MAX) as a third item.
   return rows.map(([k, v]) => {

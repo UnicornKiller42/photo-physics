@@ -64,6 +64,9 @@ const BUDGET = {
   // room was made by sharing helpers written twice (src/cards.js, compare.js,
   // metadata.js, vanish.js) and dropping a duplicate CSS rule. Measured then:
   // 1,379,926 raw, 659,337 gzipped.
+  // 2026-12-20 later: 2,167 bytes freed by sharing the group rows' builders
+  // (src/app.js), the template step (src/compare.js) and the normalization
+  // (src/perspective.js). Measured then: 1,378,756 raw, 660,334 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

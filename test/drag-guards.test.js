@@ -83,6 +83,8 @@ const LISTS = [
   slice('function toleranceRow(', '\n}\n'),
   slice('function renderReflList() {', '\n}\n'),
   slice('function renderShadowList() {', '\n}\n'),
+  slice('function groupRow(', '\n}\n'),
+  slice('function groundBox(g) {', '\n}\n'),
   slice('function renderGroupList() {', '\n}\n'),
   slice('function renderAutoGroups() {', '\n}\n'),
   slice('function deleteButton(aria, onClick) {', '\n}\n'),

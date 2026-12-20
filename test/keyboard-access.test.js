@@ -176,12 +176,13 @@ test('closing the shortcuts list gives focus back to what opened it', () => {
 // ---------- On ground ----------
 
 test('each On ground tick is named for its group, with the visible words first', () => {
-  for (const fn of ['function renderAutoGroups() {', 'function renderGroupList() {']) {
-    const code = slice(fn, '\n}\n');
-    assert.match(code, /cb\.setAttribute\('aria-label', `On ground, group \$\{g\.name\}`\);/, fn);
-    // The visible label stays as it was.
-    assert.match(code, /document\.createTextNode\('On ground'\)/, fn);
-  }
+  const code = slice('function groundBox(g) {', '\n}\n');
+  assert.match(code, /cb\.setAttribute\('aria-label', `On ground, group \$\{g\.name\}`\);/);
+  // The visible label stays as it was.
+  assert.match(code, /document\.createTextNode\('On ground'\)/);
+  // Both lists build their ticks with it.
+  assert.match(slice('function renderAutoGroups() {', '\n}\n'), /groundBox\(g\)/);
+  assert.match(slice('function renderGroupList() {', '\n}\n'), /const flat = groundBox\(g\);/);
 });
 
 // ---------- picking a group drops a half-made line ----------

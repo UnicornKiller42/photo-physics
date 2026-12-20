@@ -73,6 +73,8 @@ function kit() {
     },
   };
   const code = [
+    slice('function groupRow(', '\n}\n'),
+    slice('function groundBox(g) {', '\n}\n'),
     slice('function renderAutoGroups() {', '\n}\n'),
     slice('const marksHistory = createHistory();', '\n}\n'), // takeMarks and commit
     slice('function restoreMarks(m) {', '\n}\n'),

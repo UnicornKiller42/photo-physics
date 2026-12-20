@@ -67,7 +67,8 @@ test('dotted groups draw dotted, and clear the dash after', () => {
 
 test('the group list swatch shows the dots', () => {
   const body = slice('function renderGroupList() {', '\n}\n');
-  assert.match(body, /sw\.className = g\.dots \? 'gswatch dots' : 'gswatch';/);
+  assert.match(body, /groupRow\(g, g\.dots \? 'gswatch dots' : 'gswatch',/);
+  assert.match(slice('function groupRow(', '\n}\n'), /sw\.className = swatch;/);
   assert.match(css, /\.gswatch\.dots \{ background: radial-gradient\(circle, var\(--g\)[^}]*\}/);
   // The detected groups' outline swatch is untouched.
   assert.match(css, /#autoGroups \.gswatch \{ background: none; box-shadow: inset 0 0 0 2px var\(--g\); \}/);
