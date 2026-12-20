@@ -25,9 +25,17 @@ test('the arrow tag names the light only when it is in front', () => {
   assert.ok(behind.length <= 48, behind);
 });
 
-test('the canvas arrow takes its words from shadowArrowText, by front or behind', () => {
+test('the arrow tag names both sides when the light fits either', () => {
+  const either = shadowArrowText(false, true);
+  assert.equal(either, 'light is this way, or behind camera');
+  assert.ok(either.length <= 48, either);
+  // Behind only still wins: there the area is not the light.
+  assert.equal(shadowArrowText(true, true), shadowArrowText(true));
+});
+
+test('the canvas arrow takes its words from shadowArrowText, by front, behind or either', () => {
   assert.doesNotMatch(app, /offscreenArrow\([^;]*'light is this way'/);
-  assert.match(app, /offscreenArrow\([^;]*shadowArrowText\(!res\.front\.length\)/);
+  assert.match(app, /offscreenArrow\([^;]*shadowArrowText\(!res\.front\.length, res\.front\.length && res\.behind\.length\)/);
 });
 
 test('the front card is unchanged', () => {

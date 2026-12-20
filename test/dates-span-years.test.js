@@ -24,3 +24,12 @@ test('two years is where years start; shorter gaps stay in days', () => {
   assert.match(said('2022:06:07 09:00:00', '2024:06:05 09:00:00'), /saved again 729 days after/);
   assert.match(said('2024:06:05 09:00:00', '2024:06:09 09:00:00'), /saved again 4 days after/);
 });
+
+test('a gap that rounds to 730 days reads 2 years, never 730 days', () => {
+  // 729 days and 14:24 is 729.6 days, which rounds to 730.
+  const t = said('2022:06:07 09:00:00', '2024:06:05 23:24:00');
+  assert.match(t, /saved again 2 years after/);
+  assert.doesNotMatch(t, /730 days/);
+  // 729.4 days still rounds down and stays in days.
+  assert.match(said('2022:06:07 09:00:00', '2024:06:05 18:36:00'), /saved again 729 days after/);
+});

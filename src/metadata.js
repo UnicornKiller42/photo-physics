@@ -2380,7 +2380,7 @@ export function fileFindings(info, ctx = {}) {
     // two years on, years ("24 years", not "8766 days").
     const spanOf = (ms) => {
       const days = ms / 86_400_000;
-      return days >= 730 ? `${Math.round(days / 365.25)} years` : days >= 2 ? `${Math.round(days)} days` : days >= 2 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
+      return Math.round(days) >= 730 ? `${Math.round(days / 365.25)} years` : days >= 2 ? `${Math.round(days)} days` : days >= 2 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
     };
     // Read in their zones, the dates are quoted with their offsets, so the
     // clock times shown add up.

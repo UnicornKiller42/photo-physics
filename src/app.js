@@ -3116,7 +3116,7 @@ function drawShadows() {
     }
     // The report's photo (rectOverride) always has it: it must not depend on
     // what the screen showed when it was saved.
-    if (state.mode === 'shadow' || rectOverride) offscreenArrow(nearestToAll(pieces, { x: state.w / 2, y: state.h / 2 }), shadowArrowText(!res.front.length), COLORS.regionEdge, tagQueue);
+    if (state.mode === 'shadow' || rectOverride) offscreenArrow(nearestToAll(pieces, { x: state.w / 2, y: state.h / 2 }), shadowArrowText(!res.front.length, res.front.length && res.behind.length), COLORS.regionEdge, tagQueue);
   }
 
   const odd = res?.outliers?.length === 1 ? res.outliers[0] : -1;

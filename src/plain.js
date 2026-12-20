@@ -632,10 +632,11 @@ export function panToShow(s, vr, margin = 32) {
 /**
  * The tag on the arrow to the green shadow area when it lies off screen.
  * In front of the camera that area is the light; behind it, the area is
- * where the shadows point, and the light is the other way.
+ * where the shadows point, and the light is the other way. `either`: the
+ * light fits both sides (near-parallel shadows), so the tag names both.
  */
-export function shadowArrowText(behind = false) {
-  return behind ? 'shadows point this way; light behind camera' : 'light is this way';
+export function shadowArrowText(behind = false, either = false) {
+  return behind ? 'shadows point this way; light behind camera' : either ? 'light is this way, or behind camera' : 'light is this way';
 }
 
 /**
