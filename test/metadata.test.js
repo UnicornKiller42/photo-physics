@@ -346,6 +346,22 @@ test('generator and editor names', () => {
   assert.match(generatorIn('DALL·E 3'), /DALL/);
   assert.equal(generatorIn('Canon EOS R3'), null);
   assert.equal(editorIn('GIMP 2.10.30'), 'GIMP');
+});
+
+test('newer generator names: GPT Image and Microsoft Designer credentials', () => {
+  // The softwareAgent and claim generator strings in test/fixtures/c2pa.
+  assert.equal(generatorIn('gpt-image'), 'gpt-image');
+  assert.equal(generatorIn('gpt-image-1'), 'gpt-image');
+  assert.equal(generatorIn('Image Creator from Designer'), 'Image Creator from Designer');
+  assert.equal(generatorIn('Microsoft_Responsible_AI/1.0'), 'Microsoft_Responsible_AI');
+  assert.equal(generatorIn('Microsoft Responsible AI Image Provenance 1.0'), 'Microsoft Responsible AI');
+  // In prose a name needs a version or a generation phrase.
+  assert.equal(generatorIn('made with gpt-image-1', { prose: true }), 'gpt-image');
+  assert.equal(generatorIn('a GPT image prompt guide', { prose: true }), null);
+  // Ordinary Microsoft and imaging software stays unnamed.
+  for (const s of ['Microsoft Windows Photo Viewer 6.1', 'Microsoft Office', 'Microsoft Designer', 'ImageMagick 7.1.1', 'Image Capture']) {
+    assert.equal(generatorIn(s), null, s);
+  }
   assert.equal(editorIn('HDR+ 1.0.773153310zd'), null);
   assert.equal(editorIn('Ver.1.00'), null);
 });

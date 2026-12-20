@@ -565,7 +565,7 @@ function xmpAigc(xml) {
 const HISTORY_LOG_MAX = 2000;
 
 /**
- * Minimal XMP reader: CreatorTool, dates, history, IPTC digital source type,
+ * Minimal XMP reader: CreatorTool, dates, history, IPTC digital source type and credit,
  * AIGC label, Photoshop's edit log and ancestors, embedded GDepth/GImage.
  * `limit` is the longest text read (larger for extended XMP).
  */
@@ -580,6 +580,7 @@ export function parseXmp(xml, limit = XMP_LIMIT) {
     modifyDate: xmpProp(xml, `${xmp}:ModifyDate`),
     dateCreated: xmpProp(xml, 'photoshop:DateCreated'),
     digitalSourceType: xmpProp(xml, 'Iptc4xmpExt:DigitalSourceType'),
+    credit: xmpProp(xml, 'photoshop:Credit'),
     aigc: xmpAigc(xml),
     history: [],
     historyMore: false, // the history has more than the steps kept
@@ -704,7 +705,7 @@ export function joinXmpExtension(chunks, guid) {
   return res;
 }
 
-const XMP_SCALARS = ['creatorTool', 'createDate', 'modifyDate', 'dateCreated', 'digitalSourceType', 'aigc', 'historyLog', 'embedded'];
+const XMP_SCALARS = ['creatorTool', 'createDate', 'modifyDate', 'dateCreated', 'digitalSourceType', 'credit', 'aigc', 'historyLog', 'embedded'];
 
 /**
  * The main packet with fields only the extension has filled in: the main
@@ -807,7 +808,7 @@ function c2paHints(u8) {
 const AI_SOURCES = '(compositeWithTrainedAlgorithmicMedia|trainedAlgorithmicMedia|algorithmicMedia|compositeSynthetic)';
 const AI_SOURCE_RE = new RegExp(`^${AI_SOURCES}$`);
 
-const GENERATOR_RE = /\b(stable[\s-]?diffusion|sdxl|midjourney|dall[\s·-]?e|openai|chatgpt|gpt-4o|sora|adobe firefly|firefly|imagen|gemini|nano[\s-]?banana|flux(?:\.1)?(?:[\s-](?:dev|schnell|pro))?|black forest labs|comfyui|automatic1111|stable diffusion web ?ui|novelai|invokeai|fooocus|dreamstudio|stability ai|leonardo\.ai|ideogram|runway|bing image creator|image creator from microsoft|craiyon|nightcafe|playground ?ai|trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia)\b/i;
+const GENERATOR_RE = /\b(stable[\s-]?diffusion|sdxl|midjourney|dall[\s·-]?e|openai|chatgpt|gpt-4o|gpt-image|sora|adobe firefly|firefly|imagen|gemini|google ai|nano[\s-]?banana|flux(?:\.1)?(?:[\s-](?:dev|schnell|pro))?|black forest labs|comfyui|automatic1111|stable diffusion web ?ui|novelai|invokeai|fooocus|dreamstudio|stability ai|leonardo\.ai|ideogram|runway|bing image creator|image creator from (?:microsoft|designer)|microsoft[\s_]responsible[\s_]ai|craiyon|nightcafe|playground ?ai|trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia)\b/i;
 
 const EDITOR_RE = /\b(photoshop|lightroom|camera raw|gimp|affinity|pixelmator|snapseed|capture one|darktable|rawtherapee|luminar|paint\.net|picsart|facetune|canva|acdsee|photoscape|krita|corel|paintshop|paint shop pro|dxo|on1 photo|photopea|vsco|polarr|fotor|picmonkey|meitu|photodirector|photo editor|lightroom mobile|apple photos|photos \d|preview|faceapp|remini|lensa|airbrush|youcam|inpaint|photoroom|luminar neo)\b/i;
 
@@ -819,8 +820,10 @@ const EVERYDAY_RE = /^(runway|imagen|gemini|sora|firefly|flux)$/i;
 // "FLUX.1 dev, seed 42"; news captions name the companies too.
 const GEN_BEFORE_RE = /\b(?:made|generated|created|rendered|drawn|painted|produced|imagined|upscaled)\s+(?:with|by|using|in|on|via)\s+(?:the\s+)?$/i;
 const GEN_AFTER_RE = /^[\s,:;(-]*(?:v\s?\d|\d|version|seed|steps|render|prompt|model|gen-?\d|xl\b|turbo|ultra|dev\b|schnell)/i;
+// Company and app names are brands captions name ("OpenAI model shown on
+// stage", "Google AI Ultra"): in prose they count only after "made with" etc.
 const proseGen = (text, m) => /^(?:composite)?with|^trained/i.test(m[1])
-  || !EVERYDAY_RE.test(m[1]) && (/\d/.test(m[1]) || GEN_BEFORE_RE.test(text.slice(Math.max(0, m.index - 40), m.index)) || GEN_AFTER_RE.test(text.slice(m.index + m[1].length, m.index + m[1].length + 24)));
+  || !EVERYDAY_RE.test(m[1]) && (/\d/.test(m[1]) || GEN_BEFORE_RE.test(text.slice(Math.max(0, m.index - 40), m.index)) || !/^(?:google ai|openai|chatgpt|stability ai|black forest labs)$/i.test(m[1]) && GEN_AFTER_RE.test(text.slice(m.index + m[1].length, m.index + m[1].length + 24)));
 
 /**
  * A generator name or AI-settings signature in metadata text. With prose
@@ -1919,6 +1922,7 @@ export async function readFileInfo(input) {
       bytes: j.bytes,
     };
   }
+  const still = /MotionPhoto|MicroVideo/.test(info.xmpRaw) && indexOf(u8, 'ftyp') < 0;
   delete info.xmpRaw;
   delete info.xmpExt;
 
@@ -1928,7 +1932,7 @@ export async function readFileInfo(input) {
   cleanStrings(info);
   // Credentials keep the file's bytes for their signature check
   // (verifyCredentials), unlisted so nothing walks or copies them.
-  if (info.c2pa?.label === 'c2pa') Object.defineProperty(info.c2pa, 'source', { value: u8, writable: true, configurable: true });
+  if (info.c2pa?.label === 'c2pa') Object.defineProperty(info.c2pa, 'source', { value: u8, writable: true, configurable: true }).still = still;
   // A text chunk's key is 1 to 79 characters by the PNG spec; files break it.
   info.text = info.text.filter((t) => t.value).map((t) => ({ key: clip(t.key || 'Text', 79), value: t.value }));
 
@@ -1953,6 +1957,8 @@ export async function readFileInfo(input) {
   if (info.xmp?.digitalSourceType && AI_SOURCE_RE.test(info.xmp.digitalSourceType.split('/').pop())) {
     addGen('XMP DigitalSourceType', info.xmp.digitalSourceType, info.xmp.digitalSourceType.split('/').pop());
   }
+  // Google writes Credit "Made with Google AI" (IPTC Credit Line).
+  if (info.xmp?.credit) addGen(xw('credit', 'Credit'), info.xmp.credit, generatorIn(info.xmp.credit, { prose: true }));
   const aigc = info.xmp?.aigc;
   if (aigc?.label) {
     const producer = aigc.producer ? clip(aigc.producer, 90) : null;
@@ -2614,6 +2620,7 @@ export function fileRows(info, ctx = {}) {
   if (info.xmp?.historyLog) rows.push(['Edit log', info.xmp.historyLog]);
   if (info.xmp?.documentAncestors) rows.push(['Ancestors', `${info.xmp.documentAncestors} document${info.xmp.documentAncestors === 1 ? '' : 's'}`]);
   if (info.xmp?.digitalSourceType) rows.push(['Source type', info.xmp.digitalSourceType.split('/').pop()]);
+  if (info.xmp?.credit) rows.push(['Credit', info.xmp.credit]);
   const emb = info.xmp?.embedded;
   if (emb) rows.push(['Embedded', `contains an embedded ${[emb.depth && 'depth map', emb.image && 'image'].filter(Boolean).join(' and ')} (not decoded)`]);
   const xe = info.xmpExtended;

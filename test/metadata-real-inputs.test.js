@@ -223,7 +223,7 @@ test('a caption with an everyday word that is also a generator name is not a lea
 });
 
 test('a news caption that names an AI company or product is not a lead', async () => {
-  const caps = ['OpenAI CEO Sam Altman speaks at a tech conference. (AP Photo)', 'A student uses ChatGPT on a laptop', 'Midjourney founder David Holz'];
+  const caps = ['OpenAI CEO Sam Altman speaks at a tech conference. (AP Photo)', 'A student uses ChatGPT on a laptop', 'Midjourney founder David Holz', 'OpenAI model shown on stage', 'Stability AI model release', 'Black Forest Labs model launch', 'ChatGPT version 5 announced', 'Gemini 3 launch event', 'Midjourney office in San Francisco', 'Adobe Firefly team at MAX 2026'];
   const exif = async (text) => fileFindings(await readFileInfo(jpegWithExif(tiffLE([[0x010e, 2, text], [0x010f, 2, 'Canon']]), 640, 480)), { w: 640, h: 480 });
   const com = async (text) => fileFindings(await readFileInfo(Uint8Array.from([0xff, 0xd8, ...seg(0xfe, enc(text)), ...dqt(85), ...sof(100, 100), ...sos(), 0, 0, 0xff, 0xd9])), { w: 100, h: 100 });
   for (const text of caps) {
@@ -232,6 +232,9 @@ test('a news caption that names an AI company or product is not a lead', async (
   }
   // A generation phrase or a settings token still makes it one.
   assert.ok((await com('Generated with ChatGPT')).some((x) => /image generator/.test(x.text)));
+  for (const text of ['Generated with Midjourney v7', 'Image: DALL·E 3', 'Created using Adobe Firefly', 'Made with OpenAI', 'Stable Diffusion XL, seed 7']) {
+    assert.ok((await exif(text)).some((x) => /image generator/.test(x.text)), text);
+  }
   assert.ok((await com('Steps: 30, Sampler: Euler a, CFG scale: 7')).some((x) => /image generator/.test(x.text)));
 });
 
@@ -251,4 +254,24 @@ test('only generated-media source types are a lead, not algorithmicallyEnhanced'
   const gen = async (v) => (await readFileInfo(xmpJpeg(xmpDoc(`<Iptc4xmpExt:DigitalSourceType>${IPTC}${v}</Iptc4xmpExt:DigitalSourceType>`)))).generators;
   for (const v of ['trainedAlgorithmicMedia', 'compositeWithTrainedAlgorithmicMedia', 'algorithmicMedia', 'compositeSynthetic']) assert.equal((await gen(v)).length, 1, v);
   for (const v of ['algorithmicallyEnhanced', 'digitalCapture', 'minorHumanEdits']) assert.equal((await gen(v)).length, 0, v);
+});
+
+// ---------- IPTC Credit Line in XMP ----------
+
+test('Google\'s Credit "Made with Google AI" is read, shown and a generator', async () => {
+  for (const x of ['<photoshop:Credit>Made with Google AI</photoshop:Credit>', '<rdf:Description photoshop:Credit="made with google ai"/>']) {
+    const info = await readFileInfo(xmpJpeg(xmpDoc(x)));
+    assert.match(info.xmp.credit, /^made with google ai$/i);
+    assert.match(Object.fromEntries(fileRows(info)).Credit, /^made with google ai$/i);
+    assert.deepEqual(info.generators.map((g) => [g.where, g.name.toLowerCase()]), [['XMP Credit', 'google ai']]);
+    assert.ok(fileFindings(info).some((f) => /image generator/.test(f.text)), x);
+  }
+});
+
+test('an ordinary Credit is shown but is no generator', async () => {
+  for (const c of ['Reuters/Jane Doe', 'Google', 'Photo: Google AI team', 'Google AI Ultra launch, Google I/O 2026', 'New Google AI model shown on stage']) {
+    const info = await readFileInfo(xmpJpeg(xmpDoc(`<photoshop:Credit>${c}</photoshop:Credit>`)));
+    assert.equal(Object.fromEntries(fileRows(info)).Credit, c);
+    assert.equal(info.generators.length, 0, c);
+  }
 });

@@ -167,7 +167,7 @@ const q = (s) => `“${isolate(s)}”`;
  * `hint` is the generator src/metadata.js read from the box, used when the
  * validator found none.
  */
-export function describe(r, hint = null) {
+export function describe(r, hint = null, still) {
   const date = listDate();
   // The hint is the store's first claim generator from the raw box (in an
   // edited file an earlier manifest's), so the words for a checked manifest
@@ -228,7 +228,7 @@ export function describe(r, hint = null) {
     };
   }
   if (r.state === 'changed') {
-    const ai = r.ai ? ` The credentials say ${madeBy}, but as they no longer match the file, that is only a hint.` : '';
+    const ai = (r.ai ? ` The credentials say ${madeBy}, but as they no longer match the file, that is only a hint.` : '') + (still ? " Phones often do this when a motion photo is shared without its video, so the picture itself may not have been edited." : '');
     return {
       covers: true,
       row: 'C2PA, file changed after signing',
@@ -636,6 +636,6 @@ export async function checkCredentials(c2pa, format, deps = {}) {
     return null;
   }
   c2pa.result = r;
-  c2pa.check = describe(r, c2pa.generator);
+  c2pa.check = describe(r, c2pa.generator, c2pa.still);
   return c2pa.check;
 }
