@@ -67,6 +67,9 @@ const BUDGET = {
   // 2026-12-20 later: 2,167 bytes freed by sharing the group rows' builders
   // (src/app.js), the template step (src/compare.js) and the normalization
   // (src/perspective.js). Measured then: 1,378,756 raw, 660,334 gzipped.
+  // 2026-12-20, patch 24: the PNG Software and Creation Time rows fit by
+  // sharing sha256Hex, hex and MONTHS (src/plain.js), the phone makers' lists
+  // and waitNote's wording in placePoint. Measured then: 1,380,516 raw.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

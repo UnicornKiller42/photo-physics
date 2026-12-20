@@ -2,6 +2,14 @@
 // "Details". This decides what a normal person reads first. Leads are never
 // verdicts.
 
+export const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+export const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** SHA-256 as hex; null outside secure contexts (the sizes are still checked). */
+export async function sha256Hex(bytes) {
+  const subtle = globalThis.crypto?.subtle;
+  return subtle ? hex(await subtle.digest('SHA-256', bytes)) : null;
+}
+
 export const CHECKS = {
   perspective: {
     title: 'Perspective',

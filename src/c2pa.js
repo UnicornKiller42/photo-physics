@@ -26,7 +26,7 @@
 // failure of the checker itself, is 'error', which the File card words as the
 // plain unverified reading. A checker that breaks never reads as tampering.
 
-import { cleanText, clipText, isolate, blankText } from './plain.js';
+import { cleanText, clipText, isolate, blankText, sha256Hex, MONTHS } from './plain.js';
 
 // Written by scripts/vendor-c2pa.js.
 export const LIB = {
@@ -150,7 +150,6 @@ export function mapResult(store, { truncated = false } = {}) {
 
 // ---------- the words (pure) ----------
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "2026-11-26" as "26 Nov 2026". */
 export function listDate(iso = TRUST.issued) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
@@ -366,13 +365,6 @@ export function describe(r, hint = null, still) {
 }
 
 // ---------- loading the validator ----------
-
-const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-async function sha256Hex(bytes) {
-  const subtle = globalThis.crypto?.subtle;
-  if (!subtle) return null; // plain http: the sizes are still checked
-  return hex(await subtle.digest('SHA-256', bytes));
-}
 
 class CheckError extends Error {
   constructor(reason) {

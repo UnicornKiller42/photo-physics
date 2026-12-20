@@ -4616,8 +4616,8 @@ function swapPick() {
     : state.mode === 'shadow' && sr?.swapFits && !sr.consistent ? { kind: 'shadow', i: sr.outliers[0] } : null;
 }
 
-// Why the check waits though it has marks enough, in the words placePoint
-// uses after a new mark, or ''.
+// Why the check waits though it has marks enough, or ''. Two on one line
+// only with three live marks one short.
 function waitNote() {
   const fit = state.mode === 'reflect' ? state.reflResult : state.mode === 'lines' ? state.groupResults?.[state.activeGroup] : state.shadowResult;
   if (fit?.together) return 'These lie too close to one line to show where they meet. Mark the next one farther from the others.';
@@ -4707,23 +4707,17 @@ function placePoint(p) {
   // The result is said here, once, rather than by the analysis.
   markQuiet = true;
   try { analyze(); } finally { markQuiet = false; }
-  // Enough marks, but along one line: they can't be tested until spread out.
-  const fit = state.mode === 'reflect' ? state.reflResult : state.mode === 'lines' ? state.groupResults?.[state.activeGroup] : state.shadowResult;
   // Say the result once testable and whenever it changes; else the next instruction.
   const now = markStatus();
   const result = now !== 'need' && now !== was ? markResultText(now) : '';
+  // Enough marks, but along one line: they can't be tested until spread out.
+  const wait = !result && waitNote();
   if (result) {
     setHint(result);
     summaryHeard();
     // The hint names a mark to swap: select it, so X and the buttons act on it.
     try { const sp = swapPick(); if (sp) { state.selected = sp; markLists(); draw(); } } catch {}
-  } else if (fit?.together) setHint(markNote = 'These lie too close to one line to show where they meet. Mark the next one farther from the others.');
-  else if (fit?.why === 'same-line') {
-    // Exactly two on one line only with three live marks one short.
-    const live = (state.mode === 'reflect' ? state.reflections : state.mode === 'lines' ? state.groups[state.activeGroup]?.segments || [] : state.constraints).length - (fit.dead?.length || 0);
-    setHint(markNote = live === 3 && fit.more === 1 ? 'Two of these run along the same line, so they count once. Mark the next one away from it.'
-      : 'Some of these run along the same line, so they count once. Mark the next one on a line of its own.');
-  }
+  } else if (wait) setHint(markNote = wait);
   else if (hzNews) setHint(horizonHint());
   else if (more) {
     // Once, after a first mark on a touch screen: how to aim finely.

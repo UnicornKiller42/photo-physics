@@ -20,7 +20,7 @@
 // models, probes and wasm by SHA-256, before use.
 
 import { fitCanvas } from './canvas.js';
-import { AI_ERRORS, AI_SMALL } from './plain.js';
+import { AI_ERRORS, AI_SMALL, sha256Hex } from './plain.js';
 
 // In src/support.js, so the page can use them without loading this module.
 export { aiSupport, ACCURACY } from './support.js';
@@ -756,15 +756,6 @@ async function importChecked(env, url, R) {
   } finally {
     env.URL.revokeObjectURL(src);
   }
-}
-
-const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-
-async function sha256Hex(bytes) {
-  const subtle = globalThis.crypto?.subtle;
-  // Missing outside secure contexts; the sizes are still checked.
-  if (!subtle) return null;
-  return hex(await subtle.digest('SHA-256', bytes));
 }
 
 /** A small file checked like the model (a probe's weights). Resolves to {buf, cached}. */

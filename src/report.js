@@ -1,6 +1,6 @@
 // Shareable output: a PNG report, and a versioned JSON file that reloads the analysis.
 
-import { CHECKS, RANK, STATUS_WORD, RESERVED_LETTERS, graphemes, cleanText, clipText } from './plain.js';
+import { CHECKS, RANK, STATUS_WORD, RESERVED_LETTERS, graphemes, cleanText, clipText, hex } from './plain.js';
 import { glyph } from './glyphs.js';
 
 export const FORMAT = 'photo-physics/1';
@@ -10,7 +10,7 @@ const MONO = 'ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospac
 /** SHA-256 of an ArrayBuffer, as lowercase hex. */
 export async function sha256(buffer) {
   const d = await crypto.subtle.digest('SHA-256', buffer);
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return hex(d);
 }
 
 /** The largest distance from the origin, in pixels, a saved point may have (solver works to 1e7). */

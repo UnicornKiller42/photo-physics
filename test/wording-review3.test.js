@@ -106,11 +106,9 @@ test('four reflection pairs with two lines shared say "some", and the card count
 
 function hint(mode, live, more, dead = []) {
   const marks = Array.from({ length: live + dead.length }, () => ({}));
-  const state = { mode, constraints: marks, reflections: marks, groups: [{ segments: marks }], activeGroup: 0 };
-  const said = [];
-  const code = `if (false) {}\n${slice("  else if (fit?.why === 'same-line') {", '\n  }\n')}`;
-  lift(code, '', { state, fit: { why: 'same-line', more, dead }, setHint: (t) => said.push(t) });
-  return said[0];
+  const fit = { why: 'same-line', more, dead };
+  const state = { mode, constraints: marks, reflections: marks, groups: [{ segments: marks }], activeGroup: 0, shadowResult: fit, reflResult: fit, groupResults: [fit] };
+  return lift(slice('function waitNote() {', '\n}\n'), 'waitNote', { state }).waitNote();
 }
 
 test('the marking hint says "two" only for three live marks one short', () => {

@@ -84,6 +84,7 @@ const ALLOWED = [
   'https://unicornkiller42.github.io/photo-physics/',
   'http://ns.adobe.com/xap/1.0/',
   'http://ns.adobe.com/xmp/extension/', // extended XMP's segment namespace, an identifier
+  'http://ns.google.com/photos/1.0/camera/', // the Google Camera XMP namespace, only compared, never requested
   'http://www.w3.org/2000/svg',
 ];
 

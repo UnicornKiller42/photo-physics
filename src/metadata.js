@@ -2,7 +2,7 @@
 // tables, EXIF, the EXIF thumbnail, XMP, text chunks, content credentials).
 // Metadata is easy to edit or strip, so nothing here is more than a lead.
 
-import { cleanText, clipText, isolate, blankText } from './plain.js';
+import { cleanText, clipText, isolate, blankText, MONTHS } from './plain.js';
 
 // ---------- JPEG quantization ----------
 
@@ -372,7 +372,6 @@ function parseGps(rd, g) {
   const dm = typeof day === 'string' ? /^(\d{4})[:-](\d{2})[:-](\d{2})$/.exec(day.trim()) : null;
   if (dm && +dm[2] >= 1 && +dm[2] <= 12 && +dm[3] >= 1 && +dm[3] <= 31 && hms && hms.every((x) => x != null && Number.isFinite(x) && x >= 0)) {
     const [h, mi, s] = hms.map(Math.floor);
-    const p2 = (n) => String(n).padStart(2, '0');
     if (h < 24 && mi < 60 && s < 61) out.time = `${dm[1]}:${dm[2]}:${dm[3]} ${p2(h)}:${p2(mi)}:${p2(Math.min(s, 59))}`;
   }
   return out;
@@ -1194,6 +1193,7 @@ function rawProfile(b) {
   return k === n ? out : null;
 }
 
+const p2 = (n) => String(n).padStart(2, '0');
 const exifBlock = (b) => parseExif(ascii(b, 0, 6) === 'Exif\0\0' ? b.subarray(6) : b);
 
 async function parsePng(u8) {
@@ -1275,7 +1275,6 @@ async function parsePng(u8) {
       // UTC, written as EXIF dates are for dateText; out of range, unread.
       const y = u16be(u8, s);
       const [mo, d, h, mi, sec] = u8.subarray(s + 2, s + 7);
-      const p2 = (n) => String(n).padStart(2, '0');
       if (y && y <= 9999 && mo && mo <= 12 && d && d <= monthDays(y, mo) && h < 24 && mi < 60 && sec <= 60) out.time = `${String(y).padStart(4, '0')}:${p2(mo)}:${p2(d)} ${p2(h)}:${p2(mi)}:${p2(Math.min(sec, 59))}`;
     } else if (type === 'IDAT') {
       const v = u8.subarray(s, e);
@@ -1918,8 +1917,9 @@ export async function readFileInfo(input) {
 
   // JPEG comments and EXIF text fields join the text list.
   for (const c of info.comments || []) info.text.push({ key: 'Comment', value: c });
-  if (info.exif?.userComment) info.text.push({ key: 'EXIF UserComment', value: info.exif.userComment });
-  if (info.exif?.description) info.text.push({ key: 'EXIF ImageDescription', value: info.exif.description });
+  // Marked as EXIF: in a PNG they are not text chunks.
+  if (info.exif?.userComment) info.text.push({ key: 'EXIF UserComment', value: info.exif.userComment, exif: true });
+  if (info.exif?.description) info.text.push({ key: 'EXIF ImageDescription', value: info.exif.description, exif: true });
 
   // EXIF thumbnail: read its own tables and size.
   if (info.exif?.thumb) {
@@ -1956,7 +1956,7 @@ export async function readFileInfo(input) {
   // (verifyCredentials), unlisted so nothing walks or copies them.
   if (info.c2pa?.label === 'c2pa') Object.defineProperty(info.c2pa, 'source', { value: u8, writable: true, configurable: true }).still = motion && indexOf(u8, 'ftyp') < 0;
   // A text chunk's key is 1 to 79 characters by the PNG spec; files break it.
-  info.text = info.text.filter((t) => t.value).map((t) => ({ key: clip(t.key || 'Text', 79), value: t.value }));
+  info.text = info.text.filter((t) => t.value).map((t) => ({ key: clip(t.key || 'Text', 79), value: t.value, ...(t.exif && { exif: true }) }));
 
   // Collect named software, generators and editors, with where they were found.
   const generators = [];
@@ -1992,10 +1992,11 @@ export async function readFileInfo(input) {
   for (const t of info.text) {
     const k = t.key.toLowerCase();
     // An own key only: "constructor" or "__proto__" would find Object's.
-    if (Object.prototype.hasOwnProperty.call(PNG_GEN_KEYS, k) && info.format === 'png') addGen(`PNG text “${t.key}”`, t.value, PNG_GEN_KEYS[k]);
+    const png = info.format === 'png' && !t.exif;
+    if (Object.prototype.hasOwnProperty.call(PNG_GEN_KEYS, k) && png) addGen(`PNG text “${t.key}”`, t.value, PNG_GEN_KEYS[k]);
     else {
       // Captions and comments are prose; a PNG Software chunk names a tool.
-      addGen(`${info.format === 'png' ? 'PNG text' : ''} “${t.key}”`.trim(), t.value, generatorIn(t.value, { prose: k !== 'software' }));
+      addGen(`${png ? 'PNG text' : ''} “${t.key}”`.trim(), t.value, generatorIn(t.value, { prose: k !== 'software' }));
       if (k === 'software') addEd(`PNG text “${t.key}”`, t.value);
     }
   }
@@ -2510,10 +2511,9 @@ const FORMAT_NAME = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif
 const formatName = (info) => (info.format === 'tiff' && info.big ? 'BigTIFF' : FORMAT_NAME[info.format] || null);
 
 /** EXIF Make first words of phone makers that often write IJG tables at capture. */
-export const IJG_PHONE_MAKES = [
-  'samsung', 'google', 'xiaomi', 'redmi', 'poco', 'oneplus', 'oppo', 'vivo', 'realme',
-  'motorola', 'huawei', 'honor', 'nothing', 'lge', 'hmd', 'nokia', 'asus', 'fairphone',
-];
+/** EXIF Make values (first word, any case) of makers that only make phones. */
+const PHONE_ONLY_MAKES = 'xiaomi redmi poco oneplus oppo vivo realme motorola huawei honor nothing fairphone hmd'.split(' ');
+export const IJG_PHONE_MAKES = ['samsung', 'google', 'lge', 'nokia', 'asus', ...PHONE_ONLY_MAKES];
 
 /** True when EXIF names such a maker plus a model or capture date. */
 export function ijgPhone(ex) {
@@ -2521,12 +2521,6 @@ export function ijgPhone(ex) {
   const first = ex.make.trim().split(/\s+/)[0].toLowerCase();
   return IJG_PHONE_MAKES.includes(first) && !!(ex.model || ex.dateTimeOriginal);
 }
-
-/** EXIF Make values (first word, any case) of makers that only make phones. */
-const PHONE_ONLY_MAKES = [
-  'xiaomi', 'redmi', 'poco', 'oneplus', 'oppo', 'vivo', 'realme', 'motorola', 'huawei',
-  'honor', 'nothing', 'fairphone', 'hmd',
-];
 
 /** True when Make and Model clearly name a phone (iPhone, Pixel, Galaxy, or a phone-only maker). */
 export function phonePhoto(ex) {
@@ -2571,7 +2565,6 @@ export function mapUrl(gps) {
 
 const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEIC', avif: 'AVIF', jxl: 'JPEG XL' };
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** An EXIF date ("2024:06:05 09:39:00") as "5 Jun 2024, 09:39", plus any
  * offset. Fixed English months, not the locale's; unparsed text as it is. */
@@ -2581,6 +2574,18 @@ export function dateText(raw, offset) {
   if (!m) return raw;
   const off = typeof offset === 'string' && /^[+-]\d{2}:\d{2}$/.test(offset.trim()) ? ` ${offset.trim()}` : '';
   return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}, ${m[4]}:${m[5]}${off}`;
+}
+
+/** A PNG Creation Time, RFC 1123 by the spec or ISO 8601 as tools also
+ * write, as dateText words it; other text as written. */
+function createdText(s) {
+  const r = /^(?:[a-z]{3}, *)?(\d\d?) ([a-z]{3}) (\d{4}) ([\d:]+)( .+)?$/i.exec(s);
+  const mo = r ? MONTHS.findIndex((m) => m.toLowerCase() === r[2].toLowerCase()) + 1 : 0;
+  const m = /^(\d{4})-(\d\d)-(\d\d)[T ](\d\d:\d\d(?::\d\d)?)(?:\.\d+)? *(Z|GMT|UTC?|[+-]\d\d:?\d\d)?$/i.exec(mo ? `${r[3]}-${p2(mo)}-${p2(r[1])} ${r[4]}${r[5] || ''}` : s);
+  const d = m && `${m[1]}:${m[2]}:${m[3]} ${m[4]}`;
+  if (!d || exifDate(d) == null) return s;
+  const z = m[5]?.replace(/^(.\d\d)(\d\d)$/, '$1:$2');
+  return z && /^([+-]00:00|\D+)$/.test(z) ? `${dateText(d)} UTC` : dateText(d, z);
 }
 
 /** EXIF Orientation in words: how a viewer turns or flips the stored pixels
@@ -2632,7 +2637,13 @@ export function fileRows(info, ctx = {}) {
   if (info.quality) rows.push(['Quality', qualityText(info.quality)]);
   const cam = ex ? cameraName(ex.make, ex.model) : '';
   if (cam) rows.push(['Camera', cam]);
-  if (ex?.software) rows.push(['Software', ex.software]);
+  // PNG Software and Creation Time chunks get rows of their own; Creation
+  // Time is free text, often set by hand or with no zone, so no date check reads it.
+  const chunks = info.format === 'png' ? info.text.filter((t) => !t.exif) : [];
+  const pick = (k) => [...new Set(chunks.filter((t) => t.key.toLowerCase() === k).map((t) => t.value))];
+  const sw = pick('software').filter((v) => v !== ex?.software);
+  if (ex?.software) rows.push([sw[0] ? 'EXIF Software' : 'Software', ex.software]);
+  if (sw[0]) rows.push([ex?.software ? 'PNG Software' : 'Software', sw.join('; ')]);
   // Only the rows are reworded; ex keeps the raw EXIF strings for comparing.
   if (ex?.dateTimeOriginal) rows.push(['Taken', dateText(ex.dateTimeOriginal, ex.offsetTimeOriginal)]);
   if (ex?.modifyDate) rows.push(['Modified', dateText(ex.modifyDate, ex.offsetTime)]);
@@ -2642,6 +2653,7 @@ export function fileRows(info, ctx = {}) {
   if (ex?.gps) rows.push(['GPS', gpsText(ex.gps)]);
   if (ex?.gps?.time && Number.isFinite(ex.gps.lat)) rows.push(['GPS time', `${dateText(ex.gps.time)} UTC`]);
   if (info.format === 'png' && info.time) rows.push(['PNG modified', `${dateText(info.time)} UTC`]);
+  for (const v of pick('creation time')) rows.push(['PNG created', createdText(v)]);
   if (ex?.thumb) {
     // No frame header read (a damaged thumbnail): no size to give.
     let t = ex.thumb.width && ex.thumb.height ? `${ex.thumb.width} × ${ex.thumb.height}` : 'present, size unread';
@@ -2671,7 +2683,8 @@ export function fileRows(info, ctx = {}) {
   }
   const aigc = info.xmp?.aigc;
   if (aigc) rows.push(['AIGC label', [aigc.label ? `${aigc.label} (${AIGC_MEANING[aigc.label]})` : 'no valid label', aigc.producer && `producer ${aigc.producer}`].filter(Boolean).join(' · ')]);
-  if (info.format === 'png' && info.text.length) rows.push(['Text chunks', info.text.map((t) => t.key).slice(0, 4).join(', ') + (info.text.length > 4 ? ' …' : '')]);
+  const rest = chunks.filter((t) => !/^(software|creation time)$/i.test(t.key));
+  if (rest.length) rows.push(['Text chunks', rest.map((t) => t.key).slice(0, 4).join(', ') + (rest.length > 4 ? ' …' : '')]);
   const c = info.c2pa;
   rows.push(['Credentials', !c ? 'none' : c.check ? c.check.row : `${c.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, ${c.pending ? 'checking the signature' : 'not verified'}`]);
   // A GIF cannot hold EXIF, so "none" would read as taken out.
