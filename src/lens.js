@@ -391,27 +391,25 @@ export function* distortionSteps(segs, w, h, opt = {}) {
   });
   chains.splice(0, chains.length, ...order.map((i) => chains[i]));
   const base = { chains: chains.length, bow: 0 };
+  const no = { ...base, status: 'info', measured: false, significant: false };
   if (chains.length < minLines) {
-    return { ...base, status: 'info', measured: false, significant: false, k1: null, sigma: null, lines: chains.length, reason: 'too-few-lines' };
+    return { ...no, k1: null, sigma: null, lines: chains.length, reason: 'too-few-lines' };
   }
   yield;
   const fit = yield* fitK1Steps(chains, w, h, opt);
   if (fit.flat) {
-    return { ...base, status: 'info', measured: false, significant: false, k1: null, sigma: null, lines: 0, reason: 'inconsistent' };
+    return { ...no, k1: null, sigma: null, lines: 0, reason: 'inconsistent' };
   }
   const k1 = fit.k1;
   const bow = bowFraction(k1, w, h);
   if (fit.atBound) {
-    return { ...base, status: 'info', measured: false, significant: false, k1, sigma: null, lines: fit.used, bow, reason: 'too-strong', atBound: true };
-  }
-  if (fit.used < minLines || fit.sigma > 0.05) {
-    return { ...base, status: 'info', measured: false, significant: false, k1, sigma: fit.sigma, lines: fit.used, bow, reason: 'inconsistent' };
+    return { ...no, k1, sigma: null, lines: fit.used, bow, reason: 'too-strong', atBound: true };
   }
   const significant = Math.abs(k1) >= minK && Math.abs(k1) > 3 * fit.sigma;
   // Above minK but too uncertain is not "straight": the edges disagree (e.g.
   // an off-centre crop, not centred on the lens).
-  if (!significant && Math.abs(k1) >= minK) {
-    return { ...base, status: 'info', measured: false, significant: false, k1, sigma: fit.sigma, lines: fit.used, bow, reason: 'inconsistent' };
+  if (fit.used < minLines || fit.sigma > 0.05 || (!significant && Math.abs(k1) >= minK)) {
+    return { ...no, k1, sigma: fit.sigma, lines: fit.used, bow, reason: 'inconsistent' };
   }
   return {
     ...base,

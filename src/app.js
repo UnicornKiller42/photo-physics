@@ -5674,7 +5674,13 @@ async function loadAnalysisFile(file) {
   let preset;
   try {
     const report = held ? await loadReport() : reportMod;
-    preset = report.parseAnalysis(JSON.parse(await file.text()));
+    const text = await file.text();
+    // JSON.parse takes hundreds of MB on arrays nested millions deep; an analysis nests 6.
+    for (let i = 0, d = 0, q, c; c = text[i]; i++) {
+      if (q) { if (c == '\\') i++; else if (c == '"') q = 0; } else if (c == '"') q = 1;
+      else if (c == '[' || c == '{') { if (++d > 64) throw new Error('That file is not a Photo Physics analysis.'); } else d -= c == ']' || c == '}';
+    }
+    preset = report.parseAnalysis(JSON.parse(text));
   } catch (err) {
     if (state.pendingAnalysis === file) state.pendingAnalysis = null;
     letGo();

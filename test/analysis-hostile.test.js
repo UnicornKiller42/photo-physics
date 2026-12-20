@@ -255,3 +255,57 @@ test('missed ticks: each name once, and only up to five names', () => {
   assert.match(run(['V2', 'V3', 'V4', 'V5', 'V6']), / on V2, V3, V4, V5 and V6 match/);
   assert.ok(run(many(64, (i) => `V${i + 2}`)).length < 200);
 });
+
+test('a format of hidden characters only says the format is missing or unreadable', () => {
+  for (const format of ['‮⁦\u0007', '‏‎', '', '   ']) {
+    assert.equal(refusal({ format }), 'The analysis format is missing or unreadable.', JSON.stringify(format));
+  }
+});
+
+/** How deep [ and { nest in a JSON text, outside strings. */
+function depth(text) {
+  let d = 0, max = 0;
+  for (const m of text.matchAll(/"(?:[^"\\]|\\.)*"|[[{\]}]/g)) {
+    if (m[0] === '[' || m[0] === '{') max = Math.max(max, ++d);
+    else if (m[0] === ']' || m[0] === '}') d--;
+  }
+  return max;
+}
+
+test('a saved analysis nests 6 deep, far below the 64 a file may use', () => {
+  const k = { s: { x: 1, y: 2 }, o: { x: 3, y: 4 }, deg: 3 };
+  const g = { name: 'A', color: '#123456', dots: false, flat: true, segments: [{ a: { x: 0, y: 0 }, b: { x: 1, y: 1 }, deg: 1 }] };
+  const data = serialize({ name: 'x', w: 10, h: 10, hash: HASH, constraints: [k, { type: 'attached', p: k.s, n: k.o, deg: 5 }], groups: [g], reflections: [{ a: k.s, b: k.o, deg: 2 }], autoGround: [{ name: 'V1', vph: [1, 0, 0] }] });
+  assert.equal(depth(JSON.stringify(data)), 6);
+  assert.match(src, /if \(\+\+d > 64\) throw new Error\('That file is not a Photo Physics analysis\.'\)/);
+});
+
+test('a file nested too deep is refused before JSON.parse, quickly', async () => {
+  const parse = JSON.parse;
+  let parsed = 0;
+  JSON.parse = (...args) => { parsed++; return parse(...args); };
+  try {
+    for (const text of ['['.repeat(5e6 - 1), `{"a":${'['.repeat(65)}${']'.repeat(65)}}`, `${'[{"x":'.repeat(40)}1${'}]'.repeat(40)}`]) {
+      const a = app();
+      const t0 = performance.now();
+      await a.loadAnalysisFile({ size: text.length, text: async () => text });
+      assert.ok(performance.now() - t0 < 500, 'scan is quick');
+      assert.deepEqual(a.env.hints, ['That file is not a Photo Physics analysis.']);
+    }
+    assert.equal(parsed, 0);
+  } finally {
+    JSON.parse = parse;
+  }
+});
+
+test('brackets inside strings and 64 levels do not count against a file', async () => {
+  const a = app({ hash: 'b'.repeat(64) });
+  await a.open({ format: FORMAT, image: { name: `${'[{'.repeat(200)}\\"[.jpg` }, shadows: [cast(1)], extra: JSON.parse(`${'['.repeat(63)}${']'.repeat(63)}`) });
+  assert.equal(a.state.constraints.length, 1);
+  // Unclosed or stray closing brackets are left to JSON.parse.
+  for (const text of ['{"format": "x"]]]]', '[[[', `"${'['.repeat(100)}`]) {
+    const b = app();
+    await b.loadAnalysisFile({ size: text.length, text: async () => text });
+    assert.deepEqual(b.env.hints, ['That file is not valid JSON.'], text);
+  }
+});

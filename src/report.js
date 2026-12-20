@@ -103,7 +103,9 @@ export function parseAnalysis(obj) {
   }
   if (obj.format !== FORMAT) {
     // Cleaned before it is cut, so hidden characters do not count.
-    throw new Error(`Unsupported analysis format: ${clipText(cleanText(String(obj.format).slice(0, 1000)).trim(), 40)}`);
+    const f = clipText(cleanText(obj.format.slice(0, 1000)).trim(), 40);
+    // Only hidden characters leave nothing to show.
+    throw new Error(f ? `Unsupported analysis format: ${f}` : 'The analysis format is missing or unreadable.');
   }
   const ok = (v) => Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
   const P = (p) => {
@@ -133,7 +135,7 @@ export function parseAnalysis(obj) {
     && new Set(names).size === names.length;
   // An invalid name, size or fingerprint says nothing, so no match or mismatch is claimed from it.
   const img = obj.image && typeof obj.image === 'object' ? obj.image : {};
-  const size = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  const size = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
   return {
     image: {
       name: typeof img.name === 'string' || typeof img.name === 'number' ? String(img.name).slice(0, FILE_NAME_LIMIT) : '',

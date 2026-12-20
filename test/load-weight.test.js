@@ -70,6 +70,8 @@ const BUDGET = {
   // 2026-12-20, patch 24: the PNG Software and Creation Time rows fit by
   // sharing sha256Hex, hex and MONTHS (src/plain.js), the phone makers' lists
   // and waitNote's wording in placePoint. Measured then: 1,380,516 raw.
+  // 2026-12-20, patch 27: the nesting scan before JSON.parse fits by sharing
+  // the lens fit's not-measured fields (src/lens.js). Measured then: 1,380,935 raw.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,
