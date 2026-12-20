@@ -98,6 +98,8 @@ export const OPEN_ERRORS = {
   tiff: "This browser can't open TIFF pictures. Export it as JPEG or PNG first.",
   jxl: "This browser can't open JPEG XL pictures. Export it as JPEG or PNG first; Safari opens it.",
   damaged: "This picture is damaged, so the browser can't open it. Try the original file.",
+  lossless: "This is a lossless JPEG, a kind browsers can't open. Export it as an ordinary JPEG or PNG first.",
+  deep: "This JPEG has more than 8 bits per colour, which most browsers can't open. Export it as PNG first.",
   notImage: "This file isn't a picture this browser can open.",
   tooBig: 'This picture is too large for this browser to open. Try a smaller copy.',
 };
@@ -106,7 +108,8 @@ export const OPEN_ERRORS = {
  * The line to show when a file fails to open.
  * @param {string|null} sniffed sniffFormat() of the bytes, or null if unknown
  * @param {string} [name] file name, used when the bytes could not be read
- * @param {{w?:number, h?:number}} [size] pixel size from the header, if read
+ * @param {{w?:number, h?:number, form?:string|null}} [size] pixel size from the
+ *   header, if read, and jpegForm() of the bytes
  */
 export function openError(sniffed, name = '', size = {}) {
   if (sniffed === 'empty') return OPEN_ERRORS.empty;
@@ -116,6 +119,7 @@ export function openError(sniffed, name = '', size = {}) {
   if (sniffed === 'jxl' || (!sniffed && /\.jxl$/i.test(name))) return OPEN_ERRORS.jxl;
   // Browsers give up on pictures of a few hundred megapixels.
   if (size.w * size.h > 2.5e8) return OPEN_ERRORS.tooBig;
+  if (sniffed === 'jpeg' && (size.form === 'lossless' || size.form === 'deep')) return OPEN_ERRORS[size.form];
   if (sniffed) return OPEN_ERRORS.damaged;
   return OPEN_ERRORS.notImage;
 }

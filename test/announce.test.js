@@ -134,12 +134,11 @@ test('a slide or a quick run holds the summary too, and the last one is said onc
 
 test('a release ends the slide, and the drag or slide end runs the full analysis', () => {
   assert.match(src, /window\.addEventListener\(type, \(\) => \{\s*sliding = false;/);
-  for (const name of ['R', 'S']) {
-    const at = src.indexOf(`range.setAttribute('aria-label', \`Tolerance for ${name}`);
-    const body = src.slice(at, src.indexOf("range.addEventListener('focus'", at));
-    assert.match(body, /before \|\|= takeMarks\(\);\s*sliding = true;/);
-    assert.match(body, /addEventListener\('change', \(\) => \{ sliding = false;/);
-  }
+  // Both lists make their sliders with toleranceRow.
+  assert.equal(src.match(/toleranceRow\(list, id, k, '/g).length, 2);
+  const body = slice('function toleranceRow(', "range.addEventListener('focus'");
+  assert.match(body, /before \|\|= takeMarks\(\);\s*sliding = true;/);
+  assert.match(body, /addEventListener\('change', \(\) => \{ sliding = false;/);
   assert.match(slice('function speakSummary() {', '\n}\n'), /drag\?\.kind === 'point' \|\| sliding \|\| quickRun \|\| summaryHold/);
 });
 

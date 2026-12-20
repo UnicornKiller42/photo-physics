@@ -80,6 +80,7 @@ function makeEnv() {
 }
 
 const LISTS = [
+  slice('function toleranceRow(', '\n}\n'),
   slice('function renderReflList() {', '\n}\n'),
   slice('function renderShadowList() {', '\n}\n'),
   slice('function renderGroupList() {', '\n}\n'),

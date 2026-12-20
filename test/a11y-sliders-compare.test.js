@@ -62,6 +62,7 @@ function sliderFor(which, deg) {
     commit: () => null,
   };
   const api = lift([
+    slice('function toleranceRow(', '\n}\n'),
     slice('function renderReflList() {', '\n}\n'),
     slice('function renderShadowList() {', '\n}\n'),
   ].join('\n'), 'renderReflList, renderShadowList', env);
@@ -72,7 +73,9 @@ function sliderFor(which, deg) {
 
 test('index.html has no range inputs of its own: the sliders are the two lists in app.js', () => {
   assert.doesNotMatch(html, /type="range"/);
-  assert.equal(src.match(/\.type = 'range'/g).length, 2);
+  // Both lists make theirs with toleranceRow.
+  assert.equal(src.match(/\.type = 'range'/g).length, 1);
+  assert.equal(src.match(/toleranceRow\(list, id, k, '/g).length, 2);
 });
 
 for (const which of ['R', 'S']) {
@@ -103,12 +106,11 @@ for (const which of ['R', 'S']) {
 }
 
 test('every slider value app.js sets is followed by the words', () => {
-  for (const name of ['function renderReflList() {', 'function renderShadowList() {']) {
-    const body = slice(name, '\n}\n');
-    assert.match(body, /aria-valuetext/);
-    for (const line of body.split('\n').filter((l) => /range\.value = /.test(l))) {
-      assert.match(line, /show\(\)|range\.value = String\(k\.deg\);$/, line.trim());
-    }
+  // Both lists make their sliders with toleranceRow.
+  const body = slice('function toleranceRow(', '\n}\n');
+  assert.match(body, /aria-valuetext/);
+  for (const line of body.split('\n').filter((l) => /range\.value = /.test(l))) {
+    assert.match(line, /show\(\)|range\.value = String\(k\.deg\);$/, line.trim());
   }
 });
 

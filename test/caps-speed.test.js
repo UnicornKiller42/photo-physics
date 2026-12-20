@@ -173,13 +173,12 @@ test('nothing runs after the slide ends, the slider leaves the page or the photo
 });
 
 test('the sliders go through the frame, and their change runs the full reanalysis before the step', () => {
-  for (const name of ['R', 'S']) {
-    const at = src.indexOf(`range.setAttribute('aria-label', \`Tolerance for ${name}`);
-    const body = src.slice(at, src.indexOf("range.addEventListener('focus'", at));
-    assert.match(body, /addEventListener\('input', \(\) => \{[^}]*slideSoon\(range\);\n {4}\}\);/);
-    assert.doesNotMatch(body.slice(0, body.indexOf("'change'")), /reanalyze\(\)/);
-    assert.match(body, /addEventListener\('change', \(\) => \{ sliding = false; dropSlideFrame\(\); reanalyze\(\); commit\(/);
-  }
+  // Both lists make their sliders with toleranceRow.
+  assert.equal(src.match(/toleranceRow\(list, id, k, '/g).length, 2);
+  const body = slice('function toleranceRow(', "range.addEventListener('focus'");
+  assert.match(body, /addEventListener\('input', \(\) => \{[^}]*slideSoon\(range\);\n {2}\}\);/);
+  assert.doesNotMatch(body.slice(0, body.indexOf("'change'")), /reanalyze\(\)/);
+  assert.match(body, /addEventListener\('change', \(\) => \{ sliding = false; dropSlideFrame\(\); reanalyze\(\); commit\(/);
   assert.match(slice('function dropGesture() {', '\n}\n'), /dropSlideFrame\(\);/, 'another photo drops a waiting slide frame');
 });
 

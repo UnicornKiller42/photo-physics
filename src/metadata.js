@@ -892,6 +892,9 @@ function parseSof(u8, p, len, marker) {
     width: u16be(u8, p + 7),
     height: u16be(u8, p + 5),
     progressive: marker === 0xc2 || marker === 0xc6 || marker === 0xca || marker === 0xce,
+    // Lossless (SOF3, 7, 11, 15) and over 8-bit JPEGs are valid; most browsers can't decode them.
+    lossless: marker === 0xc3 || marker === 0xc7 || marker === 0xcb || marker === 0xcf,
+    precision: u8[p + 4],
     components: comps,
     len,
   };
@@ -973,7 +976,7 @@ function onePicture(u8, s, end) {
 /** Walk the segments of a JPEG up to the first scan. */
 export function parseJpeg(u8, { nested = false } = {}) {
   const out = {
-    format: 'jpeg', width: 0, height: 0, progressive: false, subsampling: null, cmyk: false,
+    format: 'jpeg', width: 0, height: 0, progressive: false, subsampling: null, cmyk: false, form: null,
     tables: [], quality: null, exif: null, exifBlocks: 0, xmpRaw: null, xmpExt: [], comments: [], jumbf: [], adobe: false,
     truncated: false,
   };
@@ -1022,6 +1025,7 @@ export function parseJpeg(u8, { nested = false } = {}) {
       out.width = sof.width;
       out.height = sof.height;
       out.progressive = sof.progressive;
+      out.form = sof.lossless ? 'lossless' : sof.precision > 8 && sof.precision <= 16 ? 'deep' : null;
       comps = sof.components;
       out.subsampling = subsampling(comps);
       out.cmyk = comps.length === 4;
@@ -1870,6 +1874,12 @@ export function sniffFormat(input) {
   const head = utf8(u8, 0, Math.min(u8.length, 1024));
   if (/<svg[\s>]/i.test(head) && /^\s*(\ufeff)?\s*(<\?xml|<!--|<!doctype svg|<svg)/i.test(head)) return 'svg';
   return null;
+}
+
+/** 'lossless', 'deep' (over 8 bits a sample) or null, from a JPEG's headers. */
+export function jpegForm(input) {
+  const u8 = toU8(input);
+  return parseJpeg(u8, { nested: true })?.form || null;
 }
 
 /**

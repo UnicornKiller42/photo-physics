@@ -155,8 +155,9 @@ test('loaded tolerances are brought to the range their slider can show', () => {
 
 test('the clamps match the sliders in app.js', () => {
   const report = readFileSync(new URL('../src/report.js', import.meta.url), 'utf8');
-  const max = (id) => Number(src.match(new RegExp(`range\\.max = '(\\d+)';[\\s\\S]{0,200}Tolerance for ${id}`))[1]);
-  const min = (id) => Number(src.match(new RegExp(`range\\.min = '([\\d.]+)';[\\s\\S]{0,200}Tolerance for ${id}`))[1]);
+  // The lists share toleranceRow: one min, and each list passes its max.
+  const max = (id) => Number(src.match(new RegExp(`toleranceRow\\(list, id, k, '${id}', '\\w+', i, '(\\d+)'\\);`))[1]);
+  const min = () => Number(slice('function toleranceRow(', '\n}\n').match(/range\.min = '([\d.]+)';/)[1]);
   assert.match(report, new RegExp(`D\\(k\\.tolerance, 3, ${min('S')}, ${max('S')}\\)`));
   assert.match(report, new RegExp(`D\\(r\\.tolerance, 2, ${min('R')}, ${max('R')}\\)`));
 });

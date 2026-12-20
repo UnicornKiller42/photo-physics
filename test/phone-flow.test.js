@@ -180,7 +180,8 @@ test('the last step speaks of the tolerance slider, not of raising a tolerance',
   assert.doesNotMatch(last.text, /raise the tolerance/i);
   assert.match(last.text, /tolerance to the right/);
   // The sliders go by that name.
-  assert.match(src, /'aria-label', `Tolerance for S\$\{i \+ 1\}, in degrees`/);
+  assert.match(src, /'aria-label', `Tolerance for \$\{name\}, in degrees`/);
+  assert.match(src, /toleranceRow\(list, id, k, 'S', /);
 });
 
 test('the shadow step explains why S3 and S5 are red, as the demo data has it', async () => {

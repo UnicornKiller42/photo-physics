@@ -1949,8 +1949,8 @@ async function loadCompareFile(file) {
     await img.decode();
   } catch {
     URL.revokeObjectURL(url);
-    const head = await Promise.all([file.arrayBuffer(), loadMetadata()]).then(([b, m]) => m.sniffFormat(b)).catch(() => null);
-    if (!stale()) failCompare(openError(head, file.name));
+    const head = await Promise.all([file.arrayBuffer(), loadMetadata()]).then(([b, m]) => ({ kind: m.sniffFormat(b), form: m.jpegForm(b) })).catch(() => null);
+    if (!stale()) failCompare(openError(head?.kind ?? null, file.name, { form: head?.form }));
     return;
   }
   const sizeB = { w: img.naturalWidth, h: img.naturalHeight };
@@ -2224,60 +2224,68 @@ function syncMarkButtons() {
     !state.reflections.length && !state.pending;
 }
 
+// The rest of an R or S row after its label: the tolerance slider, from 0.5
+// to max degrees, its caption and the remove button. Only S values go
+// through clampDeg, as before the two lists shared this.
+function toleranceRow(list, id, k, tag, kind, i, max) {
+  const name = `${tag}${i + 1}`;
+  const li = document.createElement('li');
+  const range = document.createElement('input');
+  range.type = 'range';
+  range.min = '0.5';
+  range.max = max;
+  range.step = '0.5';
+  range.value = String(k.deg);
+  range.setAttribute('aria-label', `Tolerance for ${name}, in degrees`);
+  const val = document.createElement('span');
+  val.className = 'val';
+  const caption = () => `\u00b1${k.deg.toFixed(1)}\u00b0`;
+  // The caption, and the words a screen reader says for the bare number.
+  const show = () => {
+    val.textContent = caption();
+    range.setAttribute('aria-valuetext', `${k.deg} degree${k.deg === 1 ? '' : 's'}`);
+  };
+  show();
+  // One undo step per slide: the marks are saved at its first move.
+  let before = null;
+  // Closed early when a point drag starts (endSlide); a slider the list
+  // rebuilt meanwhile saves nothing, as its change never comes.
+  const close = () => {
+    if (endSlide === close) endSlide = null;
+    if (range.isConnected) commit(before, `${name} tolerance`);
+    before = null;
+  };
+  range.addEventListener('input', () => {
+    // Not while a point is dragged: the drag's step holds the marks.
+    if (drag?.kind === 'point') return void ((range.value = String(k.deg)), show());
+    before ||= takeMarks();
+    sliding = true;
+    endSlide = close;
+    k.deg = tag === 'S' ? solverMod.clampDeg(range.value) : Number(range.value);
+    show();
+    slideSoon(range);
+  });
+  // During a point drag the slide's step is already closed, and the drop
+  // says the change.
+  range.addEventListener('change', () => { sliding = false; dropSlideFrame(); reanalyze(); commit(before, `${name} tolerance`); before = null; if (endSlide === close) endSlide = null; if (drag?.kind !== 'point') sayMarkChange(seeMarks(), markSeen); });
+  range.addEventListener('focus', () => select({ kind, i }));
+  Object.assign(range.dataset, { kind, i });
+  const del = deleteButton(`Remove ${name}`, () => removeSelected({ kind, i }));
+  li.append(id, range, val, del);
+  hoverSelects(li, { kind, i });
+  list.append(li);
+}
+
 function renderReflList() {
   const list = $('reflList');
   $('reflCard').hidden = state.mode !== 'reflect';
   $('reflEmpty').hidden = state.reflections.length > 0;
   list.innerHTML = '';
   state.reflections.forEach((k, i) => {
-    const li = document.createElement('li');
     const id = document.createElement('span');
     id.className = 'tid';
     id.textContent = `R${i + 1}`;
-    const range = document.createElement('input');
-    range.type = 'range';
-    range.min = '0.5';
-    range.max = '15';
-    range.step = '0.5';
-    range.value = String(k.deg);
-    range.setAttribute('aria-label', `Tolerance for R${i + 1}, in degrees`);
-    const val = document.createElement('span');
-    val.className = 'val';
-    const caption = () => `\u00b1${k.deg.toFixed(1)}\u00b0`;
-    // The caption, and the words a screen reader says for the bare number.
-    const show = () => {
-      val.textContent = caption();
-      range.setAttribute('aria-valuetext', `${k.deg} degree${k.deg === 1 ? '' : 's'}`);
-    };
-    show();
-    // One undo step per slide: the marks are saved at its first move.
-    let before = null;
-    // Closed early when a point drag starts (endSlide); a slider the list
-    // rebuilt meanwhile saves nothing, as its change never comes.
-    const close = () => {
-      if (endSlide === close) endSlide = null;
-      if (range.isConnected) commit(before, `R${i + 1} tolerance`);
-      before = null;
-    };
-    range.addEventListener('input', () => {
-      // Not while a point is dragged: the drag's step holds the marks.
-      if (drag?.kind === 'point') return void ((range.value = String(k.deg)), show());
-      before ||= takeMarks();
-      sliding = true;
-      endSlide = close;
-      k.deg = Number(range.value);
-      show();
-      slideSoon(range);
-    });
-    // During a point drag the slide's step is already closed, and the drop
-    // says the change.
-    range.addEventListener('change', () => { sliding = false; dropSlideFrame(); reanalyze(); commit(before, `R${i + 1} tolerance`); before = null; if (endSlide === close) endSlide = null; if (drag?.kind !== 'point') sayMarkChange(seeMarks(), markSeen); });
-    range.addEventListener('focus', () => select({ kind: 'refl', i }));
-    Object.assign(range.dataset, { kind: 'refl', i });
-    const del = deleteButton(`Remove R${i + 1}`, () => removeSelected({ kind: 'refl', i }));
-    li.append(id, range, val, del);
-    hoverSelects(li, { kind: 'refl', i });
-    list.append(li);
+    toleranceRow(list, id, k, 'R', 'refl', i, '15');
   });
   markLists();
 }
@@ -2306,7 +2314,6 @@ function renderShadowList() {
   $('listEmpty').hidden = state.constraints.length > 0;
   list.innerHTML = '';
   state.constraints.forEach((k, i) => {
-    const li = document.createElement('li');
     const id = document.createElement('span');
     id.className = 'tid';
     // The word under it only fits the 52px column in the smaller sans face.
@@ -2318,50 +2325,7 @@ function renderShadowList() {
       kind.className = 'tid-kind';
       id.append(kind);
     }
-    const range = document.createElement('input');
-    range.type = 'range';
-    range.min = '0.5';
-    range.max = '30';
-    range.step = '0.5';
-    range.value = String(k.deg);
-    range.setAttribute('aria-label', `Tolerance for S${i + 1}, in degrees`);
-    const val = document.createElement('span');
-    val.className = 'val';
-    const caption = () => `\u00b1${k.deg.toFixed(1)}\u00b0`;
-    // The caption, and the words a screen reader says for the bare number.
-    const show = () => {
-      val.textContent = caption();
-      range.setAttribute('aria-valuetext', `${k.deg} degree${k.deg === 1 ? '' : 's'}`);
-    };
-    show();
-    // One undo step per slide: the marks are saved at its first move.
-    let before = null;
-    // Closed early when a point drag starts (endSlide); a slider the list
-    // rebuilt meanwhile saves nothing, as its change never comes.
-    const close = () => {
-      if (endSlide === close) endSlide = null;
-      if (range.isConnected) commit(before, `S${i + 1} tolerance`);
-      before = null;
-    };
-    range.addEventListener('input', () => {
-      // Not while a point is dragged: the drag's step holds the marks.
-      if (drag?.kind === 'point') return void ((range.value = String(k.deg)), show());
-      before ||= takeMarks();
-      sliding = true;
-      endSlide = close;
-      k.deg = solverMod.clampDeg(range.value);
-      show();
-      slideSoon(range);
-    });
-    // During a point drag the slide's step is already closed, and the drop
-    // says the change.
-    range.addEventListener('change', () => { sliding = false; dropSlideFrame(); reanalyze(); commit(before, `S${i + 1} tolerance`); before = null; if (endSlide === close) endSlide = null; if (drag?.kind !== 'point') sayMarkChange(seeMarks(), markSeen); });
-    range.addEventListener('focus', () => select({ kind: 'shadow', i }));
-    Object.assign(range.dataset, { kind: 'shadow', i });
-    const del = deleteButton(`Remove S${i + 1}`, () => removeSelected({ kind: 'shadow', i }));
-    li.append(id, range, val, del);
-    hoverSelects(li, { kind: 'shadow', i });
-    list.append(li);
+    toleranceRow(list, id, k, 'S', 'shadow', i, '30');
   });
   markLists();
 }
@@ -6381,7 +6345,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     const head = bytes ? await Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.sniffFormat(b)).catch(() => null) : null;
     const info = infoP ? await infoP : null;
     if (seq !== loadSeq) return;
-    setHint(openError(head, name, { w: info?.width, h: info?.height }));
+    setHint(openError(head, name, { w: info?.width, h: info?.height, form: info?.form }));
   };
   img.src = url;
 }
