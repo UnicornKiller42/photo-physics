@@ -1784,7 +1784,8 @@ function renderFileCard() {
   const lines = [];
   // The claim generator is listed once, below, with the check's word.
   for (const g of info.generators) if (g.where !== 'C2PA claim generator') lines.push([g.where, g.text]);
-  for (const tx of info.text) if (!info.generators.some((g) => g.where.includes(tx.key))) lines.push([tx.key, tx.value]);
+  // By whole name: “Comment” is not “EXIF UserComment”.
+  for (const tx of info.text) if (!info.generators.some((g) => g.where.endsWith(`“${tx.key}”`))) lines.push([tx.key, tx.value]);
   for (const h of info.xmp?.history || []) lines.push(['XMP history', [h.action, h.agent, h.when].filter(Boolean).join(' · ')]);
   // The check's word goes only with the name the validator read from the
   // active manifest. The hint read from the raw box is the store's first

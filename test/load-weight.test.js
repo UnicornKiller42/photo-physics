@@ -150,6 +150,21 @@ const BUDGET = {
   // 2026-12-21, patch 26 measured: a RAW file dropped or pasted counts as
   // a photo, so on the compare page it is the other copy (src/app.js), with
   // no room made. Measured then: 1,379,087 raw, 661,143 gzipped.
+  // 2026-12-21, patch 27 measured: a blank GPS block no longer counts as
+  // camera data when guessing the earlier copy (src/compare.js), with no
+  // room made. Measured then: 1,379,185 raw, 661,173 gzipped.
+  // 2026-12-21, patch 28 measured: an EXIF date of blanks and colons reads
+  // as no date (src/metadata.js), with no room made. Measured then:
+  // 1,379,306 raw, 661,218 gzipped.
+  // 2026-12-21, patch 29 measured: a JPEG comment stays in the File
+  // section's text when the EXIF UserComment names a generator (src/app.js),
+  // with no room made. Measured then: 1,379,382 raw, 661,276 gzipped.
+  // 2026-12-21, patch 30 measured: the AI a parent or component ingredient's
+  // manifest declares counts in the credentials check (src/c2pa.js), with no
+  // room made. Measured then: 1,380,159 raw, 661,538 gzipped.
+  // 2026-12-21, patch 31 measured: a DigitalSourceType under any prefix
+  // bound to the IPTC Extension namespace is read (src/metadata.js), with no
+  // room made. Measured then: 1,380,275 raw, 661,589 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

@@ -85,6 +85,19 @@ function sourceTypes(m) {
   return out;
 }
 
+// AI types of the manifests m was made from or holds a part of (composite
+// then): an AI picture edited in Photoshop keeps its maker's as an ingredient.
+function ingredientAi(store, m, seen, part) {
+  const out = [];
+  for (const g of Array.isArray(m?.ingredients) ? m.ingredients : []) {
+    const id = g?.active_manifest, im = store.manifests?.[id], p = part || g?.relationship === 'componentOf';
+    if (typeof id !== 'string' || seen.has(id) || !im || !/^(parentOf|componentOf)$/.test(g.relationship)) continue;
+    seen.add(id);
+    for (const t of [...sourceTypes(im), ...ingredientAi(store, im, seen, p)]) if (AI_TYPES.test(t)) out.push(p ? `composite/${t}` : t);
+  }
+  return out;
+}
+
 /** The generator the manifest names: claim_generator_info's first name, else claim_generator. */
 function generatorOf(m) {
   const info = Array.isArray(m?.claim_generator_info) ? m.claim_generator_info[0] : m?.claim_generator_info;
@@ -105,7 +118,8 @@ export function mapResult(store, { truncated = false } = {}) {
   const active = store.validation_results?.activeManifest;
   const failures = active ? codesOf(active.failure) : codesOf(store.validation_status);
   const codes = [...new Set(failures)];
-  const types = sourceTypes(m);
+  const own = sourceTypes(m);
+  const types = [...own, ...ingredientAi(store, m, new Set([store.active_manifest]))];
   const out = {
     state: 'error',
     signer: tidy(m?.signature_info?.issuer) || tidy(m?.signature_info?.common_name),
@@ -114,7 +128,7 @@ export function mapResult(store, { truncated = false } = {}) {
     ai: types.some((t) => AI_TYPES.test(t)),
     // Only composite types: AI made part of the picture (a generative fill).
     partAi: types.some((t) => AI_TYPES.test(t)) && types.every((t) => !AI_TYPES.test(t) || /composite/i.test(t)),
-    capture: types.some((t) => CAPTURE_TYPES.test(t)),
+    capture: own.some((t) => CAPTURE_TYPES.test(t)),
   };
   const vs = store.validation_state;
   if (!m) out.reason = 'none';

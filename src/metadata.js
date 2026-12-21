@@ -292,15 +292,17 @@ export function parseExif(u8) {
   /** A pixel count: a whole number above 0, else null. */
   const size = (x) => (Number.isSafeInteger(x) && x > 0 ? x : null);
   const te = (tag) => text(exifIfd.tags.get(tag));
+  // An unknown date is written as blanks and colons: no date.
+  const day = (x) => (/\d/.test(x) ? x : null);
 
   const out = {
     make: t0(0x010f),
     model: t0(0x0110),
     software: t0(0x0131),
-    modifyDate: t0(0x0132),
+    modifyDate: day(t0(0x0132)),
     description: t0(0x010e),
     orientation: Number.isSafeInteger(v0(0x0112)) ? v0(0x0112) : null,
-    dateTimeOriginal: te(0x9003),
+    dateTimeOriginal: day(te(0x9003)),
     offsetTime: te(0x9010),
     offsetTimeOriginal: te(0x9011),
     pixelX: size(ve(0xa002)),
@@ -583,7 +585,8 @@ export function parseXmp(xml, limit = XMP_LIMIT) {
     createDate: xmpProp(xml, `${xmp}:CreateDate`),
     modifyDate: xmpProp(xml, `${xmp}:ModifyDate`),
     dateCreated: xmpProp(xml, 'photoshop:DateCreated'),
-    digitalSourceType: xmpProp(xml, 'Iptc4xmpExt:DigitalSourceType'),
+    // Exiv2 binds IPTC Extension to "iptcExt".
+    digitalSourceType: xmpProp(xml, `${xmpPrefix(xml, 'http://iptc.org/std/Iptc4xmpExt/2008-02-29/', 'Iptc4xmpExt')}:DigitalSourceType`),
     credit: xmpProp(xml, 'photoshop:Credit'),
     aigc: xmpAigc(xml),
     history: [],

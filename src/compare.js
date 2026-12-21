@@ -1096,7 +1096,8 @@ export function metaDiff(infoA, infoB, { a = null, b = null } = {}) {
   return { rows, same, unread };
 }
 
-const cameraFields = (i) => (i?.exif ? [cameraName(i.exif.make, i.exif.model), i.exif.lens, i.exif.dateTimeOriginal, i.exif.gps, i.exif.thumb].filter(Boolean).length : 0);
+// A GPS block counts only with a position: zeros are none (see GPS above).
+const cameraFields = (i) => (i?.exif ? [cameraName(i.exif.make, i.exif.model), i.exif.lens, i.exif.dateTimeOriginal, Number.isFinite(i.exif.gps?.lat), i.exif.thumb].filter(Boolean).length : 0);
 
 /**
  * Which copy looks earlier: a point each for the larger pixel size, showing
