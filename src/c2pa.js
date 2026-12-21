@@ -17,13 +17,13 @@ import { cleanText, clipText, isolate, blankText, sha256Hex, MONTHS } from './pl
 
 // Written by scripts/vendor-c2pa.js.
 export const LIB = {
-  version: '0.17.3',
+  version: '0.17.5',
   module: 'vendor/c2pa-web/c2pa-web.js',
-  moduleBytes: 53859,
-  moduleSha256: 'ac705d263ec3a6a8a0b1338783af6c4fad4eba9f36fb556a5b54b270e7c5f0f0',
+  moduleBytes: 55123,
+  moduleSha256: 'd4f4e67fbe9cde57c25abfd199071a5074a23c294786c7f661c8a4984d4f0210',
   wasm: 'vendor/c2pa-web/c2pa_bg.wasm',
-  wasmBytes: 9277337,
-  wasmSha256: 'ca7179809b0f01448df2422d54de3b0dbacdd12178262446c342673a43e3b4fc',
+  wasmBytes: 9331911,
+  wasmSha256: '9d5211fdf3722864c2fb8c66cb7f4d8ce4c22eb0c27092bb5b1b4df3cf39ed1b',
 };
 // Written by scripts/trust-snapshot.js. `issued` is the official list's date.
 export const TRUST = {
@@ -63,8 +63,8 @@ export function settingsFor(manifestPem, tsaPem) {
 
 // ---------- from the validator's answer to a result (pure) ----------
 
-// The file no longer matches the fingerprint in the manifest.
-const CHANGED = new Set(['assertion.dataHash.mismatch', 'assertion.bmffHash.mismatch', 'assertion.boxesHash.mismatch', 'assertion.collectionHash.mismatch']);
+// The file no longer matches the fingerprint in the manifest, or a signed part is gone.
+const CHANGED = /^assertion\.(?:(?:data|bmff|boxes|collection|multiAsset)Hash\.mismatch|multiAssetHash\.missingPart)$/;
 // The manifest no longer matches its own signature.
 const BROKEN = new Set(['claimSignature.mismatch', 'assertion.hashedURI.mismatch']);
 // Signature and fingerprint intact; only who signed, or when, is in doubt.
@@ -125,7 +125,7 @@ export function mapResult(store, { truncated = false } = {}) {
   };
   const vs = store.validation_state;
   if (!m) out.reason = 'none';
-  else if (codes.some((c) => CHANGED.has(c))) out.state = truncated ? (codes.some((c) => BROKEN.has(c)) ? 'broken' : 'cut-off') : 'changed';
+  else if (codes.some((c) => CHANGED.test(c))) out.state = truncated ? (codes.some((c) => BROKEN.has(c)) ? 'broken' : 'cut-off') : 'changed';
   else if (codes.some((c) => BROKEN.has(c))) out.state = 'broken';
   else if (codes.some((c) => !SOFT.has(c))) out.reason = 'codes';
   else if (vs === 'Trusted' && !codes.length) out.state = 'trusted';

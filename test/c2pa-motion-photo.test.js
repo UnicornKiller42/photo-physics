@@ -1,6 +1,9 @@
 // A phone's motion photo (a JPEG with an MP4 appended, marked in its XMP)
-// shared without the video: c2pa-rs 0.92.4 reports a dataHash mismatch, so
-// the 'changed' words get one sentence saying why that may be harmless.
+// shared without the video. If the phone signed only a whole-file hash,
+// c2pa-rs reports a dataHash mismatch, so the 'changed' words get one
+// sentence saying why that may be harmless. If it also signed a multi-asset
+// hash (c2pa.hash.multi-asset), c2pa-rs 0.92.8 and later check it part by
+// part instead, so a missing optional video is no failure at all.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -89,4 +92,42 @@ test('a changed motion photo keeps its outcome and gets one plain sentence', () 
 
 test('the check passes the mark on to the words', () => {
   assert.match(readFileSync(new URL('../src/c2pa.js', import.meta.url), 'utf8'), /c2pa\.check = describe\(r, c2pa\.generator, c2pa\.still\);/);
+});
+
+const store = (state, failure = [], success = []) => mapResult({
+  active_manifest: 'm',
+  manifests: { m: { claim_generator: 'Pixel Camera', signature_info: { issuer: 'Google LLC' } } },
+  validation_state: state,
+  validation_results: { activeManifest: { failure: failure.map((code) => ({ code })), success: success.map((code) => ({ code })) } },
+});
+
+test('multi-asset hash: a mismatch or a missing required part is a change', () => {
+  for (const code of ['assertion.multiAssetHash.mismatch', 'assertion.multiAssetHash.missingPart']) {
+    assert.equal(store('Invalid', [code]).state, 'changed', code);
+    assert.equal(mapResult({ active_manifest: 'm', manifests: { m: {} }, validation_state: 'Invalid', validation_results: { activeManifest: { failure: [{ code }] } } }, { truncated: true }).state, 'cut-off', code);
+  }
+  // A malformed assertion is the signer's fault, not an edit: not verified.
+  const bad = store('Invalid', ['assertion.multiAssetHash.malformed']);
+  assert.equal(bad.state, 'error');
+  assert.equal(bad.reason, 'codes');
+  // Look-alikes stay out.
+  assert.equal(store('Invalid', ['assertion.multiAssetHash.mismatchx']).state, 'error');
+  assert.equal(store('Invalid', ['xassertion.dataHash.mismatch']).state, 'error');
+});
+
+test('a motion photo without its video, checked part by part, is not changed', () => {
+  // What c2pa-rs 0.92.9 answers when the signed multi-asset hash marks the
+  // video optional: the still part matches and nothing fails.
+  const r = store('Valid', [], ['assertion.multiAssetHash.match', 'claimSignature.validated']);
+  assert.equal(r.state, 'valid-untrusted');
+  assert.deepEqual(r.codes, []);
+  const words = describe(r, null, true);
+  assert.doesNotMatch(words.finding.text + words.finding.card.body.join(' '), /motion photo/);
+});
+
+test('the vendored validator knows the multi-asset hash codes the mapping uses', () => {
+  const wasm = readFileSync(new URL('../vendor/c2pa-web/c2pa_bg.wasm', import.meta.url)).toString('latin1');
+  for (const code of ['assertion.multiAssetHash.mismatch', 'assertion.multiAssetHash.missingPart', 'assertion.multiAssetHash.malformed', 'assertion.multiAssetHash.match']) {
+    assert.ok(wasm.includes(code), code);
+  }
 });

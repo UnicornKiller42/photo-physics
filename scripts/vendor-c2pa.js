@@ -3,8 +3,8 @@
 // scripts/split-model.js does for the AI model.
 //
 //   mkdir /some/empty/scratch && cd /some/empty/scratch
-//   npm pack @contentauth/c2pa-web@0.17.3 highgain@0.1.0 --ignore-scripts
-//   mkdir web hg && tar -xzf contentauth-c2pa-web-0.17.3.tgz -C web && tar -xzf highgain-0.1.0.tgz -C hg
+//   npm pack @contentauth/c2pa-web@0.17.5 highgain@0.1.0 --ignore-scripts
+//   mkdir web hg && tar -xzf contentauth-c2pa-web-0.17.5.tgz -C web && tar -xzf highgain-0.1.0.tgz -C hg
 //   node <repo>/scripts/vendor-c2pa.js web/package hg/package
 //
 // Nothing is installed and no install script runs. The app has no build step
@@ -23,7 +23,7 @@ import { readFileSync, writeFileSync, mkdirSync, readdirSync, copyFileSync } fro
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
-const VERSION = '0.17.3';
+const VERSION = '0.17.5';
 const root = new URL('../', import.meta.url);
 const [webDir, hgDir] = process.argv.slice(2);
 if (!webDir || !hgDir) {
@@ -89,11 +89,11 @@ const __c2paUtil = (() => {
 `;
 
 once('import { channel as V, transfer as C } from "highgain";', 'const { channel: V, transfer: C } = __highgain;');
-once('import { Context as x, validateAssetSize as M, resolveConfiguredMaxSizeInBytes as E } from "@contentauth/c2pa-utilities";',
-  'const { Context: x, validateAssetSize: M, resolveConfiguredMaxSizeInBytes: E } = __c2paUtil;');
+once('import { Context as R, validateAssetSize as M, resolveConfiguredMaxSizeInBytes as E } from "@contentauth/c2pa-utilities";',
+  'const { Context: R, validateAssetSize: M, resolveConfiguredMaxSizeInBytes: E } = __c2paUtil;');
 // The worker (an inline script) may not use the network at all.
 once(`G = '(function(){"use strict";`, `G = '(function(){"use strict";self.fetch=function(){return Promise.reject(new TypeError("no network in the C2PA worker"))};`);
-once('export {\n  P as B,\n  N as R,\n  de as c,\n  fe as e\n};', 'export { N as Reader, de as createC2pa, x as Context };');
+once('export {\n  P as B,\n  U as R,\n  de as c,\n  fe as e\n};', 'export { U as Reader, de as createC2pa, R as Context };');
 if (/^\s*import\s/m.test(src) || /\bfrom\s+"[^".]/.test(src)) throw new Error('an import is left');
 
 const head = `// @contentauth/c2pa-web ${VERSION} (MIT, Adobe), dist/${builderName}, with

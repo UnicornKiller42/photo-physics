@@ -1,18 +1,18 @@
 {
   "package": "@contentauth/c2pa-web",
-  "version": "0.17.3",
+  "version": "0.17.5",
   "licence": "MIT (c2pa-web, c2pa-utilities), ISC (highgain)",
-  "source": "npm pack @contentauth/c2pa-web@0.17.3 highgain@0.1.0",
-  "built": "dist/builder-D78ulkM4.js with highgain inlined and c2pa-utilities replaced; worker fetch blocked",
+  "source": "npm pack @contentauth/c2pa-web@0.17.5 highgain@0.1.0",
+  "built": "dist/builder-TBd4Tu0K.js with highgain inlined and c2pa-utilities replaced; worker fetch blocked",
   "files": {
     "c2pa-web.js": {
-      "bytes": 53859,
-      "sha256": "ac705d263ec3a6a8a0b1338783af6c4fad4eba9f36fb556a5b54b270e7c5f0f0"
+      "bytes": 55123,
+      "sha256": "d4f4e67fbe9cde57c25abfd199071a5074a23c294786c7f661c8a4984d4f0210"
     },
     "c2pa_bg.wasm": {
-      "bytes": 9277337,
-      "sha256": "ca7179809b0f01448df2422d54de3b0dbacdd12178262446c342673a43e3b4fc",
-      "sri": "sha512-ZeY41njKBqdN5baaEqpNkqdUBFnmbFNeoFdV/t8gSTrA1QwdionUUc0qFcb/tcYBya30kL0jcwphkI5vViUU8A=="
+      "bytes": 9331911,
+      "sha256": "9d5211fdf3722864c2fb8c66cb7f4d8ce4c22eb0c27092bb5b1b4df3cf39ed1b",
+      "sri": "sha512-GmxswnHDhpKf8NfoSD+DVIPmKvlHYnbVkFnq0jVq0xc+h/LwmnKj8vpgfqMOWaPEwL1iZdF+Xo3vG3yg3UL3wA=="
     }
   }
 }
