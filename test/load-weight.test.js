@@ -96,6 +96,15 @@ const BUDGET = {
   // 2026-12-21, patch 8 measured: how-it-works.html says HEIF orientation
   // comes from irot and imir, with no room made. Measured then: 1,380,087
   // raw, 661,552 gzipped.
+  // 2026-12-21, patch 9 measured: a GPS date the month does not have gives
+  // no GPS time (src/metadata.js), with no room made. Measured then:
+  // 1,380,120 raw, 661,567 gzipped.
+  // 2026-12-21, patch 10 measured: an animated WebP cut inside its EXIF or
+  // XMP chunk, after the last frame, is not called cut off (src/metadata.js),
+  // with no room made. Measured then: 1,380,287 raw, 661,619 gzipped.
+  // 2026-12-21, patch 11 measured: Adobe ImageReady and Picasa count as
+  // editors (src/metadata.js), with no room made. Measured then: 1,380,305
+  // raw, 661,627 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

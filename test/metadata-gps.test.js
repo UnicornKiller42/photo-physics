@@ -212,3 +212,19 @@ test('phonePhoto reads Make and Model only as text', () => {
   assert.equal(phonePhoto({ make: 'Apple', model: 'iPhone' }), true);
   assert.equal(phonePhoto({ make: 'motorola', model: 'moto g54 5G' }), true);
 });
+
+test('a GPS date the month does not have, such as 29 February 2023, gives no time row', async () => {
+  // As the Taken row and the PNG time: 31 April or a leap day out of a leap
+  // year is damage, not a time to quote in UTC.
+  for (const date of ['2023:02:29', '1900:02:29', '2024:04:31', '2024:02:30', '0000:06:05']) {
+    const info = await read({ gps: position({ date, time: [[9, 1], [0, 1], [0, 1]] }) });
+    assert.equal(info.exif.gps.time, null, date);
+    assert.equal(row(info, 'GPS time'), undefined, date);
+    assert.equal(row(info, 'GPS'), '52.5163° N, 13.3777° E', date);
+  }
+  // Days that exist still read.
+  for (const [date, shown] of [['2024:02:29', '29 Feb 2024'], ['2000:02:29', '29 Feb 2000'], ['2023:12:31', '31 Dec 2023']]) {
+    const info = await read({ gps: position({ date, time: [[9, 1], [0, 1], [0, 1]] }) });
+    assert.equal(row(info, 'GPS time'), `${shown}, 09:00 UTC`, date);
+  }
+});

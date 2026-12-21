@@ -371,7 +371,7 @@ function parseGps(rd, g) {
   const day = rd.value(tag(0x001d));
   const hms = rd.rationals(tag(0x0007), 3);
   const dm = typeof day === 'string' ? /^(\d{4})[:-](\d{2})[:-](\d{2})$/.exec(day.trim()) : null;
-  if (dm && +dm[2] >= 1 && +dm[2] <= 12 && +dm[3] >= 1 && +dm[3] <= 31 && hms && hms.every((x) => x != null && Number.isFinite(x) && x >= 0)) {
+  if (dm && +dm[1] && +dm[2] >= 1 && +dm[2] <= 12 && +dm[3] >= 1 && +dm[3] <= monthDays(+dm[1], +dm[2]) && hms && hms.every((x) => x != null && Number.isFinite(x) && x >= 0)) {
     const [h, mi, s] = hms.map(Math.floor);
     if (h < 24 && mi < 60 && s < 61) out.time = `${dm[1]}:${dm[2]}:${dm[3]} ${p2(h)}:${p2(mi)}:${p2(Math.min(s, 59))}`;
   }
@@ -811,7 +811,7 @@ const AI_SOURCE_RE = new RegExp(`^${AI_SOURCES}$`);
 
 const GENERATOR_RE = /\b(stable[\s-]?diffusion|sdxl|midjourney|dall[\s·-]?e|openai|chatgpt|gpt-4o|gpt-image|sora|adobe firefly|firefly|imagen|gemini|google ai|nano[\s-]?banana|flux(?:\.1)?(?:[\s-](?:dev|schnell|pro))?|black forest labs|comfyui|automatic1111|stable diffusion web ?ui|novelai|invokeai|fooocus|dreamstudio|stability ai|leonardo\.ai|ideogram|runway|bing image creator|image creator from (?:microsoft|designer)|microsoft[\s_]responsible[\s_]ai|craiyon|nightcafe|playground ?ai|trainedAlgorithmicMedia|compositeWithTrainedAlgorithmicMedia)\b/i;
 
-const EDITOR_RE = /\b(photoshop|lightroom|camera raw|gimp|affinity|pixelmator|snapseed|capture one|darktable|rawtherapee|luminar|paint\.net|picsart|facetune|canva|acdsee|photoscape|krita|corel|paintshop|paint shop pro|dxo|on1 photo|photopea|vsco|polarr|fotor|picmonkey|meitu|photodirector|photo editor|lightroom mobile|apple photos|photos \d|preview|faceapp|remini|lensa|airbrush|youcam|inpaint|photoroom|luminar neo)\b/i;
+const EDITOR_RE = /\b(photoshop|imageready|picasa|lightroom|camera raw|gimp|affinity|pixelmator|snapseed|capture one|darktable|rawtherapee|luminar|paint\.net|picsart|facetune|canva|acdsee|photoscape|krita|corel|paintshop|paint shop pro|dxo|on1 photo|photopea|vsco|polarr|fotor|picmonkey|meitu|photodirector|photo editor|lightroom mobile|apple photos|photos \d|preview|faceapp|remini|lensa|airbrush|youcam|inpaint|photoroom|luminar neo)\b/i;
 
 // Generator names that are also everyday words: they count only in a
 // Software or CreatorTool field, never in prose.
@@ -1330,12 +1330,14 @@ function parseWebp(u8) {
   let image = false; // a complete image chunk was read
   let frames = false; // animated: later frames may be missing
   let anmf = 0; // animation frames (ANMF chunks) that arrived whole
+  let tail = false; // EXIF or XMP began after the frames, which come last
   let p = 12;
   while (p + 8 <= u8.length) {
     const type = ascii(u8, p, p + 4);
     const len = u32le(u8, p + 4);
     const s = p + 8;
     const e = s + len;
+    if (type === 'EXIF' || type === 'XMP ') tail = anmf > 0;
     if (e > u8.length) {
       if (WEBP_IMAGE[type]) image = false;
       break;
@@ -1343,6 +1345,7 @@ function parseWebp(u8) {
     if (WEBP_IMAGE[type] && type !== 'ALPH') image = true; // ALPH comes before its VP8
     if (type === 'ANMF') {
       frames = true;
+      tail = false;
       anmf++;
     }
     if (type === 'VP8X') {
@@ -1365,7 +1368,7 @@ function parseWebp(u8) {
     }
     p = e + (len & 1);
   }
-  out.truncated = short && (!image || frames);
+  out.truncated = short && (!image || (frames && !tail));
   out.frames = Math.max(1, anmf);
   return out;
 }

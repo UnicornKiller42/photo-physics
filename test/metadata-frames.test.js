@@ -102,3 +102,22 @@ test('a GIF with no frames at all is not called animated', async () => {
   assert.equal(info.frames, 0);
   assert.equal(note(info).length, 0);
 });
+
+test('an animated WebP cut inside its EXIF or XMP chunk has every frame: not cut off', async () => {
+  // EXIF and XMP come after the last frame (WebP container spec), so a cut
+  // inside them leaves the picture whole; a cut inside a frame does not.
+  for (const type of ['EXIF', 'XMP ']) {
+    const anim = webp(3);
+    const all = [...anim.slice(8), ...riffChunk(type, new Array(40).fill(0x41))];
+    const whole = Uint8Array.from([...enc('RIFF'), ...le32(all.length), ...all]);
+    const info = await readFileInfo(whole);
+    assert.equal(info.truncated, false, type);
+    const cut = await readFileInfo(whole.slice(0, whole.length - 10));
+    assert.equal(cut.truncated, false, type);
+    assert.equal(cut.frames, 3, type);
+    assert.ok(!fileFindings(cut).some((x) => /ends early/.test(x.text)), type);
+  }
+  // Cut inside the last frame: still cut off.
+  const anim = webp(3);
+  assert.equal((await readFileInfo(anim.slice(0, anim.length - 4))).truncated, true);
+});
