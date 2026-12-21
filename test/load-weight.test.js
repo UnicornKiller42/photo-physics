@@ -178,6 +178,18 @@ const BUDGET = {
   // 2026-12-21, patch 35 measured: Make "LG Electronics" counts among the
   // phone makers that write the common JPEG tables (src/metadata.js).
   // Measured then: 1,378,252 raw, 661,003 gzipped.
+  // 2026-12-21, patch 36 measured: a line or reflection pair missing by
+  // just over its tolerance reads "off by just over 1.0°", not "off by
+  // 1.0°" (src/app.js). Measured then: 1,378,606 raw, 661,139 gzipped.
+  // 2026-12-21, patch 37 measured: two shadow pairs that agree read
+  // "Shadows: both can come", not "all 2" (src/app.js). Measured then:
+  // 1,378,649 raw, 661,152 gzipped.
+  // 2026-12-21, patch 38 measured: On ground ticks alone no longer drop the
+  // marks kept for a photo (src/keep.js). Measured then: 1,378,883 raw,
+  // 661,231 gzipped.
+  // 2026-12-21, patch 39 measured: a very thin strip keeps a 1 px side on
+  // its way to the AI check's 1,024 long side (src/detector.js). Measured
+  // then: 1,378,946 raw, 661,252 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

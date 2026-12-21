@@ -275,7 +275,8 @@ export const resizeRGB = (src, w, h, ow, oh, bpp = 4, filter = BILINEAR) => resi
 export function longSize(w, h, long = LONG) {
   if (Math.max(w, h) <= long) return { w, h };
   const s = long / Math.max(w, h);
-  return { w: roundHalfEven(w * s), h: roundHalfEven(h * s) };
+  // A thin strip keeps a 1 px side.
+  return { w: Math.max(1, roundHalfEven(w * s)), h: Math.max(1, roundHalfEven(h * s)) };
 }
 
 /** Geometry of the bilinear step and the centre crop for an image of w × h. */

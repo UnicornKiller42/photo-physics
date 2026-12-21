@@ -114,7 +114,7 @@ test('a pair with both points on one spot does not count', () => {
   const [it] = findings([good[0], dot, good[1]]);
   assert.equal(it.key, 'two');
   assert.equal(it.status, 'info');
-  assert.match(it.text, /^Shadows: all 2 can come from one light source in front of the camera\./);
+  assert.match(it.text, /^Shadows: both can come from one light source in front of the camera\./);
   assert.match(it.text, /S2 has both points on the same spot, so it doesn’t count\./);
   const m = marking([good[0], dot, good[1]]);
   assert.equal(m.markStatus(), 'need');

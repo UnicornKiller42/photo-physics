@@ -48,16 +48,20 @@ export function readKept(hash, store = local()) {
 
 /**
  * Keep the photo's marks, at most KEEP_MAX photos. Only once the user has
- * changed them (`changed`), and never over marks still on offer: then no
- * marks drops the entry. Full or blocked storage keeps nothing, quietly.
+ * changed them (`changed`), and never over marks still on offer. No marks
+ * drops the entry only once marks were on screen since this page opened
+ * it: On ground ticks alone are no marking. Full or blocked storage keeps nothing, quietly.
  */
 export function saveKept(state, serialize, changed, store = local(), now = Date.now()) {
   const hash = state?.hashDone && state.hash;
-  if (!changed || hash === offered || !hash || !store || typeof serialize !== 'function') return false;
+  if (!changed || !hash || !store || typeof serialize !== 'function') return false;
   const key = PREFIX + hash;
   try {
     const data = analysisOf(state, serialize);
-    if (!countMarks(data)) { store.removeItem(key); return false; }
+    const n = countMarks(data);
+    if (n) mine = hash;
+    if (hash === offered) return false;
+    if (!n) { if (mine === hash) store.removeItem(key); return false; }
     const fresh = store.getItem(key) === null;
     const value = JSON.stringify({ at: now, analysis: data });
     // Write first, so a write that fails never costs older entries.
@@ -114,6 +118,7 @@ export function pendingRestore(state, serialize, store = local()) {
 
 let pill = null;
 let offered = null; // the hash whose marks are on offer: saveKept leaves them
+let mine = null; // the last hash saved with marks on screen
 /** True while the Restore pill is on screen. */
 export const shown = () => !!pill;
 

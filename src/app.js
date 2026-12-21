@@ -880,9 +880,10 @@ function verdictItems() {
     const behind = !sr.front.length;
     // Both fit (near-parallel shadows): don't pick one.
     const either = !behind && sr.behind?.length > 0;
+    const all = n === 2 ? 'both' : `all ${n}`;
     let t = behind
-      ? `Shadows: all ${n} can come from one light source behind the camera. The green area marks where the shadows point, opposite the light.`
-      : `Shadows: all ${n} can come from one light source in front of ${either ? 'or behind ' : ''}the camera.${either ? ' The green area shows where it can be if in front.' : ''}`;
+      ? `Shadows: ${all} can come from one light source behind the camera. The green area marks where the shadows point, opposite the light.`
+      : `Shadows: ${all} can come from one light source in front of ${either ? 'or behind ' : ''}the camera.${either ? ' The green area shows where it can be if in front.' : ''}`;
     if (n === 2) t += `${why} Two seldom disagree, so add a third for a real test.`;
     // Pairs along one line count once (see sameLine in src/solver.js).
     const same = sr.why === 'same-line';
@@ -919,7 +920,11 @@ function verdictItems() {
       // The point lies inside some drawn lines (see inside in perspective.js).
       items.push({ check: 'lines', key: 'bad', status: 'bad', box: groupBox(g), data: { between: r.bad.length }, text: `Lines ${g.name} ${betweenLines(g, r, k - dead.length)}` });
     } else {
-      const worst = r.bad.map((i) => `${g.name}${i + 1} (off by ${r.errors[i].toFixed(1)}°)`);
+      // Rounded, a miss just over the tolerance would read as within it.
+      const worst = r.bad.map((i) => {
+        const e = r.errors[i].toFixed(1), t = (g.segments[i].deg || 1).toFixed(1);
+        return `${g.name}${i + 1} (off by ${+e > +t ? e : `just over ${t}`}°)`;
+      });
       let t = `Lines ${g.name} do not meet at one point: ${joinList(worst)}.`;
       // Name one odd line only when it is the only one, as the hint does.
       if (r.outliers.length === 1) t += ` The likeliest odd one out is ${g.name}${r.outliers[0] + 1}.`;
@@ -932,7 +937,11 @@ function verdictItems() {
   if (rr) {
     const k = state.reflections.length;
     const dead = rr.dead || [];
-    const offBy = (i) => `R${i + 1} (off by ${rr.errors[i].toFixed(1)}\u00b0)`;
+    // As for lines: never "off by 2.0°" at ±2°.
+    const offBy = (i) => {
+      const e = rr.errors[i].toFixed(1), t = state.reflections[i].deg.toFixed(1);
+      return `R${i + 1} (off by ${+e > +t ? e : `just over ${t}`}\u00b0)`;
+    };
     const separately = (off) => (off.length ? ` Separately, ${joinList(off.map(offBy))} ${off.length === 1 ? 'misses' : 'miss'} the point the others meet at.` : '');
     if (rr.status === 'need-more' && rr.together) {
       items.push({ check: 'reflections', key: 'need', status: 'info', data: { together: true }, text: `Reflections: the ${k - dead.length} lines lie too close to one line to show where they meet. Add pairs farther apart.` });

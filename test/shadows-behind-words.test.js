@@ -59,14 +59,14 @@ test('the behind card says the light is behind the photographer, opposite the gr
 test('the finding text and report say what the green area is behind the camera', () => {
   // verdictItems words both cases and passes front or behind on to the card.
   assert.match(app, /data: n >= 3 \? \{ behind, either \} : \{ behind, more: 1 \}/);
-  const m = app.match(/`(Shadows: all \$\{n\} can come from one light source behind the camera\.[^`]*)`/);
+  const m = app.match(/`(Shadows: \$\{all\} can come from one light source behind the camera\.[^`]*)`/);
   assert.ok(m, 'behind wording in verdictItems');
   assert.match(m[1], /opposite the light/);
   assert.doesNotMatch(m[1], callsLight);
-  assert.match(app, /`Shadows: all \$\{n\} can come from one light source in front of \$\{either \? 'or behind ' : ''\}the camera\./);
+  assert.match(app, /`Shadows: \$\{all\} can come from one light source in front of \$\{either \? 'or behind ' : ''\}the camera\./);
 
   // The report lists the item's text as the finding's detail.
-  const text = m[1].replace('${n}', '4');
+  const text = m[1].replace('${all}', 'all 4');
   const card = { id: 'shadows', status: 'ok', ...plainCard('shadows', [{ key: 'ok', status: 'ok', data: { behind: true } }], { count: 4 }), items: [{ check: 'shadows', key: 'ok', status: 'ok', text, data: { behind: true } }] };
   const [row] = reportFindings([card]);
   assert.equal(row.summary, 'The marked shadows fit one light.');

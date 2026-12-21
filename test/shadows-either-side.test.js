@@ -74,5 +74,5 @@ test('shadows meeting at a lamp in the frame still say in front', () => {
 test('two near-parallel pairs say either side and still ask for a third', () => {
   const [it] = findings(sun.slice(0, 2));
   assert.equal(it.key, 'two');
-  assert.match(it.text, /^Shadows: all 2 can come from one light source in front of or behind the camera\. .*add a third/);
+  assert.match(it.text, /^Shadows: both can come from one light source in front of or behind the camera\. .*add a third/);
 });
