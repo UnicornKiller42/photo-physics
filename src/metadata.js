@@ -325,9 +325,9 @@ export function parseExif(u8) {
  * The GPS position: { lat, lon, alt, time }, signed degrees (S and W
  * negative), metres, and UTC "YYYY:MM:DD HH:MM:SS". A missing reference, a
  * zero denominator or a value out of range leaves lat and lon null; so does
- * 0° N, 0° E, which devices write without a fix. A latitude and longitude of
- * zeros only (0/1, not the damaged 0/0), references or not, also set blank:
- * phones write that without a fix. Never throws.
+ * 0° N, 0° E, which devices write without a fix. Zeros only (0/1, not the
+ * damaged 0/0), references or not, also set blank, as phones write without a
+ * fix. Never throws.
  */
 function parseGps(rd, g) {
   const out = { lat: null, lon: null, alt: null, time: null };
@@ -731,14 +731,13 @@ export function mergeXmp(main, ext) {
 // ---------- C2PA / JUMBF ----------
 
 /**
- * Reassemble the JUMBF boxes carried in JPEG APP11 segments (JPEG XT,
- * ISO/IEC 18477-3, used by ISO/IEC 19566-5). Each segment payload is
- * 'JP', En (box instance, 2 bytes), Z (packet sequence, 4 bytes), then the
- * superbox's LBox/TBox (and XLBox when LBox is 1) repeated in every packet.
- * Packets are grouped by En in order of first appearance and sorted by Z;
- * the first packet keeps its box header, later ones lose theirs, so a
- * string split across two segments reads whole. A repeated Z counts once.
- * `segments` are the APP11 payloads, starting at 'JP'.
+ * Reassemble the JUMBF boxes in JPEG APP11 segments (JPEG XT, ISO/IEC
+ * 18477-3, used by ISO/IEC 19566-5). `segments` are the payloads: 'JP', En
+ * (box instance, 2 bytes), Z (packet sequence, 4 bytes), then the superbox's
+ * LBox/TBox (and XLBox when LBox is 1), repeated in every packet. Packets are
+ * grouped by En in order of first appearance and sorted by Z (a repeated Z
+ * counts once); only the first keeps its box header, so a string split
+ * across two segments reads whole.
  */
 export function joinJumbf(segments) {
   const groups = new Map();
@@ -2511,9 +2510,9 @@ const FORMAT_NAME = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif
 /** A read file's format name: a BigTIFF one is named BigTIFF. */
 const formatName = (info) => (info.format === 'tiff' && info.big ? 'BigTIFF' : FORMAT_NAME[info.format] || null);
 
-/** EXIF Make first words of phone makers that often write IJG tables at capture. */
 /** EXIF Make values (first word, any case) of makers that only make phones. */
 const PHONE_ONLY_MAKES = 'xiaomi redmi poco oneplus oppo vivo realme motorola huawei honor nothing fairphone hmd'.split(' ');
+/** EXIF Make first words of phone makers that often write IJG tables at capture. */
 export const IJG_PHONE_MAKES = ['samsung', 'google', 'lge', 'nokia', 'asus', ...PHONE_ONLY_MAKES];
 
 /** True when EXIF names such a maker plus a model or capture date. */

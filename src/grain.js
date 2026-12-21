@@ -62,9 +62,7 @@ export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
  * @param {number} top image row that gray starts at
  * @param {Uint8Array} [clip] per-pixel channel clipping; without it only
  *   the grey level is checked
- * @param {{colour:number, pattern?:number, clear?:number}} [skips] counts
- *   blocks skipped for colour alone, for a fine pixel pattern, and for
- *   transparency
+ * @param {{colour:number, pattern?:number, clear?:number}} [skips] see above
  */
 export function grainRow(gray, w, top, by, cols, out, clip, skips) {
   let total = 0;

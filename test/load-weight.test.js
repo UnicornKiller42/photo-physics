@@ -74,6 +74,10 @@ const BUDGET = {
   // the lens fit's not-measured fields (src/lens.js). Measured then: 1,380,935 raw.
   // 2026-12-21, patch 1: GPS seconds of 60.00 read (src/metadata.js), with
   // no room made. Measured then: 1,380,998 raw.
+  // 2026-12-21, patch 2: 2,017 bytes freed by sharing drain (src/lens.js,
+  // auto.js), the thumbnail and crosshair drawing (src/app.js), and pointing
+  // comments README.md already covers there (src/c2pa.js, sw.js). Measured
+  // then: 1,378,981 raw, 661,128 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

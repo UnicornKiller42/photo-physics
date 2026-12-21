@@ -1,22 +1,9 @@
-// Content credentials (C2PA): checks a file's manifest on this device.
-//
-// src/metadata.js finds the C2PA box and loads this module only then, so a
-// photo without credentials downloads none of it. The check itself is the
-// reference validator (c2pa-rs, compiled to WebAssembly, from
-// @contentauth/c2pa-web in vendor/c2pa-web/), run in the library's own
-// worker, against a dated snapshot of the C2PA trust lists
-// (vendor/c2pa-trust/). It answers three questions: is the signature intact,
-// does the signer chain to the trust list, and does the file still match the
-// fingerprint the manifest recorded.
-//
-// Like the AI check (src/detector.js), the library's module, its WebAssembly
-// file and the trust snapshot (together about 3.4 MB over the wire) come from
-// this site only, are checked against the size and SHA-256 pinned below
-// before use (scripts/vendor-c2pa.js and scripts/trust-snapshot.js write
-// them), and are kept in the Cache API. This module itself is
-// precached with the app shell. Fetching remote manifests and OCSP
-// are off, and the worker's fetch is blocked, so the check sends nothing
-// anywhere.
+// Content credentials (C2PA): checks a file's manifest on this device with
+// the reference validator (vendor/c2pa-web/, in its own worker) against a
+// dated trust-list snapshot (vendor/c2pa-trust/). src/metadata.js loads this
+// module only for a file with a C2PA box. What it checks, what it downloads
+// (pinned below, kept in the Cache API) and why it sends nothing anywhere:
+// README.md, "Content credentials and AI provenance".
 //
 // The result is small: {state, signer, generator, codes, ai, capture}, where
 // state is 'trusted', 'valid-untrusted', 'interim', 'changed', 'broken',

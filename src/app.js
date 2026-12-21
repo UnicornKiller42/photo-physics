@@ -843,6 +843,13 @@ function reanalyze() {
 }
 
 const label = (n) => `S${n + 1}`;
+// A thumbnail canvas into figure `id`, in place of the one before.
+function putCanvas(id, cv) {
+  const fig = $(id);
+  fig.querySelector('canvas')?.remove();
+  cv.setAttribute('aria-hidden', 'true');
+  fig.prepend(cv);
+}
 // At most `max` names; the rest are counted.
 function joinList(a, max = 8) {
   if (a.length > max) return `${a.slice(0, max).join(', ')} and ${a.length - max} more`;
@@ -1766,14 +1773,8 @@ function renderFileCard() {
   const tc = state.fileThumb;
   thumbs.hidden = !tc?.thumbCanvas;
   if (tc?.thumbCanvas) {
-    const put = (id, cv) => {
-      const fig = $(id);
-      fig.querySelector('canvas')?.remove();
-      cv.setAttribute('aria-hidden', 'true');
-      fig.prepend(cv);
-    };
-    put('ftThumb', tc.thumbCanvas);
-    put('ftMain', tc.mainCanvas);
+    putCanvas('ftThumb', tc.thumbCanvas);
+    putCanvas('ftMain', tc.mainCanvas);
     thumbs.classList.toggle('differs', !!tc.differs);
   }
 
@@ -2064,14 +2065,8 @@ function renderCompare() {
     ...card.notes.map((t) => Object.assign(document.createElement('p'), { className: 'sum-sub', textContent: t })));
 
   // The two copies side by side.
-  const put = (id, cv) => {
-    const fig = $(id);
-    fig.querySelector('canvas')?.remove();
-    cv.setAttribute('aria-hidden', 'true');
-    fig.prepend(cv);
-  };
-  put('cmpThis', c.thumbA);
-  put('cmpOther', c.thumbB);
+  putCanvas('cmpThis', c.thumbA);
+  putCanvas('cmpOther', c.thumbB);
   $('cmpOtherCap').textContent = `Other copy: ${isolate(clipText(c.name, 40))}`;
   $('cmpOtherCap').title = c.name;
 
@@ -3036,16 +3031,7 @@ function drawLoupe() {
   ctx.restore();
   // Crosshair with a gap at the centre, so the target pixel stays visible.
   ctx.lineWidth = 1;
-  for (const [color, w] of [[COLORS.ink, 3], [COLORS.sel, 1]]) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = w;
-    ctx.beginPath();
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      ctx.moveTo(c.x + dx * 4, c.y + dy * 4);
-      ctx.lineTo(c.x + dx * 14, c.y + dy * 14);
-    }
-    ctx.stroke();
-  }
+  crosshair(c, 1, 14);
   ctx.strokeStyle = COLORS.ink;
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -3519,13 +3505,18 @@ function drawPending() {
 function drawKeyCursor() {
   if (!keyCursorShown || !keyCursor || !ui.mark || rectOverride || document.activeElement !== canvas) return;
   const c = toScreen(keyCursor);
-  for (const [color, w] of [[COLORS.ink, 3], [COLORS.sel, 1.5]]) {
+  crosshair(c, 1.5, 13);
+}
+
+// Four arms from 4 to `len` pixels out, dark under a `thin` selection line.
+function crosshair(c, thin, len) {
+  for (const [color, w] of [[COLORS.ink, 3], [COLORS.sel, thin]]) {
     ctx.strokeStyle = color;
     ctx.lineWidth = w;
     ctx.beginPath();
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       ctx.moveTo(c.x + dx * 4, c.y + dy * 4);
-      ctx.lineTo(c.x + dx * 13, c.y + dy * 13);
+      ctx.lineTo(c.x + dx * len, c.y + dy * len);
     }
     ctx.stroke();
   }

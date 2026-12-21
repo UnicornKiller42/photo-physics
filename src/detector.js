@@ -1053,13 +1053,13 @@ export const SECOND_HELPERS = { BILINEAR, resizeCropRGB, roundHalfEven, unpack, 
 const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /**
- * The worker's job loop: returns the message handler. Jobs run one after
- * another; a job's id, or a {type: 'cancel', before} message, makes every
- * older job stale. A stale job still queued never starts; a running one stops
- * at its next safe point: after the shared load, after decoding, between the
- * preprocessed views, between model views, before the second model and before
- * its run. A stale job says only {id, type: 'cancelled'}. Loaded models stay
- * loaded for the next job. `deps` swaps browser pieces for test stubs.
+ * The worker's job loop: returns the message handler. Jobs run in turn; a
+ * job's id, or a {type: 'cancel', before} message, makes every older job
+ * stale. A stale job still queued never starts; a running one stops at its
+ * next checkpoint: after the shared load, after decoding, between the
+ * preprocessed views, between model views, and before the second model and
+ * its run. It says only {id, type: 'cancelled'}. Loaded models stay loaded
+ * for the next job. `deps` swaps browser pieces for test stubs.
  */
 export function jobRunner(deps = {}) {
   const post = deps.post || ((m) => self.postMessage(m));

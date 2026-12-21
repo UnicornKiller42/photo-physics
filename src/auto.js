@@ -2,7 +2,7 @@
 // points, horizon) and grain. Browser glue around segments, lens, vanish and
 // grain.
 
-import { segmentSteps } from './segments.js';
+import { segmentSteps, drain } from './segments.js';
 import { groupSteps, horizonSteps } from './vanish.js';
 import { BLOCK, grainGrid, grainRow, grainResult, rowSpan, readPixels } from './grain.js';
 import { distortionSteps, undistortSegments, distort } from './lens.js';
@@ -78,8 +78,7 @@ export function shrinker(w, h, lw, lh) {
       }
     },
     result() {
-      const steps = resultSteps();
-      for (;;) { const r = steps.next(); if (r.done) return r.value; }
+      return drain(resultSteps());
     },
     /** result() as a generator of steps, for lineGray. */
     resultSteps,
@@ -223,10 +222,10 @@ export function grainFit(w, h) {
 const GRAIN_BAND_PIXELS = 5e5;
 
 /**
- * Grain measured band by band, so the grey image (64 MB at 16 MP) is never
- * held whole, yielding every SLICE_MS. A photo within MAX_GRAIN_PIXELS is read
- * 1:1 through a strip canvas; a larger one is shrunk once into fit.w x fit.h.
- * Same result as analyzeGrain(toGray(all pixels)).
+ * Grain measured band by band, yielding every SLICE_MS, so the grey image
+ * (64 MB at 16 MP) is never held whole. Within MAX_GRAIN_PIXELS it is read
+ * 1:1 through a strip canvas; larger, shrunk once into fit.w x fit.h. Same
+ * result as analyzeGrain(toGray(all pixels)).
  * @param {{w:number, h:number, scale:number}} fit the measuring size
  */
 export async function measureGrain(img, fit, stale = () => false) {
@@ -348,8 +347,7 @@ export async function runAuto(img, w, h, onStep = () => {}, stale = () => false)
  * @param {object} [opt] options for autoHorizon
  */
 export function analyzeLines(found, small, lw, lh, w, h, opt = {}) {
-  const steps = lineSteps(found, small, lw, lh, w, h, opt);
-  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+  return drain(lineSteps(found, small, lw, lh, w, h, opt));
 }
 
 /** analyzeLines as a generator of steps of a few milliseconds, for runAuto. */

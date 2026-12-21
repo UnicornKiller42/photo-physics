@@ -6,19 +6,15 @@
 // that outlives versions. The AI check's runtime and models (about 200 MB) and
 // the C2PA check's validator and trust lists are left alone: src/detector.js
 // and src/c2pa.js keep them themselves. src/c2pa.js and src/siglip.js are
-// precached, so a page or worker gets the copy of its own version: a copy in
-// the unversioned runtime cache could be an older release's, missing what the
-// page's src/metadata.js calls (cancelChecks, added in a later release).
+// precached, so a page or worker gets its own version's copy, never an older
+// release's from the unversioned runtime cache.
 //
 // VERSION is a hash of every SHELL file, never edited by hand: after changing
 // any of them, run `node scripts/shell-version.js --write` (test/pwa-update
-// checks it). The install checks the fetched files against VERSION and fails
-// while a deploy is only partly out, to be tried again later.
-//
-// One page, one version: a page keeps getting the modules it loads later from
-// the cache of the version it started with (SHELL_VERSION in src/version.js).
+// checks it). Partly-out deploys, and one version per page (SHELL_VERSION in
+// src/version.js): README.md, "Run it locally".
 
-const VERSION = 'e5a4b97453baa110';
+const VERSION = '6dbdda221e6c4f4e';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -103,11 +99,10 @@ async function stampOf(bodies) {
 }
 
 /**
- * Why a set of fetched SHELL bodies is not exactly this version, or null when
- * it is. The stamp leaves src/version.js's own stamp line out, so that line is
- * checked by itself: a release that changes nothing but the stamp would
- * otherwise pass with the old src/version.js, and every page loaded from this
- * cache would then name, and pin itself to, the old version.
+ * Why a set of fetched SHELL bodies is not exactly this version, or null. The
+ * stamp leaves out src/version.js's stamp line, so that line is checked by
+ * itself: else a stamp-only release would pass with the old src/version.js,
+ * and pages from this cache would name, and pin themselves to, the old version.
  */
 async function notThisVersion(bodies) {
   const named = (await new Response(bodies[SHELL.indexOf('src/version.js')]).text()).match(/SHELL_VERSION = '([^']+)'/);
@@ -518,16 +513,13 @@ async function assetCopy(req, shellFile) {
 // ---------- shell files that changed on the server ----------
 
 // Every push that changes a shell file changes VERSION, so a new worker
-// brings the new files. A shell file that comes back different from its
-// cached copy (a new ETag) fetches the whole shell again (a cheap 304 for
-// each file that did not change), and stores it only once every file arrived
-// and the set is exactly this version: then only the validators changed (a
-// redeploy of the same files). Any other set is a deploy still on its way, or
-// a push whose stamp was forgotten (test/pwa-update.test.js fails on that),
-// and is never written into this version's cache. Where the browser cannot
-// hash (no crypto.subtle), only src/version.js's own line is checked. When
-// the server's sw.js has a new VERSION, the new worker brings its own cache,
-// and this version's cache is left as it is for the pages that still run it.
+// brings the new files. A shell file with a new ETag fetches the whole shell
+// again (a cheap 304 per unchanged file) and stores it only once every file
+// arrived and the set is exactly this version: a redeploy of the same files.
+// Any other set (a deploy still on its way, or a forgotten stamp, which
+// test/pwa-update.test.js catches) is never written into this version's
+// cache. Without crypto.subtle only src/version.js's own line is checked. A
+// new VERSION brings its own cache; this one stays for the pages running it.
 const validator = (res) => res.headers.get('etag') || res.headers.get('last-modified');
 
 function pushed(cached, res) {

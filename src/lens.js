@@ -14,7 +14,7 @@
 //
 // Pure functions, no DOM.
 
-import { blurSteps } from './segments.js';
+import { blurSteps, drain } from './segments.js';
 
 const DEG = Math.PI / 180;
 
@@ -75,8 +75,7 @@ const dirOf = (s) => {
  *   segment oriented along the chain
  */
 export function linkChains(segs, w, h, opt = {}) {
-  const steps = linkChainSteps(segs, w, h, opt);
-  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+  return drain(linkChainSteps(segs, w, h, opt));
 }
 
 // Segment ends per step when matching: a few hundred microseconds.
@@ -262,8 +261,7 @@ export function rng(seed) {
  *   beyond, so sigma is Infinity.
  */
 export function fitK1(chains, w, h, opt = {}) {
-  const steps = fitK1Steps(chains, w, h, opt);
-  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+  return drain(fitK1Steps(chains, w, h, opt));
 }
 
 // Chains per table step and bootstrap rounds per step in fitK1Steps.
@@ -335,8 +333,7 @@ export function* fitK1Steps(chains, w, h, opt = {}) {
  *   reason 'too-strong' (atBound): k1 is the range end, a limit, sigma null.
  */
 export function measureDistortion(segs, w, h, opt = {}) {
-  const steps = distortionSteps(segs, w, h, opt);
-  for (;;) { const r = steps.next(); if (r.done) return r.value; }
+  return drain(distortionSteps(segs, w, h, opt));
 }
 
 // Chains per step of distortionSteps (edge points are the slow part).

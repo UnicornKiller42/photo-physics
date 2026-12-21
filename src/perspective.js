@@ -378,11 +378,11 @@ function orient(r, segments, N) {
 }
 
 /**
- * Pairs missing as lines skip orient, but one may also be reversed, a clue to
- * why. That counts only if the fitting pairs clearly head one way, and for a
- * missing pair within 45 degrees of the point. The verdict stays as the lines
- * gave it; names go in missReversed and missBetween, apart from orient's
- * reversed and between (whose wording says the pairs meet as lines).
+ * Pairs missing as lines skip orient, but one may also be reversed, a clue
+ * to why: only if the fitting pairs clearly head one way, and the missing
+ * pair is within 45 degrees of the point. The verdict stays the lines'; names
+ * go in missReversed and missBetween, apart from orient's reversed and
+ * between (worded as pairs that meet as lines).
  */
 function missHeadings(r, segments, N) {
   if (!r.vph) return r;

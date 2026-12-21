@@ -3,14 +3,12 @@
 // Without a tap, the new version takes over on the next open.
 //
 // The app may hold the reload once while hand-made marks are unsaved
-// (src/app.js, 'pwa-reload'). A page already running the new worker's version
+// (src/app.js, 'pwa-reload'). A page already on the new worker's version
 // wakes it quietly, with no pill. A page left on an older version (another
-// tab woke a newer one) gets the pill; until it reloads, sw.js keeps serving
-// it the modules of its own version.
-//
-// A page back from the back/forward cache may have lost its pin or its
-// version's cache to a tidy-up while away. It names its version again; if
-// that cache is gone, or the worker answers 'lost', it gets the pill.
+// tab woke a newer one) gets the pill; until it reloads, sw.js serves it its
+// own version's modules. A page back from the back/forward cache names its
+// version again, since a tidy-up may have dropped its pin or cache meanwhile;
+// if that cache is gone, or the worker answers 'lost', it gets the pill.
 
 import { SHELL_VERSION } from './version.js';
 

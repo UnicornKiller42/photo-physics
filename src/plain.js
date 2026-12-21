@@ -320,8 +320,8 @@ export const NEXT_STEPS = {
  * The next step under "Too little to check" or a clean answer with nothing
  * marked: the likeliest hand check, or null (screen only). level: non-upright
  * groups; ground: groups ticked On ground; ran: the horizon test ran (until
- * then Lines stays, with the ticks it needs). Reflections are never
- * suggested: nothing says whether a photo has a mirror or still water.
+ * then Lines stays, with the ticks it needs). Never Reflections: nothing says
+ * whether a photo has a mirror or still water.
  */
 export function nextStep(summary, { manual = false, level = 0, ground = 0, ran = false } = {}) {
   if (!summary || manual) return null;
@@ -633,11 +633,6 @@ export function panToShow(s, vr, margin = 32) {
 }
 
 /**
- * What a screen reader hears after a point is placed from the keyboard.
- * `first` is the first point of a mark; otherwise `id` names the mark just
- * added and `more` says whether the check still wants another one.
- */
-/**
  * The tag on the arrow to the green shadow area when it lies off screen.
  * In front of the camera that area is the light; behind it, the area is
  * where the shadows point, and the light is the other way. `either`: the
@@ -661,6 +656,11 @@ export function clearedText(m) {
   return parts.length ? `${parts.join(', ')} cleared` : 'Marks cleared';
 }
 
+/**
+ * What a screen reader hears after a point is placed from the keyboard.
+ * `first` is the first point of a mark; otherwise `id` names the mark just
+ * added and `more` says whether the check still wants another one.
+ */
 export function keyPointText({ mode, shadowKind = 'cast', first, id = '', more = false, snapped = false }) {
   const snap = snapped ? ' Snapped to an edge.' : '';
   if (first) {

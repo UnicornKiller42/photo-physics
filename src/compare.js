@@ -21,14 +21,11 @@ export const SIDE = 512;
 // at least `apartMin` base cells, past the peaks' spacing plus re-scoring, so
 // a broad peak's shoulders are no rival), and any separate peak nearer than
 // that (a repeat a period away), by `margin` on the base grid (repeating
-// texture), a cut-out copy spread of at least `flat` times FLAT, and, in
-// `fine` x `fine` cells of the cut-out, at least `minDetail` cells with detail
-// of their own in both copies (softened spread of `detail` levels or more), of
-// which at least `detailShare` match (the cell's own correlation at least
-// `local`): one object on a plain background otherwise matches another blob
-// to blob. Cells that don't match may be more when they are no more than
-// `edit` of them and sit together (one cluster, or a box under `editBox` of
-// the cells), as an edit does. A match the usual search follows down under
+// texture), a cut-out copy spread of at least `flat` times FLAT, and the fine
+// cells' detail test (detailMatches; a cell has detail at a softened spread of
+// `detail` levels, `detailShare` of them must match, `editBox` bounds an
+// edit's cluster): one object on a plain background otherwise matches another
+// blob to blob. A match the usual search follows down under
 // ALIGN.minScale must pass the same tests, unless it ends at `usual` or over
 // and passes the usual ones.
 export const TIGHT = { minScale: 0.2, scales: 12, coarse: 64, base: 128, keep: 24, apart: 0.25, apartMin: 7, margin: 0.05, crop: 0.92, cells: 10, fine: 8, detail: 0.5, local: 0.9, detailShare: 0.75, minDetail: 8, edit: 0.5, editBox: 0.4, usual: 0.45, flat: 2 };
@@ -58,8 +55,7 @@ export const ALIGN = {
 // The difference map: the overlap on a grid of `grid` pixels (long side), or,
 // for a tight crop (under ALIGN.minScale), fewer when the smaller copy's
 // overlap has fewer real pixels (not under `minGrid`): blowing a small
-// overlap up makes blur look like edits. In
-// blocks of `block`. A block differs when its mean residual passes
+// overlap up makes blur look like edits. In blocks of `block`. A block differs when its mean residual passes
 // max(floor, median + k * 1.4826 * MAD) of all blocks.
 export const DIFF = { grid: 256, minGrid: 64, block: 8, floor: 4, k: 6, global: 0.3, maxAreas: 9 };
 
@@ -725,10 +721,10 @@ export function* tightSteps(a, b) {
   return null;
 }
 
-/** Turn "where one copy sits in the other" into the overlap in each and B's frame in A. */
 /** b's whole picture in a, when area r of b fills all of a. */
 const frameOf = (r) => ({ x: -r.x / r.w, y: -r.y / r.h, w: 1 / r.w, h: 1 / r.h });
 
+/** Turn "where one copy sits in the other" into the overlap in each and B's frame in A. */
 function placed(found, bigIsA) {
   const R = found.rect;
   if (bigIsA) return { ra: R, rb: WHOLE, frame: R };
@@ -826,11 +822,10 @@ export function* alignSteps(a, b) {
 
 /** The detail test for a usual crop (ALIGN.cropDetail), in TIGHT.fine x
  *  TIGHT.fine cells of the cut-out: of the cells with detail of their own,
- *  the share that does not match (own correlation under TIGHT.local) may be
- *  at most `floor`, or `k` times what the match falls short of 1, or more
- *  when they sit together (detailMatches). An edit that spoils many cells
- *  also lowers the match or sits in one place; one object on a plain
- *  background that matches another by its outline fails all over. */
+ *  the unmatched share (own correlation under TIGHT.local) may be at most
+ *  `floor`, or `k` times what the match falls short of 1, or more when they
+ *  sit together (detailMatches). An edit spoils few cells, lowers the match or
+ *  sits in one place; an object matching another by its outline fails all over. */
 function cropDetail(a, b, pick, p) {
   const f = cellStats(a, b, pixelRect(p.rb, b), pixelRect(p.ra, a), TIGHT.fine, 12 * TIGHT.fine);
   const { floor, k } = ALIGN.cropDetail;
@@ -1156,17 +1151,16 @@ function fillFrom(c, o) {
 export const ALIGNED = new Set(['same', 'scaled', 'mirror', 'crop']);
 
 /**
- * Compare copy b with copy a (this photo): ImageData-like pixels, each at
- * most SIDE on its long side and upright. Options: infoA and infoB from
- * readFileInfo (or null), sizeA and sizeB the full pixel sizes. Steps of a
- * generator (see runSliced); the result:
+ * Compare copy b with copy a (this photo): ImageData-like pixels, upright, at
+ * most SIDE on the long side. Options: infoA, infoB (readFileInfo, or null)
+ * and sizeA, sizeB (full pixel sizes). Steps of a generator (see runSliced);
+ * the result:
  * {kind, turn, mirror, ncc, scale, frame, areas, global, T, sizeA, sizeB, meta, earlier, small, flat}.
- * kind is 'same', 'scaled' (same picture, other pixel size), 'mirror',
- * 'crop', 'unsure', 'none' or 'small' (a copy under MIN_SIDE pixels on a
- * side; small says which). A copy almost one flat colour is 'unsure', with
- * flat saying which. turn is how many quarter turns clockwise the other copy
- * was turned to line up (0 to 3; tried only when it doesn't line up as it
- * is), applied before any mirror. Areas and frame are shares of this photo's
+ * kind: 'same', 'scaled' (other pixel size), 'mirror', 'crop', 'unsure',
+ * 'none' or 'small' (a side under MIN_SIDE; small says which). A copy almost
+ * one flat colour is 'unsure', flat saying which. turn: quarter turns
+ * clockwise given the other copy before any mirror (0 to 3; tried only when
+ * it doesn't line up as it is). Areas and frame are shares of this photo's
  * width and height.
  */
 export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA = null, sizeB = null } = {}) {
