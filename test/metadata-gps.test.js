@@ -111,6 +111,13 @@ test('altitude below sea level, and the fix time in UTC as its own row', async (
   assert.equal(row(info, 'GPS time'), '5 Jun 2024, 09:39 UTC');
 });
 
+test('seconds of exactly 60.00, as Apple ImageIO writes on saving, still give the position', async () => {
+  // sips, Preview and Photos write 18° 8' 0" S as 18° 7' 60.00".
+  const info = await read({ gps: position({ latRef: 'S', lat: [[18, 1], [7, 1], [6000, 100]], lonRef: 'W', lon: [[175, 1], [11, 1], [6000, 100]], date: '2026:12:31', time: [[9, 1], [50, 1], [0, 1]] }) });
+  assert.equal(row(info, 'GPS'), '18.1333° S, 175.2000° W');
+  assert.equal(row(info, 'GPS time'), '31 Dec 2026, 09:50 UTC');
+});
+
 test('damaged GPS data falls back to "present", without a map link or a time row', async () => {
   const cases = {
     'no latitude reference': position({ latRef: null }),
@@ -122,7 +129,7 @@ test('damaged GPS data falls back to "present", without a map link or a time row
     'latitude over 90°': position({ lat: dms(91, 0, 0) }),
     'longitude over 180°': position({ lon: dms(180, 0, 1) }),
     'minutes of 60 or more': position({ lat: dms(52, 75, 0) }),
-    'seconds of 60 or more': position({ lon: dms(13, 22, 61) }),
+    'seconds over 60': position({ lon: dms(13, 22, 61) }),
     'no latitude value': position({ lat: null }),
     'only two rationals': position({ lat: [[52, 1], [30, 1]] }),
     'an empty GPS IFD': [],

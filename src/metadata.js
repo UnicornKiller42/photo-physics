@@ -342,10 +342,11 @@ function parseGps(rd, g) {
     const r = ref(tag(refTag));
     const sign = r === pos ? 1 : r === neg ? -1 : 0;
     // A minute or second written 0/0 counts as 0; any other x/0 is damage.
+    // Apple's ImageIO writes 59.996" as 60.00", so 60 is kept.
     const dms = rd.rationals(tag(valTag), 3, true);
     if (!sign || !dms || dms.some((x) => x == null || !Number.isFinite(x) || x < 0)) return null;
     const [d, m, s] = dms;
-    if (m >= 60 || s >= 60) return null;
+    if (m >= 60 || s > 60) return null;
     const v = d + m / 60 + s / 3600;
     return v <= max ? sign * v : null;
   };

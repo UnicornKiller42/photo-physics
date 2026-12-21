@@ -72,6 +72,8 @@ const BUDGET = {
   // and waitNote's wording in placePoint. Measured then: 1,380,516 raw.
   // 2026-12-20, patch 27: the nesting scan before JSON.parse fits by sharing
   // the lens fit's not-measured fields (src/lens.js). Measured then: 1,380,935 raw.
+  // 2026-12-21, patch 1: GPS seconds of 60.00 read (src/metadata.js), with
+  // no room made. Measured then: 1,380,998 raw.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,
