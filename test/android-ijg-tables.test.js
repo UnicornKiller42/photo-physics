@@ -173,3 +173,11 @@ test('ijgPhone matches on the first word of Make, any case, and needs model or d
   assert.equal(ijgPhone({ make: 42, model: 'x' }), false);
   assert.equal(ijgPhone(null), false);
 });
+
+// LG's phones write Make "LG Electronics" (the Nexus models "LGE"), so the
+// first word is "LG": a G4 photo read as a camera's re-saved by software.
+test('ijgPhone counts LG phones that write Make "LG Electronics"', () => {
+  assert.equal(ijgPhone({ make: 'LG Electronics', model: 'LG-H815' }), true);
+  assert.equal(ijgPhone({ make: 'LGE', model: 'Nexus 5' }), true);
+  assert.equal(ijgPhone({ make: 'LGX', model: 'x' }), false);
+});

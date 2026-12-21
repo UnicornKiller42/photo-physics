@@ -165,6 +165,19 @@ const BUDGET = {
   // 2026-12-21, patch 31 measured: a DigitalSourceType under any prefix
   // bound to the IPTC Extension namespace is read (src/metadata.js), with no
   // room made. Measured then: 1,380,275 raw, 661,589 gzipped.
+  // 2026-12-21, patch 32 measured: a GIF's C2PA_GIF extension is read as
+  // content credentials (src/metadata.js), with no room made. Measured
+  // then: 1,380,701 raw, 661,710 gzipped.
+  // 2026-12-21, patch 33 measured: 2,475 bytes freed by moving the notes on
+  // compareCopies' result and TIGHT's fields (src/compare.js) and on
+  // faceSteps (src/vanish.js) to README.md, "Notes on the code"; no code
+  // changed. Measured then: 1,378,226 raw, 660,981 gzipped.
+  // 2026-12-21, patch 34 measured: GoPro GPR, Kodak DCR and KDC, Leaf MOS
+  // and Hasselblad FFF count as camera RAW (src/plain.js). Measured then:
+  // 1,378,246 raw, 661,004 gzipped.
+  // 2026-12-21, patch 35 measured: Make "LG Electronics" counts among the
+  // phone makers that write the common JPEG tables (src/metadata.js).
+  // Measured then: 1,378,252 raw, 661,003 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

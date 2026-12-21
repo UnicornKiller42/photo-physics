@@ -1819,6 +1819,13 @@ function parseGif(u8) {
       const label = u8[p + 1];
       p += 2;
       if (label === 0xff && u8[p] === 11 && /^(NETSCAPE2\.0|ANIMEXTS1\.0)$/.test(ascii(u8, p + 1, p + 12))) looping = true;
+      if (label === 0xff && u8[p] === 11 && ascii(u8, p + 1, p + 9) === 'C2PA_GIF' && !out.c2pa) {
+        // Content credentials (c2pa-rs's GIF handler): JUMBF in sub-blocks.
+        const b = new Uint8Array(u8.length - p);
+        let n = 0;
+        for (let q = p + 12; u8[q]; q += u8[q] + 1) for (let k = q + 1; k <= q + u8[q] && k < u8.length; k++) b[n++] = u8[k];
+        out.c2pa = c2paHints(b.subarray(0, n));
+      }
       if (label === 0xff && u8[p] === 11 && ascii(u8, p + 1, p + 12) === GIF_XMP_ID && out.xmpRaw == null) {
         // XMP is stored raw, then a "magic trailer" (0x01, 0xFF..0x00) for
         // sub-block readers. Keep the packet, not the trailer.
@@ -2526,7 +2533,7 @@ const formatName = (info) => (info.format === 'tiff' && info.big ? 'BigTIFF' : F
 /** EXIF Make values (first word, any case) of makers that only make phones. */
 const PHONE_ONLY_MAKES = 'xiaomi redmi poco oneplus oppo vivo realme motorola huawei honor nothing fairphone hmd'.split(' ');
 /** EXIF Make first words of phone makers that often write IJG tables at capture. */
-export const IJG_PHONE_MAKES = ['samsung', 'google', 'lge', 'nokia', 'asus', ...PHONE_ONLY_MAKES];
+export const IJG_PHONE_MAKES = ['samsung', 'google', 'lg', 'lge', 'nokia', 'asus', ...PHONE_ONLY_MAKES];
 
 /** True when EXIF names such a maker plus a model or capture date. */
 export function ijgPhone(ex) {

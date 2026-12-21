@@ -659,19 +659,8 @@ function* regionSteps(groups, line, hboot, w, h, opt) {
   return out;
 }
 
-/**
- * The local check for one face, for a near face-on box regionSteps cannot
- * use. An upright face's top and bottom edges meet on the horizon, so look
- * for an upright edge whose ends both start edges leaving to one side and
- * meeting far off it. Reported when at least 5 distinct edges meet there
- * (over minDeg and 3 sigmas), they do not mostly point at a scene point, the
- * object's other direction is seen and on the horizon, no strong scene group
- * lies on the object's own horizon, and neither end of the upright edge runs
- * on (a T-junction, not a corner).
- * @returns {Array} regions as regionSteps, kind 'face'; sceneMiss: median
- *   degrees to the nearest scene level point; otherMiss: degrees of the
- *   object's other direction off the horizon.
- */
+// The local check for one face; what it reports and when: README.md,
+// "Notes on the code".
 function* faceSteps(groups, line, hboot, w, h, opt) {
   const N = normalizer(w, h);
   const diag = Math.hypot(w, h);

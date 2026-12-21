@@ -11,23 +11,8 @@ import { cleanText, clipText, isolate, joinNames } from './plain.js';
 /** Long side, in pixels, of each copy as compared. */
 export const SIDE = 512;
 
-// Tight crops, under minScale: a fallback band searched only when nothing
-// else lines up (turn 0, both directions). `scales` log-spaced sizes from
-// minScale up to (not including) ALIGN.minScale, on a `coarse` grid; the best
-// `keep` peaks (one per few cells and scale steps) are scored again on a
-// `base` grid. Small templates match by chance more often, so a band match is
-// a crop only with NCC at or over `crop`, at least `cells` agreeing cells,
-// beating the best match more than `apart` of the cut-out's width away (and
-// at least `apartMin` base cells, past the peaks' spacing plus re-scoring, so
-// a broad peak's shoulders are no rival), and any separate peak nearer than
-// that (a repeat a period away), by `margin` on the base grid (repeating
-// texture), a cut-out copy spread of at least `flat` times FLAT, and the fine
-// cells' detail test (detailMatches; a cell has detail at a softened spread of
-// `detail` levels, `detailShare` of them must match, `editBox` bounds an
-// edit's cluster): one object on a plain background otherwise matches another
-// blob to blob. A match the usual search follows down under
-// ALIGN.minScale must pass the same tests, unless it ends at `usual` or over
-// and passes the usual ones.
+// Tight crops, under minScale; what each field does: README.md, "Notes on
+// the code".
 export const TIGHT = { minScale: 0.2, scales: 12, coarse: 64, base: 128, keep: 24, apart: 0.25, apartMin: 7, margin: 0.05, crop: 0.92, cells: 10, fine: 8, detail: 0.5, local: 0.9, detailShare: 0.75, minDetail: 8, edit: 0.5, editBox: 0.4, usual: 0.45, flat: 2 };
 
 // Lining up. Same shape: the EXIF-thumbnail test (compareThumb). Otherwise a
@@ -1155,19 +1140,8 @@ function fillFrom(c, o) {
 
 export const ALIGNED = new Set(['same', 'scaled', 'mirror', 'crop']);
 
-/**
- * Compare copy b with copy a (this photo): ImageData-like pixels, upright, at
- * most SIDE on the long side. Options: infoA, infoB (readFileInfo, or null)
- * and sizeA, sizeB (full pixel sizes). Steps of a generator (see runSliced);
- * the result:
- * {kind, turn, mirror, ncc, scale, frame, areas, global, T, sizeA, sizeB, meta, earlier, small, flat}.
- * kind: 'same', 'scaled' (other pixel size), 'mirror', 'crop', 'unsure',
- * 'none' or 'small' (a side under MIN_SIDE; small says which). A copy almost
- * one flat colour is 'unsure', flat saying which. turn: quarter turns
- * clockwise given the other copy before any mirror (0 to 3; tried only when
- * it doesn't line up as it is). Areas and frame are shares of this photo's
- * width and height.
- */
+// Compares copy b with copy a (this photo) in steps (runSliced). Input and
+// result: README.md, "Notes on the code".
 export function* compareCopies(imgA, imgB, { infoA = null, infoB = null, sizeA = null, sizeB = null } = {}) {
   const a = channels(imgA);
   yield;

@@ -539,6 +539,19 @@ Scores: each probe score is standardised by its validation mean and SD and the f
 
 **`src/pwa.js`, the Updated pill.** The app may hold the reload once while hand-made marks are unsaved (`src/app.js`, `'pwa-reload'`). A page already on the new worker's version wakes it quietly, with no pill. A page left on an older version (another tab woke a newer one) gets the pill; until it reloads, `sw.js` serves it its own version's modules. A page back from the back/forward cache names its version again, since a tidy-up may have dropped its pin or cache meanwhile; if that cache is gone, or the worker answers `'lost'`, it gets the pill.
 
+**`src/compare.js`, `compareCopies`.** Compares copy b with copy a (this photo): ImageData-like pixels, upright, at most `SIDE` on the long side. Options: `infoA`, `infoB` (`readFileInfo`, or null) and `sizeA`, `sizeB` (full pixel sizes). It is a generator of steps (see `runSliced`); the result is `{kind, turn, mirror, ncc, scale, frame, areas, global, T, sizeA, sizeB, meta, earlier, small, flat}`. `kind` is `'same'`, `'scaled'` (other pixel size), `'mirror'`, `'crop'`, `'unsure'`, `'none'` or `'small'` (a side under `MIN_SIDE`; `small` says which). A copy almost one flat colour is `'unsure'`, `flat` saying which. `turn` is quarter turns clockwise given the other copy before any mirror (0 to 3; tried only when it doesn't line up as it is). Areas and frame are shares of this photo's width and height.
+
+**`src/compare.js`, `TIGHT`.** Tight crops, under `minScale`: a fallback band searched only when nothing else lines up (turn 0, both directions). `scales` log-spaced sizes from `minScale` up to (not including) `ALIGN.minScale`, on a `coarse` grid; the best `keep` peaks (one per few cells and scale steps) are scored again on a `base` grid. Small templates match by chance more often, so a band match is a crop only with:
+
+- NCC at or over `crop`, and at least `cells` agreeing cells;
+- beating the best match more than `apart` of the cut-out's width away (and at least `apartMin` base cells, past the peaks' spacing plus re-scoring, so a broad peak's shoulders are no rival), and any separate peak nearer than that (a repeat a period away), by `margin` on the base grid (repeating texture);
+- a cut-out copy spread of at least `flat` times `FLAT`;
+- the fine cells' detail test (`detailMatches`; a cell has detail at a softened spread of `detail` levels, `detailShare` of them must match, `editBox` bounds an edit's cluster).
+
+Otherwise one object on a plain background matches another blob to blob. A match the usual search follows down under `ALIGN.minScale` must pass the same tests, unless it ends at `usual` or over and passes the usual ones.
+
+**`src/vanish.js`, `faceSteps`.** The local check for one face, for a near face-on box `regionSteps` cannot use. An upright face's top and bottom edges meet on the horizon, so it looks for an upright edge whose ends both start edges leaving to one side and meeting far off it. A face is reported when at least 5 distinct edges meet there (over `minDeg` and 3 sigmas), they do not mostly point at a scene point, the object's other direction is seen and on the horizon, no strong scene group lies on the object's own horizon, and neither end of the upright edge runs on (a T-junction, not a corner). It returns regions as `regionSteps` does, kind `'face'`, with `sceneMiss` (median degrees to the nearest scene level point) and `otherMiss` (degrees of the object's other direction off the horizon).
+
 ## Roadmap
 
 - More real examples.

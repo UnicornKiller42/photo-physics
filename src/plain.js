@@ -112,7 +112,7 @@ export const OPEN_ERRORS = {
   tooBig: 'This picture is too large for this browser to open. Try a smaller copy.',
 };
 
-export const RAW_EXT = /\.(dng|n(ef|rw)|cr[23]|arw|[eo]rf|rw[2l]|pef|sr[2fw]|3fr|mef|raf)$/i;
+export const RAW_EXT = /\.(dng|n(ef|rw)|cr[23]|arw|[eo]rf|rw[2l]|pef|sr[2fw]|3fr|mef|raf|gpr|dcr|kdc|mos|fff)$/i;
 
 /**
  * The line to show when a file fails to open.

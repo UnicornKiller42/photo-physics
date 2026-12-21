@@ -65,3 +65,15 @@ test('a crx brand only counts as the major brand; HEIC and AVIF keep theirs', ()
   assert.equal(sniffFormat(ftyp('isom\0\0\0\0crx isom')), null);
   assert.equal(sniffFormat(Buffer.from('FUJIFILM', 'latin1')), null, 'only the full RAF mark');
 });
+
+// GoPro GPR (DNG-based), Kodak DCR and KDC, Leaf MOS and Hasselblad FFF are
+// TIFF inside too, so they were called TIFF pictures; they also open as photos.
+test('GoPro, Kodak, Leaf and Hasselblad RAW files are named as RAW, not TIFF', () => {
+  for (const ext of ['gpr', 'dcr', 'kdc', 'mos', 'fff']) {
+    const name = `GOPR0001.${ext}`;
+    assert.equal(openError(sniffFormat(tiffHead), name), `This browser can't open camera RAW files like this ${ext.toUpperCase()}. Export it as JPEG or PNG first.`, ext);
+    assert.match(name.toUpperCase(), RAW_EXT);
+  }
+  assert.doesNotMatch('notes.gpx', RAW_EXT);
+  assert.doesNotMatch('report.doc', RAW_EXT);
+});
