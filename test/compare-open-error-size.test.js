@@ -35,7 +35,7 @@ function pngHeader(w, h) {
   return b;
 }
 
-async function failWith(bytes, name) {
+async function failWith(bytes, name, read = async () => bytes.slice().buffer) {
   const hints = [];
   class NoImage { decode() { return Promise.reject(new Error('EncodingError')); } }
   const env = {
@@ -51,7 +51,7 @@ async function failWith(bytes, name) {
     loadCompare: async () => ({}),
   };
   const api = lift([slice('function dropCompare(c) {'), slice('function failCompare(text) {'), slice('async function loadCompareFile(file) {')].join('\n'), 'loadCompareFile', env);
-  await api.loadCompareFile({ name, type: 'image/png', arrayBuffer: async () => bytes.slice().buffer });
+  await api.loadCompareFile({ name, type: 'image/png', arrayBuffer: read });
   return hints;
 }
 
@@ -63,4 +63,11 @@ test('an empty copy and an ordinary unreadable one keep their own reasons', asyn
   assert.deepEqual(await failWith(new Uint8Array(0), 'empty.png'), [OPEN_ERRORS.empty]);
   assert.deepEqual(await failWith(pngHeader(4000, 3000), 'cut.png'), [OPEN_ERRORS.damaged]);
   assert.deepEqual(await failWith(new TextEncoder().encode('%PDF-1.7\n'), 'scan.png'), [OPEN_ERRORS.notImage]);
+});
+
+test('a copy whose bytes cannot be read says so, not that it is no picture', async () => {
+  const gone = async () => { throw new DOMException('gone', 'NotReadableError'); };
+  assert.deepEqual(await failWith(null, 'IMG_0002.JPG', gone), [OPEN_ERRORS.unread]);
+  assert.equal(openError('unread', 'a.heic'), OPEN_ERRORS.unread);
+  assert.match(OPEN_ERRORS.unread, /couldn't be read/);
 });

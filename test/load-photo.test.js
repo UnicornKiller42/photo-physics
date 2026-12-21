@@ -83,7 +83,7 @@ function loadKit() {
     api.loadImage(url, `${url}.jpg`, null, Promise.resolve(new ArrayBuffer(4)), null, { owned: true });
     return images[images.length - 1];
   };
-  return { env, api, open };
+  return { env, api, open, images };
 }
 
 test('opening a second photo revokes the first one\'s object URL, never the one on screen', async () => {
@@ -142,6 +142,17 @@ test('a file that fails to decode is revoked and settles the request', async () 
   assert.deepEqual(env.hints, ['cannot open (svg)']);
   assert.equal(env.settledSeq, env.loadSeq);
   assert.equal(env.state.img, null);
+});
+
+// A file that can't be read (moved or changed since it was picked, a cloud
+// copy that never arrived, or too large to read) is not "not a picture".
+test('a file whose bytes cannot be read fails as unread, not as not a picture', async () => {
+  const { env, api, images } = loadKit();
+  const gone = Promise.reject(new DOMException('gone', 'NotReadableError'));
+  api.loadImage('blob:gone', 'IMG_0001.JPG', null, gone, null, { owned: true });
+  await images[0].onerror();
+  assert.deepEqual(env.hints, ['cannot open (unread)']);
+  assert.deepEqual(env.revoked, ['blob:gone']);
 });
 
 // ---------- the file picker ----------

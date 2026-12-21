@@ -1963,7 +1963,7 @@ async function loadCompareFile(file) {
   } catch {
     URL.revokeObjectURL(url);
     // The header's size too, as for a photo: a huge one is too large, not damaged.
-    const head = await Promise.all([file.arrayBuffer(), loadMetadata()]).then(async ([b, m]) => ({ kind: m.sniffFormat(b), i: await Promise.resolve().then(() => m.readFileInfo(b)).catch(() => null) })).catch(() => null);
+    const head = await Promise.all([file.arrayBuffer().catch(() => 0), loadMetadata()]).then(async ([b, m]) => ({ kind: b ? m.sniffFormat(b) : 'unread', i: await Promise.resolve().then(() => m.readFileInfo(b)).catch(() => null) })).catch(() => null);
     if (!stale()) failCompare(openError(head?.kind ?? null, file.name, { w: head?.i?.width, h: head?.i?.height, form: head?.i?.form }));
     return;
   }
@@ -6325,8 +6325,8 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
   };
   img.onerror = async () => {
     if (!failLoad(seq, url, owned, tour)) return;
-    // Say why from the bytes (empty, not a picture, a format this browser lacks, damaged).
-    const head = bytes ? await Promise.all([bytes, loadMetadata()]).then(([b, m]) => m.sniffFormat(b)).catch(() => null) : null;
+    // Say why from the bytes (empty, not a picture, a format this browser lacks, damaged, unread).
+    const head = bytes ? await Promise.all([bytes.catch(() => 0), loadMetadata()]).then(([b, m]) => (b ? m.sniffFormat(b) : 'unread')).catch(() => null) : null;
     const info = infoP ? await infoP : null;
     if (seq !== loadSeq) return;
     setHint(openError(head, name, { w: info?.width, h: info?.height, form: info?.form }));

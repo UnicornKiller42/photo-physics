@@ -110,19 +110,20 @@ export const OPEN_ERRORS = {
   deep: "This JPEG has more than 8 bits per colour, which most browsers can't open. Export it as PNG first.",
   notImage: "This file isn't a picture this browser can open.",
   tooBig: 'This picture is too large for this browser to open. Try a smaller copy.',
+  unread: "This file couldn't be read. Pick it again; if it is very large, try a smaller copy.",
 };
 
 export const RAW_EXT = /\.(dng|n(ef|rw)|cr[23]|arw|[eo]rf|rw[2l]|pef|sr[2fw]|3fr|mef|raf|gpr|dcr|kdc|mos|fff)$/i;
 
 /**
  * The line to show when a file fails to open.
- * @param {string|null} sniffed sniffFormat() of the bytes, or null if unknown
+ * @param {string|null} sniffed sniffFormat() of the bytes, 'unread', or null if unknown
  * @param {string} [name] file name, used when the bytes could not be read
  * @param {{w?:number, h?:number, form?:string|null}} [size] pixel size from the
  *   header, if read, and jpegForm() of the bytes
  */
 export function openError(sniffed, name = '', size = {}) {
-  if (sniffed === 'empty') return OPEN_ERRORS.empty;
+  if (sniffed === 'empty' || sniffed === 'unread') return OPEN_ERRORS[sniffed];
   if (sniffed === 'heic' || (!sniffed && /\.hei[cf]$/i.test(name))) return OPEN_ERRORS.heic;
   if (sniffed === 'avif') return OPEN_ERRORS.avif;
   // RAW built on TIFF sniffs as TIFF: named by extension. CR3, RAF by bytes.

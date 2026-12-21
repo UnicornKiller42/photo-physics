@@ -211,6 +211,12 @@ const BUDGET = {
   // 2026-12-21, patch 48 measured: a model stage begun from this device says
   // so when it goes on to download (src/app.js). Measured then: 1,379,631
   // raw, 661,476 gzipped.
+  // 2026-12-21, patch 49 measured: a file whose bytes can't be read says so,
+  // not that it isn't a picture (src/app.js, src/plain.js). Measured then:
+  // 1,379,835 raw, 661,560 gzipped.
+  // 2026-12-21, patch 50 measured: credentials whose checker module did not
+  // load say to reload the page (src/metadata.js). Measured then: 1,379,837
+  // raw, 661,572 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

@@ -2,7 +2,7 @@
 // tables, EXIF, the EXIF thumbnail, XMP, text chunks, content credentials).
 // Metadata is easy to edit or strip, so nothing here is more than a lead.
 
-import { cleanText, clipText, isolate, blankText, MONTHS } from './plain.js';
+import { cleanText, clipText, isolate, blankText, MONTHS, MODULE_ERROR } from './plain.js';
 
 // ---------- JPEG quantization ----------
 
@@ -2516,7 +2516,8 @@ export function fileFindings(info, ctx = {}) {
   else if (c) {
     const gen = c.generator ? ` The claim names ${q(c.generator)}.` : '';
     const now = c.pending ? '; their signature is being checked on this device' : ', not verified';
-    const why = c.unloaded ? ' The signature check needs a one-time download of about 3.4 MB from this site, which did not arrive.' : '';
+    // src/c2pa.js did not load: browsers remember that until a reload.
+    const why = c.unloaded ? ` ${MODULE_ERROR}` : '';
     items.push({ status: 'info', text: `File: content credentials (${c.label === 'c2pa' ? 'C2PA' : 'JUMBF'}) present${now}.${why} They can record who made or edited the image, but only a signature check shows they are intact.${gen}` });
   }
   return items;
