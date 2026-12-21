@@ -27,6 +27,20 @@ test('two well-separated ground groups still draw their horizon', () => {
   assert.ok(horizonSegment(r.line, W, H));
 });
 
+test('the line between close and apart is twice the tolerance', () => {
+  // Two directions on the unit sphere, sep degrees apart as seen from the
+  // camera. The fixtures above sit 0.02 degrees or far apart, so a rule of
+  // "closer than 0.05 degrees" passed them as well as the real one.
+  const at = (deg) => { const t = (deg * Math.PI) / 180; return [Math.sin(t), 0, Math.cos(t)]; };
+  const pair = (sep) => [at(17), at(17 + sep)];
+  for (const [tol, sep, close] of [[1.5, 2.9, true], [1.5, 3.1, false], [1, 1.9, true], [1, 2.1, false]]) {
+    const r = tol === 1.5 ? analyzeHorizon(pair(sep), W, H) : analyzeHorizon(pair(sep), W, H, tol);
+    assert.equal(r.status, 'need-more', `${sep} degrees at ${tol}`);
+    assert.equal(!!r.close, close, `${sep} degrees at ${tol}`);
+    assert.equal(r.line === null, close, `${sep} degrees at ${tol}`);
+  }
+});
+
 test('three ground groups, two pointing the same way, are not a test', () => {
   // The third group climbs steeply. With two of the three points on one
   // spot, any third point lies on a line through them, so this passed as

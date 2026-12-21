@@ -61,6 +61,15 @@ test('barrel distortion bows a top edge outwards, pincushion inwards', () => {
 
 test('fitK1 recovers a known k1 from bent lines', () => {
   for (const k of [-0.3, -0.15, -0.05, 0.08]) {
+    // The lines are bent with distort from src/lens.js, so the fit would
+    // recover k in whatever model the module used. Pin it to the documented
+    // one: p_u = c + (p_d - c) / (1 + k1 r_d^2), r_d in half-diagonals, so
+    // a corner (r_d = 1) moves to c - c / (1 + k1), and back.
+    const corner = { x: W / 2 - W / 2 / (1 + k), y: H / 2 - H / 2 / (1 + k) };
+    const u = undistort({ x: 0, y: 0 }, k, W, H);
+    assert.ok(Math.hypot(u.x - corner.x, u.y - corner.y) < 1e-9, `k=${k} corner to ${u.x}, ${u.y}`);
+    const d = distort(corner, k, W, H);
+    assert.ok(Math.hypot(d.x, d.y) < 1e-6, `k=${k} back to ${d.x}, ${d.y}`);
     const r = fitK1(bentChains(k, W, H), W, H);
     assert.ok(Math.abs(r.k1 - k) < 0.005, `k=${k} got ${r.k1}`);
     assert.equal(r.used, r.chains);
