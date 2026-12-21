@@ -910,7 +910,7 @@ label.row:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-off
 
 .fthumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .fthumbs figure { margin: 0; min-width: 0; }
-.fthumbs canvas { position: static; display: block; width: 100%; height: auto; cursor: default; border-radius: 8px; background: var(--fill); }
+.fthumbs canvas { position: static; display: block; width: 100%; height: auto; max-height: 50vh; object-fit: contain; cursor: default; border-radius: 8px; background: var(--fill); }
 .fthumbs.differs #ftThumb canvas { outline: 2px solid var(--orange); outline-offset: 2px; }
 .fthumbs figcaption { margin-top: 6px; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
 .ftext { margin-top: 14px; }

@@ -5776,7 +5776,7 @@ async function loadAnalysisFile(file) {
     msg = img.width === state.w && img.height === state.h ? 'Analysis loaded. The photo size matches.'
       : `Analysis loaded, but it was made on a photo of another size${named}. ${check}`;
   } else {
-    msg = `Analysis loaded. It does not say which photo it was made on. ${check}`;
+    msg = `Analysis loaded. ${name ? `It was made on ${isolate(name)}, but gives no size or fingerprint to compare` : 'It does not say which photo it was made on'}. ${check}`;
   }
   // Read out, the tick note is cut to its gist; the hint keeps it whole.
   const tickSaid = tickMissed === 1 ? 'One On ground tick matches no group found and is not ticked.'
@@ -6115,6 +6115,8 @@ function applyMarks(preset) {
     ng.flat = !!g.flat;
     ng.segments = g.segments.map((sg) => ({ a: copy(sg.a), b: copy(sg.b), deg: sg.deg ?? perspMod.LINE_DEG }));
   }
+  // A group the file gives no look takes one no other group has, later ones included.
+  state.groups.forEach((ng, i) => GROUP_COLORS.includes(preset.groups[i].color) || Object.assign(ng, groupLook(state.groups.filter((x) => x !== ng))));
   state.reflections = (preset?.reflections || []).map((k) => ({ a: copy(k.a), b: copy(k.b), deg: k.deg ?? REFL_DEG }));
   // Ticks on detected groups wait for the detection.
   state.autoPending = preset?.autoGround ? preset.autoGround.map((t) => ({ name: t.name, vph: t.vph.slice() })) : null;

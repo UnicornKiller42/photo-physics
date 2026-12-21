@@ -361,7 +361,7 @@ The report and the text name a likeliest odd mark only when there is exactly one
 **Save analysis** saves every mark and tolerance in a small, versioned JSON file (`photo-physics/1`), with each group's name and colour, and which detected groups (V1, V2, …) you ticked **On ground**.
 
 - The detected groups themselves are not saved, since detection runs again on the photo. Once it has finished, those ticks go back on the detected groups that point the same way, and one that matches no group is named in the message.
-- Lines have no tolerance slider and the app always saves 1°, so a line tolerance read from a file is kept between 0.5° and 5°. Shadow and reflection tolerances are brought into their sliders' ranges.
+- Lines have no tolerance slider and the app always saves 1°, so a line tolerance read from a file is kept between 0.5° and 5°. Shadow and reflection tolerances are brought into their sliders' ranges and onto their half-degree steps.
 
 **Open a saved analysis** loads it back onto the same photo so you or a colleague can check and continue the work. Loading is one step in the history, so Undo while marking brings back the marks that were there before.
 

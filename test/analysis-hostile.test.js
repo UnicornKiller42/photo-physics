@@ -309,3 +309,14 @@ test('brackets inside strings and 64 levels do not count against a file', async 
     assert.deepEqual(b.env.hints, ['That file is not valid JSON.'], text);
   }
 });
+
+test('a file that names its photo but gives no size or fingerprint does not say it names none', async () => {
+  for (const image of [{ name: 'IMG_1.jpg' }, { name: 'IMG_1.jpg', width: 400 }, { name: 'IMG_1.jpg', width: '800', height: '600' }]) {
+    const a = app();
+    await a.open({ format: FORMAT, image });
+    assert.deepEqual(a.env.hints, ['Analysis loaded. It was made on IMG_1.jpg, but gives no size or fingerprint to compare. Check that the marks line up.']);
+  }
+  const b = app();
+  await b.open({ format: FORMAT, image: { width: 400 } });
+  assert.deepEqual(b.env.hints, ['Analysis loaded. It does not say which photo it was made on. Check that the marks line up.']);
+});

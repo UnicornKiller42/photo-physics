@@ -231,6 +231,18 @@ const BUDGET = {
   // 2026-12-21, patch 55 measured: a single RAW file pasted opens, or is
   // the compare page's other copy, whatever its type (src/app.js).
   // Measured then: 1,379,963 raw, 661,646 gzipped.
+  // 2026-12-21, patch 56 measured: a shadow or reflection tolerance read
+  // from a file is put on the slider's half-degree step (src/report.js).
+  // Measured then: 1,380,102 raw, 661,703 gzipped.
+  // 2026-12-21, patch 57 measured: a line group an opened analysis gives no
+  // colour takes a look no other group has (src/app.js). Measured then:
+  // 1,380,341 raw, 661,782 gzipped.
+  // 2026-12-21, patch 58 measured: an opened analysis that names its photo
+  // but gives no size or fingerprint says so, not that it names none
+  // (src/app.js). Measured then: 1,380,434 raw, 661,809 gzipped.
+  // 2026-12-21, patch 59 measured: a very tall picture beside another on
+  // the compare page, or in the EXIF thumbnail check, is capped in height
+  // (style.css). Measured then: 1,380,473 raw, 661,818 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

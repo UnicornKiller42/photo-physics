@@ -158,6 +158,6 @@ test('the clamps match the sliders in app.js', () => {
   // The lists share toleranceRow: one min, and each list passes its max.
   const max = (id) => Number(src.match(new RegExp(`toleranceRow\\(list, id, k, '${id}', '\\w+', i, '(\\d+)'\\);`))[1]);
   const min = () => Number(slice('function toleranceRow(', '\n}\n').match(/range\.min = '([\d.]+)';/)[1]);
-  assert.match(report, new RegExp(`D\\(k\\.tolerance, 3, ${min('S')}, ${max('S')}\\)`));
-  assert.match(report, new RegExp(`D\\(r\\.tolerance, 2, ${min('R')}, ${max('R')}\\)`));
+  assert.match(report, new RegExp(`S\\(k\\.tolerance, 3, ${min('S')}, ${max('S')}\\)`));
+  assert.match(report, new RegExp(`S\\(r\\.tolerance, 2, ${min('R')}, ${max('R')}\\)`));
 });

@@ -116,6 +116,8 @@ export function parseAnalysis(obj) {
   // slider's range so slider and analysis agree. Lines have no slider and are
   // kept to 0.5 to 5: a hidden 60 would let any line pass.
   const D = (v, dflt, lo = 0, hi = 60) => (Number.isFinite(v) && v > 0 && v <= 60 ? Math.min(hi, Math.max(lo, v)) : dflt);
+  // A slider's value is also put on its half-degree step, as the slider would show it.
+  const S = (...a) => Math.round(D(...a) * 2) / 2;
   // A missing list is empty; a non-list, an overlong list or a non-object entry is damage.
   const arr = (a, what, list, max) => {
     if (a == null) return [];
@@ -145,8 +147,8 @@ export function parseAnalysis(obj) {
     },
     // A shadow with no kind is cast.
     shadows: arr(obj.shadows, 'shadow', 'shadows', LIMITS.shadows).map((k) => {
-      if (k.kind === 'attached') return { type: 'attached', p: P(k.point), n: P(k.litSide), deg: D(k.tolerance, 5, 0.5, 30) };
-      if (k.kind === 'cast' || k.kind === undefined) return { s: P(k.shadow), o: P(k.object), deg: D(k.tolerance, 3, 0.5, 30) };
+      if (k.kind === 'attached') return { type: 'attached', p: P(k.point), n: P(k.litSide), deg: S(k.tolerance, 5, 0.5, 30) };
+      if (k.kind === 'cast' || k.kind === undefined) return { s: P(k.shadow), o: P(k.object), deg: S(k.tolerance, 3, 0.5, 30) };
       throw new Error('The analysis contains a shadow of an unknown kind.');
     }),
     groups: groupList.map((g) => ({
@@ -155,7 +157,7 @@ export function parseAnalysis(obj) {
       flat: g.flat === true,
       segments: arr(g.lines, 'line', 'lines in one group', LIMITS.linesPerGroup).map((s) => ({ a: P(s.a), b: P(s.b), deg: D(s.tolerance, 1, 0.5, 5) })),
     })),
-    reflections: arr(obj.reflections, 'reflection', 'reflections', LIMITS.reflections).map((r) => ({ a: P(r.object), b: P(r.reflection), deg: D(r.tolerance, 2, 0.5, 15) })),
+    reflections: arr(obj.reflections, 'reflection', 'reflections', LIMITS.reflections).map((r) => ({ a: P(r.object), b: P(r.reflection), deg: S(r.tolerance, 2, 0.5, 15) })),
     // null (missing or explicit) leaves the ticks alone; it does not mean none ticked.
     autoGround: obj.detectedOnGround == null ? null : arr(obj.detectedOnGround, 'detected group', 'On ground ticks', LIMITS.detectedOnGround).map((t) => {
       const v = t.direction;
