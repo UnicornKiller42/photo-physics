@@ -142,3 +142,33 @@ test('both docs state the content-credentials download and README the version an
   const age = num(read('test/c2pa-trust.test.js'), /const MAX_AGE_DAYS = (\d+);/, 'MAX_AGE_DAYS');
   assert.equal(num(readme, /once it is more than (\d+) days old/, 'README snapshot age'), age);
 });
+
+test('both docs say a GIF has its content credentials read, as src/metadata.js does', () => {
+  assert.match(read('src/metadata.js'), /'C2PA_GIF'/, 'the GIF reader takes the C2PA_GIF extension');
+  assert.match(readme, /A GIF has no place for camera data, but XMP and content credentials in it are read\./);
+  assert.match(howto, /a GIF has no place for camera data, but XMP and content credentials in it are read\./);
+});
+
+test('README names camera RAW files as openError does', async () => {
+  const { openError, RAW_EXT } = await import('../src/plain.js');
+  const said = readme.match(/- \*\*Camera RAW:\*\*([^\n]*)/);
+  assert.ok(said, 'README has a Camera RAW bullet under File formats');
+  // Told apart by their first bytes, not the name (src/metadata.js sniffFormat).
+  for (const f of ['cr3', 'raf']) {
+    assert.ok(RAW_EXT.test(`x.${f}`));
+    assert.match(said[1], new RegExp(`\\b${f.toUpperCase()}\\b[^.]*from their first bytes|first bytes[^.]*\\b${f.toUpperCase()}\\b`));
+    assert.match(openError(f, 'photo.bin'), new RegExp(`like this ${f.toUpperCase()}\\.`));
+  }
+  const quote = said[1].match(/"(This browser can't open camera RAW files like this (\w+)\.[^"]*)"/);
+  assert.ok(quote, 'README quotes the message');
+  assert.equal(openError('tiff', `photo.${quote[2].toLowerCase()}`), quote[1]);
+});
+
+test('README names the start screen\'s own buttons, since the top bar hides Open and Examples there', () => {
+  assert.match(read('style.css'), /body\.no-img \.bar-btn\s*\{[^}]*visibility:\s*hidden/);
+  const hero = read('index.html').match(/<div class="hero-actions">([\s\S]*?)<\/div>/);
+  assert.ok(hero, 'found the hero buttons');
+  const labels = [...hero[1].matchAll(/>([^<>]+)<\/(?:label|button)>/g)].map((m) => m[1]);
+  assert.deepEqual(labels, ['Open a photo', 'Try an example']);
+  for (const l of labels) assert.ok(readme.includes(`**${l}** on the start screen`), `README names ${l}`);
+});

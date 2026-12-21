@@ -190,6 +190,12 @@ const BUDGET = {
   // 2026-12-21, patch 39 measured: a very thin strip keeps a 1 px side on
   // its way to the AI check's 1,024 long side (src/detector.js). Measured
   // then: 1,378,946 raw, 661,252 gzipped.
+  // 2026-12-21, patch 40 measured: the AI card asks for a reload when
+  // src/detector.js did not load, not for another try (src/app.js).
+  // Measured then: 1,378,972 raw, 661,263 gzipped.
+  // 2026-12-21, patch 41 measured: how-it-works.html says a GIF's content
+  // credentials are read, as patch 32 made them. Measured then: 1,378,997
+  // raw, 661,268 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

@@ -6024,8 +6024,8 @@ async function runAi() {
       detector = await loadDetector();
     } catch {
       if (state.img !== img) return;
-      // Offline before the detector was ever fetched: say so plainly.
-      throw Object.assign(new Error(AI_ERRORS.network), { code: 'network' });
+      // Safari keeps a failed module, so trying again fails until a reload.
+      throw Object.assign(new Error(MODULE_ERROR), { code: 'module' });
     }
     if (state.img !== img) return;
     const r = await detector.runAiSignal(blob, (p) => { if (state.img === img) aiProgress(p); });
@@ -6044,7 +6044,7 @@ async function runAi() {
     if (state.img !== img) return;
     ai.status = 'error';
     // Only the plain wording from src/detector.js, not raw engine messages.
-    ai.error = Object.prototype.hasOwnProperty.call(AI_ERRORS, err?.code) ? err.message : AI_ERRORS.failed;
+    ai.error = err?.code === 'module' || Object.prototype.hasOwnProperty.call(AI_ERRORS, err?.code) ? err.message : AI_ERRORS.failed;
     setHint('The AI check could not run.');
   } finally {
     ai.running = false;
