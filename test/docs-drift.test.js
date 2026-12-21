@@ -207,3 +207,49 @@ test('README says what Save analysis writes besides the marks', async () => {
   assert.ok(!Number.isNaN(Date.parse(data.created)), 'the time it was saved');
   assert.match(readme, /It also holds the photo's file name, pixel size and SHA-256 fingerprint, and when it was saved, but not the photo itself/);
 });
+
+test('README names the file types Open with offers the app for, as manifest.webmanifest registers them', () => {
+  const m = JSON.parse(read('manifest.webmanifest'));
+  const exts = m.file_handlers.flatMap((h) => Object.values(h.accept).flat());
+  const names = new Set(exts.map((e) => (e === '.jpg' ? 'JPEG' : e.slice(1).toUpperCase())));
+  const said = readme.match(/\*\*Open with\*\* menu, which offers it for ([^;]*) files, the types it registers;/);
+  assert.ok(said, 'README says which files Open with offers the app for');
+  const listed = new Set(said[1].split(/, | and /).map((n) => n.toUpperCase()));
+  assert.deepEqual([...listed].sort(), [...names].sort());
+  // GIF and TIFF open in the app but are not registered, so README points elsewhere.
+  for (const t of ['image/gif', 'image/tiff']) assert.ok(!m.file_handlers.some((h) => t in h.accept), `${t} is not registered`);
+  assert.match(readme, /for a GIF, TIFF, camera RAW or other file, use \*\*Open\*\* or drop it on the page/);
+});
+
+test('README says the share sheet and Open with take only the first of several photos', () => {
+  const keep = read('src/keep.js');
+  const sw = read('sw.js');
+  assert.ok(keep.includes('p?.files?.[0]?.getFile?.()'), 'launchQueue opens only its first file');
+  assert.ok(sw.includes(".formData()).get('photo')"), 'the share target keeps only the first photo');
+  assert.match(readme, /Both open one photo: of several shared or opened together, only the first opens, so to compare two, drop both on the page or use \*\*Compare with another copy\*\*\./);
+});
+
+test('README states the horizon tolerance analyzeHorizon uses for On ground groups', () => {
+  const persp = read('src/perspective.js');
+  const tol = num(persp, /export function analyzeHorizon\(vphs, w, h, tolDeg = ([\d.]+),/, 'the horizon tolerance in src/perspective.js');
+  assert.ok(!/analyzeHorizon\([^)]*,[^)]*,[^)]*,[^)]*\)/.test(app), 'src/app.js keeps the default horizon tolerance');
+  assert.equal(num(readme, /each may miss the horizon by up to ([\d.]+)°, whatever tolerance the lines themselves have/, 'the horizon tolerance in README'), tol);
+  assert.equal(num(readme, /more than twice that [\d.]+°, so ([\d.]+)°, apart before a horizon is drawn/, 'the spacing in README'), 2 * tol);
+});
+
+test('README states the starting tolerance and slider range of shadows and reflections', () => {
+  const cast = num(app, /state\.constraints\.push\(\{ s: state\.pending, o: p, deg: ([\d.]+) \}\)/, 'the cast shadow default');
+  const attached = num(app, /state\.constraints\.push\(\{ type: 'attached', p: state\.pending, n: p, deg: ([\d.]+) \}\)/, 'the attached shadow default');
+  const refl = num(app, /const REFL_DEG = ([\d.]+);/, 'REFL_DEG');
+  const sMax = num(app, /toleranceRow\(list, id, k, 'S', 'shadow', i, '([\d.]+)'\)/, 'the shadow slider max');
+  const rMax = num(app, /toleranceRow\(list, id, k, 'R', 'refl', i, '([\d.]+)'\)/, 'the reflection slider max');
+  assert.equal(num(app, /range\.step = '([\d.]+)';/, 'the slider step'), 0.5);
+  const s = readme.match(/A cast shadow starts at ±([\d.]+)° and an attached one at ±([\d.]+)°; the slider goes up to ±([\d.]+)° in half-degree steps\./);
+  assert.ok(s, 'README gives the shadow tolerances');
+  assert.deepEqual(s.slice(1).map(Number), [cast, attached, sMax]);
+  const r = readme.match(/Each reflection starts with a tolerance of ±([\d.]+)°; where it is blurred, widen it with its slider, up to ±([\d.]+)° in half-degree steps\./);
+  assert.ok(r, 'README gives the reflection tolerance');
+  assert.deepEqual(r.slice(1).map(Number), [refl, rMax]);
+  assert.equal(num(readme, /within the match's tolerance \(±([\d.]+)° unless you widen it\)/, 'the wedge default'), cast);
+  assert.equal(num(readme, /by more than their tolerance \(±([\d.]+)° unless you widen it\)/, 'the reflection default'), refl);
+});

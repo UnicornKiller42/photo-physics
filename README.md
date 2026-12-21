@@ -266,7 +266,7 @@ Shadows and reflections stay manual on purpose. Deciding which shadow belongs to
 1. Click the tip of a **shadow** first, such as the shadow of a post's top or of a roof corner.
 2. Click the exact point on the **object** that made that shadow tip, such as the top of the post.
 3. Repeat for three or more different objects, ideally spread across the picture. Pairs that lie along one line count as one.
-4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider.
+4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider. A cast shadow starts at ±3° and an attached one at ±5°; the slider goes up to ±30° in half-degree steps.
 5. No crisp cast shadow? Switch from **Cast** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click a short way from it, into the lit part.
 
 A match whose two points sit on one spot has no direction, so it does not count. When the shadows agree, the **Shadows** finding shows in green where the light can be. If that area lies far off the photo, the finding frames the shadows and an arrow points towards the light.
@@ -286,6 +286,7 @@ Groups are lettered A, B, C, …, then AA, AB, and their lines A1, A2 and so on.
 1. Pick one flat reflecting surface: a mirror, a shop window, or still water.
 2. Click a sharp point on an object, then the same point in its reflection.
 3. Repeat for at least three objects reflected in that surface. Pairs that lie along one line count as one.
+4. Each reflection starts with a tolerance of ±2°; where it is blurred, widen it with its slider, up to ±15° in half-degree steps.
 
 ### Adjusting and removing marks
 
@@ -405,7 +406,7 @@ Safari on iOS may clear a site's stored data, the saved AI models included, when
 
 Online, the app asks the server for fresh files each time, so a new version is found on the next visit, and a page that loaded it simply runs it, with no prompt. A new version is kept for offline use only once all of its files have arrived. A page still running an older version, such as one left open in another tab, shows a small **Updated, reload** pill in the top bar instead. Until it reloads, it keeps using the version it started with, so old and new parts never mix; without a tap, the new version takes over the next time you open the app. A page you come back to with the browser's back or forward button checks that its version is still stored, and shows the same pill if it is not. A tap reloads the page, so with unsaved changes to the marks the first tap only warns, and a second tap within a few seconds reloads. Where the browser stores nothing for the site, as in some private windows or on a full disk, the app still runs online, just not offline.
 
-On Android, the installed app appears in the share sheet: share a photo from the gallery to Photo Physics and it opens there, as if picked with **Open**. In Chrome or Edge on a computer, the installed app can also open photos with the system's **Open with** menu. iOS and iPadOS support neither, so on an iPhone use **Open**, or drop or paste the photo.
+On Android, the installed app appears in the share sheet: share a photo from the gallery to Photo Physics and it opens there, as if picked with **Open**. In Chrome or Edge on a computer, the installed app can also open photos with the system's **Open with** menu, which offers it for JPEG, PNG, WebP, HEIC and AVIF files, the types it registers; for a GIF, TIFF, camera RAW or other file, use **Open** or drop it on the page. Both open one photo: of several shared or opened together, only the first opens, so to compare two, drop both on the page or use **Compare with another copy**. iOS and iPadOS support neither, so on an iPhone use **Open**, or drop or paste the photo.
 
 If the page does not start, as can happen while an update is still arriving, it fetches its scripts again and reloads once. If it still does not start, a short message with a **Reload** button appears instead of a blank page.
 
@@ -444,7 +445,7 @@ This section covers the geometry behind the hand-marked checks. The app has a sh
 
 In the image, a point on a cast shadow, the point on the object that casts it, and the projected light source lie on one straight line. That holds for any camera position and any light, including the sun.
 
-Because no one can click two points perfectly, each match becomes a **wedge**: the light must lie within a few degrees of the line from the shadow point through the object point. Every wedge is the intersection of two half-planes, so the question "is there one spot inside every wedge?" is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square (20 million pixels across, so even the sun's distant projection fits) with every half-plane.
+Because no one can click two points perfectly, each match becomes a **wedge**: the light must lie within the match's tolerance (±3° unless you widen it) of the line from the shadow point through the object point. Every wedge is the intersection of two half-planes, so the question "is there one spot inside every wedge?" is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square (20 million pixels across, so even the sun's distant projection fits) with every half-plane.
 
 - **Light behind the camera.** Its projection lands on the opposite side, which flips every wedge. The photo is consistent if either the normal or the flipped wedges share a point. The green area then marks where the shadows point, which is opposite the light, and the arrow is labelled that way. Near-parallel shadows, as from a distant sun, often fit both; the result then says the light can be in front of the camera or behind it, the arrow names both, and the green area shows where it can be if in front.
 - **Smallest conflict.** When there is no common point, a deletion filter removes matches one at a time while the rest still conflict. What remains is a set in which every match is needed for the contradiction. If it has more than two matches, and there are no more than 20 in all, every pair and then every triple is tried in case a smaller set also conflicts. These are drawn in red.
@@ -465,9 +466,9 @@ With four or more distinct edges, it refits without each line in turn; a line wh
 
 Edges that are parallel in the world meet beyond both ends of every drawn line, or not at all. So a group of your own whose lines meet partway along one of them, more than 5% of its length (and at least 3 pixels) inside both ends, fails even though the lines meet, and the finding names the lines the point falls inside. Detected groups are not tested this way.
 
-Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked **On ground**, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre.
+Directions that lie in one plane have vanishing points on one line. For the ground, that line is the **horizon**. With three or more groups marked **On ground**, the tool checks that their vanishing points are collinear, measured as an angle seen from the image centre: each may miss the horizon by up to 1.5°, whatever tolerance the lines themselves have.
 
-Groups that point nearly the same way, such as two kerbs of one street marked as two groups, have vanishing points too close together to fix a horizon: any line through them fits. So two vanishing points must lie more than twice the tolerance apart before a horizon is drawn, and the test needs three that are all that far apart; until then the finding says which groups point the same way and asks for one that runs in another direction. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on. That needs exactly one such group: when leaving out any one of several groups would let the rest agree, as happens when all of them sit a little off, the finding lists those groups, names none of them as the odd one out, and draws the horizon in red.
+Groups that point nearly the same way, such as two kerbs of one street marked as two groups, have vanishing points too close together to fix a horizon: any line through them fits. So two vanishing points must lie more than twice that 1.5°, so 3°, apart before a horizon is drawn, and the test needs three that are all that far apart; until then the finding says which groups point the same way and asks for one that runs in another direction. With four or more, it can again say which group is the odd one out, and draws the horizon the others agree on. That needs exactly one such group: when leaving out any one of several groups would let the rest agree, as happens when all of them sit a little off, the finding lists those groups, names none of them as the odd one out, and draws the horizon in red.
 
 See [`src/perspective.js`](src/perspective.js).
 
@@ -475,7 +476,7 @@ See [`src/perspective.js`](src/perspective.js).
 
 On a flat reflecting surface, each point and its reflection are joined by a line perpendicular to the surface. All those lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges (O'Brien and Farid, 2012).
 
-Photo Physics fits that point and flags reflections that miss it, using the same robust fit as the perspective check, so a pair with both points on one spot does not count, and pairs whose lines lie too close to one line wait for pairs farther apart. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives.
+Photo Physics fits that point and flags reflections that miss it by more than their tolerance (±2° unless you widen it), using the same robust fit as the perspective check, so a pair with both points on one spot does not count, and pairs whose lines lie too close to one line wait for pairs farther apart. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives.
 
 The lines also have a direction: every reflection lies beyond its object, on the same side of the surface, so every line from an object to its reflection heads the same way, all towards the meeting point or all away from it. A pair that heads the other way fails even when its line meets the point. It was marked reflection first, or the reflection belongs to another surface; one such pair among four or more is named as the likeliest odd one out. Because objects and reflections are both in front of the camera, the meeting point lies beyond every reflection or behind every object, so a pair whose line meets it between its two points is flagged as well.
 
