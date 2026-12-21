@@ -251,13 +251,14 @@ function tiffReader(u8) {
     });
   }
   /** True when a (S)RATIONAL tag holds only zeros (0/1, 0/100); 0/0 is
-   * damage, not a zero. */
-  function zeros(t) {
+   * damage unless zz. */
+  function zeros(t, zz) {
     if (!t || (t.type !== 5 && t.type !== 10) || !t.count) return false;
-    for (let i = 0; i < Math.min(t.count, 3); i++) if (r32(t.at + 8 * i) || !r32(t.at + 8 * i + 4)) return false;
+    for (let i = 0; i < Math.min(t.count, 3); i++) if (r32(t.at + 8 * i) || (!zz && !r32(t.at + 8 * i + 4))) return false;
     return true;
   }
-  return { le, big, first, readIfd, value, item, rationals, zeros };
+  const nul = (t) => t && !u8.subarray(t.at, t.at + t.size).some(Boolean);
+  return { le, big, first, readIfd, value, item, rationals, zeros, nul };
 }
 
 /** Parse a TIFF/EXIF block. Never throws on damaged data. */
@@ -327,7 +328,7 @@ export function parseExif(u8) {
  * zero denominator or a value out of range leaves lat and lon null; so does
  * 0° N, 0° E, which devices write without a fix. Zeros only (0/1, not the
  * damaged 0/0), references or not, also set blank, as phones write without a
- * fix. Never throws.
+ * fix; so does Android's wipe (0/0, zero-byte references). Never throws.
  */
 function parseGps(rd, g) {
   const out = { lat: null, lon: null, alt: null, time: null };
@@ -350,7 +351,8 @@ function parseGps(rd, g) {
     const v = d + m / 60 + s / 3600;
     return v <= max ? sign * v : null;
   };
-  if (rd.zeros(tag(0x0002)) && rd.zeros(tag(0x0004))) {
+  const zz = rd.nul(tag(0x0001)) && rd.nul(tag(0x0003));
+  if (rd.zeros(tag(0x0002), zz) && rd.zeros(tag(0x0004), zz)) {
     out.blank = true;
     return out;
   }

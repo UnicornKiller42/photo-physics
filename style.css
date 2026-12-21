@@ -231,6 +231,9 @@ body.no-img .fname { display: none; }
   .bar-btn.primary:hover { background: color-mix(in srgb, var(--tint-solid) 88%, #000); }
 }
 label.bar-btn:has(+ .vh:focus-visible) { outline: 3px solid var(--tint); outline-offset: 2px; }
+/* Until a photo is open the hero's own Open and Examples stand in; kept in place, so nothing moves. */
+body.no-img .bar-btn { visibility: hidden; }
+.no-img:has(#file:focus-visible) .hero label { outline: 3px solid var(--tint); outline-offset: 2px; }
 
 /* ---------- workspace ---------- */
 
@@ -1467,7 +1470,7 @@ body.browsing .workspace, body.browsing .topbar { visibility: hidden; }
     }
   }
   :focus-visible { outline: 3px solid var(--tint); }
-  label.bar-btn:has(+ .vh:focus-visible), label.btn:has(+ .vh:focus-visible), label.row:has(+ .vh:focus-visible), #cmpRow:has(~ #cmpOpen:focus-visible) { outline-color: var(--tint); }
+  label.bar-btn:has(+ .vh:focus-visible), label.btn:has(+ .vh:focus-visible), label.row:has(+ .vh:focus-visible), .no-img:has(#file:focus-visible) .hero label, #cmpRow:has(~ #cmpOpen:focus-visible) { outline-color: var(--tint); }
   .topbar, .gal-bar { box-shadow: 0 1px 0 var(--sep); }
   .zoom, .hint-pill, .undo-pill { box-shadow: 0 0 0 1px var(--sep); }
   .zbtn + .zbtn { box-shadow: 0 -1px 0 var(--sep); }

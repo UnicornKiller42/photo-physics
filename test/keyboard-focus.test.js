@@ -419,7 +419,7 @@ test('the verdict for leads does not assume a touch screen', () => {
 
 function galleryKit() {
   const { doc, node, $ } = makeDom();
-  doc.body.classList = { add() {}, remove() {} };
+  doc.body.classList = { add() {}, remove() {}, contains: () => false };
   const top = node('topbar', doc.body);
   node('demo', top).isConnected = true;
   const main = node('main', doc.body);

@@ -6498,7 +6498,8 @@ function hideGallery(e) {
   const a = document.activeElement;
   const hadFocus = !a || a === document.body || g.contains(a);
   const opener = galleryReturn?.isConnected && galleryReturn !== document.body ? galleryReturn : null;
-  const back = hadFocus ? (opener || $('demo')) : null;
+  // The bar's Examples is hidden until a photo is open (style.css).
+  const back = hadFocus ? (opener || $(document.body.classList.contains('no-img') ? 'demo2' : 'demo')) : null;
   if (galleryOpen) {
     galleryOpen = false;
     syncHistory();

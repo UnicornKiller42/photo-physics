@@ -156,10 +156,12 @@ function makeDom() {
   return { doc, node, $: (id) => els[id] || null };
 }
 
-function galleryKit() {
+function galleryKit(noImg = false) {
   const { doc, node, $ } = makeDom();
+  doc.body.classList.contains = (c) => noImg && c === 'no-img';
   const top = node('topbar', doc.body);
   node('demo', top);
+  node('demo2', node('empty', doc.body));
   node('main', doc.body);
   const g = node('gallery', doc.body);
   g.hidden = true;
@@ -181,6 +183,14 @@ test('examples opened with nothing focused (Safari taps, ?examples) hand focus t
   assert.equal(k.doc.activeElement, k.$('card'));
   assert.equal(k.api.hideGallery(), k.$('demo'));
   assert.equal(k.doc.activeElement, k.$('demo'), 'not left on <body>');
+});
+
+test('on the start screen, where the bar hides Examples, focus goes back to the hero\'s Try an example', () => {
+  const k = galleryKit(true);
+  k.doc.activeElement = k.doc.body;
+  k.api.showGallery();
+  assert.equal(k.api.hideGallery(), k.$('demo2'));
+  assert.equal(k.doc.activeElement, k.$('demo2'));
 });
 
 test('focus that fell to the page inside the examples still goes back as they close', () => {

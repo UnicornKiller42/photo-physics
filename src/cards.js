@@ -317,12 +317,18 @@ export function plainCard(check, items, ctx = {}) {
     } else if (keys.includes('unread')) {
       p.summary = "This file type's metadata isn't read here.";
       p.body.push('The File check reads camera data from JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF and GIF files. This file may hold camera data too, but the tool cannot read it, so the check has nothing to say either way.');
+    } else if (keys.includes('damaged')) {
+      p.summary = "Part of the file's metadata couldn't be read.";
+      p.body.push('A length or position in the metadata is wrong, so camera data, dates or software may be missing for that reason rather than taken out. The picture itself may be fine.');
     } else if (keys.includes('nometa')) {
       p.summary = 'No camera data. Common, and harmless on its own.';
-      // A GIF has no place for camera data, so its absence says nothing.
-      p.body.push(items.some((x) => /^File: GIF with no camera metadata/.test(x.text || ''))
+      // A GIF or a bare JPEG XL codestream has no place for camera data, so its absence says nothing.
+      const none = (re) => items.some((x) => re.test(x.text || ''));
+      p.body.push(none(/^File: GIF with no camera metadata/)
         ? 'GIF files have no place for camera data, so none is expected.'
-        : 'Most platforms and messaging apps strip camera data on upload, and so do many editors.');
+        : none(/^File: a bare JPEG XL codestream/)
+          ? 'A bare JPEG XL codestream has no place for camera data, so none is expected.'
+          : 'Most platforms and messaging apps strip camera data on upload, and so do many editors.');
     } else if (keys.includes('dates')) {
       p.summary = "The file's dates are out of order.";
       p.body.push('The file says it was last saved before the photo was taken, so one of the two dates is wrong. A camera clock set wrong or a date changed by hand does this too, so it is not proof of an edit. Both dates are under Details.');
@@ -339,6 +345,7 @@ export function plainCard(check, items, ctx = {}) {
     // A lead comes first; a cut-off file or a drawing is still said.
     if (keys.includes('truncated') && !/cut off/.test(p.summary)) p.body.push('The file is also cut off, so part of the picture is missing and the checks only see what is there.');
     if (keys.includes('dates') && !/out of order/.test(p.summary)) p.body.push('The file’s dates are also out of order: it says it was last saved before the photo was taken.');
+    if (keys.includes('damaged') && !/metadata couldn/.test(p.summary)) p.body.push('The file is also damaged: part of its metadata could not be read.');
     if (keys.includes('svg') && !/drawing/.test(p.summary)) p.body.push('It is also an SVG drawing, not a photo, so grain and camera data say nothing here.');
     return p;
   }

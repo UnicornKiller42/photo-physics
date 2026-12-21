@@ -1,7 +1,9 @@
 // GPS fields that hold only zeros (0/1, as phones write without a fix): that
 // is no position, so the File row says so instead of "present", a phone photo
 // gets the no-location note, and Compare tells such a copy from one with a
-// position. 0/0 is damage and stays "present". Files built here from bytes.
+// position. 0/0 is damage and stays "present", except where the references
+// are zero bytes too: Android wipes a picked photo's GPS that way. Files built
+// here from bytes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileInfo, fileFindings, fileRows, gpsText, mapUrl, ijgTable, IJG_LUMA, IJG_CHROMA, ZIGZAG } from '../src/metadata.js';
@@ -118,9 +120,10 @@ test('only both coordinates at zero count: one real coordinate, 0/0 or other dam
   assert.ok(!damaged.exif.gps.blank);
   assert.equal(row(damaged, 'GPS'), 'present');
   assert.ok(!note(damaged));
-  // 0/0 is damage, not a zero: "present", no note, with or without references.
+  // 0/0 is damage, not a zero: "present", no note, with N and E, with no
+  // references, or with one reference that is not zero bytes.
   const dd = [[0, 0], [0, 0], [0, 0]];
-  for (const gps of [position({ lat: dd, lon: dd }), [blankRef(0x0001), rat(0x0002, dd), blankRef(0x0003), rat(0x0004, dd)], position({ lat: [[0, 1], [0, 0], [0, 1]], lon: dms(0, 0, 0) })]) {
+  for (const gps of [position({ lat: dd, lon: dd }), [rat(0x0002, dd), rat(0x0004, dd)], [blankRef(0x0001), rat(0x0002, dd), ascii(0x0003, 'E'), rat(0x0004, dd)], [blankRef(0x0001), rat(0x0002, dd), [0x0003, 2, 2, () => [0, 0x45]], rat(0x0004, dd)], position({ lat: [[0, 1], [0, 0], [0, 1]], lon: dms(0, 0, 0) })]) {
     const info = await read({ ifd0: camera('Google', 'Pixel 8'), gps });
     assert.ok(!info.exif.gps.blank);
     assert.equal(row(info, 'GPS'), 'present');
@@ -130,6 +133,26 @@ test('only both coordinates at zero count: one real coordinate, 0/0 or other dam
   assert.ok(!empty.exif.gps.blank);
   assert.equal(row(empty, 'GPS'), 'present');
   assert.equal(gpsText({ blank: true }), 'zeros only, no position');
+});
+
+test('GPS that Android wiped to zero bytes, references too, reads as blank', async () => {
+  const dd = [[0, 0], [0, 0], [0, 0]];
+  const wiped = (ref) => [ref(0x0001), rat(0x0002, dd), ref(0x0003), rat(0x0004, dd)];
+  for (const ref of [blankRef, (tag) => byte(tag, 0)]) {
+    for (const le of [false, true]) {
+      const info = await read({ le, ifd0: camera('Google', 'Pixel 8'), gps: wiped(ref) });
+      assert.equal(info.exif.gps.blank, true);
+      assert.equal(info.exif.gps.lat, null);
+      assert.equal(row(info, 'GPS'), 'zeros only, no position');
+      assert.equal(mapUrl(info.exif.gps), null);
+      assert.ok(note(info));
+    }
+  }
+  // A real 0° N, 0° E with its references stays as it was.
+  const real = await read({ ifd0: camera('Google', 'Pixel 8'), gps: noFix() });
+  assert.equal(row(real, 'GPS'), 'zeros only, no position');
+  const realDd = await read({ ifd0: camera('Google', 'Pixel 8'), gps: position({ lat: dd, lon: dd }) });
+  assert.equal(row(realDd, 'GPS'), 'present');
 });
 
 test('Compare shows a blanked copy apart from one with a position', async () => {

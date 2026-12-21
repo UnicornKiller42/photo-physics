@@ -151,6 +151,7 @@ export function fileKey(text) {
   if (/saved again|re-saved|standard library tables/.test(text)) return 'resaved';
   if (/EXIF says/.test(text)) return 'resized';
   if (/file ends early/.test(text)) return 'truncated';
+  if (/metadata is damaged/.test(text)) return 'damaged';
   if (/SVG drawing/.test(text)) return 'svg';
   return 'other';
 }

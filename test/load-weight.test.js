@@ -116,6 +116,21 @@ const BUDGET = {
   // the shrinker note in src/auto.js, at the README sections that already
   // explain them; no code changed. Measured then: 1,379,462 raw, 661,293
   // gzipped.
+  // 2026-12-21, patch 16 measured: damaged metadata gets its own File card
+  // words, not "Nothing unusual" (src/plain.js, src/cards.js), with no room
+  // made. Measured then: 1,379,973 raw, 661,413 gzipped.
+  // 2026-12-21, patch 17 measured: a bare JPEG XL's File card says no camera
+  // data is expected (src/cards.js), with no room made. Measured then:
+  // 1,380,183 raw, 661,464 gzipped.
+  // 2026-12-21, patch 18 measured: the photo's label on the compare page
+  // says a mirrored copy shown in its place is mirrored (src/compare.js),
+  // with no room made. Measured then: 1,380,344 raw, 661,522 gzipped.
+  // 2026-12-21, patch 19 measured: the top bar's Open and Examples stay
+  // hidden on the start screen, where the hero has its own (style.css), with
+  // no room made. Measured then: 1,380,765 raw, 661,682 gzipped.
+  // 2026-12-21, patch 20 measured: GPS that Android wiped to zero bytes,
+  // references too, reads as blank (src/metadata.js), with no room made.
+  // Measured then: 1,380,973 raw, 661,771 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

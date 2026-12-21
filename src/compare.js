@@ -1425,7 +1425,9 @@ export function compareCanvasText(cmp) {
   const r = cmp?.result;
   if (cmp?.busy) return ', while it is compared with the other copy.';
   if (!r || !['same', 'scaled', 'mirror', 'crop'].includes(r.kind)) return '. Nothing from the comparison is drawn on it.';
-  if (cmp.show === 'other') return `, showing the other copy in its place, lined up on it${r.turn ? ' and turned to match' : ''}.`;
+  // Drawn turned and flipped as it was lined up (drawCompare in src/app.js).
+  const how = [r.turn && 'turned', r.mirror && 'mirrored'].filter(Boolean).join(' and ');
+  if (cmp.show === 'other') return `, showing the other copy in its place, lined up on it${how && ` and ${how} to match`}.`;
   const n = r.areas.length;
   const crop = r.kind === 'crop' ? ' The dashed frame is where the other copy’s picture reaches.' : '';
   if (!n) return `. No area that differs from the other copy is outlined.${crop}`;
