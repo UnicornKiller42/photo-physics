@@ -112,6 +112,8 @@ export const OPEN_ERRORS = {
   tooBig: 'This picture is too large for this browser to open. Try a smaller copy.',
 };
 
+export const RAW_EXT = /\.(dng|n(ef|rw)|cr[23]|arw|[eo]rf|rw[2l]|pef|sr[2fw]|3fr|mef|raf)$/i;
+
 /**
  * The line to show when a file fails to open.
  * @param {string|null} sniffed sniffFormat() of the bytes, or null if unknown
@@ -123,8 +125,8 @@ export function openError(sniffed, name = '', size = {}) {
   if (sniffed === 'empty') return OPEN_ERRORS.empty;
   if (sniffed === 'heic' || (!sniffed && /\.hei[cf]$/i.test(name))) return OPEN_ERRORS.heic;
   if (sniffed === 'avif') return OPEN_ERRORS.avif;
-  // Camera RAW files built on TIFF sniff as TIFF; name them by extension.
-  const raw = sniffed === 'tiff' && /\.(dng|nef|cr2|arw|orf|rw2|pef|srw)$/i.exec(name);
+  // RAW built on TIFF sniffs as TIFF: named by extension. CR3, RAF by bytes.
+  const raw = /^(cr3|raf)$/.exec(sniffed) || (sniffed === 'tiff' && RAW_EXT.exec(name));
   if (raw) return `This browser can't open camera RAW files like this ${raw[1].toUpperCase()}. Export it as JPEG or PNG first.`;
   if (sniffed === 'tiff') return OPEN_ERRORS.tiff;
   if (sniffed === 'jxl' || (!sniffed && /\.jxl$/i.test(name))) return OPEN_ERRORS.jxl;

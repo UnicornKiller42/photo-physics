@@ -4,14 +4,7 @@
 // module only for a file with a C2PA box. What it checks, what it downloads
 // (pinned below, kept in the Cache API) and why it sends nothing anywhere:
 // README.md, "Content credentials and AI provenance".
-//
-// The result is small: {state, signer, generator, codes, ai, capture}, where
-// state is 'trusted', 'valid-untrusted', 'interim', 'changed', 'broken',
-// 'cut-off' or 'error'. Only the hash-mismatch codes make 'changed' (or
-// 'cut-off', a note, when the file itself is cut short) and only a signature
-// or assertion-link mismatch makes 'broken'; any other failure, and any
-// failure of the checker itself, is 'error', which the File card words as the
-// plain unverified reading. A checker that breaks never reads as tampering.
+// The result's states: README.md, "Notes on the code".
 
 import { cleanText, clipText, isolate, blankText, sha256Hex, MONTHS } from './plain.js';
 

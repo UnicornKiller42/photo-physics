@@ -5,19 +5,7 @@
 // One module, three roles: pure preprocessing and scoring (shared with the Node
 // tests), the page-side wrapper `runAiSignal`, and the module worker itself.
 //
-// Pixels follow research/ship/PREPROCESS.md bit for bit (Pillow 13 Resample.c):
-//  - centre view: LANCZOS to a 1024 long side when larger, BILINEAR
-//    (reducing_gap=None) to a 440 short side, then a 384 crop with floor offsets;
-//  - four 384 corner tiles of the native image, row-major; a short side under
-//    384 is first scaled up BILINEAR to 384.
-// Each resize is two passes with 22-bit fixed-point weights and an 8-bit
-// intermediate; new sizes use round-half-even. Views are normalised with
-// ImageNet mean/std, NCHW, batch 1. Features: centre [cls6, cls9, cls12, logit]
-// then the tile mean, 2,306 numbers. The threshold comes from the weights file only.
-//
-// The runtime (onnxruntime-web, wasm only), models and probes are served from
-// this site and kept in the Cache API. Each file is checked by size, and the
-// models, probes and wasm by SHA-256, before use.
+// Pixels, features and downloads: README.md, "Notes on the code".
 
 import { fitCanvas } from './canvas.js';
 import { AI_ERRORS, AI_SMALL, sha256Hex } from './plain.js';
@@ -68,7 +56,7 @@ export const SECOND = {
   sha256: '805c82f2a75a499ff5644df4f31481f15d5a1096f64fbce80f94f91e20c3b815',
   probe: { path: 'models/siglip2-b16-probe/probe.json', bytes: 49889, sha256: '1d5f7e4aae082b06a9600bd1236af3d3e1cc221136695eafe1424b11db129bdd' },
   // Imported only from these exact bytes. Written by scripts/shell-version.js --write.
-  code: { path: 'src/siglip.js', bytes: 6093, sha256: 'c881a4ccb51eaf0d3204ee492348288ccb36165a49f39f54b0a228c4822ff682' },
+  code: { path: 'src/siglip.js', bytes: 5630, sha256: '06b456ad54df60a4202578e5fd9a21e7d57417e3be3e8ca02f961ddd1bbd81bf' },
 };
 export const RUNTIME = {
   module: 'vendor/onnxruntime-web/ort.wasm.bundle.min.mjs',

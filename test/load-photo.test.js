@@ -173,7 +173,7 @@ test('the photo picker is cleared after each pick, so the same file can be picke
 // ---------- drag and drop ----------
 
 function dropKit() {
-  const env = { listeners: {}, loaded: [], analyses: [], state: {}, IMAGE_EXT: /\.(jpe?g|png)$/i, mayReplace: () => true };
+  const env = { listeners: {}, loaded: [], analyses: [], state: {}, IMAGE_EXT: /\.(jpe?g|png)$/i, RAW_EXT: /\.dng$/i, mayReplace: () => true };
   const inStage = { id: 'canvas' };
   const code = slice('const dragsFiles = ', "window.addEventListener('paste'");
   lift(code.slice(0, code.lastIndexOf('window.addEventListener')), '', Object.assign(env, {

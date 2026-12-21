@@ -1879,8 +1879,10 @@ export function sniffFormat(input) {
   if (ascii(u8, 0, 4) === 'GIF8') return 'gif';
   if (ascii(u8, 0, 2) === 'BM') return 'bmp';
   // BigTIFF ('+' for '*', version 43) too: browsers open it no better.
-  if (/^(II[*+]\0|MM\0[*+])$/.test(ascii(u8, 0, 4))) return 'tiff';
+  if (/^(II([*+U]\0|R[OS])|MM\0[*+])$/.test(ascii(u8, 0, 4))) return 'tiff';
+  if (ascii(u8, 0, 15) === 'FUJIFILMCCD-RAW') return 'raf';
   if (ascii(u8, 4, 8) === 'ftyp') {
+    if (ascii(u8, 8, 12) === 'crx ') return 'cr3'; // Canon's major brand
     const brands = ascii(u8, 8, Math.min(u8.length, 8 + Math.min(64, Math.max(8, u32be(u8, 0) - 8))));
     if (/avi[fs]/.test(brands)) return 'avif';
     if (/hei[cfsx]|hev[cx]|mif1|msf1/.test(brands)) return 'heic';

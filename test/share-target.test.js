@@ -149,6 +149,7 @@ test('loadFile takes a file with no type and no known extension, so a failed ope
   const env = {
     hideGallery: () => {}, setHint: (t) => hints.push(t), openError: () => 'refused', opening: () => {},
     IMAGE_EXT: /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|hei[cf])$/i,
+    RAW_EXT: /\.dng$/i,
     URL: { createObjectURL: () => 'blob:x' },
     loadImage: (...a) => loads.push(a[1]),
   };

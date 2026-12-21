@@ -41,6 +41,7 @@ function dropKit({ replace = true } = {}) {
     listeners: {}, loaded: [], analyses: [], hints: [], held: [],
     state: { pendingAnalysis: null },
     IMAGE_EXT: /\.(jpe?g|png)$/i,
+    RAW_EXT: /\.dng$/i,
     setHint: (t) => env.hints.push(t),
     mayReplace: (again) => { env.held.push(again); return replace; },
   };

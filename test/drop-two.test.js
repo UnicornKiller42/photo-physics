@@ -33,6 +33,7 @@ function kit({ replace = true } = {}) {
     loadSeq: 0,
     state: { pendingAnalysis: null, pendingCompare: null },
     IMAGE_EXT: /\.(jpe?g|png)$/i,
+    RAW_EXT: /\.dng$/i,
     setHint: (t) => env.hints.push(t),
     mayReplace: () => replace,
     window: { addEventListener: (t, f) => { env.listeners[t] = f; } },

@@ -518,6 +518,27 @@ PHOTO_SETS=/path/to/sets npm test
 AI_E2E=1 node --test test/e2e-real.test.js
 ```
 
+## Notes on the code
+
+Longer notes moved out of the shipped modules, so the offline shell stays small.
+
+**`src/detector.js`, the first model.** Pixels follow `research/ship/PREPROCESS.md` bit for bit (Pillow 13 `Resample.c`):
+
+- centre view: LANCZOS to a 1024 long side when larger, BILINEAR (`reducing_gap=None`) to a 440 short side, then a 384 crop with floor offsets;
+- four 384 corner tiles of the native image, row-major; a short side under 384 is first scaled up BILINEAR to 384.
+
+Each resize is two passes with 22-bit fixed-point weights and an 8-bit intermediate; new sizes use round-half-even. Views are normalised with ImageNet mean/std, NCHW, batch 1. Features: centre [cls6, cls9, cls12, logit] then the tile mean, 2,306 numbers. The threshold comes from the weights file only.
+
+The runtime (onnxruntime-web, wasm only), models and probes are served from this site and kept in the Cache API. Each file is checked by size, and the models, probes and wasm by SHA-256, before use.
+
+**`src/siglip.js`, the second model.** Pixels: the first model's 1024 Lanczos image, the bit-exact Pillow BILINEAR port to a 256 short side, a 224 centre crop with floor offsets, then (v/255 - 0.5) / 0.5 per channel, NCHW. A plain canvas downscale skips the antialiasing, which changed up to six results in the research test.
+
+Scores: each probe score is standardised by its validation mean and SD and the fused score is their mean; all numbers come from `probe.json`. Memory: on a tight device the two models never hold memory at once.
+
+**`src/c2pa.js`, the result.** The result is small: `{state, signer, generator, codes, ai, capture}`, where state is `'trusted'`, `'valid-untrusted'`, `'interim'`, `'changed'`, `'broken'`, `'cut-off'` or `'error'`. Only the hash-mismatch codes make `'changed'` (or `'cut-off'`, a note, when the file itself is cut short) and only a signature or assertion-link mismatch makes `'broken'`; any other failure, and any failure of the checker itself, is `'error'`, which the File card words as the plain unverified reading. A checker that breaks never reads as tampering.
+
+**`src/pwa.js`, the Updated pill.** The app may hold the reload once while hand-made marks are unsaved (`src/app.js`, `'pwa-reload'`). A page already on the new worker's version wakes it quietly, with no pill. A page left on an older version (another tab woke a newer one) gets the pill; until it reloads, `sw.js` serves it its own version's modules. A page back from the back/forward cache names its version again, since a tidy-up may have dropped its pin or cache meanwhile; if that cache is gone, or the worker answers `'lost'`, it gets the pill.
+
 ## Roadmap
 
 - More real examples.

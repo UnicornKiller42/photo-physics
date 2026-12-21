@@ -1,14 +1,7 @@
 // Installs the service worker (../sw.js) for offline use, and shows an
 // "Updated, reload" pill in the top bar when a newer version is ready.
 // Without a tap, the new version takes over on the next open.
-//
-// The app may hold the reload once while hand-made marks are unsaved
-// (src/app.js, 'pwa-reload'). A page already on the new worker's version
-// wakes it quietly, with no pill. A page left on an older version (another
-// tab woke a newer one) gets the pill; until it reloads, sw.js serves it its
-// own version's modules. A page back from the back/forward cache names its
-// version again, since a tidy-up may have dropped its pin or cache meanwhile;
-// if that cache is gone, or the worker answers 'lost', it gets the pill.
+// Which pages get the pill: README.md, "Notes on the code".
 
 import { SHELL_VERSION } from './version.js';
 

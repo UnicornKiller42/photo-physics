@@ -215,6 +215,7 @@ test('a file that is not a picture closes the examples, so its hint is seen', ()
   const env = {
     URL: { createObjectURL: () => 'blob:f' },
     IMAGE_EXT: /\.(jpe?g|png)$/i,
+    RAW_EXT: /\.dng$/i,
     hideGallery: () => order.push('gallery closed'),
     setHint: () => order.push('hint'),
     openError: () => 'not a picture',
@@ -223,6 +224,27 @@ test('a file that is not a picture closes the examples, so its hint is seen', ()
   const api = lift(slice('function loadFile(file) {', '\n}\n'), 'loadFile', env);
   api.loadFile({ name: 'notes.pdf', type: 'application/pdf' });
   assert.deepEqual(order, ['gallery closed', 'hint']);
+});
+
+// Camera RAW files often come as application/octet-stream or a vendor type;
+// they must reach the bytes, so a failed open names them as RAW.
+test('a RAW file with a non-image type is opened, so its hint can name it as RAW', async () => {
+  const { RAW_EXT } = await import('../src/plain.js');
+  const IMAGE_EXT = new Function(`${slice('const IMAGE_EXT =', ';')} return IMAGE_EXT;`)();
+  for (const [name, type] of [['P1000001.nrw', 'application/octet-stream'], ['P1000001.ORF', 'application/octet-stream'],
+    ['DSC_0001.nef', 'application/x-nikon-nef'], ['notes.pdf', 'application/pdf'], ['photo.nrw.pdf', 'application/octet-stream']]) {
+    const order = [];
+    const env = {
+      URL: { createObjectURL: () => 'blob:f' }, IMAGE_EXT, RAW_EXT,
+      hideGallery() {}, opening() {},
+      setHint: () => order.push('hint'),
+      openError: () => 'not a picture',
+      loadImage: () => order.push('load'),
+    };
+    const api = lift(slice('function loadFile(file) {', '\n}\n'), 'loadFile', env);
+    api.loadFile({ name, type, size: 1, arrayBuffer: async () => new ArrayBuffer(1) });
+    assert.deepEqual(order, [/\.pdf$/.test(name) ? 'hint' : 'load'], name);
+  }
 });
 
 // ---------- the EXIF thumbnail's bitmap ----------

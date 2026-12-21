@@ -4,7 +4,7 @@ import { EXAMPLES, imageUrl, thumbUrl, analysisUrl } from './examples.js';
 import { BLOCK, sigmaText, paletteGrain } from './grain.js';
 import { aiSupport, ACCURACY as AI_ACCURACY } from './support.js';
 import { glyph, hydrateGlyphs } from './glyphs.js';
-import { CHECKS, ORDER, RANK as CHECK_RANK, overall, nextStep, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError,
+import { CHECKS, ORDER, RANK as CHECK_RANK, overall, nextStep, STATUS_WORD, badCaveat, splitName, groupName, autoGroupName, AI_UNSUPPORTED, AI_ERRORS, MODULE_ERROR, cleanText, clipText, isolate, openError, RAW_EXT,
   cursorStep, CURSOR_KEYS, cursorStart, moveCursor, panToShow, keyPointText, shadowArrowText, clearedText, COMPARE_ROW, COMPARE_LIMITS,
   AI_ABOUT, AI_LIMITS, ofN, aiTestLine, aiMissLine } from './plain.js';
 import { spring, reducedMotion } from './spring.js';
@@ -1914,7 +1914,7 @@ function failCompare(text) {
 async function loadCompareFile(file) {
   if (!state.img) { setHint('Open a photo first, then compare it with another copy.'); return; }
   // No type (some shares): the browser tries.
-  if (!file || !(file.type.startsWith('image/') || !file.type || IMAGE_EXT.test(file.name))) {
+  if (!file || !(file.type.startsWith('image/') || !file.type || IMAGE_EXT.test(file.name) || RAW_EXT.test(file.name))) {
     setHint(file ? openError(null) : 'Please choose a photo file.');
     return;
   }
@@ -6322,14 +6322,14 @@ function dropNotes(tour) {
 }
 
 // Some systems hand over photos without a MIME type, or as
-// application/octet-stream; trust the extension then.
+// application/octet-stream; trust the extension then (RAW too, for its hint).
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif|bmp|tiff?|hei[cf]|jxl)$/i;
 
 function loadFile(file) {
   // Hide the gallery now so the hint shows if the file is refused or fails.
   hideGallery();
   // No type (some shares): the browser tries.
-  if (!file || !(file.type.startsWith('image/') || !file.type || IMAGE_EXT.test(file.name))) {
+  if (!file || !(file.type.startsWith('image/') || !file.type || IMAGE_EXT.test(file.name) || RAW_EXT.test(file.name))) {
     setHint(file ? openError(null) : 'Please choose a photo file.');
     return;
   }
@@ -7054,7 +7054,7 @@ window.addEventListener('dragend', endDrag);
 const dragsFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
 window.addEventListener('dragover', (e) => { if (dragsFiles(e)) e.preventDefault(); });
 const isJson = (f) => f.type === 'application/json' || /\.json$/i.test(f.name);
-const isPhoto = (f) => f.type.startsWith('image/') || IMAGE_EXT.test(f.name);
+const isPhoto = (f) => f.type.startsWith('image/') || IMAGE_EXT.test(f.name) || RAW_EXT.test(f.name);
 window.addEventListener('drop', (e) => {
   endDrag();
   if (!dragsFiles(e) && !stage.contains(e.target)) return;

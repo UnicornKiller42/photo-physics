@@ -2,16 +2,7 @@
 // scored by its own probe and averaged with the first model's score.
 // Precached and pinned by src/detector.js, which imports it from checked bytes
 // through a blob: URL, so it imports nothing and gets its helpers passed in.
-//
-// Pixels: the first model's 1024 Lanczos image, the bit-exact Pillow BILINEAR
-// port to a 256 short side, a 224 centre crop with floor offsets, then
-// (v/255 - 0.5) / 0.5 per channel, NCHW. A plain canvas downscale skips the
-// antialiasing, which changed up to six results in the research test.
-//
-// Scores: each probe score is standardised by its validation mean and SD and
-// the fused score is their mean; all numbers come from probe.json.
-//
-// Memory: on a tight device the two models never hold memory at once.
+// Pixels, scores and memory: README.md, "Notes on the code".
 
 export const SG_RESIZE = 256;
 export const SG_CROP = 224;

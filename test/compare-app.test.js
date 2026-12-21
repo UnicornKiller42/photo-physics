@@ -56,6 +56,7 @@ function kit() {
     Image: FakeImage,
     URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} },
     IMAGE_EXT: /\.(jpe?g|png)$/i,
+    RAW_EXT: /\.dng$/i,
     MODULE_ERROR: 'module error',
     NO_SIZE: 'no size',
     cleanText: (s) => s,

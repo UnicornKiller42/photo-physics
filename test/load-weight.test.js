@@ -131,6 +131,25 @@ const BUDGET = {
   // 2026-12-21, patch 20 measured: GPS that Android wiped to zero bytes,
   // references too, reads as blank (src/metadata.js), with no room made.
   // Measured then: 1,380,973 raw, 661,771 gzipped.
+  // 2026-12-21, patch 22 measured: NRW, SR2, SRF, ERF, 3FR, MEF, ORF, RW2
+  // and RWL files that fail to open are named as camera RAW, not TIFF or not
+  // a picture (src/plain.js, src/metadata.js), with no room made. Measured
+  // then: 1,380,994 raw, 661,847 gzipped.
+  // 2026-12-21, patch 23 measured: 2,228 bytes freed by moving notes on
+  // pixels, result states and the Updated pill from src/detector.js,
+  // siglip.js, c2pa.js and pwa.js to README.md, "Notes on the code"; no code
+  // changed. Measured then: 1,378,766 raw, 661,009 gzipped.
+  // 2026-12-21, patch 24 measured: a RAW file handed over as
+  // application/octet-stream or a vendor type is opened, so a failed open
+  // names it as camera RAW (src/app.js, src/plain.js), with no room made.
+  // Measured then: 1,378,886 raw, 661,060 gzipped.
+  // 2026-12-21, patch 25 measured: Canon CR3 and Fujifilm RAF are told
+  // from their first bytes and named as camera RAW on a failed open
+  // (src/metadata.js, src/plain.js), with no room made. Measured then:
+  // 1,379,063 raw, 661,138 gzipped.
+  // 2026-12-21, patch 26 measured: a RAW file dropped or pasted counts as
+  // a photo, so on the compare page it is the other copy (src/app.js), with
+  // no room made. Measured then: 1,379,087 raw, 661,143 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,
