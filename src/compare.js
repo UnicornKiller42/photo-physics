@@ -1039,7 +1039,9 @@ const long = (t) => (t ? isolate(clipText(t, TITLE_MAX)) : null);
 // The rows show minutes, but copies whose seconds differ are not the same.
 const when = (d, o) => { const t = dateText(d, o); const s = /^.{16}:(\d\d)/.exec(d)?.[1]; return t !== d && +s ? t.replace(/\d\d:\d\d/, `$&:${s}`) : t; };
 
-/** The fields compared, in order: [label, (info, size) => text or null]. */
+const checked = (i) => typeof i.c2pa?.check?.short === 'string' && i.c2pa.check.short;
+
+/** The fields compared, in order: [label, (info, size, checks) => text or null]. */
 export const META_FIELDS = [
   ['Format', (i) => FORMAT[i.format] || (i.kind ? String(i.kind).toUpperCase() : null)],
   ['Pixel size', (i, s) => dims(s?.w, s?.h) ?? dims(i.width, i.height)],
@@ -1056,8 +1058,9 @@ export const META_FIELDS = [
   ['EXIF thumbnail', (i) => (i.exif?.thumb ? dims(i.exif.thumb.width, i.exif.thumb.height) ?? 'present' : null)],
   ['Creator tool', (i) => i.xmp?.creatorTool],
   ['Editing history', (i) => (Array.isArray(i.xmp?.history) && i.xmp.history.length ? `${i.xmp.history.length}${i.xmp.historyMore ? '+' : ''} ${i.xmp.history.length === 1 ? 'step' : 'steps'}` : null)],
-  // A checked signature says how it went: "not verified" for both would match a signed copy with an unsigned one.
-  ['Credentials', (i) => (i.c2pa ? `${i.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}, ${(typeof i.c2pa.check?.short === 'string' && i.c2pa.check.short) || 'not verified'}` : null)],
+  // A checked signature says how it went; only this photo's is checked, so
+  // with credentials in both files, results are compared only when both have one (metaDiff's `checks`).
+  ['Credentials', (i, s, checks = true) => (i.c2pa ? `${i.c2pa.label === 'c2pa' ? 'C2PA' : 'JUMBF'}${checks ? `, ${checked(i) || 'not verified'}` : ''}` : null)],
   ['Generators', (i) => (Array.isArray(i.generators) ? [...new Set(i.generators.map((g) => g?.name).filter((n) => typeof n === 'string' && n.trim()))].sort().join(', ') || null : null)],
 ];
 
@@ -1073,12 +1076,13 @@ export function metaDiff(infoA, infoB, { a = null, b = null } = {}) {
   const unread = !infoA ? 'this' : !infoB ? 'other' : null;
   const rows = [];
   let same = 0;
+  const checks = !infoA?.c2pa || !infoB?.c2pa || !!(checked(infoA) && checked(infoB));
   for (const [label, get] of META_FIELDS) {
     // An unread file still has its pixel size.
     if (unread && label !== 'Pixel size') continue;
     // Compared whole: text that differs past the cut still differs.
-    const ta = oneLine(get(infoA || {}, a));
-    const tb = oneLine(get(infoB || {}, b));
+    const ta = oneLine(get(infoA || {}, a, checks));
+    const tb = oneLine(get(infoB || {}, b, checks));
     if (ta == null && tb == null) continue;
     if (ta === tb) same++;
     else {

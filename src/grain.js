@@ -1,14 +1,5 @@
-// Grain in smooth areas.
-//
-// Sensor noise ("grain") is easiest to see where the scene is smooth (sky,
-// walls). This finds such areas and measures it with Immerkaer's fast
-// estimator (CVIU 64(2), 1996): a kernel cancels smooth shading, keeps
-// pixel-to-pixel noise, and the mean absolute response gives sigma.
-//
-// Very low grain is common in AI images but also in denoised, resized or
-// compressed photos, so alone it proves nothing. A smooth area with much less
-// grain than others of the same brightness and texture is a stronger lead
-// (pasted, generated or retouched), though JPEG flattens plain areas first.
+// Grain in smooth areas, by Immerkaer's fast noise estimator (CVIU 64(2),
+// 1996). What it means and what else causes a lead: README.md, "Grain".
 
 export const BLOCK = 32;
 const STRUCTURE_MAX = 2.0; // mean 4-pixel slope (levels per pixel) for "smooth"

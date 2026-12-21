@@ -1,15 +1,6 @@
-// Geometry for shadow consistency checks.
-//
-// Method: Kee, O'Brien & Farid, "Exposing Photo Manipulation with
-// Inconsistent Shadows", ACM Transactions on Graphics 32(3), 2013.
-//
-// In the image, a shadow point, the object point casting it and the projected
-// light lie on one line. Matches are never exact, so each is a wedge opening
-// from the shadow point through the object point; if no point lies in every
-// wedge, one light cannot explain the shadows.
-//
-// A light behind the camera flips every wedge, so a scene is consistent if
-// all wedges or all flipped wedges share a point.
+// Geometry for shadow consistency checks (Kee, O'Brien & Farid, ACM TOG
+// 32(3), 2013). Wedges and a light behind the camera: README.md, "Shadow
+// geometry".
 
 /** Half the search square's side in pixels: big enough for a distant sun
  *  with a few degrees of uncertainty. */

@@ -123,6 +123,9 @@ export function openError(sniffed, name = '', size = {}) {
   if (sniffed === 'empty') return OPEN_ERRORS.empty;
   if (sniffed === 'heic' || (!sniffed && /\.hei[cf]$/i.test(name))) return OPEN_ERRORS.heic;
   if (sniffed === 'avif') return OPEN_ERRORS.avif;
+  // Camera RAW files built on TIFF sniff as TIFF; name them by extension.
+  const raw = sniffed === 'tiff' && /\.(dng|nef|cr2|arw|orf|rw2|pef|srw)$/i.exec(name);
+  if (raw) return `This browser can't open camera RAW files like this ${raw[1].toUpperCase()}. Export it as JPEG or PNG first.`;
   if (sniffed === 'tiff') return OPEN_ERRORS.tiff;
   if (sniffed === 'jxl' || (!sniffed && /\.jxl$/i.test(name))) return OPEN_ERRORS.jxl;
   // Browsers give up on pictures of a few hundred megapixels.

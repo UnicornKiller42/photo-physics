@@ -1,8 +1,4 @@
-// Lens distortion from long straight edges.
-//
-// Wide lenses bend straight lines (barrel outwards, pincushion inwards), which
-// moves vanishing points and the horizon: the perspective check would judge
-// the lens, not the scene.
+// Lens distortion from long straight edges (why: README.md, "Lens distortion").
 //
 // Segments are linked into long edge chains, located on the real edge to
 // sub-pixel accuracy, and the division model (Fitzgibbon 2001)

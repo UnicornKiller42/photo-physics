@@ -105,6 +105,17 @@ const BUDGET = {
   // 2026-12-21, patch 11 measured: Adobe ImageReady and Picasa count as
   // editors (src/metadata.js), with no room made. Measured then: 1,380,305
   // raw, 661,627 gzipped.
+  // 2026-12-21, patch 13 measured: the compare Credentials row compares
+  // signature checks only when both files have one (src/compare.js), with
+  // no room made. Measured then: 1,380,554 raw, 661,706 gzipped.
+  // 2026-12-21, patch 14 measured: a TIFF-based camera RAW file that fails
+  // to open is named by its extension, not as TIFF (src/plain.js), with no
+  // room made. Measured then: 1,380,846 raw, 661,818 gzipped.
+  // 2026-12-21, patch 15 measured: room made by pointing the module headers
+  // of src/grain.js, src/solver.js, src/lens.js and src/perspective.js, and
+  // the shrinker note in src/auto.js, at the README sections that already
+  // explain them; no code changed. Measured then: 1,379,462 raw, 661,293
+  // gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

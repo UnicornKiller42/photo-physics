@@ -88,13 +88,16 @@ test('an EXIF thumbnail with no frame header is "present", not 0 × 0', async ()
   assert.equal(rows.Thumbnail, 'present, size unread');
 });
 
-test('the compare row says how a checked signature went', () => {
+test('the compare row says how a checked signature went, when both were checked', () => {
   const checked = { format: 'jpeg', c2pa: { label: 'c2pa', check: describe(mapResult({ active_manifest: 'm', manifests: { m: { signature_info: { issuer: 'Camera Co' } } }, validation_state: 'Trusted' })) } };
   const unchecked = { format: 'jpeg', c2pa: { label: 'c2pa' } };
-  const row = metaDiff(checked, unchecked).rows.find((r) => r[0] === 'Credentials');
-  assert.ok(row, 'a signed copy and an unchecked one differ');
+  // Only this photo is checked, so a checked copy and an unchecked one match.
+  assert.ok(!metaDiff(checked, unchecked).rows.some((r) => r[0] === 'Credentials'));
+  const changed = { format: 'jpeg', c2pa: { label: 'c2pa', check: { short: 'file changed after signing' } } };
+  const row = metaDiff(checked, changed).rows.find((r) => r[0] === 'Credentials');
+  assert.ok(row, 'two checked results that differ show a row');
   assert.equal(row[1], 'C2PA, signature checks out');
-  assert.equal(row[2], 'C2PA, not verified');
+  assert.equal(row[2], 'C2PA, file changed after signing');
   // Neither checked: still the same, and still "not verified".
   const d = metaDiff(unchecked, { format: 'jpeg', c2pa: { label: 'c2pa' } });
   assert.ok(!d.rows.some((r) => r[0] === 'Credentials'));

@@ -1,9 +1,5 @@
-// Geometry for perspective consistency checks.
-//
-// World-parallel lines meet at one vanishing point (possibly at infinity).
-// Vanishing points of directions in one plane fall on one line; for the
-// ground, the horizon. Pasted objects bring their own perspective, and
-// generated images get this only roughly right (Farid 2022; Sarkar et al. 2024).
+// Geometry for perspective consistency checks: README.md, "Vanishing points
+// and the horizon" (Farid 2022; Sarkar et al. 2024).
 //
 // Fitting uses normalized coordinates (centred, about -1..1) for conditioning.
 

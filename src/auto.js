@@ -28,9 +28,7 @@ const superseded = () => new Error('superseded');
 /**
  * Shrinks an image to lw x lh grey with Lanczos-3, exactly as Pillow's LANCZOS
  * resize (8-bit fixed point, channels apart, across first, rounded between
- * passes). Line thresholds were tuned on that and detection is sensitive to
- * small differences, so the browser's downscale (which varies) is not used.
- * Rows come in strips, so the full image is never held at once.
+ * passes); why not the browser's: README.md, "Area leads". Rows come in strips, so the full image is never held at once.
  * @returns {{rows: (rgba: ArrayLike<number>, y0: number, n: number) => void, result: () => Float32Array, resultSteps: () => Generator<void, Float32Array>}}
  */
 export function shrinker(w, h, lw, lh) {
