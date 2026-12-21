@@ -78,6 +78,24 @@ const BUDGET = {
   // auto.js), the thumbnail and crosshair drawing (src/app.js), and pointing
   // comments README.md already covers there (src/c2pa.js, sw.js). Measured
   // then: 1,378,981 raw, 661,128 gzipped.
+  // 2026-12-21, patch 3: HEIC and AVIF orientation read from irot
+  // (src/metadata.js), with no room made. Measured then: 1,379,342 raw,
+  // 661,272 gzipped.
+  // 2026-12-21, patch 4: the EXIF thumbnail and EXIF size follow the HEIF
+  // irot orientation (src/metadata.js, app.js), with no room made. Measured
+  // then: 1,379,463 raw, 661,310 gzipped.
+  // 2026-12-21, patch 5: a copy for Compare that fails to open is checked
+  // against its header size, as a photo is (src/app.js), with no room made.
+  // Measured then: 1,379,650 raw, 661,370 gzipped.
+  // 2026-12-21, patch 6 measured: plain HEIF (mif1 brand) turns by irot too
+  // (src/metadata.js), with no room made. Measured then: 1,379,652 raw,
+  // 661,370 gzipped.
+  // 2026-12-21, patch 7 measured: HEIF imir mirroring maps to EXIF 2, 4, 5
+  // and 7 (src/metadata.js), with no room made. Measured then: 1,379,944
+  // raw, 661,498 gzipped.
+  // 2026-12-21, patch 8 measured: how-it-works.html says HEIF orientation
+  // comes from irot and imir, with no room made. Measured then: 1,380,087
+  // raw, 661,552 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

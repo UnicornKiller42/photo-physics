@@ -1710,7 +1710,7 @@ async function checkThumb(run) {
       try { bmp = await createImageBitmap(new Blob([t.bytes], { type: 'image/jpeg' })); } catch { return; }
     }
     if (run !== state.fileRun) return;
-    const o = state.file.exif.orientation || 1;
+    const o = metaMod.shownOrientation(state.file) || 1;
     try {
       tc = orientedCanvas(bmp, bmp.width, bmp.height, o, 256);
       // The bitmap holds decoded pixels until closed, not until collected.
@@ -1951,8 +1951,9 @@ async function loadCompareFile(file) {
     await img.decode();
   } catch {
     URL.revokeObjectURL(url);
-    const head = await Promise.all([file.arrayBuffer(), loadMetadata()]).then(([b, m]) => ({ kind: m.sniffFormat(b), form: m.jpegForm(b) })).catch(() => null);
-    if (!stale()) failCompare(openError(head?.kind ?? null, file.name, { form: head?.form }));
+    // The header's size too, as for a photo: a huge one is too large, not damaged.
+    const head = await Promise.all([file.arrayBuffer(), loadMetadata()]).then(async ([b, m]) => ({ kind: m.sniffFormat(b), i: await Promise.resolve().then(() => m.readFileInfo(b)).catch(() => null) })).catch(() => null);
+    if (!stale()) failCompare(openError(head?.kind ?? null, file.name, { w: head?.i?.width, h: head?.i?.height, form: head?.i?.form }));
     return;
   }
   const sizeB = { w: img.naturalWidth, h: img.naturalHeight };

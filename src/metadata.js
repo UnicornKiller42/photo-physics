@@ -1667,8 +1667,10 @@ function parseHeif(u8) {
     if (pr.type === 'ispe' && pr.s + 12 <= pr.e && !out.width) {
       out.width = u32be(u8, pr.s + 4);
       out.height = u32be(u8, pr.s + 8);
-    } else if (pr.type === 'irot' && pr.s < pr.e) out.rotation = (u8[pr.s] & 3) * 90;
-    else if (pr.type === 'imir' && pr.s < pr.e) out.mirror = u8[pr.s] & 1 ? 'horizontal axis' : 'vertical axis';
+    } else if (pr.type === 'irot' && pr.s < pr.e) {
+      out.rotation = (u8[pr.s] & 3) * 90;
+      out.mirrorFirst = !!out.mirror;
+    } else if (pr.type === 'imir' && pr.s < pr.e) out.mirror = u8[pr.s] & 1 ? 'left-right' : 'top-bottom';
   }
   let xmp = '';
   for (const [id, inf] of infos) {
@@ -2420,7 +2422,8 @@ export function fileFindings(info, ctx = {}) {
 
   // Pixel size versus EXIF.
   if (ex?.pixelX && ex?.pixelY && ctx.w && ctx.h) {
-    const rot = ex.orientation >= 5 && ex.orientation <= 8;
+    const o = shownOrientation(info);
+    const rot = o >= 5 && o <= 8;
     const ew = rot ? ex.pixelY : ex.pixelX;
     const eh = rot ? ex.pixelX : ex.pixelY;
     const same = (ew === ctx.w && eh === ctx.h) || (ex.pixelX === ctx.w && ex.pixelY === ctx.h);
@@ -2602,6 +2605,18 @@ const ORIENTATION = {
 };
 export const orientationText = (n) => `${ORIENTATION[n] || 'Unknown'} (${n})`;
 
+/** The orientation (EXIF 1-8) the image is shown in. HEIF files turn by
+ * irot (counter-clockwise) and flip by imir (axis 1 left-right, 0 top-bottom,
+ * as ISO/IEC 23008-12:2022 and sips write it), in ipma order; browsers
+ * ignore EXIF orientation there. */
+export const shownOrientation = (info) => {
+  if (!/^(heic|heif|avif)$/.test(info.format)) return info.exif?.orientation;
+  let q = (info.rotation || 0) / 90;
+  if (!info.mirror) return [1, 8, 3, 6][q];
+  if (info.mirrorFirst) q = -q & 3;
+  return [2, 7, 4, 5][info.mirror === 'left-right' ? q : q + 2 & 3];
+};
+
 /** Make and Model as one name, without the maker twice: "NIKON CORPORATION"
  * + "NIKON D750" is "NIKON D750", "Canon" + "Canon EOS R5" is "Canon EOS R5". */
 export function cameraName(make, model) {
@@ -2647,7 +2662,9 @@ export function fileRows(info, ctx = {}) {
   // Only the rows are reworded; ex keeps the raw EXIF strings for comparing.
   if (ex?.dateTimeOriginal) rows.push(['Taken', dateText(ex.dateTimeOriginal, ex.offsetTimeOriginal)]);
   if (ex?.modifyDate) rows.push(['Modified', dateText(ex.modifyDate, ex.offsetTime)]);
-  if (ex?.orientation && ex.orientation !== 1) rows.push(['Orientation', orientationText(ex.orientation)]);
+  const ori = shownOrientation(info);
+  if (ori > 1) rows.push(['Orientation', orientationText(ori)]);
+  if (ex?.orientation > 1 && ex.orientation !== ori) rows.push(['EXIF orientation', `${orientationText(ex.orientation)}, not applied in ${fmt}`]);
   if (ex?.pixelX && ex?.pixelY) rows.push(['EXIF size', `${ex.pixelX} × ${ex.pixelY}`]);
   // The location is private: on screen and in Copy as text, never in the report image.
   if (ex?.gps) rows.push(['GPS', gpsText(ex.gps)]);

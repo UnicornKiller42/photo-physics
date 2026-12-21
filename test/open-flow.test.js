@@ -225,7 +225,7 @@ function thumbKit() {
     createImageBitmap: async () => ({ width: 160, height: 120, close() { closed.push(this); } }),
     orientedCanvas: () => ({}),
     grayOf: () => ({}),
-    metaMod: { compareThumb: () => ({ score: 0 }) },
+    metaMod: { shownOrientation: (i) => i.exif.orientation, compareThumb: () => ({ score: 0 }) },
     analyze() {},
   };
   const api = lift(slice('async function checkThumb(run) {', '\n}\n'), 'checkThumb', env);
@@ -244,6 +244,16 @@ test('the EXIF thumbnail\'s bitmap is closed once drawn, and when its photo was 
   await p;
   assert.equal(m.env.state.fileThumb, null);
   assert.equal(m.closed.length, 1);
+});
+
+test('the EXIF thumbnail is turned as the image is shown: by irot in HEIF, not EXIF orientation', async () => {
+  const k = thumbKit();
+  const turns = [];
+  k.env.orientedCanvas = (src, w, h, o) => { turns.push(o); return {}; };
+  k.env.state.file = { format: 'avif', rotation: 0, exif: { orientation: 6, thumb: { bytes: new Uint8Array(4) } } };
+  k.env.metaMod.shownOrientation = (await import('../src/metadata.js')).shownOrientation;
+  await k.api.checkThumb(1);
+  assert.deepEqual(turns, [1, 1], 'sips leaves the AVIF and its thumbnail unturned');
 });
 
 // ---------- the display copies of a huge photo ----------

@@ -33,7 +33,7 @@ function kit(failAt) {
       return cv;
     } };
     const releaseCanvas = (cv) => { if (cv) { released.push(cv); cv.width = 0; cv.height = 0; } };
-    const metaMod = { compareThumb: () => ({ score: 0.1 }) };
+    const metaMod = { shownOrientation: (i) => i.exif.orientation, compareThumb: () => ({ score: 0.1 }) };
     const analyze = () => { analyzed++; };
     ${code}
     return { checkThumb, state, closed, made, released, analyzed: () => analyzed };

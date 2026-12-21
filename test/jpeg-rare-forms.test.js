@@ -62,8 +62,9 @@ test('the form only counts for a JPEG; other files and odd input give none', () 
 test('both open paths pass the JPEG form to the hint', () => {
   const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   assert.match(app, /setHint\(openError\(head, name, \{ w: info\?\.width, h: info\?\.height, form: info\?\.form \}\)\)/);
-  assert.match(app, /form: m\.jpegForm\(b\)/);
-  assert.match(app, /failCompare\(openError\(head\?\.kind \?\? null, file\.name, \{ form: head\?\.form \}\)\)/);
+  // Compare reads the whole file info (patch 5): the form, and the size for "too large".
+  assert.match(app, /i: await Promise\.resolve\(\)\.then\(\(\) => m\.readFileInfo\(b\)\)/);
+  assert.match(app, /failCompare\(openError\(head\?\.kind \?\? null, file\.name, \{ w: head\?\.i\?\.width, h: head\?\.i\?\.height, form: head\?\.i\?\.form \}\)\)/);
 });
 
 test('a garbled precision byte is damage, not a deep JPEG', async () => {

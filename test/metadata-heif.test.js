@@ -3,7 +3,7 @@
 // where their bytes are (iloc), and an mdat box with those bytes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileInfo, fileFindings, fileRows } from '../src/metadata.js';
+import { readFileInfo, fileFindings, fileRows, shownOrientation, orientationText } from '../src/metadata.js';
 import { fileKey } from '../src/plain.js';
 
 const enc = (s) => [...Buffer.from(s, 'latin1')];
@@ -305,3 +305,85 @@ test('a C2PA manifest box is found as in JPEG and PNG', async () => {
   const other = box('uuid', new Array(16).fill(1), claim);
   assert.equal((await readFileInfo(iphone({ tail: other }))).c2pa, null);
 });
+
+test('HEIF orientation comes from irot; an EXIF orientation it lacks is shown as not applied', async () => {
+  // IFD0 with Orientation 6 only, as sips writes it into an AVIF it leaves unturned.
+  const ori6 = [...enc('MM'), ...be16(42), ...be32(8), ...be16(1), ...be16(0x0112), ...be16(3), ...be32(1), ...be16(6), 0, 0, ...be32(0)];
+  const file = (brands, props) => heif({ brands, props, items: [{ id: 1, type: 'av01', data: IMAGE }, { id: 2, type: 'Exif', data: exifItem(ori6) }] });
+  const rows = async (f) => Object.fromEntries(fileRows(await readFileInfo(f)));
+  const avif = await rows(file(['avif', 'mif1'], []));
+  assert.equal(avif.Orientation, undefined);
+  assert.equal(avif['EXIF orientation'], 'Turned a quarter right (6), not applied in AVIF');
+  const heic = await rows(file(['heic', 'mif1'], [box('irot', [3])]));
+  assert.equal(heic.Orientation, 'Turned a quarter right (6)');
+  assert.equal(heic['EXIF orientation'], undefined);
+  // Plain HEIF (mif1 brand only) turns by irot as well: 90° counter-clockwise is EXIF 8.
+  const plain = await rows(file(['mif1', 'miaf'], [box('irot', [1])]));
+  assert.equal(plain.Orientation, orientationText(8));
+  assert.equal(plain['EXIF orientation'], `${orientationText(6)}, not applied in HEIF`);
+});
+
+test('HEIF mirroring by imir maps to EXIF 2, 4, 5 and 7, in ipma order', async () => {
+  // IFD0 with one Orientation.
+  const ori = (n) => [...enc('MM'), ...be16(42), ...be32(8), ...be16(1), ...be16(0x0112), ...be16(3), ...be32(1), ...be16(n), 0, 0, ...be32(0)];
+  const file = (props, n = 1) => heif({ props, items: [{ id: 1, type: 'hvc1', data: IMAGE }, { id: 2, type: 'Exif', data: exifItem(ori(n)) }] });
+  const shown = async (props) => shownOrientation(await readFileInfo(file(props)));
+  // imir axis 1 exchanges left and right (EXIF 2), axis 0 top and bottom
+  // (EXIF 4), as ISO/IEC 23008-12:2022 says and sips writes for EXIF 2 and 4.
+  // irot turns counter-clockwise by 90° per step.
+  const irotFirst = { 1: [2, 7, 4, 5], 0: [4, 5, 2, 7] }; // MIAF order: irot, then imir
+  const imirFirst = { 1: [2, 5, 4, 7], 0: [4, 7, 2, 5] };
+  for (const axis of [0, 1]) {
+    for (let a = 0; a < 4; a++) {
+      assert.equal(await shown([box('irot', [a]), box('imir', [axis])]), irotFirst[axis][a], `irot ${a}, imir ${axis}`);
+      assert.equal(await shown([box('imir', [axis]), box('irot', [a])]), imirFirst[axis][a], `imir ${axis}, irot ${a}`);
+    }
+    assert.equal(await shown([box('imir', [axis])]), irotFirst[axis][0]);
+  }
+  // A mirrored HEIC with an EXIF orientation it does not follow: the row says so.
+  const rows = Object.fromEntries(fileRows(await readFileInfo(file([box('irot', [1]), box('imir', [0])], 6))));
+  assert.equal(rows.Orientation, orientationText(5));
+  assert.equal(rows['EXIF orientation'], `${orientationText(6)}, not applied in HEIC`);
+  // sips -s format heic of a JPEG with EXIF 7 writes clap, irot 1, imir 1 and keeps EXIF 7.
+  const sips = await readFileInfo(Buffer.from(SIPS_EXIF7, 'base64'));
+  assert.equal(shownOrientation(sips), 7);
+  assert.equal(sips.exif.orientation, 7);
+  assert.equal(Object.fromEntries(fileRows(sips))['EXIF orientation'], undefined);
+});
+
+test('the EXIF size is read against the orientation HEIF is shown in', () => {
+  const base = { generators: [], editors: [], text: [] };
+  const size = (info, ctx) => fileFindings({ ...base, ...info }, ctx).filter((x) => /EXIF says/.test(x.text));
+  // An iPhone HEIC whose EXIF Orientation was set to 1 by exiftool: irot still
+  // turns it upright, so the sideways EXIF size is as stored, not a sign of re-saving.
+  const heic = { format: 'heic', rotation: 270, mirror: null, exif: { orientation: 1, pixelX: 320, pixelY: 214 } };
+  assert.equal(shownOrientation(heic), 6);
+  assert.deepEqual(size(heic, { w: 214, h: 320 }), []);
+  // sips: irot 0 with EXIF 6, shown as stored.
+  const avif = { format: 'avif', rotation: 0, mirror: null, exif: { orientation: 6, pixelX: 320, pixelY: 214 } };
+  assert.equal(shownOrientation(avif), 1);
+  assert.deepEqual(size(avif, { w: 320, h: 214 }), []);
+  assert.match(size(avif, { w: 214, h: 320 })[0].text, /turned on its side/);
+  // JPEG keeps EXIF orientation.
+  assert.equal(shownOrientation({ format: 'jpeg', exif: { orientation: 6 } }), 6);
+});
+
+// A 64-pixel JPEG with EXIF Orientation 7, turned into HEIC by sips on macOS.
+const SIPS_EXIF7 =
+  'AAAAGGZ0eXBoZWljAAAAAGhlaWNtaWYxAAAB6W1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAAAAAA' +
+  'JGRpbmYAAAAcZHJlZgAAAAAAAAABAAAADHVybCAAAAABAAAADnBpdG0AAAAAAAEAAAA4aWluZgAAAAAAAgAAABVpbmZlAgAA' +
+  'AAABAABodmMxAAAAABVpbmZlAgAAAQACAABFeGlmAAAAABppcmVmAAAAAAAAAA5jZHNjAAIAAQABAAABDGlwcnAAAADqaXBj' +
+  'bwAAABNjb2xybmNseAACAAIABoAAAAAUaXNwZQAAAAAAAABAAAAAIgAAAChjbGFwAAAAQAAAAAEAAAAhAAAAAQAAAAAAAAAB' +
+  '/8AAAACAAAAAAAAJaXJvdAEAAAAJaW1pcgEAAAAQcGl4aQAAAAADCAgIAAAAcWh2Y0MBA3AAAACwAAAAAAAe8AD8/fj4AAAL' +
+  'A6AAAQAXQAEMAf//A3AAAAMAsAAAAwAAAwAecCShAAEAI0IBAQNwAAADALAAAAMAAAMAHqAUIEHBjCGIe5FlU3AgIGAIogAB' +
+  'AAlEAcBhcshAUyQAAAAaaXBtYQAAAAAAAAABAAEHgQIGh4OEhQAAACxpbG9jAAAAAEQAAAIAAQAAAAEAAAI1AAACWwACAAAA' +
+  'AQAAAhEAAAAkAAAAAW1kYXQAAAAAAAACjwAAAAZFeGlmAABNTQAqAAAACAABARIAAwAAAAEABwAAAAAAAAAAAlcoAa+hUYwa' +
+  'to4yOlRcv/yvwWG03bqCposiTHoD0t9qE6NsmEi4fhbOFjQclQZPMVYzR9u7VqfgXxVN2joMGJ3xJLNJttsqIg2tLIMx/I+C' +
+  'SzbqJp/w1AaMj/b7JIdTf/lZHPq7pewdouV4wy4VtnQbCFdrDQQgBXdVX+EYiyVV7DpxKuz+NYu9691I9hiwLVq2Mk4zyAFg' +
+  'SfxxlipR9Sh/nAq9/1BmO+jvLjD6KUGG/S8YwvqxNERTx8bno1Tu8AjUhwE7BLNfgiH8FOtWV/ouRgD/pVGjcK+VvwOn2ikI' +
+  'HWxZTy5h+zu/aB32pdYTa5U7RrSnk/dm+rdePmqWbJ0b0WOA8J6UTXKYvq6I8bkCvKeeU+8/lGJCuF+o8aAmE0jf8VT1NVN0' +
+  'i0qjCZuRaeLboAsSkvmg7190ivJ/5TfiQpdlimrYn1zJUsw5FzfFyGfXI9/fMSpbmXfYiC+kN5K+ZwnRo+z1jQ64yKtpnKZd' +
+  'f1Msv6W/H7me6RRwKrhFK0jF4zp+f5zXbOLqRdF2HIBevmsYsKZwHiqTV8YWSDkzimiINbJj4oMP7kH07FlqIfm6bG1s8gsc' +
+  'UfW6dubyMntiYkFpKzpWUxDJ1cXS/CPbY+z+Ta4ITcV/lY3z8Hy3Ybfs/c7/Zu3q/rupljFgcr4wO2/EwxtAn5oqJK2Y1FeC' +
+  'oHjVFStBz2oKc3G71XC7+WJz/9dPn/fCvNn+gfQBpOilQDh5uN////mfL1+ggQqVgOqob5boqIm6BiDLLsnchyC+gu6TI8OP' +
+  '9/5ulfRnqtBE0CsY26fUqw==';
