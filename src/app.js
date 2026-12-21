@@ -5687,7 +5687,8 @@ async function loadAnalysisFile(file) {
   };
   let preset;
   try {
-    const report = held ? await loadReport() : reportMod;
+    // A module that did not arrive is not the file's fault.
+    const report = held ? await loadReport().catch(() => { throw new Error(MODULE_ERROR); }) : reportMod;
     const text = await file.text();
     // JSON.parse takes hundreds of MB on arrays nested millions deep; an analysis nests 6.
     for (let i = 0, d = 0, q, c; c = text[i]; i++) {

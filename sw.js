@@ -3,9 +3,10 @@
 // The app shell is precached on install into a cache named after VERSION.
 // Pages go to the network first, then the cached copy. Other files in scope
 // (full example photos, saved analyses) are cached on first use in one cache
-// that outlives versions. The AI check's runtime and models (about 200 MB) and
-// the C2PA check's validator and trust lists are left alone: src/detector.js
-// and src/c2pa.js keep them themselves. src/c2pa.js and src/siglip.js are
+// that outlives versions, the AI check's runtime module too (keepAiModule).
+// The AI check's models and WebAssembly (about 200 MB) and the C2PA check's
+// validator and trust lists are left alone: src/detector.js and src/c2pa.js
+// keep them themselves. src/c2pa.js and src/siglip.js are
 // precached, so a page or worker gets its own version's copy, never an older
 // release's from the unversioned runtime cache.
 //
@@ -14,7 +15,7 @@
 // checks it). Partly-out deploys, and one version per page (SHELL_VERSION in
 // src/version.js): README.md, "Run it locally".
 
-const VERSION = '0f00be5ffb173932';
+const VERSION = '9bd731eab8ba0c42';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.
@@ -74,6 +75,12 @@ const IN_SHELL = new Set(SHELL);
 
 // Fetched by the AI check and the C2PA check (src/c2pa.js), which cache them themselves.
 const SELF_CACHED = /^(models\/|vendor\/(c2pa-|.*\.wasm$))/;
+
+// The AI check's runtime module, which src/detector.js fetches each run and
+// does not keep: offline it comes from the runtime cache. The same name and
+// path as CACHE_NAME and RUNTIME.module there (test/offline-ai-runtime).
+const AI_CACHE = `${PREFIX}ai-v2`;
+const AI_MODULE = 'vendor/onnxruntime-web/ort.wasm.bundle.min.mjs';
 
 const scope = () => self.registration.scope;
 const shellCache = (version) => `${PREFIX}shell-${version}`;
@@ -428,6 +435,7 @@ async function page(event, url, path) {
   const shell = { match: (req, o = {}) => caches.match(req, { ...o, cacheName: SHELL_CACHE }) };
   const target = new URL(path === '' ? 'index.html' : path, scope());
   event.waitUntil(tidy().catch(() => {}));
+  event.waitUntil(keepAiModule().catch(() => {}));
   refillFailed = 0; // a navigation may try a failed refill again
   try {
     // no-cache: ask the server (a cheap 304 when unchanged) rather than reuse
@@ -447,6 +455,20 @@ async function page(event, url, path) {
   } catch {
     return (await pageCopy(url, shell, target)) || Response.error();
   }
+}
+
+/**
+ * A runtime module fetched before this worker took the page over (Check now
+ * pressed during the very first visit) never passed through it, so the AI
+ * check would fail offline with its models stored. Once the AI check has
+ * stored anything, a page load with a network fetches the module if missing.
+ */
+async function keepAiModule() {
+  if (!(await caches.has(AI_CACHE))) return;
+  const url = new URL(AI_MODULE, scope()).href;
+  if (await caches.match(url, { cacheName: RUNTIME_CACHE })) return;
+  const res = await fetch(url, { cache: 'no-cache' });
+  if (res.ok && res.type === 'basic') await (await caches.open(RUNTIME_CACHE)).put(url, res);
 }
 
 /** The cached copy of a page, or undefined. */

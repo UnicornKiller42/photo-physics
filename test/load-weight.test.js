@@ -258,6 +258,9 @@ const BUDGET = {
   // 2026-12-21, patch 67 measured: the shortcuts list names the up and
   // down keys on the panel grip (index.html). Measured then: 1,380,879 raw,
   // 662,029 gzipped.
+  // 2026-12-21, patch 73 measured: an analysis opened with no photo while
+  // the report module is missing asks for a reload (src/app.js). Measured
+  // then: 1,380,988 raw, 662,060 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

@@ -400,7 +400,7 @@ With reduced motion turned on, zooming to a finding fades instead of moving, the
 
 ## Install, offline use and browsers
 
-After the first visit the app works offline, installed or not. To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge; it then opens like an app. The AI check's models and runtime are downloaded only when you press **Check now**, and the checker for content credentials the first time you open a file that has them; both work offline after that. Full-size example photos and their saved analyses stay available offline once you have opened them, also when you open one in a tab of its own.
+After the first visit the app works offline, installed or not. To install it, use **Share → Add to Home Screen** on iPhone or **Install** in Chrome or Edge; it then opens like an app. The AI check's models and runtime are downloaded only when you press **Check now**, and the checker for content credentials the first time you open a file that has them; both work offline after that. The AI check's runtime code is stored by the service worker, so if you press **Check now** during the very first visit, before the app has stored itself, the AI check works offline only after one more visit with a network. Full-size example photos and their saved analyses stay available offline once you have opened them, also when you open one in a tab of its own.
 
 Safari on iOS may clear a site's stored data, the saved AI models included, when the site has not been used for about a week; a copy added to the Home Screen is exempt. The models then download again the next time the AI check runs. If the browser clears the app's offline copy, the next visit with a network stores it again.
 
