@@ -172,3 +172,38 @@ test('README names the start screen\'s own buttons, since the top bar hides Open
   assert.deepEqual(labels, ['Open a photo', 'Try an example']);
   for (const l of labels) assert.ok(readme.includes(`**${l}** on the start screen`), `README names ${l}`);
 });
+
+test('README states the size of each downloaded part as pinned in the code', () => {
+  // Sizes in the docs are decimal: 1 KB is 1,000 bytes, 1 MB 1,000,000.
+  const kb = (b) => Math.round(b / 1e3);
+  const mb = (b) => Math.round(b / 1e6);
+  const c2pa = read('src/c2pa.js');
+  const said = readme.match(/a ([\d.]+) MB WebAssembly file that compresses to [\d.]+ MB, (\d+) KB of JavaScript and a (\d+) KB trust snapshot/);
+  assert.ok(said, 'README lists the parts of the content-credentials checker');
+  assert.equal(Number(said[1]), Math.round(num(c2pa, /wasmBytes: (\d+),/, 'wasmBytes') / 1e5) / 10);
+  assert.equal(Number(said[2]), kb(num(c2pa, /moduleBytes: (\d+),/, 'moduleBytes')));
+  assert.equal(Number(said[3]), kb(num(c2pa, /path: '[^']+',\s*bytes: (\d+),/, 'the trust snapshot bytes')));
+  const det = read('src/detector.js');
+  const ai = readme.match(/(\d+) MB for the first model, (\d+) MB for the second, (\d+) MB for the WebAssembly runtime that runs them, and (\d+) KB and (\d+) KB for the two classifiers' weights/);
+  assert.ok(ai, 'README lists the parts of the AI download');
+  const [first, second] = [...det.matchAll(/^ {2}bytes: (\d+),/gm)].map((m) => Number(m[1]));
+  const [p1, p2] = [...det.matchAll(/probe: \{ path: '[^']+', bytes: (\d+),/g)].map((m) => Number(m[1]));
+  const runtime = num(det, /bytes: (\d+), \/\/ of the wasm file/, 'runtime wasm') + num(det, /moduleBytes: (\d+),/, 'runtime module');
+  assert.deepEqual(ai.slice(1).map(Number), [mb(first), mb(second), mb(runtime), kb(p1), kb(p2)]);
+});
+
+test('README names the buttons of the next step under the answer', async () => {
+  const { NEXT_STEPS } = await import('../src/plain.js');
+  const said = readme.match(/a next step names the one hand check[^\n]*/);
+  assert.ok(said, 'README describes the next step');
+  for (const { action } of Object.values(NEXT_STEPS)) assert.ok(said[0].includes(`**${action}**`), `README names ${action}`);
+});
+
+test('README says what Save analysis writes besides the marks', async () => {
+  const { serialize } = await import('../src/report.js');
+  const data = serialize({ name: 'IMG_1.jpg', w: 4, h: 3, hash: 'a'.repeat(64), constraints: [], groups: [], reflections: [] });
+  assert.deepEqual(Object.keys(data.image).sort(), ['height', 'name', 'sha256', 'width']);
+  assert.equal(data.image.name, 'IMG_1.jpg');
+  assert.ok(!Number.isNaN(Date.parse(data.created)), 'the time it was saved');
+  assert.match(readme, /It also holds the photo's file name, pixel size and SHA-256 fingerprint, and when it was saved, but not the photo itself/);
+});
