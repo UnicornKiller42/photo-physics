@@ -350,6 +350,12 @@ function zoomStep(f) {
   animateViewTo(goal, true, { response: 0.3 });
   if (viewAnim) zoomGoal = goal;
 }
+// From the keyboard: around the same middle, not the stage's (under the sheet
+// or the top bar), and at once.
+function zoomKey(f) {
+  const vr = visibleRect();
+  zoomAt(vr.x + vr.w / 2, vr.y + vr.h / 2, f);
+}
 
 // ---------- analysis ----------
 
@@ -797,8 +803,10 @@ function lensItem(a) {
   };
 }
 
+// A bend that rounds to 0.000 has no side: never "−0.000".
 function fmtK(k) {
-  return (k < 0 ? '−' : '+') + Math.abs(k).toFixed(3);
+  const t = Math.abs(k).toFixed(3);
+  return (k < 0 && +t ? '−' : '+') + t;
 }
 
 function renderLensStats() {
@@ -4891,7 +4899,6 @@ window.addEventListener('keydown', (e) => {
   if (e.key === '?') { e.preventDefault(); showKeys(); return; }
   // Caps Lock or Shift should not break the letter shortcuts.
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  const r = stageRect();
   if (!$('gallery').hidden) {
     if (e.key === 'Escape') hideGallery();
     return;
@@ -4932,9 +4939,9 @@ window.addEventListener('keydown', (e) => {
     back();
     announce(`${id} removed.`, true);
   } else if (e.key === '+' || e.key === '=') {
-    zoomAt(r.width / 2, r.height / 2, 1.25);
+    zoomKey(1.25);
   } else if (e.key === '-') {
-    zoomAt(r.width / 2, r.height / 2, 0.8);
+    zoomKey(0.8);
   } else if (e.key === '0') {
     fit();
   } else if (key === 's' || key === 'l' || key === 'r') {
@@ -6286,8 +6293,7 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     sheet?.to('peek', { animate: rose });
     // No control or bidi characters from the file name; tab title cut to 80.
     state.name = cleanText(name).replace(/\s+/g, ' ').trim();
-    const tn = Array.from(state.name);
-    document.title = state.name ? `${tn.length > 80 ? `${tn.slice(0, 79).join('')}…` : state.name} – Photo Physics` : 'Photo Physics';
+    document.title = state.name ? `${clipText(state.name, 80)} – Photo Physics` : 'Photo Physics';
     setFileName(state.name);
     $('dims').textContent = `${state.w} × ${state.h}`;
   // No pointer spot from the last photo.
@@ -7043,14 +7049,8 @@ function setShadowKind(kind) {
 for (const b of document.querySelectorAll('button[data-kind]')) b.addEventListener('click', () => setShadowKind(b.dataset.kind));
 
 // A pointer press springs; keyboard activation (detail 0) stays instant.
-$('zin').addEventListener('click', (e) => {
-  if (e.detail !== 0) { zoomStep(1.25); return; }
-  const r = stageRect(); zoomAt(r.width / 2, r.height / 2, 1.25);
-});
-$('zout').addEventListener('click', (e) => {
-  if (e.detail !== 0) { zoomStep(0.8); return; }
-  const r = stageRect(); zoomAt(r.width / 2, r.height / 2, 0.8);
-});
+$('zin').addEventListener('click', (e) => (e.detail ? zoomStep : zoomKey)(1.25));
+$('zout').addEventListener('click', (e) => (e.detail ? zoomStep : zoomKey)(0.8));
 $('zfit').addEventListener('click', (e) => fitView(e.detail !== 0));
 
 // The photo modules start once per drag, on enter, not on every dragover.
@@ -7104,13 +7104,14 @@ window.addEventListener('drop', (e) => {
 });
 window.addEventListener('paste', (e) => {
   const item = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));
-  if (!item || !mayReplace('Paste it again')) return;
+  // A copied RAW file may have no image type: it counts by its name.
+  const pics = [...(e.clipboardData?.files || [])].filter(isPhoto);
+  if (!(item || pics[0]) || !mayReplace('Paste it again')) return;
   // Two copied files (not one picture in two formats): the first opens and the
   // second is compared. The first image item may be the second file.
-  const pics = [...(e.clipboardData.files || [])].filter(isPhoto);
   const stem = (f) => f.name.replace(/\.[^.]*$/, '');
   const two = pics.length === 2 && stem(pics[0]) !== stem(pics[1]);
-  loadFile(two ? pics[0] : item.getAsFile());
+  loadFile(two || !item ? pics[0] : item.getAsFile());
   if (two) state.pendingCompare = { file: pics[1], seq: loadSeq };
 });
 
@@ -7231,11 +7232,11 @@ window.addEventListener('drop', (e) => {
 }, true);
 window.addEventListener('paste', (e) => {
   if (ui.view !== 'compare' || !state.img || !$('gallery').hidden) return;
-  const item = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'));
-  if (!item) return;
+  const f = [...(e.clipboardData?.items || [])].find((it) => it.type.startsWith('image/'))?.getAsFile() || [...(e.clipboardData?.files || [])].find(isPhoto);
+  if (!f) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  loadCompareFile(item.getAsFile());
+  loadCompareFile(f);
 }, true);
 
 $('aiIntro').textContent = `Two trained models look for traces of image generators: ${AI_ABOUT}. They download about 200 MB once, then run on this device, on every photo you open. They look at five parts of each photo, so the check takes a few seconds longer than the others. ${aiTestLine(ACC)} ${AI_LIMITS} Below its threshold it says nothing about authenticity.`;

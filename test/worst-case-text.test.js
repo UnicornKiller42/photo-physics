@@ -233,13 +233,13 @@ test('the opened photo\'s name: one clean line, a capped tab title, and a fallba
   const a = app.indexOf('    state.name = cleanText(name)');
   const b = app.indexOf('\n', app.indexOf('document.title =', a));
   assert.ok(a > 0 && b - a < 500, 'name lines found');
-  const run = new Function('cleanText', 'name', 'state', 'document', `${app.slice(a, b)}\nreturn [state.name, document.title];`);
+  const run = new Function('cleanText', 'clipText', 'name', 'state', 'document', `${app.slice(a, b)}\nreturn [state.name, document.title];`);
   for (const name of HOSTILE) {
-    const [n, title] = run(cleanText, name, {}, {});
+    const [n, title] = run(cleanText, clipText, name, {}, {});
     assert.ok(!CTRL.test(n) && !CTRL.test(title), JSON.stringify(n));
     assert.equal(n, n.trim());
     assert.doesNotMatch(n, /\s{2}/);
-    assert.ok(Array.from(title).length <= 80 + ' – Photo Physics'.length, title);
+    assert.ok(graphemes(title).length <= 80 + ' – Photo Physics'.length, title);
     assert.ok(n ? title.endsWith(' – Photo Physics') && !title.startsWith(' ') : title === 'Photo Physics', JSON.stringify(title));
   }
   // The summary's photo label and the report footer fall back on no name.

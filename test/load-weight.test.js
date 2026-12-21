@@ -217,6 +217,20 @@ const BUDGET = {
   // 2026-12-21, patch 50 measured: credentials whose checker module did not
   // load say to reload the page (src/metadata.js). Measured then: 1,379,837
   // raw, 661,572 gzipped.
+  // 2026-12-21, patch 51 measured: the + and - keys zoom around the visible
+  // middle, as the buttons do (src/app.js). Measured then: 1,379,808 raw,
+  // 661,588 gzipped.
+  // 2026-12-21, patch 52 measured: a lens bend that rounds to zero shows no
+  // minus sign (src/app.js). Measured then: 1,379,891 raw, 661,631 gzipped.
+  // 2026-12-21, patch 53 measured: a right-to-left file name in the top bar
+  // reads in its own direction (index.html). Measured then: 1,379,902 raw,
+  // 661,637 gzipped.
+  // 2026-12-21, patch 54 measured: the tab title cuts a long name between
+  // whole characters, not inside a flag or family emoji (src/app.js).
+  // Measured then: 1,379,825 raw, 661,604 gzipped.
+  // 2026-12-21, patch 55 measured: a single RAW file pasted opens, or is
+  // the compare page's other copy, whatever its type (src/app.js).
+  // Measured then: 1,379,963 raw, 661,646 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,
