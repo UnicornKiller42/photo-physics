@@ -100,7 +100,7 @@ function grainItems(grain, file = null) {
 }
 
 function grainCard(grain) {
-  const code = slice('function renderGrainCard() {', '\n}\n');
+  const code = slice('function statRows(', '\n}\n') + slice('function renderGrainCard() {', '\n}\n');
   const keys = ['k-low', 'k-none', 'k-odd'].map((k) => ({ k, hidden: false, querySelector: (q) => (q === `.${k}` ? {} : null) }));
   const legend = { hidden: false, children: keys };
   const el = { textContent: '', kids: [], append(...k) { this.kids.push(...k); }, parentElement: { querySelector: (q) => (q === '.legend' ? legend : null) } };
@@ -108,7 +108,7 @@ function grainCard(grain) {
   new Function('state', '$', 'document', 'sigmaText', `${code}\nrenderGrainCard();`)(
     { auto: { grain } }, () => el, document, sigmaText);
   const rows = {};
-  for (let i = 0; i < el.kids.length; i += 2) rows[el.kids[i].textContent] = el.kids[i + 1].textContent;
+  for (let i = 0; i < el.kids.length; i += 2) rows[el.kids[i].textContent] = el.kids[i + 1].textContent || el.kids[i + 1].innerHTML.replace(/<span class="vh">.*?<\/span>|<[^>]+>/g, '');
   return { rows, legendHidden: legend.hidden };
 }
 

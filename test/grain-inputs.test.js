@@ -52,7 +52,7 @@ function grainItems(grain) {
 
 // renderGrainCard against a stand-in <dl>; returns its rows as [term, value].
 function grainStats(grain) {
-  const code = slice('function renderGrainCard() {', '\n}\n');
+  const code = slice('function statRows(el, rows) {', '\n}\n') + '\n' + slice('function renderGrainCard() {', '\n}\n');
   const el = { textContent: '', kids: [], append(...k) { this.kids.push(...k); } };
   const document = { createElement: () => ({ textContent: '' }) };
   new Function('state', '$', 'document', 'sigmaText', `${code}\nrenderGrainCard();`)(

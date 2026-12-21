@@ -48,7 +48,7 @@ function grainItems(grain) {
 }
 
 function smoothRow(grain) {
-  const code = slice('function renderGrainCard() {', '\n}\n');
+  const code = slice('function statRows(el, rows) {', '\n}\n') + '\n' + slice('function renderGrainCard() {', '\n}\n');
   const el = { textContent: '', kids: [], append(...k) { this.kids.push(...k); } };
   const document = { createElement: () => ({ textContent: '' }) };
   new Function('state', '$', 'document', 'sigmaText', `${code}\nrenderGrainCard();`)(

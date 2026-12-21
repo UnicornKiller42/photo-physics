@@ -71,7 +71,7 @@ function grainItems(grain) {
 }
 
 function grainCardRows(grain) {
-  const code = slice('function renderGrainCard() {', '\n}\n');
+  const code = slice('function statRows(el, rows) {', '\n}\n') + '\n' + slice('function renderGrainCard() {', '\n}\n');
   const el = { textContent: '', kids: [], append(...k) { this.kids.push(...k); }, parentElement: { querySelector: () => null } };
   const document = { createElement: () => ({ textContent: '' }) };
   new Function('state', '$', 'document', 'sigmaText', `${code}\nrenderGrainCard();`)(

@@ -61,7 +61,7 @@ function boot({ stored = {}, controls = [], rows = [] } = {}) {
     HTMLInputElement: Input, HTMLTextAreaElement: TextArea, HTMLSelectElement: Select, HTMLButtonElement: class {},
     document: {
       body: new El(), documentElement: { classList: Object.assign(new Set(), { toggle(c, on) { if (on) this.add(c); else this.delete(c); } }) },
-      querySelectorAll: (q) => (q === '[aria-keyshortcuts]' ? controls : q === '.keylist .k1 + dd' ? rows : []),
+      querySelectorAll: (q) => (q === '[aria-keyshortcuts], [title]' ? controls : q === '.keylist .k1 + dd' ? rows : []),
       createElement: () => ({}),
     },
     $: (id) => (id === 'singleKeys' ? Object.assign(box, { addEventListener: (t, f) => { listeners[t] = f; } }) : { hidden: true, contains: () => false }),
@@ -114,6 +114,31 @@ test('the shortcuts dialog has a "Use single-key shortcuts" checkbox, on by defa
   assert.ok(note, 'the note explains the setting');
   assert.match(note[1], /speech input/);
   assert.doesNotMatch(note[1], /\bsafe/i);
+});
+
+test('the note names Enter and Space on the photo among the keys that keep working, as the photo handles them itself', () => {
+  const note = index.match(/<p class="keys-note" id="singleKeysNote">([^<]*)<\/p>/)[1];
+  assert.match(note, /Undo, redo, Esc, the arrow keys, Delete and, on the photo, Enter and Space keep working/);
+  // The photo's own keydown places or picks up a point on Enter and Space, ahead of the window's check.
+  const photo = slice("canvas.addEventListener('keydown', (e) => {", 'e.preventDefault(); // no page scroll');
+  assert.match(photo, /const place = e\.key === 'Enter' \|\| e\.key === ' ';/);
+  assert.doesNotMatch(photo, /singleKeys/);
+});
+
+test('the shortcuts list says X swaps a cast shadow, since an attached one has no ends to swap', () => {
+  assert.match(index, /<dt class="k1"><kbd>X<\/kbd><\/dt><dd>Swap the ends of the selected cast shadow or reflection pair<\/dd>/);
+  // swapSelected leaves an attached shadow alone, and the swap button hides for one.
+  assert.match(slice('function swapSelected() {', '\n}\n'), /m\.type === 'attached'/);
+  assert.match(slice('function syncDelSel(', '\n}\n'), /type !== 'attached'/);
+});
+
+test('the shortcuts list names the up and down keys on the panel grip, which README lists too', () => {
+  assert.match(index, /<dt><kbd>&uarr;<\/kbd> <kbd>&darr;<\/kbd><\/dt><dd>On the findings panel's grip in a narrow window: raise or lower the panel<\/dd>/);
+  assert.match(index, /id="grip"[^>]*aria-keyshortcuts="ArrowUp ArrowDown PageUp PageDown"/);
+  const sheetSrc = readFileSync(new URL('../src/sheet.js', import.meta.url), 'utf8');
+  assert.match(sheetSrc, /\{ ArrowUp: i \+ 1, ArrowDown: i - 1, PageUp: i \+ 1, PageDown: i - 1 \}\[e\.key\]/);
+  // The panel is a sheet with a grip only in a narrow window.
+  assert.match(src, /matchMedia\('\(max-width: 759px\)'\)/);
 });
 
 test('the choice is read from and saved to localStorage under pp-single-keys, as Snap to edges is', () => {
@@ -194,6 +219,34 @@ test('with single keys off, tooltips and the list stop offering the keys, and sa
   assert.equal(s.title, 'Shadows (S)');
   assert.ok(!root.has('keys-off'));
   assert.ok(offs.every((o) => o.hidden));
+});
+
+test('with single keys off, the zoom buttons stop naming +, - and 0 in their tooltips, as they do nothing then', () => {
+  // The zoom buttons name their keys only in the tooltip, with no aria-keyshortcuts.
+  const tips = [...index.matchAll(/<button class="zbtn" id="(zin|zout|zfit)"([^>]*)>/g)].map((m) => [m[1], m[2]]);
+  assert.equal(tips.length, 3);
+  for (const [, attrs] of tips) {
+    assert.match(attrs, / title="[^"]* \((\+|&minus;|0)\)"/);
+    assert.doesNotMatch(attrs, /aria-keyshortcuts/);
+  }
+  const zin = new El();
+  zin.title = 'Zoom in (+)';
+  const zout = new El();
+  zout.title = 'Zoom out (\u2212)';
+  const fit = new El();
+  fit.title = 'Fit (0)';
+  const k = boot({ stored: { 'pp-single-keys': '0' }, controls: [zin, zout, fit] });
+  assert.deepEqual([zin.title, zout.title, fit.title], ['Zoom in', 'Zoom out', 'Fit']);
+  for (const el of [zin, zout, fit]) assert.equal(el.getAttribute('aria-keyshortcuts'), null, 'no empty or "null" shortcut is added');
+  // The keys themselves do nothing while off.
+  k.env.zoomKey = () => k.calls.push('zoomKey');
+  for (const key of ['+', '=', '-', '0']) k.press(key);
+  assert.deepEqual(k.calls, []);
+  k.api.setSingleKeys(true);
+  assert.deepEqual([zin.title, zout.title, fit.title], ['Zoom in (+)', 'Zoom out (\u2212)', 'Fit (0)']);
+  for (const el of [zin, zout, fit]) assert.equal(el.getAttribute('aria-keyshortcuts'), null);
+  for (const key of ['+', '-', '0']) k.press(key);
+  assert.deepEqual(k.calls, ['zoomKey', 'zoomKey', 'fit']);
 });
 
 test('the key hints the class hides, and the rows it marks, are the single keys', () => {

@@ -809,6 +809,17 @@ function fmtK(k) {
   return (k < 0 && +t ? '−' : '+') + t;
 }
 
+// A stats list. A missing value shows "–", which screen readers skip or call
+// "en dash": it is read as "not measured".
+function statRows(el, rows) {
+  for (const [k, v] of rows) {
+    const dd = document.createElement('dd');
+    if (v === '–') dd.innerHTML = '<span aria-hidden="true">–</span><span class="vh">not measured</span>';
+    else dd.textContent = v;
+    el.append(Object.assign(document.createElement('dt'), { textContent: k }), dd);
+  }
+}
+
 function renderLensStats() {
   const el = $('lensStats');
   el.textContent = '';
@@ -821,13 +832,7 @@ function renderLensStats() {
     ['Edge bow at top', L.measured ? `${(Math.abs(L.bow) * 100).toFixed(1)}% of height` : '–'],
     ['Result', L.corrected ? (L.k1 < 0 ? 'barrel, corrected' : 'pincushion, corrected') : L.measured ? 'straight' : L.atBound ? 'too strong to measure' : L.reason === 'inconsistent' ? 'edges disagree' : 'too few edges'],
   ];
-  for (const [k, v] of rows) {
-    const dt = document.createElement('dt');
-    dt.textContent = k;
-    const dd = document.createElement('dd');
-    dd.textContent = v;
-    el.append(dt, dd);
-  }
+  statRows(el, rows);
 }
 
 function analyze() {
@@ -2471,13 +2476,7 @@ function renderGrainCard() {
   ];
   // As the finding says it: a reduced copy is never 100% (16.1 MP is 0.996).
   if (gr.reduced) rows.push(['Measured at', `${Math.min(99, Math.round(gr.scale * 100))}% size`]);
-  for (const [k, v] of rows) {
-    const dt = document.createElement('dt');
-    dt.textContent = k;
-    const dd = document.createElement('dd');
-    dd.textContent = v;
-    el.append(dt, dd);
-  }
+  statRows(el, rows);
 }
 
 function renderGroupList() {
@@ -4838,7 +4837,8 @@ $('keysBtn').addEventListener('click', showKeys);
 // shortcuts (WCAG 2.1.4), so the shortcuts list can turn them off.
 let singleKeys = true;
 // While single keys are off, controls stop naming them and the list marks them off.
-const singleKeyEls = [...document.querySelectorAll('[aria-keyshortcuts]')].filter((el) => el.getAttribute('aria-keyshortcuts').length === 1);
+// The zoom buttons name +, - and 0 only in their tooltips.
+const singleKeyEls = [...document.querySelectorAll('[aria-keyshortcuts], [title]')].filter((el) => el.getAttribute('aria-keyshortcuts')?.length === 1 || / \(.\)$/.test(el.title));
 const keyOffs = [...document.querySelectorAll('.keylist .k1 + dd')].map((d) => d.appendChild(Object.assign(document.createElement('span'), { textContent: ' (off)', hidden: true })));
 function setSingleKeys(on) {
   singleKeys = on;
@@ -4847,10 +4847,10 @@ function setSingleKeys(on) {
   document.documentElement.classList.toggle('keys-off', !on);
   for (const s of keyOffs) s.hidden = on;
   for (const el of singleKeyEls) {
-    if (!el.dataset.key) el.dataset.key = el.getAttribute('aria-keyshortcuts');
+    if (!el.dataset.key) el.dataset.key = el.getAttribute('aria-keyshortcuts') ?? '';
     if (el.title && !el.dataset.title) el.dataset.title = el.title;
     if (el.dataset.title) el.title = on ? el.dataset.title : el.dataset.title.replace(/ \(.\)$/, '');
-    if (on) el.setAttribute('aria-keyshortcuts', el.dataset.key);
+    if (on && el.dataset.key) el.setAttribute('aria-keyshortcuts', el.dataset.key);
     else el.removeAttribute('aria-keyshortcuts');
   }
 }

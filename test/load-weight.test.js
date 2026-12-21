@@ -243,6 +243,21 @@ const BUDGET = {
   // 2026-12-21, patch 59 measured: a very tall picture beside another on
   // the compare page, or in the EXIF thumbnail check, is capped in height
   // (style.css). Measured then: 1,380,473 raw, 661,818 gzipped.
+  // 2026-12-21, patch 63 measured: a missing lens or grain stat is read as
+  // "not measured", and the grain legend says "0.3 to 1" (src/app.js,
+  // index.html). The stats rows' builder is shared, so it fits. Measured
+  // then: 1,380,587 raw, 661,928 gzipped.
+  // 2026-12-21, patch 64 measured: the single-key note names Enter and
+  // Space on the photo among the keys that keep working (index.html).
+  // Measured then: 1,380,619 raw, 661,938 gzipped.
+  // 2026-12-21, patch 65 measured: the shortcuts list says X swaps a cast
+  // shadow (index.html). Measured then: 1,380,624 raw, 661,941 gzipped.
+  // 2026-12-21, patch 66 measured: with single keys off, the zoom buttons'
+  // tooltips stop naming +, - and 0 (src/app.js). Measured then: 1,380,746
+  // raw, 661,992 gzipped.
+  // 2026-12-21, patch 67 measured: the shortcuts list names the up and
+  // down keys on the panel grip (index.html). Measured then: 1,380,879 raw,
+  // 662,029 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,
