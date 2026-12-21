@@ -196,6 +196,21 @@ const BUDGET = {
   // 2026-12-21, patch 41 measured: how-it-works.html says a GIF's content
   // credentials are read, as patch 32 made them. Measured then: 1,378,997
   // raw, 661,268 gzipped.
+  // 2026-12-21, patch 44 measured: a line that misses its vanishing point
+  // is dashed as well as red (src/app.js). Measured then: 1,379,166 raw,
+  // 661,306 gzipped.
+  // 2026-12-21, patch 45 measured: the x/y readout empties when the
+  // pointer leaves the photo, marking ends or another photo opens
+  // (src/app.js). Measured then: 1,379,349 raw, 661,362 gzipped.
+  // 2026-12-21, patch 46 measured: keyboard focus on the Undo or Restore
+  // pill moves on when a new photo ends the pill (src/app.js, src/keep.js).
+  // Measured then: 1,379,490 raw, 661,419 gzipped.
+  // 2026-12-21, patch 47 measured: a requested AI check says each stage once,
+  // not again for a model read back (src/app.js). Measured then: 1,379,548
+  // raw, 661,448 gzipped.
+  // 2026-12-21, patch 48 measured: a model stage begun from this device says
+  // so when it goes on to download (src/app.js). Measured then: 1,379,631
+  // raw, 661,476 gzipped.
   shell: { raw: 1_381_000, gzip: 662_100 },
   thumb: 60_000,
   icon: 16_000,

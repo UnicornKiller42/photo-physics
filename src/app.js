@@ -1567,7 +1567,7 @@ function showView(name, { animate = true, dir = 1 } = {}) {
 // At the lowest detent the findings are inert, so focus goes to the grip.
 function moveFocus(el) {
   const a = document.activeElement;
-  const inPanel = !a || a === document.body || a === canvas || $('panel').contains(a) || a.closest?.('.zoom, .topbar');
+  const inPanel = !a || a === document.body || a === canvas || $('panel').contains(a) || a.closest?.('.zoom, .topbar, .undo-pill');
   if (el?.closest('[inert]')) el = $('grip');
   if (el && inPanel) el.focus({ preventScroll: true });
 }
@@ -1619,7 +1619,8 @@ function setMarking(on) {
   ui.mark = on;
   document.body.classList.toggle('marking', on);
   if (on && state.img) canvas.tabIndex = 0;
-  else { canvas.removeAttribute('tabindex'); keyCursor = null; keyCursorShown = false; }
+  // hideKeyCursor empties the x/y readout too.
+  else { canvas.removeAttribute('tabindex'); hideKeyCursor(); keyCursor = null; }
   labelCanvas();
   if (!on) setHint(null);
 }
@@ -3426,11 +3427,14 @@ function drawLines() {
       ctx.lineWidth = (sel ? 3 : 2) + (g.dots ? 1 : 0);
       ctx.strokeStyle = isBad ? COLORS.bad : g.color;
       if (g.dots) { ctx.setLineDash(GROUP_DOTS); ctx.lineCap = 'round'; }
+      // Dashed as well as red, as a shadow that disagrees is.
+      if (isBad) { ctx.setLineDash([4, 3]); ctx.lineCap = 'butt'; }
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
       if (g.dots) { ctx.setLineDash([]); ctx.lineCap = 'butt'; }
+      if (isBad) ctx.setLineDash([]);
       handle(a, 'circle', isBad ? COLORS.bad : g.color, sel, isHover('line', gi, 'a', i), 4);
       handle(b, 'circle', isBad ? COLORS.bad : g.color, sel, isHover('line', gi, 'b', i), 4);
       const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
@@ -4196,6 +4200,7 @@ function cancelPointDrag(d = drag) {
 canvas.addEventListener('pointerleave', () => {
   state.mouse = null;
   state.hover = null;
+  $('coords').textContent = '';
   draw();
 });
 
@@ -5864,9 +5869,11 @@ function aiProgress(p) {
     track.setAttribute('aria-valuenow', String(Math.round((100 * p.loaded) / p.total)));
   } else track.removeAttribute('aria-valuenow');
   track.setAttribute('aria-valuetext', t);
-  // Each stage is said once, not every megabyte.
-  if (ai.saidStage !== 'quiet' && p.stage !== ai.saidStage) {
-    ai.saidStage = p.stage;
+  // Each stage is said once a run, not every megabyte nor again for a model read back;
+  // one read from this device that goes on to download says so.
+  const k = `${ai.stage.split(',')[0]}|`;
+  if (ai.saidStage !== 'quiet' && !ai.saidStage.includes(k)) {
+    ai.saidStage += k;
     announce(`AI check: ${ai.stage}`);
   }
   for (const el of document.querySelectorAll('.ai-find-prog')) el.textContent = ai.stage;
@@ -6165,7 +6172,8 @@ function failLoad(seq, url, owned, tour = false, why = null) {
 // to the summary title (call the returned function once it shows).
 function pageFocus() {
   const a = document.activeElement;
-  const on = a === canvas || (!!a && $('panel').contains(a) && !$('vHome').contains(a));
+  // The pills over the photo go with it.
+  const on = a === canvas || !!a?.closest?.('.undo-pill') || (!!a && $('panel').contains(a) && !$('vHome').contains(a));
   return () => {
     if (!on || (a !== canvas && document.activeElement === a && !a.closest('[hidden], [inert]'))) return;
     const h = $('sumTitle');
@@ -6282,6 +6290,9 @@ function loadImage(url, name, preset = null, bytes = null, hint = null, { mode =
     document.title = state.name ? `${tn.length > 80 ? `${tn.slice(0, 79).join('')}…` : state.name} – Photo Physics` : 'Photo Physics';
     setFileName(state.name);
     $('dims').textContent = `${state.w} × ${state.h}`;
+  // No pointer spot from the last photo.
+  $('coords').textContent = '';
+  state.mouse = state.hover = null;
     fit();
     requestAnimationFrame(fit);
     setMode(state.mode);

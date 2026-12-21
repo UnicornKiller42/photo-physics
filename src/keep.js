@@ -117,6 +117,7 @@ export function pendingRestore(state, serialize, store = local()) {
 }
 
 let pill = null;
+let out = null; // where focus on the pill goes as it hides
 let offered = null; // the hash whose marks are on offer: saveKept leaves them
 let mine = null; // the last hash saved with marks on screen
 /** True while the Restore pill is on screen. */
@@ -124,8 +125,10 @@ export const shown = () => !!pill;
 
 /** Ends the offer: src/app.js calls it on each change to the marks and for another photo. */
 export function hide() {
+  const back = out?.();
   pill?.remove();
-  pill = offered = null;
+  pill = offered = out = null;
+  back?.();
 }
 
 /**
@@ -144,18 +147,14 @@ export function offer(state, serialize, restore, say, store = local(), doc = glo
   const b = make('button', 'undo-btn', 'Restore');
   const x = make('button', 'undo-btn', 'Start fresh');
   b.type = x.type = 'button';
-  const end = () => {
-    const had = pill?.contains(doc.activeElement);
-    hide();
-    if (had) back?.();
-  };
   b.addEventListener('click', () => {
-    end();
+    hide();
     // Marked as kept marks, so src/app.js does not word it as a file opened.
     restore(Object.assign(new Blob([p.json], { type: 'application/json' }), { kept: true }));
   });
-  x.addEventListener('click', end);
+  x.addEventListener('click', hide);
   pill.append(t, b, x);
+  out = () => (pill.contains(doc.activeElement) ? back : null);
   offered = state.hash;
   const h = doc.getElementById('hint');
   if (h && !h.hidden) pill.style.top = `${h.offsetTop + h.offsetHeight + 8}px`;

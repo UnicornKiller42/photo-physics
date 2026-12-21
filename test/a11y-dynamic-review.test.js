@@ -217,6 +217,7 @@ function openKit() {
   canvas.tabIndex = 0;
   add('div', 'empty', doc.body);
   add('span', 'dims', doc.body);
+  add('span', 'coords', doc.body);
   const panel = add('aside', 'panel', doc.body);
   add('button', 'grip', panel);
   const nav = add('div', 'panelNav', panel);
