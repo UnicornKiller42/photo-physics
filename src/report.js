@@ -195,7 +195,7 @@ export function baseName(name) {
   const n = String(name || 'image').normalize('NFC').replace(/\.[a-z0-9]{2,5}$/i, '');
   // No leading dot either: '._IMG_1234' would save as a hidden file.
   const safe = n.replace(/[^\p{L}\p{N}\p{M}_.-]+/gu, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|-+$/g, '');
-  return Array.from(safe).slice(0, NAME_LIMIT).join('').replace(/-+$/, '') || 'image';
+  return graphemes(safe).slice(0, NAME_LIMIT).join('').replace(/-+$/, '') || 'image';
 }
 
 // ---------- the PNG report ----------
