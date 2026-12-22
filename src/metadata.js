@@ -2371,6 +2371,7 @@ export function fileFindings(info, ctx = {}) {
   // Missing metadata: a note only.
   const hasExif = ex && (ex.make || ex.model || ex.software || ex.dateTimeOriginal || ex.modifyDate);
   const unread = info.format === 'other' && !info.bare && UNREAD_KINDS[info.kind];
+  const empty = 'its EXIF has no camera, date or software fields';
   // Damaged, not cut off (that has its own note): what is missing may not have been taken out.
   const damaged = !info.truncated && (info.damaged || ex?.damaged);
   if (damaged) {
@@ -2395,21 +2396,20 @@ export function fileFindings(info, ctx = {}) {
   } else if (damaged) {
     // Noted above.
   } else if (!hasExif && !info.xmp && !info.c2pa && !info.text.length) {
-    const what = ex ? 'its EXIF has no camera, date or software fields, and there is no XMP or content credentials' : 'no EXIF, XMP or content credentials';
+    const what = ex ? `${empty}, and there is no XMP or content credentials` : 'no EXIF, XMP or content credentials';
     items.push({
       status: 'info',
       text: `File: ${fmt ? `${fmt} with ` : ''}no camera metadata (${what}). That is common and says nothing on its own: most platforms and messaging apps strip metadata on upload, and so do many editors and converters.`,
     });
   } else if (!hasExif && info.format !== 'png' && info.format !== 'gif') {
-    items.push({ status: 'info', text: 'File: no camera metadata (EXIF). Platforms and messaging apps usually strip it on upload, so this says nothing on its own.' });
+    items.push({ status: 'info', text: `File: no camera metadata (${ex ? empty : 'EXIF'}). Platforms and messaging apps usually strip it on upload, so this says nothing on its own.` });
   }
 
   // Dates.
   if (ex?.dateTimeOriginal && ex?.modifyDate) {
     let a = exifDate(ex.dateTimeOriginal);
     let b = exifDate(ex.modifyDate);
-    // Each in its own zone when both offsets are known: a phone that crossed
-    // zones between taking and editing would otherwise add hours.
+    // Zones, spans and quoting: README.md, "The file itself".
     const zone = (o) => { const v = offsetMinutes(o); return v == null ? null : v * 60_000; };
     const za = zone(ex.offsetTimeOriginal);
     const zb = zone(ex.offsetTime);
@@ -2421,17 +2421,14 @@ export function fileFindings(info, ctx = {}) {
       const days = ms / 86_400_000;
       return Math.round(days) >= 730 ? `${Math.round(days / 365.25)} years` : days >= 2 ? `${Math.round(days)} days` : days >= 2 / 24 ? `${Math.round(days * 24)} hours` : `${Math.round(days * 1440)} minutes`;
     };
-    // Read in their zones, the dates are quoted with their offsets, so the
-    // clock times shown add up.
     const off = (o) => (zoned ? ` ${o.trim()}` : '');
     const apart = zoned && za !== zb ? '; each read in its own time zone' : '';
     const both = `EXIF DateTimeOriginal ${isolate(clip(ex.dateTimeOriginal, 40) + off(ex.offsetTimeOriginal))}, ModifyDate ${isolate(clip(ex.modifyDate, 40) + off(ex.offsetTime))}${apart}`;
     if (a != null && b != null && b - a > 120_000) {
       items.push({ status: 'info', text: `File: saved again ${spanOf(b - a)} after it was taken (${both}).` });
     } else if (a != null && b != null && a - b > 120_000) {
-      // Saved before it was taken: one date is wrong. Worded so that fileKey
-      // reads it as 'dates', not 'resaved'. A time zone is named as a cause
-      // only when the file does not give both offsets.
+      // Worded so that fileKey reads it as 'dates', not 'resaved', and the
+      // File card (src/cards.js) finds a time zone cause by ' zone,'.
       const causes = zoned ? 'a camera clock set wrong or a date changed by hand' : 'a camera clock set wrong, a date changed by hand, or software that wrote one date in another time zone';
       items.push({ status: 'info', text: `File: last saved ${spanOf(a - b)} before it was taken (${both}). A file can't be saved before it is taken, so one of the two dates is wrong. That happens with ${causes}, so it is not proof of an edit.` });
     }
@@ -2588,12 +2585,13 @@ const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEI
 
 
 /** An EXIF date ("2024:06:05 09:39:00") as "5 Jun 2024, 09:39", plus any
- * offset. Fixed English months, not the locale's; unparsed text as it is. */
+ * offset, one not in the EXIF form as not read. Fixed English months, not the locale's; unparsed text as it is. */
 export function dateText(raw, offset) {
   // Only what exifDate reads, so a row never shows a date the notes skip.
   const m = exifDate(raw) != null && DATE_RE.exec(raw);
   if (!m) return raw;
-  const off = typeof offset === 'string' && /^[+-]\d{2}:\d{2}$/.test(offset.trim()) ? ` ${offset.trim()}` : '';
+  const o = `${offset || ''}`.trim();
+  const off = /^[+-]\d\d:\d\d$/.test(o) ? ` ${o}` : /^[+-][\d:]{1,5}$/.test(o) ? ` (offset ${o} not read)` : '';
   return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}, ${m[4]}:${m[5]}${off}`;
 }
 

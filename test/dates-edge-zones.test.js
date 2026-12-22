@@ -87,9 +87,9 @@ test('an offset without its colon is not read: bare dates, and the zone named as
   assert.match(before, /last saved 3 hours before/);
   assert.match(before, /software that wrote one date in another time zone/);
   assert.doesNotMatch(before, /0545/);
-  // The row leaves an unread offset out rather than showing it as a zone.
+  // The row quotes an unread offset as not read rather than showing it as a zone.
   const rows = fileRows(fileInfo({ dateTimeOriginal: '2024:06:05 10:00:00', offsetTimeOriginal: '+0545' }));
-  assert.deepEqual(rows.find((r) => r[0] === 'Taken'), ['Taken', '5 Jun 2024, 10:00']);
+  assert.deepEqual(rows.find((r) => r[0] === 'Taken'), ['Taken', '5 Jun 2024, 10:00 (offset +0545 not read)']);
 });
 
 test('sub-seconds in the date string do not change the count', () => {

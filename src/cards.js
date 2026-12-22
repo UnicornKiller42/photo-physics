@@ -331,7 +331,7 @@ export function plainCard(check, items, ctx = {}) {
           : 'Most platforms and messaging apps strip camera data on upload, and so do many editors.');
     } else if (keys.includes('dates')) {
       p.summary = "The file's dates are out of order.";
-      p.body.push('The file says it was last saved before the photo was taken, so one of the two dates is wrong. A camera clock set wrong or a date changed by hand does this too, so it is not proof of an edit. Both dates are under Details.');
+      p.body.push(`The file says it was last saved before the photo was taken, so one of the two dates is wrong. A camera clock set wrong${items.some((x) => / zone,/.test(x.text)) ? ', a date changed by hand or one date written in another time zone' : ' or a date changed by hand'} does this too, so it is not proof of an edit. Both dates are under Details.`);
     } else if (keys.includes('resaved') || keys.includes('resized')) {
       p.summary = 'Saved again after it was taken. That is routine.';
       p.body.push('The file was resized or saved again by other software. Phones, editors and platforms do this all the time.');
