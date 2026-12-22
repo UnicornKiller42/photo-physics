@@ -500,13 +500,18 @@ function firstLi(xml) {
   return end < 0 ? null : xml.slice(gt + 1, end);
 }
 
-/** Text with <...> tags removed, in linear time. */
+/** Text with <...> tags removed and CDATA kept (its & escaped, for xmlDecode), in linear time. */
 function stripTags(s) {
   let out = '';
   let i = 0;
+  let no; // no ]]> from here on
   for (;;) {
     const lt = s.indexOf('<', i);
     if (lt < 0) return out + s.slice(i);
+    const cd = !no && s.startsWith('<![CDATA[', lt);
+    const e = cd ? s.indexOf(']]>', lt) : -1;
+    if (e > 0) { out += s.slice(i, lt) + s.slice(lt + 9, e).replace(/&/g, '&amp;'); i = e + 3; continue; }
+    no ||= cd;
     const gt = s.indexOf('>', lt + 1);
     if (gt < 0) return out + s.slice(i);
     out += gt === lt + 1 ? s.slice(i, gt + 1) : s.slice(i, lt);
@@ -735,15 +740,7 @@ export function mergeXmp(main, ext) {
 
 // ---------- C2PA / JUMBF ----------
 
-/**
- * Reassemble the JUMBF boxes in JPEG APP11 segments (JPEG XT, ISO/IEC
- * 18477-3, used by ISO/IEC 19566-5). `segments` are the payloads: 'JP', En
- * (box instance, 2 bytes), Z (packet sequence, 4 bytes), then the superbox's
- * LBox/TBox (and XLBox when LBox is 1), repeated in every packet. Packets are
- * grouped by En in order of first appearance and sorted by Z (a repeated Z
- * counts once); only the first keeps its box header, so a string split
- * across two segments reads whole.
- */
+/** The JUMBF boxes in JPEG APP11 segments, joined: README.md, "Notes on the code". */
 export function joinJumbf(segments) {
   const groups = new Map();
   for (const seg of segments) {
@@ -1929,7 +1926,7 @@ export async function readFileInfo(input) {
     const kind = sniffFormat(u8);
     // A bare JPEG XL codestream, unlike the container, has no place for metadata.
     const bare = kind === 'jxl' && u8[0] === 0xff ? { bare: true } : {};
-    return { format: 'other', kind, ...bare, bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
+    return { format: 'other', kind, ...bare, big: kind == 'tiff' && /\+/.test(ascii(u8, 0, 4)), bytes: u8.length, exif: null, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
   }
   info.bytes = u8.length;
   info.text = info.text || [];
@@ -2385,7 +2382,7 @@ export function fileFindings(info, ctx = {}) {
   } else if (unread) {
     items.push({
       status: 'info',
-      text: `File: the metadata in ${unread} files is not read here, so camera data, dates and editing software are not checked. A copy converted to JPEG keeps most of it and can be checked.`,
+      text: `File: the metadata in ${info.kind == 'jxl' ? 'JPEG XL files is not read here' : `this ${fmt || unread} file could not be read`}, so camera data, dates and editing software are not checked. A copy converted to JPEG keeps most of it and can be checked.`,
     });
   } else if (info.format === 'gif' && !info.xmp && !info.c2pa && !info.text.length) {
     // GIF has no place for EXIF: nothing was taken out.
@@ -2428,7 +2425,7 @@ export function fileFindings(info, ctx = {}) {
       items.push({ status: 'info', text: `File: saved again ${spanOf(b - a)} after it was taken (${both}).` });
     } else if (a != null && b != null && a - b > 120_000) {
       // Worded so that fileKey reads it as 'dates', not 'resaved', and the
-      // File card (src/cards.js) finds a time zone cause by ' zone,'.
+      // File card (src/cards.js) finds a time zone cause by 'zone, so'.
       const causes = zoned ? 'a camera clock set wrong or a date changed by hand' : 'a camera clock set wrong, a date changed by hand, or software that wrote one date in another time zone';
       items.push({ status: 'info', text: `File: last saved ${spanOf(a - b)} before it was taken (${both}). A file can't be saved before it is taken, so one of the two dates is wrong. That happens with ${causes}, so it is not proof of an edit.` });
     }
@@ -2520,13 +2517,13 @@ export function fileFindings(info, ctx = {}) {
   return items;
 }
 
-/** Formats with metadata not read here: unread HEIC/AVIF brands, BigTIFF with offset size not 8, JPEG XL. */
-const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'BigTIFF', jxl: 'JPEG XL' };
+/** Unread files: JPEG XL, or HEIC/AVIF brands and TIFF headers (ORF, RW2, BigTIFF) not read. */
+const UNREAD_KINDS = { heic: 'HEIC', avif: 'AVIF', tiff: 'TIFF', jxl: 'JPEG XL' };
 
 /** Names of the formats read here. */
 const FORMAT_NAME = { jpeg: 'JPEG', png: 'PNG', webp: 'WebP', heic: 'HEIC', heif: 'HEIF', avif: 'AVIF', tiff: 'TIFF', gif: 'GIF' };
-/** A read file's format name: a BigTIFF one is named BigTIFF. */
-const formatName = (info) => (info.format === 'tiff' && info.big ? 'BigTIFF' : FORMAT_NAME[info.format] || null);
+/** A file's format name: a BigTIFF one, read or not, is named BigTIFF. */
+const formatName = (info) => (info.big ? 'BigTIFF' : FORMAT_NAME[info.format] || null);
 
 /** EXIF Make values (first word, any case) of makers that only make phones. */
 const PHONE_ONLY_MAKES = 'xiaomi redmi poco oneplus oppo vivo realme motorola huawei honor nothing fairphone hmd'.split(' ');
@@ -2585,13 +2582,13 @@ const KIND_NAME = { gif: 'GIF', svg: 'SVG', bmp: 'BMP', tiff: 'TIFF', heic: 'HEI
 
 
 /** An EXIF date ("2024:06:05 09:39:00") as "5 Jun 2024, 09:39", plus any
- * offset, one not in the EXIF form as not read. Fixed English months, not the locale's; unparsed text as it is. */
+ * offset, one not read as a zone (offsetMinutes) as not read. Fixed English months, not the locale's; unparsed text as it is. */
 export function dateText(raw, offset) {
   // Only what exifDate reads, so a row never shows a date the notes skip.
   const m = exifDate(raw) != null && DATE_RE.exec(raw);
   if (!m) return raw;
   const o = `${offset || ''}`.trim();
-  const off = /^[+-]\d\d:\d\d$/.test(o) ? ` ${o}` : /^[+-][\d:]{1,5}$/.test(o) ? ` (offset ${o} not read)` : '';
+  const off = offsetMinutes(o) != null ? ` ${o}` : /^[+-][\d:]{1,5}$/.test(o) ? ` (offset ${o} not read)` : '';
   return `${+m[3]} ${MONTHS[+m[2] - 1]} ${m[1]}, ${m[4]}:${m[5]}${off}`;
 }
 

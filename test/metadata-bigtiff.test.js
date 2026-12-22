@@ -245,8 +245,8 @@ test('BigTIFF headers: short is cut off, a wrong offset size is named, not read'
   const odd = await readFileInfo(Uint8Array.from([...enc('II+\0'), 4, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, ...new Array(32).fill(0)]));
   assert.equal(odd.format, 'other');
   assert.equal(odd.kind, 'tiff');
-  assert.match(fileRows(odd)[0][1], /^TIFF/);
-  assert.ok(fileFindings(odd).some((x) => /not read/.test(x.text)));
+  assert.match(fileRows(odd)[0][1], /^BigTIFF · /);
+  assert.ok(fileFindings(odd).some((x) => /could not be read/.test(x.text)));
 });
 
 test('IFD loops and random BigTIFF bytes never throw or hang', async () => {

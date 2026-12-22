@@ -38,7 +38,8 @@ test('an offset no time zone has is shown as written, not read as hours', () => 
   for (const bad of ['+99:00', '+05:75', '-13:00', '+14:30', '+24:00']) {
     const exif = { dateTimeOriginal: '2024:06:05 10:00:00', offsetTimeOriginal: bad, modifyDate: '2024:06:05 10:00:00', offsetTime: '+00:00' };
     assert.deepEqual(dateNotes(exif), [], bad);
-    assert.equal(row(exif, 'Taken'), `5 Jun 2024, 10:00 ${bad}`, bad);
+    // Quoted as not read, so the row does not show a zone the notes skip.
+    assert.equal(row(exif, 'Taken'), `5 Jun 2024, 10:00 (offset ${bad} not read)`, bad);
   }
 });
 

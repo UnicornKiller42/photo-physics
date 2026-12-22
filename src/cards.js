@@ -315,7 +315,7 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = 'A drawing, not a photo.';
       p.body.push('SVG files hold shapes and text, not camera pixels. The checks look at the picture as the browser draws it, but grain and camera data say nothing here.');
     } else if (keys.includes('unread')) {
-      p.summary = "This file type's metadata isn't read here.";
+      p.summary = "This file's metadata isn't read here.";
       p.body.push('The File check reads camera data from JPEG, PNG, WebP, HEIC, HEIF, AVIF, TIFF and GIF files. This file may hold camera data too, but the tool cannot read it, so the check has nothing to say either way.');
     } else if (keys.includes('damaged')) {
       p.summary = "Part of the file's metadata couldn't be read.";
@@ -331,7 +331,7 @@ export function plainCard(check, items, ctx = {}) {
           : 'Most platforms and messaging apps strip camera data on upload, and so do many editors.');
     } else if (keys.includes('dates')) {
       p.summary = "The file's dates are out of order.";
-      p.body.push(`The file says it was last saved before the photo was taken, so one of the two dates is wrong. A camera clock set wrong${items.some((x) => / zone,/.test(x.text)) ? ', a date changed by hand or one date written in another time zone' : ' or a date changed by hand'} does this too, so it is not proof of an edit. Both dates are under Details.`);
+      p.body.push(`The file says it was last saved before the photo was taken, so one of the two dates is wrong. A camera clock set wrong${items.some((x) => /zone, so[^)]*$/.test(x.text)) ? ', a date changed by hand or one date written in another time zone' : ' or a date changed by hand'} does this too, so it is not proof of an edit. Both dates are under Details.`);
     } else if (keys.includes('resaved') || keys.includes('resized')) {
       p.summary = 'Saved again after it was taken. That is routine.';
       p.body.push('The file was resized or saved again by other software. Phones, editors and platforms do this all the time.');

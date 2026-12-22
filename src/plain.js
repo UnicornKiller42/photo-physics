@@ -148,7 +148,7 @@ export function fileKey(text) {
   if (/^Lead: the embedded EXIF thumbnail/.test(text)) return 'thumb';
   if (/thumbnail matches/.test(text)) return 'thumb-ok';
   if (/no camera metadata/.test(text)) return 'nometa';
-  if (/metadata in \w+( \w+)? files is not read/.test(text)) return 'unread';
+  if (/metadata in [\w ]+ (is|could) not/.test(text)) return 'unread';
   if (/content credentials/.test(text)) return 'c2pa';
   if (/last saved .* before it was taken/.test(text)) return 'dates';
   if (/saved again|re-saved|standard library tables/.test(text)) return 'resaved';

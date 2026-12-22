@@ -278,3 +278,40 @@ test('both docs name a file that could not be read among the open errors', async
   assert.match(readme, /the message says why in plain words: it is empty, it could not be read,/);
   assert.match(howto, /gets one plain line saying why: empty, unreadable,/);
 });
+
+test('README names the File notes on thumbnail tables and a phone photo without a position', async () => {
+  const { fileFindings } = await import('../src/metadata.js');
+  const base = { format: 'jpeg', bytes: 1000, xmp: null, c2pa: null, text: [], generators: [], editors: [] };
+  const say = (info) => fileFindings({ ...base, ...info }, { w: 100, h: 100 }).map((x) => x.text).join('\n');
+  const thumb = say({ quality: { standard: true, quality: 85 }, exif: { thumb: { quality: { standard: false } } } });
+  assert.match(thumb, /standard library tables \(quality 85\), but its EXIF thumbnail has different, non-standard tables/);
+  assert.match(readme, /Standard tables in the image beside non-standard ones in its EXIF thumbnail get a note too/);
+  const phone = { make: 'Apple', model: 'iPhone 15' };
+  assert.match(say({ exif: phone }), /names a phone, but there is no location \(GPS\)\. Browsers/);
+  assert.match(say({ exif: { ...phone, gps: { blank: true } } }), /names a phone, but there is no location \(GPS\): its GPS fields hold only zeros/);
+  // A GPS block with no position that reads ("present") gets neither note.
+  assert.doesNotMatch(say({ exif: { ...phone, gps: { lat: null, lon: null, alt: 34, time: null } } }), /names a phone/);
+  assert.match(readme, /A photo whose camera data names a phone but has no GPS fields gets a note that browsers often remove the location/);
+  assert.match(readme, /and one with zeros a note that phones write them with no fix/);
+});
+
+test('README names the could-not-be-read File note for unread HEIC, AVIF, BigTIFF, ORF and RW2 headers', async () => {
+  const { readFileInfo, fileFindings, fileRows } = await import('../src/metadata.js');
+  const { fileKey } = await import('../src/plain.js');
+  const head = (s, n = 32) => Uint8Array.from({ length: n }, (_, i) => (i < s.length ? s.charCodeAt(i) : 0));
+  const cases = [
+    ['HEIC', head('\0\0\0\x10ftyphevx\0\0\0\0', 16)],
+    ['AVIF', head('\0\0\0\x10ftypxxxxavif', 16)],
+    ['BigTIFF', head('II+\0\x04\0\0\0\x10\0\0\0\0\0\0\0')],
+    ['TIFF', head('IIRO\x08\0\0\0')], // Olympus ORF
+    ['TIFF', head('IIU\0\x18\0\0\0')], // Panasonic RW2
+  ];
+  for (const [name, u8] of cases) {
+    const info = await readFileInfo(u8);
+    assert.match(fileRows(info)[0][1], new RegExp(`^${name} · `));
+    const note = fileFindings(info).find((x) => fileKey(x.text) === 'unread');
+    assert.match(note?.text || '', new RegExp(`metadata in this ${name} file could not be read`));
+  }
+  assert.match(readme, /such as a HEIC or AVIF file with ftyp brands it does not know, a BigTIFF header whose offset size is not 8, or an Olympus ORF or Panasonic RW2 file, which starts like a TIFF but with the maker's own header, gets a File note that the metadata in this file could not be read/);
+  assert.match(readme, /The note names the format as the \*\*Format\*\* row does: BigTIFF for such a BigTIFF header, TIFF for ORF and RW2\./);
+});

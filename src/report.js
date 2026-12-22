@@ -190,12 +190,13 @@ export function download(blob, filename) {
 /** How many characters of the photo's name a saved file keeps. */
 const NAME_LIMIT = 60;
 
-/** A photo's name made safe for a file name: letters, digits and marks stay, the rest become dashes. */
+/** A photo's name as a file name: letters, digits and marks stay, the rest become dashes. */
 export function baseName(name) {
-  const n = String(name || 'image').normalize('NFC').replace(/\.[a-z0-9]{2,5}$/i, '');
+  const n = String(name || 'image').normalize('NFC').replace(/\.([a-z][a-z0-9]{1,4}|3fr)$/i, '');
   // No leading dot either: '._IMG_1234' would save as a hidden file.
   const safe = n.replace(/[^\p{L}\p{N}\p{M}_.-]+/gu, '-').replace(/-{2,}/g, '-').replace(/^[-.]+|-+$/g, '');
-  return graphemes(safe).slice(0, NAME_LIMIT).join('').replace(/-+$/, '') || 'image';
+  let k = NAME_LIMIT;
+  return graphemes(safe).filter((g) => (k -= [...g].length) >= 0).join('').replace(/-+$/, '') || 'image';
 }
 
 // ---------- the PNG report ----------
