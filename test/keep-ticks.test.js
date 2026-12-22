@@ -86,3 +86,17 @@ test('restored or loaded marks, all removed, drop the entry too', () => {
     assert.equal(readKept(HASH, store), null, `cleared after ${viaPill ? 'Restore' : 'a loaded analysis'}: the entry goes`);
   }
 });
+
+test('marks from an earlier opening of the photo in this page do not let ticks drop the entry', () => {
+  const store = fakeStorage();
+  // Marked and saved when first opened here (fileRun 7), then another photo.
+  const first = { ...photo({ constraints: [{ s: { x: 1, y: 1 }, o: { x: 2, y: 2 }, deg: 3 }] }), fileRun: 7 };
+  assert.equal(saveKept(first, serialize, true, store), true);
+  // The same photo opened again: its marks are offered, and only ticks follow.
+  const again = (flat) => ({ ...ticked(flat), fileRun: 9 });
+  assert.ok(offer(again(false), serialize, () => {}, null, store, pillDoc()), 'the Restore pill shows');
+  saveKept(again(true), serialize, true, store);
+  hide();
+  assert.equal(saveKept(again(true), serialize, true, store), false);
+  assert.equal(countMarks(readKept(HASH, store)), 1, 'the kept mark is still there');
+});
