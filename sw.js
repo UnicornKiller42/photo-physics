@@ -15,7 +15,7 @@
 // checks it). Partly-out deploys, and one version per page (SHELL_VERSION in
 // src/version.js): README.md, "Run it locally".
 
-const VERSION = '6f7440c14d66a39d';
+const VERSION = '3df69bc8a4faafd4';
 const PREFIX = 'photo-physics-';
 const SHELL_CACHE = `${PREFIX}shell-${VERSION}`;
 // Not versioned: full example photos and analyses stay through updates.

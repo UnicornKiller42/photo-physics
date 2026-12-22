@@ -65,14 +65,19 @@ test('both docs state the line tolerance range parseAnalysis keeps', () => {
 });
 
 test('both docs leave the AI threshold to the weights file and state the large-photo size', () => {
-  // The threshold lives only in the probe's weights file and changes with
-  // each refit, so neither doc names a number for it.
+  // The threshold lives only in the probes' weights files and changes with
+  // each refit. how-it-works.html names no number for it; README.md names
+  // both, rounded, so they must follow the files.
   const t = JSON.parse(read('models/commfor-384-probe/probe.json')).threshold;
-  assert.ok(Number.isFinite(t));
+  const t2 = JSON.parse(read('models/siglip2-b16-probe/probe.json')).threshold;
+  assert.ok(Number.isFinite(t) && Number.isFinite(t2));
   for (const doc of [readme, howto]) {
     assert.match(doc, /at or above its threshold/i);
     assert.doesNotMatch(doc, /score of [\d.]+ or more|threshold of [\d.]+/);
   }
+  assert.doesNotMatch(howto, /threshold,? [\d.]+/);
+  assert.equal(num(readme, /The threshold, ([\d.]+) on the averaged score/, 'README fused threshold'), Math.round(t2 * 100) / 100);
+  assert.equal(num(readme, /The first model's own threshold, ([\d.]+),/, 'README first-model threshold'), Math.round(t * 100) / 100);
   const px = num(read('src/canvas.js'), /export const MAX_CANVAS_PIXELS = ([\d.e]+);/, 'MAX_CANVAS_PIXELS');
   assert.equal(num(readme, /larger than about (\d+) megapixels/, 'README large photos') * 1e6, px);
   assert.equal(num(howto, /A photo over (\d+) megapixels/, 'how-it-works large photos') * 1e6, px);
@@ -252,4 +257,24 @@ test('README states the starting tolerance and slider range of shadows and refle
   assert.deepEqual(r.slice(1).map(Number), [refl, rMax]);
   assert.equal(num(readme, /within the match's tolerance \(±([\d.]+)° unless you widen it\)/, 'the wedge default'), cast);
   assert.equal(num(readme, /by more than their tolerance \(±([\d.]+)° unless you widen it\)/, 'the reflection default'), refl);
+});
+
+test('both docs state the crop SigLIP 2 looks at, from src/siglip.js', () => {
+  const sg = read('src/siglip.js');
+  const resize = num(sg, /export const SG_RESIZE = (\d+);/, 'SG_RESIZE');
+  const crop = num(sg, /export const SG_CROP = (\d+);/, 'SG_CROP');
+  // Not the first model's 440 short side: SigLIP 2 has a resize of its own.
+  const h = howto.match(/SigLIP 2 looks once, at the middle (\d+) × (\d+) of the image reduced to (\d+) on its short side/);
+  assert.ok(h, 'how-it-works describes the SigLIP 2 crop');
+  assert.deepEqual(h.slice(1).map(Number), [crop, crop, resize]);
+  const r = readme.match(/reduced to (\d+) pixels on its short side and cropped to the middle (\d+) × (\d+)/);
+  assert.ok(r, 'README describes the SigLIP 2 crop');
+  assert.deepEqual(r.slice(1).map(Number), [resize, crop, crop]);
+});
+
+test('both docs name a file that could not be read among the open errors', async () => {
+  const { OPEN_ERRORS } = await import('../src/plain.js');
+  assert.match(OPEN_ERRORS.unread, /couldn't be read/);
+  assert.match(readme, /the message says why in plain words: it is empty, it could not be read,/);
+  assert.match(howto, /gets one plain line saying why: empty, unreadable,/);
 });
