@@ -735,6 +735,8 @@ function autoItems() {
   const gr = a.grain;
   if (!gr) return items; // the Grain card says the pass failed
   const sig = gr.median == null ? '' : sigmaText(gr.median);
+  // The blue squares drawGrain paints (sigma below 1).
+  const blue = () => gr.blocks.filter((b) => b.sigma < 1).length;
   if (gr.level === 'none') {
     // Clipped blocks aren't measured; when they are most of the grid the
     // larger kind is the reason, or both when neither is twice the other.
@@ -751,12 +753,9 @@ function autoItems() {
       : why === 'pattern' ? 'Grain: the smooth areas hold a fine pixel pattern, such as dithering, so there is no grain to measure.'
       : why === 'mixed' ? 'Grain: most of the photo is too dark, too bright or too strongly coloured to measure, as no grain survives in black shadows, blown highlights or a colour channel at 0 or 255.'
       : 'Grain: too few smooth areas (sky, walls, plain surfaces) to measure.';
-    // The blue squares drawGrain paints (sigma below 1).
-    const squares = gr.blocks.filter((b) => b.sigma < 1).length;
-    items.push({ check: 'grain', key: 'level-none', status: 'info', data: { why, squares }, text });
+    items.push({ check: 'grain', key: 'level-none', status: 'info', data: { why, squares: blue() }, text });
   } else if (gr.level === 'grainy') {
-    const squares = gr.blocks.filter((b) => b.sigma < 1).length;
-    items.push({ check: 'grain', key: 'level-grainy', status: 'info', data: { squares }, text: `Grain: smooth areas show grain like a camera's (grain strength σ ${sig}).` });
+    items.push({ check: 'grain', key: 'level-grainy', status: 'info', data: { squares: blue(), areas: gr.smooth }, text: `Grain: smooth areas show grain like a camera's (grain strength σ ${sig}).${gr.smooth ? ` ${gr.smooth > 1 ? `${gr.smooth} areas have` : 'One area has'} far less grain. A smooth subject such as sky or a wall can cause this too, so it is something to look at, not proof.` : ''}` });
   } else {
     // A reduced copy is never said as 100%: 16.1 MP rounds there (scale 0.996).
     const shrunk = gr.reduced ? Math.min(99, Math.round(gr.scale * 100)) : null;

@@ -102,12 +102,10 @@ export function plainCard(check, items, ctx = {}) {
     const SHRUNK = `This photo is large, so it was measured at ${shrunk}% size, and shrinking smooths some grain away.`;
     // Each odd area is its own item, and each is outlined on the photo.
     const patches = items.filter((x) => x.key === 'patch').length;
-    if (patches > 1) {
-      p.summary = `${patches} smooth areas have much less grain than similar areas.`;
-      p.body.push(`Most smooth areas show fine pixel-to-pixel variation, the grain a camera leaves, but ${patches} have far less than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. They may also have been retouched, pasted or generated. The areas are outlined on the photo.`, SQUARES);
-    } else if (f('patch')) {
-      p.summary = 'One smooth area has much less grain than similar areas.';
-      p.body.push('Most smooth areas show fine pixel-to-pixel variation, the grain a camera leaves, but one has far less than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. It may also have been retouched, pasted or generated. The area is outlined on the photo.', SQUARES);
+    if (patches) {
+      const many = patches > 1;
+      p.summary = `${many ? `${patches} smooth areas have` : 'One smooth area has'} much less grain than similar areas.`;
+      p.body.push(`Most smooth areas show fine pixel-to-pixel variation, the grain a camera leaves, but ${many ? `${patches} have` : 'one has'} far less than other smooth areas of the same brightness. JPEG compression can do that, since it flattens plain areas such as clear sky first, and so can portrait-mode background blur, denoising or smoothing by a phone or editor, or skin smoothing. ${many ? 'They' : 'It'} may also have been retouched, pasted or generated. The ${many ? 'areas are' : 'area is'} outlined on the photo.`, SQUARES);
     } else if (lvl?.key === 'level-clean') {
       p.summary = 'Very clean. Phones, editors and generators all do this.';
       p.body.push('Smooth areas show almost no camera grain. Phone processing, denoising, resizing and compression all remove it, and generated images often lack it too. On its own this says nothing either way.');
@@ -118,11 +116,15 @@ export function plainCard(check, items, ctx = {}) {
       p.body.push('Smooth areas show less camera grain than usual. Phone processing, denoising, resizing and compression all remove some of it, and generated images often lack it too. On its own this says nothing either way.');
       if (shrunk) p.body.push(SHRUNK);
       p.body.push(SQUARES);
+    } else if (lvl?.key === 'level-grainy' && lvl.data?.areas) {
+      const n = lvl.data.areas;
+      p.summary = `Grain like a camera's, but ${n > 1 ? `${n} areas have` : 'one area has'} far less.`;
+      p.body.push(`Smooth areas show the fine grain a camera sensor would leave, apart from ${n > 1 ? `${n} solid areas` : 'one solid area'} with far less. A smooth subject such as sky or a wall can cause this, and so can blur, denoising or compression, or retouching, pasting or generating. That makes it worth a look, not proof.`, SQUARES);
     } else if (lvl?.key === 'level-grainy') {
       p.summary = "Grain like a camera's. Generators and editors can add it too.";
-      p.body.push('Smooth areas show the fine grain a camera sensor would leave, and no area stands out.');
+      p.body.push('Smooth areas show the fine grain a camera sensor would leave, and no large area stands out.');
       // drawGrain still marks the blocks below 1, so say what they are.
-      if (lvl.data?.squares) p.body.push("Blue squares on the photo mark smooth areas with less grain than the rest. A few are normal in any photo, and here they don't gather into an odd area.");
+      if (lvl.data?.squares) p.body.push("Blue squares on the photo mark smooth areas with less grain than the rest. A few are normal in any photo, and no large solid area of them has far less.");
     } else if (lvl?.data?.why === 'palette') {
       p.summary = 'No grain to measure: the file holds at most 256 colours.';
       p.body.push("Grain is measured in smooth areas such as sky, walls and plain surfaces. This file holds at most 256 colours, as GIF files and palette PNGs do. Saving a photo that way replaces its grain with colour steps or dithering, which can read as more grain or less than the photo had, so it isn't measured. A copy in JPEG, PNG or WebP with full colour, if you can find one, can be measured.");

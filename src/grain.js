@@ -106,7 +106,10 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0, 
     : flat && measured >= enough && measured >= pattern ? 'flat'
       : pattern > 0 && measured + pattern >= enough ? 'pattern' : 'few';
   const patches = level === 'none' ? [] : findPatches(blocks);
-  return { blocks, cols, rows, measured, total, colour, clear, median, level, patches, why };
+  // Solid areas with far less grain (3 by 3 blocks or more): noted when their brightness is their own.
+  const smooth = level !== 'grainy' || patches.length ? 0
+    : gather(blocks.filter((b) => b.sigma < Math.min(1, median * 0.4)), true).length;
+  return { blocks, cols, rows, measured, total, colour, clear, median, level, patches, smooth, why };
 }
 
 /** For a file of at most 256 colours: level 'none', why 'palette'. */
@@ -146,12 +149,20 @@ export function findPatches(blocks) {
     v.sort((p, q) => p - q);
     ref.set(k, v[Math.floor(v.length / 2)]);
   }
-  const odd = new Set();
-  for (const b of blocks) {
+  return gather(blocks.filter((b) => {
     const r = ref.get(band(b));
-    if (r !== undefined && r >= 0.6 && b.sigma < r * 0.4) odd.add(`${b.x},${b.y}`);
-  }
-  // Connected components (4-neighbourhood).
+    return r !== undefined && r >= 0.6 && b.sigma < r * 0.4;
+  }));
+}
+
+/** Connected areas (4-neighbourhood) of at least six of these blocks, largest
+ *  first. `solid`: only those that hold a full 3 by 3 of them. */
+function gather(blocks, solid) {
+  const odd = new Set(blocks.map((b) => `${b.x},${b.y}`));
+  const full = (k) => {
+    const [x, y] = k.split(',').map(Number);
+    return [0, 1, 2].every((i) => [0, 1, 2].every((j) => odd.has(`${x + i},${y + j}`)));
+  };
   const seen = new Set();
   const patches = [];
   for (const key of odd) {
@@ -168,7 +179,7 @@ export function findPatches(blocks) {
         if (odd.has(nk) && !seen.has(nk)) { seen.add(nk); stack.push(nk); }
       }
     }
-    if (comp.length >= 6) {
+    if (comp.length >= 6 && (!solid || comp.some(full))) {
       const xs = comp.map((k) => +k.split(',')[0]);
       const ys = comp.map((k) => +k.split(',')[1]);
       patches.push({ blocks: comp.length, x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs) + 1, y1: Math.max(...ys) + 1 });
