@@ -637,7 +637,8 @@ function autoItems() {
   } else {
     const strict = state.autoStrict;
     const names = (ix) => joinList(ix.map((i) => groups[i].name));
-    if (strict && strict.status !== 'need-more') {
+    const done = strict && strict.status !== 'need-more';
+    if (done) {
       if (strict.status === 'ok') items.push({ check: 'perspective', key: 'strict-ok', status: 'ok', text: `Perspective: the detected groups marked On ground (${names(strict.groups)}) share one horizon.` });
       else {
         let t = `Perspective: the detected groups marked On ground (${names(strict.groups)}) cannot share one horizon.`;
@@ -647,13 +648,17 @@ function autoItems() {
         else if (strict.outliers.length) t += ` Leaving out any one of ${names(strict.outliers.map((j) => strict.groups[j]).sort((p, q) => p - q))} lets the others agree, so the lines don\u2019t show which one is off.`;
         items.push({ check: 'perspective', key: 'strict-bad', status: 'bad', text: t, box: groupBox(groups[strict.groups[one ? strict.outliers[0] : 0]]) });
       }
-    } else {
+    }
+    // A strict pass leaves a lead about another group.
+    if (!done || strict.status === 'ok') {
       // Indices refer to a.found; a group removed since (×) is not named.
       const hz = a.horizon;
       const found = a.found || groups;
       const shown = (i) => found[i] && groups.includes(found[i]);
       const g = hz.flagged.length && shown(hz.flagged[0]) ? found[hz.flagged[0]] : null;
-      if (g) {
+      if (done && (!g || strict.groups.includes(groups.indexOf(g)))) {
+        // The strict result above says it.
+      } else if (g) {
         const e = hz.errors[hz.flat.indexOf(hz.flagged[0])];
         // Only groups on that horizon share it: a small group far off it is
         // not judged, but is not named as agreeing either. 6° is the lead
@@ -664,7 +669,7 @@ function autoItems() {
         items.push({
           check: 'perspective', key: 'flag', data: { err: e }, box: groupBox(g),
           status: 'lead',
-          text: `Lead: lines in detected group ${g.name} point ${e.toFixed(1)}° off the horizon that ${joinList(others.map((i) => found[i].name))} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. Tick On ground for the groups on the ground to test this strictly.`,
+          text: `Lead: lines in detected group ${g.name} point ${e.toFixed(1)}° off the horizon that ${joinList(others.map((i) => found[i].name))} share. That is normal for sloped surfaces (roofs, ramps, awnings) and leaning objects, but not for a box or building standing on level ground. ${done ? `${g.name} is not marked On ground, so the strict test leaves it out.` : 'Tick On ground for the groups on the ground to test this strictly.'}`,
         });
       } else if (hz.status === 'ok') {
         // A large group left out is named, with the reason.
@@ -3257,7 +3262,7 @@ function drawAuto() {
     }
   }
   a.groups.forEach((g, gi) => {
-    const flagged = g.flagged && !state.autoStrict;
+    const flagged = g.flagged && (state.autoStrict?.status === 'ok' ? !state.autoStrict.groups.includes(gi) : state.autoStrict?.status !== 'bad');
     const bad = state.autoStrict?.status === 'bad' && state.autoStrict.outliers.length === 1 && state.autoStrict.groups[state.autoStrict.outliers[0]] === gi;
     const col = flagged || bad ? COLORS.bad : g.color;
     const sel = state.selected?.kind === 'auto' && state.selected.g === gi;

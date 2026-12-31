@@ -115,7 +115,7 @@ The tool cannot know which edges are level: roofs, ramps, awnings and leaning ob
 - **Each horizon group is tested without itself.** Each group that helped fix the horizon is also tested against the horizon the remaining groups give without it, since a group always sits on a horizon it helped fit.
 - **The horizon groups are substantial.** The two groups that fix the horizon must each be as substantial as a group has to be to raise a lead (20 edges and 30% of the strongest group's line length), so a strong group is never outvoted by a few short edges that happen to meet.
 
-In **Mark it yourself**, under **Lines**, tick **On ground** for detected groups you know lie level to turn the lead into a strict test.
+In **Mark it yourself**, under **Lines**, tick **On ground** for detected groups you know lie level to turn the lead into a strict test. When the ticked groups pass, a lead about a group you did not tick stays, on the card, in the summary and in the report.
 
 #### Area leads
 

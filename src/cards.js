@@ -51,6 +51,7 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = "One group of lines doesn't point at the scene's horizon.";
       p.body.push(`Lines that are level in the real world should all point at one horizon. One group points ${off} it.`);
       p.body.push('Roofs, ramps, awnings and leaning things do this honestly. A box or building standing on level ground should not.');
+      if (f('strict-ok')) p.body.push('The groups marked On ground do share one horizon. This group is not among them.');
     } else if (f('strict-ok')) {
       p.summary = 'The groups marked On ground share one horizon.';
       p.body.push('Every group marked On ground points at the same horizon, as it should in one photo.');
