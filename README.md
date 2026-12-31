@@ -267,7 +267,7 @@ Shadows and reflections stay manual on purpose. Deciding which shadow belongs to
 2. Click the exact point on the **object** that made that shadow tip, such as the top of the post.
 3. Repeat for three or more different objects, ideally spread across the picture. Pairs that lie along one line count as one.
 4. If a shadow is soft or you are unsure of the match, widen its tolerance with its slider. A cast shadow starts at ±3° and an attached one at ±5°; the slider goes up to ±30° in half-degree steps.
-5. No crisp cast shadow? Switch from **Cast** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click a short way from it, into the lit part.
+5. No crisp cast shadow? Switch from **Cast** to **Attached** (key `A`) and mark where light turns to shade on an object itself, such as the side of a face, a ball or a building corner: click a point on that boundary, then click well away from it, into the lit part.
 
 A match whose two points sit on one spot has no direction, so it does not count. When the shadows agree, the **Shadows** finding shows in green where the light can be. If that area lies far off the photo, the finding frames the shadows and an arrow points towards the light.
 
@@ -362,6 +362,7 @@ The report and the text name a likeliest odd mark only when there is exactly one
 **Save analysis** saves every mark and tolerance in a small, versioned JSON file (`photo-physics/1`), with each group's name and colour, and which detected groups (V1, V2, …) you ticked **On ground**. It also holds the photo's file name, pixel size and SHA-256 fingerprint, and when it was saved, but not the photo itself, so whoever you send it to needs the photo too.
 
 - The detected groups themselves are not saved, since detection runs again on the photo. Once it has finished, those ticks go back on the detected groups that point the same way, and one that matches no group is named in the message.
+- Each point also keeps the zoom it was placed at, so [short marks](#short-marks) get the same allowance on any screen.
 - Lines have no tolerance slider and the app always saves 1°, so a line tolerance read from a file is kept between 0.5° and 5°. Shadow and reflection tolerances are brought into their sliders' ranges and onto their half-degree steps.
 
 **Open a saved analysis** loads it back onto the same photo so you or a colleague can check and continue the work. Loading is one step in the history, so Undo while marking brings back the marks that were there before.
@@ -431,6 +432,7 @@ Even very large photos, such as a 60 MP scan, leave the page usable while the ch
 - **More than one light:** lamps plus daylight, or flash plus a window.
 - **Soft or overcast light:** shadows have no clear tip. Use wide tolerances or skip them.
 - **Wrong matches:** pairing a shadow point with the wrong object point will make a real photo look fake. Pick corners and tips you can identify with certainty.
+- **Short marks:** a point is only exact to a pixel or two on the screen, which turns a short mark a lot. The checks allow for that ([Short marks](#short-marks)), so short marks say little. Mark longer shadows, edges or reflections, or zoom in before placing the points.
 - **Uneven surfaces:** shadows falling across steps, walls or curbs bend.
 - **Curved or rippled reflecting surfaces:** the reflection check assumes one flat mirror, window or still water.
 - **Strong lens distortion:** wide-angle and fisheye images bend straight lines, which upsets the perspective check. The automatic check corrects a clear, simple bend when there are enough long edges; fisheye images, wavy (moustache) distortion, crops off-centre and lines you draw yourself are not corrected. Prefer edges near the centre.
@@ -445,7 +447,7 @@ This section covers the geometry behind the hand-marked checks. The app has a sh
 
 In the image, a point on a cast shadow, the point on the object that casts it, and the projected light source lie on one straight line. That holds for any camera position and any light, including the sun.
 
-Because no one can click two points perfectly, each match becomes a **wedge**: the light must lie within the match's tolerance (±3° unless you widen it) of the line from the shadow point through the object point. Every wedge is the intersection of two half-planes, so the question "is there one spot inside every wedge?" is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square (20 million pixels across, so even the sun's distant projection fits) with every half-plane.
+Because no one can click two points perfectly, each match becomes a **wedge**: the light must lie within the match's tolerance (±3° unless you widen it), or a little more for a [short mark](#short-marks), of the line from the shadow point through the object point. Every wedge is the intersection of two half-planes, so the question "is there one spot inside every wedge?" is a small linear feasibility problem. Photo Physics solves it exactly by clipping a very large square (20 million pixels across, so even the sun's distant projection fits) with every half-plane.
 
 - **Light behind the camera.** Its projection lands on the opposite side, which flips every wedge. The photo is consistent if either the normal or the flipped wedges share a point. The green area then marks where the shadows point, which is opposite the light, and the arrow is labelled that way. Near-parallel shadows, as from a distant sun, often fit both; the result then says the light can be in front of the camera or behind it, the arrow names both, and the green area shows where it can be if in front.
 - **Smallest conflict.** When there is no common point, a deletion filter removes matches one at a time while the rest still conflict. What remains is a set in which every match is needed for the contradiction. If it has more than two matches, and there are no more than 20 in all, every pair and then every triple is tried in case a smaller set also conflicts. These are drawn in red.
@@ -454,11 +456,21 @@ Because no one can click two points perfectly, each match becomes a **wedge**: t
 
 A match whose two points sit on one spot, or that has a coordinate that is not a finite number, constrains nothing and is left out, so it can neither pass nor fail the test. The solver is plain JavaScript with no dependencies ([`src/solver.js`](src/solver.js)) and has unit tests.
 
+### Short marks
+
+A point can only be placed to within a pixel or two on the screen, and a photo is usually shown smaller than it is, so the shorter a mark, the less its direction is known. For shadows, reflections and drawn lines, each point may be 1.5 screen pixels off at the zoom it was placed at. The angle this makes, atan(both allowances / length), is combined with the mark's tolerance as the root of the sum of squares. A shadow 1,000 photo pixels long, placed with 4 photo pixels to a screen pixel, is checked at ±3.1° instead of ±3°; one 120 pixels long at ±6.5°. Drawn lines start from a smaller tolerance, so they notice it more: at the same zoom, a line 1,000 photo pixels long is checked at ±1.2° instead of ±1°, and one of 400 at ±2.0°.
+
+The zoom is kept with each point and saved with the analysis (`px`, photo pixels per screen pixel), so the answer does not depend on the screen that opens it. Marks without it, such as those in older files, count as placed with the photo's longer side shown 1,000 pixels long. An allowance is never below that of one photo pixel to a screen pixel, nor above that of the longer side shown 200 pixels long.
+
+A real test needs three marks at least ten times as long as their allowance, which is about 30 pixels on the screen. Marks along one line count once, and lines that miss the point do not count. With fewer, agreement is not called a pass: the finding says the marks are too short to test, and a group of three or more such lines stays out of the horizon test. Two lines are never a test of their own, so a group of two still gives the horizon test its meeting point, however short they are. Marks that disagree are still reported.
+
+When enough marks are long, the check passes on those alone. The finding and its card then count only the marks long enough to test, name each shorter one, and say that nothing is known about it until it is marked again zoomed in.
+
 ### Vanishing points and the horizon
 
 Lines that are parallel in the world meet at a single **vanishing point** in the image. For each group, Photo Physics finds the point that best fits all the lines (a least-squares fit in homogeneous coordinates, computed on centred and scaled coordinates for numerical stability) and measures how many degrees each line misses it by.
 
-A line that misses by more than its tolerance (1 degree for every line you draw; a saved analysis may carry another, kept between 0.5 and 5 degrees) is marked. If that point leaves some lines beyond their tolerance, it then looks for any point that every line meets within its tolerance, since the best-fit point can sit slightly off in an honest group; the group only fails when no such point exists.
+A line that misses by more than its tolerance (1 degree for every line you draw; a saved analysis may carry another, kept between 0.5 and 5 degrees; a [short line](#short-marks) gets more) is marked. If that point leaves some lines beyond their tolerance, it then looks for any point that every line meets within its tolerance, since the best-fit point can sit slightly off in an honest group; the group only fails when no such point exists.
 
 A group is tested once it has three lines; a line whose two ends are the same point has no direction, fits any point, and does not count, and neither does a line with a coordinate that is not a finite number. Lines that lie too close to one line, such as pieces of one edge or edges a few pixels apart, fit any point along it, so they cannot fix a vanishing point either: such a group is not tested, and is left out of the horizon test, until edges farther apart are added.
 
@@ -476,7 +488,7 @@ See [`src/perspective.js`](src/perspective.js).
 
 On a flat reflecting surface, each point and its reflection are joined by a line perpendicular to the surface. All those lines are parallel in the world, so in the image they meet at one point, exactly like a group of parallel edges (O'Brien and Farid, 2012).
 
-Photo Physics fits that point and flags reflections that miss it by more than their tolerance (±2° unless you widen it), using the same robust fit as the perspective check, so a pair with both points on one spot does not count, and pairs whose lines lie too close to one line wait for pairs farther apart. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives.
+Photo Physics fits that point and flags reflections that miss it by more than their tolerance (±2° unless you widen it), or a little more for a [short pair](#short-marks), using the same robust fit as the perspective check, so a pair with both points on one spot does not count, and pairs whose lines lie too close to one line wait for pairs farther apart. When the camera looks level across still water, the point is infinitely far away and the lines run parallel, which one flat surface also gives.
 
 The lines also have a direction: every reflection lies beyond its object, on the same side of the surface, so every line from an object to its reflection heads the same way, all towards the meeting point or all away from it. A pair that heads the other way fails even when its line meets the point. It was marked reflection first, or the reflection belongs to another surface; one such pair among four or more is named as the likeliest odd one out. Because objects and reflections are both in front of the camera, the meeting point lies beyond every reflection or behind every object, so a pair whose line meets it between its two points is flagged as well.
 
@@ -523,6 +535,54 @@ AI_E2E=1 node --test test/e2e-real.test.js
 ## Notes on the code
 
 Longer notes moved out of the shipped modules, so the offline shell stays small.
+
+**`src/lens.js`, `fitK1`.** Estimates k1 from chains of edge points, which lie along edges that are straight in the world. `cap` is the largest RMS misfit, in pixels, that a chain may contribute, and k1 is searched in [-`kMax`, `kMax`]. In the result, `flat` means that no k1 fits better than another, so there is no estimate (k1 is 0 and sigma Infinity). `atBound` means that the best k1 is the end of the range; the true value may lie beyond, so sigma is Infinity.
+
+**`src/detector.js`, `jobRunner`.** The worker's job loop: returns the message handler. Jobs run in turn; a job's id, or a {type: 'cancel', before} message, makes every older job stale. A stale job still queued never starts; a running one stops at its next checkpoint: after the shared load, after decoding, between the preprocessed views, between model views, and before the second model and its run. It says only {id, type: 'cancelled'}. Loaded models stay loaded for the next job. `deps` swaps browser pieces for test stubs.
+
+**`src/compare.js`, `metaDiff`.** The fields the two files state differently. Returns {rows, same, unread}: `rows` holds [label, this photo's value, other copy's value] ('none' when a file lacks it), `same` is the number of fields that match (both empty ones left out), and `unread` says which file could not be read ('this', 'other' or null). A row with a value cut for display carries a fourth item, `full`: the longer cleaned text of each side (up to TITLE_MAX) as {a, b}, for a tooltip.
+
+**`src/vanish.js`, `autoHorizon`.** Tests whether the level groups share one horizon. Each group is judged against the others' horizon, with a bootstrap uncertainty. A miss is a lead only when the others' horizon is square to the upright edges, no other level group has the same heading (a ramp or roof), every other substantial group sits on the horizon, and the two groups that fix it are substantial. `groups` is the output of groupByVanishingPoint. The result's `status` is `need-more`, `ok`, `bad` or `no-test`, with `reason`, `detail`, `line` (or null), the index lists `flat` and `flagged`, `errors`, `sigmas` and `regions`.
+
+**`src/vanish.js`, `regionSteps`.** A small object from another camera has its own vanishing points but too few edges for a global group. This looks in windows (radius 12% of the diagonal) for two unexplained edge sets meeting at two points off the horizon on the same side, whose own horizon is parallel to the scene's but shifted by more than minDeg and 3 sigmas. Shared corners rule out paving and foliage. `line` is the scene's horizon in normalized coordinates and `hboot` its bootstrap copies. In the regions returned, `shift` is the angle between the two horizon planes in degrees.
+
+**`src/lens.js`, `measureDistortion`.** Measures lens distortion in an image from its detected segments, `segs`, which are in the grey image's pixels. `gray` is the luminance, used to locate edges precisely; without it, points on the segments are used. The result's `status` is `ok` or `info`, with `measured`, `significant`, `k1` and `sigma` (or null), the counts `lines` and `chains`, `bow` and `reason`. With the reason `too-strong` (`atBound`), k1 is the end of the range, a limit, and sigma is null.
+
+**`src/perspective.js`, `analyzeGroup`.** Checks one group of segments that should be parallel in the world. With `oriented`, segments run from object (`a`) to reflection (`b`) and must all head the same way (`orient`). The result's `status` is `need-more`, `ok` or `bad`, with the meeting point (`vp` in the image, `vph` homogeneous) and each line's miss in `errors`. `why` is `same-line` for fewer than three distinct lines (`more` says how many lack), `weak` when too few are long enough to test ([Short marks](#short-marks)), and `between`, for plain groups, when the point lies inside the drawn length of the lines in `bad`.
+
+**`src/perspective.js`, `missHeadings`.** Pairs missing as lines skip orient, but one may also be reversed, a clue to why: only if the fitting pairs clearly head one way, and the missing pair is within 45 degrees of the point. The verdict stays the lines'; names go in missReversed and missBetween, apart from orient's reversed and between (worded as pairs that meet as lines).
+
+**`src/perspective.js`, `minimaxPoint`.** The minimax point every segment meets within tolerance, or null. Uses homogeneous directions, so infinity is ordinary. v is within angle a of a segment (midpoint m, direction d, normal nu) when |n . v| <= tan(a) * s * (e . v), n = (nu, -nu.m), e = (d, -d.m), s = +-1 the side. With sides fixed this is linear; v = v0 + x b1 + y b2 gives half-planes clipped from a large square, and bisection on the tolerance scale finds the point. Sides come from the least-squares, leave-one-out and pair points.
+
+**`src/perspective.js`, `analyzeHorizon`.** Checks that the vanishing points of groups lying in one plane (usually the ground) fall on one line, the horizon. `vphs` are normalized homogeneous points, and `tolDeg` is the allowed angular miss as seen from the image centre. `outliers: false` skips the odd-one-out search, which grows factorially when nested in the leave-one-out fits. Points left out are listed in `skipped`.
+
+**`src/perspective.js`, `orient`.** Reflections in one flat surface: object to reflection is always -n, so all pairs head towards the oriented vanishing point of -n (or all away). A pair the other way round was swapped or belongs elsewhere, though as a line it meets the point. r is an 'ok' result of analyzeLines.
+
+**`src/solver.js`, `feasibleRegions`.** All convex pieces of the feasible light region: cast shadows intersect wedges; each attached shadow splits the search in two. Branches are kept disjoint (first half-plane, then second minus first), and a piece inside either is not split. Overlapping branches would give 2^k pieces; disjoint ones are arrangement cells, so growth is polynomial.
+
+**`src/solver.js`, `attachedHalfPlanes`.** Attached shadows (Kee et al. 2013, section 4): at terminator point `p` the light is on the lit side, n . (L - p) >= 0, where `n` is a point towards the lit side. With the normal turning up to ±`deg`, the constraint is exactly the union of the two extreme half-planes, so the light must satisfy at least one.
+
+**`src/solver.js`, `analyzeShadows`.** Checks a whole set of shadows. `front` and `behind` are the largest regions for a light in front of or behind the camera, `frontAll` and `behindAll` every piece. `conflict` is a smallest set that cannot all hold, `outliers` the marks whose removal alone makes the rest agree, and `dead` the marks with both points on one spot, left out. `distinct` counts live marks on different lines, up to 3; below 3 with three or more live marks, `why` is `same-line` and `more` says how many lack. `quick` skips the conflict search, too slow for a drag. `size` is the photo's longer side, to allow for short marks (`widen` in `src/snap.js`); `marks` holds them with their widened tolerances, and `why` is `weak` when too few are long enough to test ([Short marks](#short-marks)).
+
+**`src/grain.js`, `readPixels`.** Grey levels (bit-identical to toGray in segments.js) and channel clipping for the first `m` RGBA pixels. clip[i] is 1 where any channel is 0 or 255: a blown red sign has an ordinary grey level, but its grain is diluted. It is 2 where the pixel is not fully opaque: a transparent pixel reads as black, and a semi-transparent one's colour is rounded by the browser, so neither holds the photo's grain.
+
+**`src/grain.js`, `grainRow`.** Measures one row of blocks. `gray` may hold only the rows from `top` on (at least rowSpan(by)). Pushes smooth blocks to `out`; returns how many were not clipped. A pixel is clipped when its grey is below 1 or above 254, or `clip` marks a channel. Blocks skipped only for a channel (strong colour) count in `skips.colour`, fine pixel patterns (sigma above SIGMA_MAX) in `skips.pattern`, and blocks with a pixel that is not fully opaque in `skips.clear` (not part of the photo, so not in the returned count either), so the app can say why too little was measured. Without `clip` only the grey level is checked.
+
+**`src/grain.js`, `grainResult`.** The verdict from the measured blocks. `colour` counts skipped blocks with only a channel clipped (the rest were too dark or too bright); `pattern` counts fine-pattern blocks; `clear` counts transparent blocks, which are neither measured nor in `total`. `why` explains level 'none' (else null): 'flat' when enough were measured but most are perfectly flat (and pattern blocks are no more than the measured ones), 'pattern' when pattern blocks alone cost enough, else 'few'. Level 'none' has no patches: an odd area needs measurable grain around it. (paletteGrain gives why 'palette' when the file holds at most 256 colours.)
+
+**`src/grain.js`, `paletteGrain`.** The result for a file that holds at most 256 colours (a GIF, or a PNG with a colour palette). Saving a photo that way replaces its grain with colour steps or dithering, which read as more grain or less than the photo had and can outline areas that were never odd, so nothing is measured: level 'none', why 'palette', and no blocks or patches. The grid size and scale stay.
+
+**`src/grain.js`, `analyzeGrain`.** Takes grey levels 0 to 255 at native resolution. Pass `clip` from `toGrayClip` when the image is in colour, or a blown single channel goes unnoticed. `level` is `none`, `grainy`, `low` or `clean`.
+
+**`src/perspective.js`, `together`.** Do the (non-zero) segments fail to fix a vanishing point? Near-coincident lines fit every point on the circle spanned by the two best least-squares directions; if the fitting arc covers a quarter turn or more, they do not say where they meet (and the least-squares point may call good lines bad).
+
+**`src/perspective.js`, `inside`.** Edges parallel in the scene meet beyond both ends of each drawn piece, or at infinity, never inside one. A point more than INSIDE of a line's length (and PLACE_PX) inside both its ends makes an 'ok' plain group bad, why 'between', naming those lines. Not for automatic edges, which angleToVP also serves.
+
+**`src/perspective.js`, `beyond`.** Does v lie ahead of both ends of a directed pair, from object to reflection? The meeting point never falls between them: a straddling pair fits as a line but no flat surface made it. Each end may be PLACE_PX off. At infinity only the direction counts.
+
+**`src/perspective.js`, `directed`.** Does a reflection pair show which way it runs? A pair no longer than 2 * PLACE_PX may flip from a slip (an object at the waterline), so it is checked only as a line: never reversed, no say in the heading.
+
+**`src/history.js`.** Undo and redo for the marks, as in any editor: every change to the marks first saves a copy of how they were, with a short label ("S6 added") that is read out when the change is undone or redone. Copies are whole, small snapshots of the marks (a few hundred points at most), so restoring one is simple and cannot drift. The oldest steps are dropped past the limit. Each stack keeps its own copy, so editing the marks after handing them over never changes a saved step.
 
 **`src/detector.js`, the first model.** Pixels follow `research/ship/PREPROCESS.md` bit for bit (Pillow 13 `Resample.c`):
 

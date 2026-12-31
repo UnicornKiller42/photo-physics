@@ -27,9 +27,16 @@ function lift(code, names, env) {
 
 const joinList = (a) => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
 const seg = ([ax, ay, bx, by], deg) => ({ a: { x: ax, y: ay }, b: { x: bx, y: by }, ...(deg ? { deg } : {}) });
+// Ten times the size and placed zoomed in: too long for the short-mark
+// allowance (test/short-marks.test.js) to show.
+const long = (c) => {
+  const s = seg(c.map((v) => v * 10));
+  s.a.px = s.b.px = 1;
+  return s;
+};
 
 function lineItems(segs) {
-  const state = { w: 1000, h: 1000, groups: [{ name: 'A', segments: segs }], reflections: [] };
+  const state = { w: 10000, h: 10000, groups: [{ name: 'A', segments: segs }], reflections: [] };
   const fitGroup = lift(slice('function fitGroup(segs) {', '\n}\n'), 'fitGroup', { state, perspMod }).fitGroup;
   state.groupResults = [fitGroup(segs)];
   const code = `${slice('function betweenLines(g, r, live) {', '\n}\n')}
@@ -39,7 +46,7 @@ function lineItems(segs) {
 }
 
 test('lines that miss by just over 1° do not read as off by 1.0°', () => {
-  const { r, items } = lineItems([[55.6, 787.7, 95.4, 490.4], [61.2, 873.5, 109.1, 577.4], [705.9, 996.8, 677.4, 698.2]].map((c) => seg(c)));
+  const { r, items } = lineItems([[55.6, 787.7, 95.4, 490.4], [61.2, 873.5, 109.1, 577.4], [705.9, 996.8, 677.4, 698.2]].map(long));
   assert.equal(r.status, 'bad');
   assert.deepEqual(r.bad, [0, 1]);
   assert.ok(r.bad.every((i) => r.errors[i] > 1 && r.errors[i] < 1.05), `errors ${r.errors}`);
@@ -47,7 +54,7 @@ test('lines that miss by just over 1° do not read as off by 1.0°', () => {
 });
 
 test('a clear miss keeps its rounded figure', () => {
-  const { r, items } = lineItems([[794.2, 768.8, 749.4, 472.2], [698.2, 579.4, 657.6, 282.1], [741.3, 791.1, 710.9, 492.6]].map((c) => seg(c)));
+  const { r, items } = lineItems([[794.2, 768.8, 749.4, 472.2], [698.2, 579.4, 657.6, 282.1], [741.3, 791.1, 710.9, 492.6]].map(long));
   assert.deepEqual(r.bad, [1, 2]);
   assert.match(items[0].text, /A3 \(off by 1\.4°\)/);
   assert.match(items[0].text, /A2 \(off by just over 1\.0°\)/);

@@ -261,15 +261,7 @@ function consensus(idx, groups) {
   return [...pair, ...others.filter((i) => !pair.includes(i) && offHorizon(groups[i].vph, base) <= 1.5)];
 }
 
-/**
- * Test whether the level groups share one horizon. Each group is judged
- * against the others' horizon, with a bootstrap uncertainty. A miss is a lead
- * only when the others' horizon is square to the upright edges, no other level
- * group has the same heading (a ramp or roof), every other substantial group
- * sits on the horizon, and the two groups that fix it are substantial.
- * @param {Array} groups output of groupByVanishingPoint
- * @returns {{status:'need-more'|'ok'|'bad'|'no-test', reason, detail, line:number[]|null, flat:number[], flagged:number[], errors:number[], sigmas:number[], regions:Array}}
- */
+/** Do the level groups share one horizon? README.md, "Notes on the code". */
 export function autoHorizon(groups, w, h, opt = {}) {
   return drain(horizonSteps(groups, w, h, opt));
 }
@@ -452,16 +444,7 @@ export function segBox(segs) {
   return { x0, y0, x1, y1 };
 }
 
-/**
- * A small object from another camera has its own vanishing points but too
- * few edges for a global group. Look in windows (radius 12% of the diagonal)
- * for two unexplained edge sets meeting at two points off the horizon on the
- * same side, whose own horizon is parallel to the scene's but shifted by more
- * than minDeg and 3 sigmas. Shared corners rule out paving and foliage.
- * @param {number[]} line the scene's horizon, normalized coordinates
- * @param {number[][]} hboot bootstrap copies of that horizon
- * @returns {Array} regions; shift is the angle between the two horizon planes (degrees).
- */
+/** Small areas whose edges meet off the scene's horizon: README.md, "Notes on the code". */
 function* regionSteps(groups, line, hboot, w, h, opt) {
   const N = normalizer(w, h);
   const diag = Math.hypot(w, h);

@@ -70,7 +70,7 @@ test('reflection pairs are checked for direction; line groups are not', () => {
   assert.equal(g.status, 'ok');
   assert.equal(g.reversed, undefined);
   // compute() hands the reflections, and only them, to the oriented check.
-  assert.match(src, /perspMod\.analyzeGroup\(segs, state\.w, state\.h, \{ oriented: segs === state\.reflections \}\)/);
+  assert.match(src, /perspMod\.analyzeGroup\(segs, state\.w, state\.h, \{ oriented: segs === state\.reflections, size: /);
   assert.match(src, /state\.reflResult = state\.reflections\.length \? fitGroup\(state\.reflections\) : null;/);
 });
 

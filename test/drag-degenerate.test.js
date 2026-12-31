@@ -188,7 +188,7 @@ test('zoomed in, a drop close in photo pixels but apart on screen is kept', () =
   k.down(1040, 800); // o at (130, 100)
   k.move(820, 800); // 20 screen px, 2.5 photo px from s
   k.up(820, 800);
-  assert.deepEqual(k.env.state.constraints[0].o, { x: 102.5, y: 100 });
+  assert.deepEqual(k.env.state.constraints[0].o, { x: 102.5, y: 100, px: 0.125 });
   assert.deepEqual(k.env.commits, ['S1 moved']);
   assert.deepEqual(k.env.said, []);
 });

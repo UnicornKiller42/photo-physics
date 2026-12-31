@@ -83,6 +83,26 @@ export function snapToEdge(gray, w, h, p, radius = 6, minContrast = 60) {
 // and 3200 px (a panorama zoomed far out) took seconds and a 41 MP canvas.
 export const MAX_SNAP_RADIUS = 96;
 
+/**
+ * Marks with their tolerance widened for how exactly their points could be
+ * placed: 1.5 screen pixels each, at the zoom it was placed at (px, photo
+ * pixels per screen pixel, kept with it) or, when unknown, with the photo
+ * `size` (its longer side) shown 1000 pixels long. long: at least ten
+ * times the allowance. short: the marks that are not, by index, without
+ * those whose points share one spot.
+ */
+export function widen(list, size) {
+  const px = (p) => Math.max(1, Math.min(size / 200, p.px > 0 ? p.px : size / 1000));
+  const short = [];
+  const marks = list.map((k, i) => {
+    const a = k.s || k.p || k.a, b = k.o || k.n || k.b;
+    const off = 1.5 * (px(a) + px(b)) / Math.hypot(b.x - a.x, b.y - a.y);
+    if (off > 0.1 && off < 1e9) short.push(i);
+    return { ...k, long: off <= 0.1, deg: Math.hypot(k.deg ?? 1, Math.atan(off) * 180 / Math.PI) };
+  });
+  return { marks, short };
+}
+
 /** How far, in photo pixels, a point may snap at view scale `scale`
  *  (screen px per photo px): about 8 screen px. 0 means no snapping, as
  *  when zoomed in far enough to see single pixels. */

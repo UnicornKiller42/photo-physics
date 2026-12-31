@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import * as perspMod from '../src/perspective.js';
 
 const { analyzeGroup } = perspMod;
+import { widen } from '../src/snap.js';
 import { CHECKS } from '../src/plain.js';
 import { plainCard } from '../src/cards.js';
 
@@ -48,7 +49,9 @@ test('pairs that all fit the refitted point pass instead of failing with nobody 
     [484.6, 566.7, 499.2, 439.2], [442.3, 736.1, 474.1, 566.6]];
   const { state, items, card } = run(pairs);
   assert.equal(state.reflResult.status, 'ok');
-  assert.ok(state.reflResult.errors.every((e) => e <= 2), 'every pair fits the point');
+  // Each within its ±2°, widened a little for the shorter pairs.
+  const { marks } = widen(state.reflections, W);
+  assert.ok(state.reflResult.errors.every((e, i) => e <= marks[i].deg && marks[i].deg < 2.7), 'every pair fits the point');
   assert.equal(items.length, 1);
   assert.equal(items[0].key, 'ok');
   assert.doesNotMatch(items[0].text, /: \./);

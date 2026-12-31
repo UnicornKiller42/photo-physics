@@ -4,6 +4,10 @@
 // Leads are never verdicts.
 import { statusOf, fileKey, AI_UNSUPPORTED, AI_SMALL, AI_ERRORS } from './plain.js';
 
+// Marks too short to test (widen in src/snap.js).
+const SHORT = 'The marks are too short to test.';
+const shortBody = (longer) => `The marks agree, but a point a pixel or two off on the screen turns a short mark so far that a mismatch could pass too. ${longer}, or zoom in and place the points again.`;
+
 const has = (items, key) => items.find((x) => x.key === key);
 
 /**
@@ -14,6 +18,8 @@ export function plainCard(check, items, ctx = {}) {
   const status = statusOf(items);
   const p = { status, summary: '', body: [] };
   const f = (key) => has(items, key);
+  // Marks a pass says nothing about, named (shortNote in src/app.js).
+  const short = items.map((x) => (x.status === 'ok' && x.data?.short) || '').join('').trim();
 
   if (check === 'perspective') {
     // The report is a picture: "Checking…" would never finish there.
@@ -157,9 +163,9 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = "The shadows can't all come from one light.";
       p.body.push('No single light can cast every marked shadow. One of the objects may have been lit differently, which happens when something is pasted in. The shadows that disagree are drawn in red.');
     } else if (f('ok')) {
-      p.summary = 'The marked shadows fit one light.';
+      p.summary = `The ${short ? 'shadows long enough to test' : 'marked shadows'} fit one light.`;
       // A pass needs three or more; without a real count, no number.
-      const all = `All ${n >= 3 ? n : 'the'} marked shadows can come from one light.`;
+      const all = `${short ? 'The marked shadows long enough to test' : `All ${n >= 3 ? n : 'the'} marked shadows`} can come from one light.`;
       // With the light behind the camera the shadows point away from it, so
       // the green area is where they meet, opposite the light (Kee, O'Brien
       // and Farid): it must not be called the light.
@@ -169,6 +175,10 @@ export function plainCard(check, items, ctx = {}) {
         const where = f('ok').data?.either ? 'It can be in front of the camera or behind it, as with near-parallel shadows from a distant sun. The green area shows where it can be if in front' : 'The green area shows where the light can be';
         p.body.push(`${all} ${where}; when it is off screen, an arrow points to it.`);
       }
+      if (short) p.body.push(short);
+    } else if (f('two')?.data?.weak) {
+      p.summary = SHORT;
+      p.body.push(shortBody('Mark longer shadows'));
     } else if (f('two')?.data?.same) {
       p.summary = f('two').data.more === 2 ? 'Mark two more pairs on different lines.' : 'Mark a pair away from the others.';
       p.body.push('Pairs along one line count as one, since they always agree, so this check needs three pairs on different lines.');
@@ -185,6 +195,7 @@ export function plainCard(check, items, ctx = {}) {
     // lines, but they cannot show where they meet.
     const needs = items.filter((x) => x.key === 'need');
     const together = needs.some((x) => x.data?.together);
+    const weak = needs.some((x) => x.data?.weak);
     if (hz) {
       const alsoBad = f('bad');
       p.summary = alsoBad
@@ -205,19 +216,25 @@ export function plainCard(check, items, ctx = {}) {
       p.summary = "Some marked lines don't meet at one point.";
       p.body.push('Edges in one group should meet at one point, and some don’t. They may not be parallel in the real world, or one part of the photo may come from somewhere else.');
     } else if (f('ok') || f('hz-ok')) {
-      p.summary = 'Your lines agree.';
+      const agree = `lines ${short && 'long enough to test '}agree.`;
+      p.summary = `Your ${agree}`;
       // The report's reader did not draw them.
-      p.print = 'The marked lines agree.';
+      p.print = `The marked ${agree}`;
       if (!f('need')) {
-        p.body.push('Each group meets at one point, and the groups marked On ground share one horizon where enough of them are marked.');
+        p.body.push(`${short ? 'In each group the lines long enough to test meet' : 'Each group meets'} at one point, and the groups marked On ground share one horizon where enough of them are marked.`);
       } else if (f('ok')) {
-        p.body.push(together
+        p.body.push(weak || (short && !together) ? 'The groups that can be tested meet at one point. In at least one group the lines are too few or too short to test. Draw longer lines there, or zoom in and place the points again.'
+          : together
           ? 'The groups that can be tested meet at one point. A group with too few lines, or with lines too close together, still needs more.'
           : 'The groups with three or more lines meet at one point. A group with fewer still needs more lines to be tested.');
       } else {
         // Only the horizon passed: no group has enough lines of its own yet.
-        p.body.push('The groups marked On ground share one horizon. Each group still needs at least three lines to be tested on its own.');
+        p.body.push('The groups marked On ground share one horizon. To be tested on its own, each group still needs at least three lines that are long enough.');
       }
+      if (short) p.body.push(short);
+    } else if (weak && needs.every((x) => x.data?.weak)) {
+      p.summary = SHORT;
+      p.body.push(shortBody('Draw longer lines'));
     } else if (together && needs.every((x) => x.data?.together)) {
       p.summary = 'Spread the lines in a group farther apart.';
       p.body.push('Lines along one edge, or only a few pixels apart, fit any point along that edge, so they can’t show where they meet. Mark parallel edges spread across the scene.');
@@ -262,10 +279,15 @@ export function plainCard(check, items, ctx = {}) {
         : "The reflections don't meet at one point.";
       p.body.push('In a flat mirror or still water, every line from an object to its reflection meets at one point. These don’t. The surface may be curved or rippled, or a reflection may have been moved.');
     } else if (f('ok')) {
-      p.summary = 'The marked reflections fit one flat surface.';
+      p.summary = `The ${short ? 'reflections long enough to test' : 'marked reflections'} fit one flat surface.`;
+      const every = `Every marked object-to-reflection line ${short && 'long enough to test '}`;
       p.body.push(f('ok').data?.parallel
-        ? 'Every marked object-to-reflection line runs parallel to the others. One flat surface gives exactly this when the camera looks along it, as across still water.'
-        : 'Every marked object-to-reflection line meets at one point, as one flat surface requires.');
+        ? `${every}runs parallel to the others. One flat surface gives exactly this when the camera looks along it, as across still water.`
+        : `${every}meets at one point, as one flat surface requires.`);
+      if (short) p.body.push(short);
+    } else if (f('need')?.data?.weak) {
+      p.summary = SHORT;
+      p.body.push(shortBody('Mark points farther from their reflections'));
     } else if (f('need')?.data?.together) {
       p.summary = 'Spread the pairs farther apart.';
       p.body.push('Lines from objects to their reflections that run along one line, or only a few pixels apart, fit any point along it, so they can’t show where they meet. Mark pairs spread across the surface.');

@@ -164,14 +164,14 @@ test('a half-made mark keeps its next point in the standing hint', () => {
   const code = slice('function defaultHint() {', '\n}\n');
   const hint = (state) => lift(code, 'defaultHint', { state: { img: {}, groups: [], activeGroup: 0, shadowKind: 'cast', ...state } }).defaultHint();
   assert.equal(hint({ mode: 'shadow', pending: { x: 1, y: 1 } }), 'Now click the exact point on the object that made that shadow tip.');
-  assert.equal(hint({ mode: 'shadow', shadowKind: 'attached', pending: { x: 1, y: 1 } }), 'Now click a short way from it, into the lit part.');
+  assert.equal(hint({ mode: 'shadow', shadowKind: 'attached', pending: { x: 1, y: 1 } }), 'Now click well away from it, into the lit part.');
   assert.equal(hint({ mode: 'lines', pending: { x: 1, y: 1 } }), 'Now click the other end of the edge.');
   assert.equal(hint({ mode: 'reflect', pending: { x: 1, y: 1 } }), 'Now click the same point in the reflection.');
   // With no point placed, the first step as before.
   assert.match(hint({ mode: 'shadow', pending: null }), /^Click the tip of a shadow first/);
   // The same words placePoint shows after the first point.
   const place = slice('function placePoint(p) {', '\n}\n');
-  for (const t of ['Now click the exact point on the object that made that shadow tip.', 'Now click a short way from it, into the lit part.', 'Now click the other end of the edge.', 'Now click the same point in the reflection.']) {
+  for (const t of ['Now click the exact point on the object that made that shadow tip.', 'Now click well away from it, into the lit part.', 'Now click the other end of the edge.', 'Now click the same point in the reflection.']) {
     assert.ok(place.includes(`'${t}'`), t);
   }
 });

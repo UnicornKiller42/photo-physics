@@ -359,6 +359,10 @@ function zoomKey(f) {
 
 // ---------- analysis ----------
 
+// Agreement between marks this short is no pass (widen in src/snap.js).
+const tooShort = (longer) => `they are too short for a real test: a point a pixel or two off on the screen turns a short mark so far that a mismatch could pass too. ${longer}, or zoom in and place the points again.`;
+// What a pass says of the marks too short to test (short in widen).
+const shortNote = (short, name) => ` ${joinList(short.map(name))} ${short.length > 1 ? 'are too short to test, so this says nothing about them. Mark them' : 'is too short to test, so this says nothing about it. Mark it'} again zoomed in.`;
 const REFL_SIDE = 'in one flat surface every reflection lies beyond its object, on the same side.';
 // A pair the meeting point lies between (see beyond in perspective.js).
 const REFL_BETWEEN = 'in one flat surface that point lies beyond every reflection or behind every object, never in between.';
@@ -380,7 +384,7 @@ function wrongSide(rev, directed) {
 // coincident points. Cached: a drag changes one group and a fit takes ~25 ms.
 function fitGroup(segs) {
   let key = `${state.w},${state.h},${segs === state.reflections}`;
-  for (const sg of segs) key += `;${sg.a.x},${sg.a.y},${sg.b.x},${sg.b.y},${sg.deg}`;
+  for (const sg of segs) key += `;${sg.a.x},${sg.a.y},${sg.a.px},${sg.b.x},${sg.b.y},${sg.b.px},${sg.deg}`;
   const cache = fitGroup.cache || (fitGroup.cache = new Map());
   const hit = cache.get(key);
   if (hit) {
@@ -388,7 +392,7 @@ function fitGroup(segs) {
     cache.set(key, hit);
     return hit;
   }
-  const r = perspMod.analyzeGroup(segs, state.w, state.h, { oriented: segs === state.reflections });
+  const r = perspMod.analyzeGroup(segs, state.w, state.h, { oriented: segs === state.reflections, size: Math.max(state.w, state.h) });
   r.dead = segs.map((sg, i) => (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9 ? -1 : i)).filter((i) => i >= 0);
   cache.set(key, r);
   if (cache.size > 256) cache.delete(cache.keys().next().value);
@@ -455,20 +459,21 @@ function quickShadows(sr, prev) {
 
 function compute() {
   const center = { x: state.w / 2, y: state.h / 2 };
+  const size = Math.max(state.w, state.h);
   const prev = state.shadowResult;
   const quick = quickRun === true && state.constraints.length > QUICK_SHADOWS;
   // Shadows untouched since the last full run keep its result.
   const key = state.constraints.length > QUICK_SHADOWS ? JSON.stringify(state.constraints) : '';
   state.shadowResult = !state.constraints.length ? null
     : quick && prev && !prev.quick && key === fullShadowKey ? prev
-      : quick ? quickShadows(solverMod.analyzeShadows(state.constraints, center, { quick }), prev)
-        : solverMod.analyzeShadows(state.constraints, center);
+      : quick ? quickShadows(solverMod.analyzeShadows(state.constraints, center, { quick, size }), prev)
+        : solverMod.analyzeShadows(state.constraints, center, { size });
   if (!quick) fullShadowKey = key;
   // One odd shadow out: would it fit swapped? (One quick run.)
   const odd = state.shadowResult;
   if (!quick && odd && !odd.consistent && odd.outliers?.length === 1) {
     const j = odd.outliers[0];
-    try { if (state.constraints[j].o && solverMod.analyzeShadows(state.constraints.map((k, i) => (i === j ? { ...k, s: k.o, o: k.s } : k)), center, { quick: true }).consistent) odd.swapFits = true; } catch {}
+    try { if (state.constraints[j].o && solverMod.analyzeShadows(state.constraints.map((k, i) => (i === j ? { ...k, s: k.o, o: k.s } : k)), center, { quick: true, size }).consistent) odd.swapFits = true; } catch {}
   }
   state.reflResult = state.reflections.length ? fitGroup(state.reflections) : null;
   state.groupResults = state.groups.map((g) => (g.segments.length ? fitGroup(g.segments) : null));
@@ -893,7 +898,8 @@ function verdictItems() {
     const behind = !sr.front.length;
     // Both fit (near-parallel shadows): don't pick one.
     const either = !behind && sr.behind?.length > 0;
-    const all = n === 2 ? 'both' : `all ${n}`;
+    const short = n > 2 && !sr.why && sr.short?.length ? shortNote(sr.short, label) : '';
+    const all = n === 2 ? 'both' : short ? `the ${n - sr.short.length} long enough to test` : `all ${n}`;
     let t = behind
       ? `Shadows: ${all} can come from one light source behind the camera. The green area marks where the shadows point, opposite the light.`
       : `Shadows: ${all} can come from one light source in front of ${either ? 'or behind ' : ''}the camera.${either ? ' The green area shows where it can be if in front.' : ''}`;
@@ -902,8 +908,10 @@ function verdictItems() {
     const same = sr.why === 'same-line';
     // "Two" only when exactly two; with more, pairs may share two lines.
     if (same) t += `${why} ${n === 3 && sr.more === 1 ? 'Two' : 'Some'} of these pairs lie along the same line, so they count once. Mark ${sr.more !== 1 ? 'two more pairs away from that line' : n === 3 ? 'one more pair away from that line' : 'one more pair on a line of its own'} for a real test.`;
-    const it = { check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t, data: n >= 3 ? { behind, either } : { behind, more: 1 }, box: shadowLightBox(sr) };
+    const it = { check: 'shadows', key: n >= 3 ? 'ok' : 'two', status: n >= 3 ? 'ok' : 'info', text: t + short, data: n >= 3 ? { behind, either } : { behind, more: 1 }, box: shadowLightBox(sr) };
+    if (short) it.data.short = short;
     if (same) Object.assign(it, { key: 'two', status: 'info', data: { behind, more: sr.more, same } });
+    if (sr.why === 'weak') Object.assign(it, { key: 'two', status: 'info', data: { behind, weak: true }, text: `Shadows: ${all} can come from one light source, but ${tooShort('Mark longer shadows')}` });
     items.push(it);
   } else if (n >= 2) {
     let t = `Shadows ${joinList(sr.conflict.map(label))} cannot all come from one light source.`;
@@ -922,13 +930,16 @@ function verdictItems() {
     } else if (r.why === 'same-line') {
       // Without this, three drawn would ask to "add 0 more".
       items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, more: r.more, same: true }, text: `Lines ${g.name}: ${k - dead.length === 3 && r.more === 1 ? 'two' : 'some'} of these lines run along the same edge, so they count once. Draw ${r.more !== 1 ? 'two more along different edges' : k - dead.length === 3 ? 'one more along a different edge' : 'one more along an edge of its own'} for a real test.` });
+    } else if (r.why === 'weak') {
+      items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, weak: true }, text: `Lines ${g.name}: all ${k - dead.length} can meet at one point, but ${tooShort('Draw longer lines')}` });
     } else if (r.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` ${g.name}${dead[0] + 1} has both ends on the same spot, so it doesn\u2019t count.`
           : ` ${joinList(dead.map((i) => `${g.name}${i + 1}`))} have both ends on the same spot, so they don\u2019t count.`;
       items.push({ check: 'lines', key: 'need', status: 'info', data: { group: g.name, more: 3 - (k - dead.length) }, text: `Lines ${g.name}: ${k} drawn.${why} Add ${3 - (k - dead.length)} more for a real test; two lines always meet.` });
     } else if (r.status === 'ok') {
-      items.push({ check: 'lines', key: 'ok', status: 'ok', box: groupBox(g), text: `Lines ${g.name}: all ${k - dead.length} meet at one vanishing point.` });
+      const n = k - dead.length, short = r.short?.length ? shortNote(r.short, (i) => `${g.name}${i + 1}`) : '';
+      items.push({ check: 'lines', key: 'ok', status: 'ok', box: groupBox(g), ...(short && { data: { short } }), text: `Lines ${g.name}: ${short ? `the ${n - r.short.length} long enough to test` : `all ${n}`} meet at one vanishing point.${short}` });
     } else if (r.why === 'between') {
       // The point lies inside some drawn lines (see inside in perspective.js).
       items.push({ check: 'lines', key: 'bad', status: 'bad', box: groupBox(g), data: { between: r.bad.length }, text: `Lines ${g.name} ${betweenLines(g, r, k - dead.length)}` });
@@ -960,6 +971,8 @@ function verdictItems() {
       items.push({ check: 'reflections', key: 'need', status: 'info', data: { together: true }, text: `Reflections: the ${k - dead.length} lines lie too close to one line to show where they meet. Add pairs farther apart.` });
     } else if (rr.why === 'same-line') {
       items.push({ check: 'reflections', key: 'need', status: 'info', data: { more: rr.more, same: true }, text: `Reflections: ${k - dead.length === 3 && rr.more === 1 ? 'two' : 'some'} of these pairs run along the same line, so they count once. Mark ${rr.more !== 1 ? 'two more pairs away from that line' : k - dead.length === 3 ? 'one more pair away from that line' : 'one more pair on a line of its own'} for a real test.` });
+    } else if (rr.why === 'weak') {
+      items.push({ check: 'reflections', key: 'need', status: 'info', data: { weak: true }, text: `Reflections: all ${k - dead.length} can meet at one point, but ${tooShort('Mark points farther from their reflections')}` });
     } else if (rr.status === 'need-more') {
       const why = !dead.length ? ''
         : dead.length === 1 ? ` R${dead[0] + 1} has both points on the same spot, so it doesn\u2019t count.`
@@ -969,7 +982,8 @@ function verdictItems() {
       // Still water seen level puts the meeting point infinitely far away.
       const parallel = !!rr.vp?.infinite;
       const meet = parallel ? 'run parallel, so they meet at one point infinitely far away' : 'meet at one point';
-      items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), data: { parallel }, text: `Reflections: all ${k - dead.length} lines from objects to their reflections ${meet}, as one flat surface requires.` });
+      const n = k - dead.length, short = rr.short?.length ? shortNote(rr.short, (i) => `R${i + 1}`) : '';
+      items.push({ check: 'reflections', key: 'ok', status: 'ok', box: segBox(state.reflections), data: { parallel, ...(short && { short }) }, text: `Reflections: ${short ? `the ${n - rr.short.length}` : `all ${n}`} lines from objects to their reflections ${short && 'long enough to test '}${meet}, as one flat surface requires.${short}` });
     } else if (rr.reversed?.length) {
       // Some pairs head the other way (error near 180\u00b0, meaningless as a number).
       const rev = rr.reversed;
@@ -2799,7 +2813,7 @@ function wedgePolygon(k, flip, reach) {
   if (flip) { dx = -dx; dy = -dy; }
   const len = Math.hypot(dx, dy) || 1;
   dx /= len; dy /= len;
-  const t = (k.deg * Math.PI) / 180;
+  const t = (Math.min(85, k.deg) * Math.PI) / 180;
   const rot = (a) => ({ x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) });
   const a = rot(t);
   const b = rot(-t);
@@ -3071,7 +3085,7 @@ function drawShadows() {
 
   state.constraints.forEach((k, i) => {
     if (k.type === 'attached') return;
-    const poly = clipToView(wedgePolygon(k, behind, reach));
+    const poly = clipToView(wedgePolygon(res?.marks?.[i] || k, behind, reach));
     if (poly.length < 3) return;
     pathPoly(poly);
     ctx.fillStyle = conflict.has(i) ? COLORS.badWedge : COLORS.wedge;
@@ -4073,7 +4087,7 @@ canvas.addEventListener('pointermove', (e) => {
     // The ends may be 2 screen px apart at most, as placePoint allows.
     drag.min = 2 / state.view.scale;
     const q = { x: p.x + drag.off.x, y: p.y + drag.off.y };
-    pointRef(drag.hit)[drag.hit.which] = toImage(q.x, q.y);
+    pointRef(drag.hit)[drag.hit.which] = { ...toImage(q.x, q.y), px: 1 / state.view.scale };
     if (loupe) loupe = q;
     frameSoon(true);
     return;
@@ -4115,8 +4129,8 @@ function finishPointDrag(d) {
     analyze();
     return true; // said so
   }
-  // Back on its start point: no step, and the group it made active goes back.
-  if (d.from && p.x === d.from.x && p.y === d.from.y) {
+  // Back on its start point, no closer zoomed: no step, and the group it made active goes back.
+  if (d.from && p.x === d.from.x && p.y === d.from.y && !(p.px < d.from.px)) {
     ref[d.hit.which] = d.from;
     if (d.took) state.activeGroup = d.before.activeGroup;
     analyze();
@@ -4350,7 +4364,7 @@ function moveKeyPoint() {
   if (!d.took) { d.took = true; takeGroupOf(d.hit); }
   d.moved = true;
   d.min = 2 / state.view.scale;
-  pointRef(d.hit)[d.hit.which] = { ...keyCursor };
+  pointRef(d.hit)[d.hit.which] = { ...keyCursor, px: 1 / state.view.scale };
   frameSoon(true);
 }
 
@@ -4422,6 +4436,7 @@ canvas.addEventListener('keydown', (e) => {
 // Safari above about 16.7 MP.
 let snapCanvas = null;
 function refine(p) {
+  p = { ...p, px: 1 / state.view.scale };
   const r = snapRadius(state.view.scale);
   if (!state.snap || !state.img || !r) return p;
   try {
@@ -4433,7 +4448,7 @@ function refine(p) {
     cx.drawImage(state.img, win.x, win.y, win.w, win.h, 0, 0, win.w, win.h);
     const g = toGray(cx.getImageData(0, 0, win.w, win.h).data, win.w, win.h);
     const s = snapToEdge(g, win.w, win.h, { x: p.x - win.x, y: p.y - win.y }, r);
-    return s.x === p.x - win.x && s.y === p.y - win.y ? p : { x: s.x + win.x, y: s.y + win.y };
+    return s.x === p.x - win.x && s.y === p.y - win.y ? p : { ...p, x: s.x + win.x, y: s.y + win.y };
   } catch { return p; } // tainted canvas: leave the point as clicked
 }
 
@@ -4571,7 +4586,7 @@ function markStatus() {
   const n = state.constraints.length - (sr?.dead?.length || 0);
   if (!sr || n < 2) return 'need';
   if (!sr.consistent) return 'bad';
-  return n >= 3 && sr.why !== 'same-line' ? 'ok' : 'need';
+  return n >= 3 && !sr.why ? 'ok' : 'need';
 }
 
 // The result in a few words, for the hint. A disagreement names its ordinary
@@ -4588,6 +4603,9 @@ function markResultText(status) {
   const end = ' Add more, or click Done.';
   let tip = ' Press X to swap its ends.';
   try { if (coarse.matches) tip = ' Tap ⇄ to swap its ends.'; } catch {}
+  // A pass speaks only for the marks long enough to test.
+  const all = (fit, n, what = '') => (fit?.short?.length ? `The ${n - fit.short.length}${what} long enough to test` : `All ${n}${what}`);
+  const rest = (fit, name) => (fit?.short?.length ? shortNote(fit.short, name) : '');
   // One odd mark out: name it as the first to check, in place of the general advice.
   const odd = (fit, name, gen, swap) => {
     if (fit?.outliers?.length !== 1) return gen;
@@ -4598,9 +4616,9 @@ function markResultText(status) {
     const fit = state.reflResult;
     const live = state.reflections.length - (fit?.dead?.length || 0);
     const rev = fit?.reversed;
-    if (status === 'ok') return `All ${live} reflections fit one flat surface.${end}`;
-    const bw = fit?.between;
     const R = (i) => `R${i + 1}`;
+    if (status === 'ok') return `${all(fit, live, ' reflections')} fit one flat surface.${rest(fit, R)}${end}`;
+    const bw = fit?.between;
     // One pair against an even split names no one to swap.
     return rev?.length ? `${wrongSide(rev, fit.directed ?? live)}.${rev.includes(fit.outliers?.[0]) ? '' : odd(fit, R, '')}${rev.length === 1 && (fit.directed ?? live) > 2 ? tip : ''}${end}`
       : bw?.length ? `The lines meet ${betweenOf(bw)}, which one flat surface can’t do.${odd(fit, R, ` Check ${bw.length === 1 ? 'that pair' : 'those pairs'} before reading anything into it.`)}`
@@ -4610,14 +4628,16 @@ function markResultText(status) {
     const g = state.groups[state.activeGroup];
     const hz = hzNews ? ` ${hzNews}` : '';
     const fit = state.groupResults?.[state.activeGroup];
-    if (status !== 'ok' && fit?.why === 'between') return `Lines ${g.name} ${betweenLines(g, fit, g.segments.length - (fit.dead?.length || 0))}${hz}`;
+    const live = g.segments.length - (fit?.dead?.length || 0);
+    const L = (i) => `${g.name}${i + 1}`;
+    if (status !== 'ok' && fit?.why === 'between') return `Lines ${g.name} ${betweenLines(g, fit, live)}${hz}`;
     return status === 'ok'
-      ? `Lines ${g.name}: all ${g.segments.length - (state.groupResults[state.activeGroup]?.dead?.length || 0)} meet at one point.${hz}${end}`
-      : `Lines ${g.name} don’t meet at one point.${odd(state.groupResults?.[state.activeGroup], (i) => `${g.name}${i + 1}`, ' One misplaced point or an edge that isn’t really parallel does this too, so check each line before reading anything into it.')}${hz}`;
+      ? `Lines ${g.name}: ${all(fit, live).toLowerCase()} meet at one point.${rest(fit, L)}${hz}${end}`
+      : `Lines ${g.name} don’t meet at one point.${odd(fit, L, ' One misplaced point or an edge that isn’t really parallel does this too, so check each line before reading anything into it.')}${hz}`;
   }
   const sr = state.shadowResult;
   return status === 'ok'
-    ? `All ${state.constraints.length - (sr?.dead?.length || 0)} shadows fit one light.${end}`
+    ? `${all(sr, state.constraints.length - (sr?.dead?.length || 0), ' shadows')} fit one light.${rest(sr, label)}${end}`
     : `${joinList(sr.conflict.map(label))} can’t share one light.${odd(sr, label, ' One misplaced point does this too, so check each pair before reading anything into it.', sr.swapFits)}`;
 }
 
@@ -4635,6 +4655,7 @@ function swapPick() {
 function waitNote() {
   const fit = state.mode === 'reflect' ? state.reflResult : state.mode === 'lines' ? state.groupResults?.[state.activeGroup] : state.shadowResult;
   if (fit?.together) return 'These lie too close to one line to show where they meet. Mark the next one farther from the others.';
+  if (fit?.why === 'weak') return 'These are too short for a real test. Mark longer ones, or zoom in and place the points again.';
   if (fit?.why !== 'same-line') return '';
   const live = (state.mode === 'reflect' ? state.reflections : state.mode === 'lines' ? state.groups[state.activeGroup]?.segments || [] : state.constraints).length - (fit.dead?.length || 0);
   return live === 3 && fit.more === 1 ? 'Two of these run along the same line, so they count once. Mark the next one away from it.'
@@ -4673,7 +4694,7 @@ function placePoint(p) {
     state.pending = p;
     setHint({
       shadow: state.shadowKind === 'attached'
-        ? 'Now click a short way from it, into the lit part.'
+        ? 'Now click well away from it, into the lit part.'
         : 'Now click the exact point on the object that made that shadow tip.',
       lines: 'Now click the other end of the edge.',
       reflect: 'Now click the same point in the reflection.',
@@ -4804,7 +4825,7 @@ function defaultHint() {
   if (state.pending) {
     if (state.mode === 'lines') return 'Now click the other end of the edge.';
     if (state.mode === 'reflect') return 'Now click the same point in the reflection.';
-    if (state.shadowKind === 'attached') return 'Now click a short way from it, into the lit part.';
+    if (state.shadowKind === 'attached') return 'Now click well away from it, into the lit part.';
     return 'Now click the exact point on the object that made that shadow tip.';
   }
   if (state.mode === 'lines') {
@@ -6102,7 +6123,7 @@ function updateExportButtons() {
 // ---------- loading ----------
 
 function applyMarks(preset) {
-  const copy = (p) => ({ x: p.x, y: p.y });
+  const copy = (p) => ({ ...p });
   state.constraints = (preset?.shadows || []).map((k) => (k.type === 'attached'
     ? { type: 'attached', p: copy(k.p), n: copy(k.n), deg: k.deg }
     : { s: copy(k.s), o: copy(k.o), deg: k.deg }));

@@ -38,7 +38,7 @@ function attached(n, bad = true) {
     const d = Math.hypot(2000 - p.x, -2000 - p.y);
     const a = (rnd() - 0.5) * 1.0;
     const ux = (2000 - p.x) / d, uy = (-2000 - p.y) / d;
-    let q = { x: p.x + 50 * (ux * Math.cos(a) - uy * Math.sin(a)), y: p.y + 50 * (ux * Math.sin(a) + uy * Math.cos(a)) };
+    let q = { x: p.x + 500 * (ux * Math.cos(a) - uy * Math.sin(a)), y: p.y + 500 * (ux * Math.sin(a) + uy * Math.cos(a)) };
     if (bad && i === n - 1) q = { x: 2 * p.x - q.x, y: 2 * p.y - q.y };
     return { type: 'attached', p, n: q, deg: 5 };
   });
@@ -89,7 +89,7 @@ function computeKit(constraints, prev, quickRun) {
   const state = { w: 4000, h: 3000, constraints, reflections: [], groups: [], shadowResult: prev, auto: null };
   const solverMod = {
     analyzeShadows: (...args) => {
-      calls.push(args.length);
+      calls.push(!!args[2].quick);
       return analyzeShadows(...args);
     },
   };
@@ -103,9 +103,9 @@ function computeKit(constraints, prev, quickRun) {
 
 test('a drag with more than 100 shadows reanalyses quick; the marks named stay those of the last full run', () => {
   const marks = attached(150);
-  const full = analyzeShadows(marks, center);
+  const full = analyzeShadows(marks, center, { size: 4000 });
   const k = computeKit(marks, full, true);
-  assert.deepEqual(k.calls, [3], 'quick asked for');
+  assert.deepEqual(k.calls, [true], 'quick asked for');
   const sr = k.state.shadowResult;
   assert.equal(sr.consistent, false);
   assert.equal(sr.quick, true);
@@ -119,10 +119,10 @@ test('a drag with more than 100 shadows reanalyses quick; the marks named stay t
 test('at rest, or with 100 shadows or fewer, compute runs the full search as before', () => {
   const marks = attached(150);
   const rest = computeKit(marks, null, false);
-  assert.deepEqual(rest.calls, [2]);
-  assert.deepEqual(rest.state.shadowResult, analyzeShadows(marks, center));
+  assert.deepEqual(rest.calls, [false]);
+  assert.deepEqual(rest.state.shadowResult, analyzeShadows(marks, center, { size: 4000 }));
   const few = computeKit(attached(100), null, true);
-  assert.deepEqual(few.calls, [2]);
+  assert.deepEqual(few.calls, [false]);
   assert.ok(few.state.shadowResult.conflict.length >= 2);
 });
 

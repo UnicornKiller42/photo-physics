@@ -6,17 +6,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { clampDeg, wedgeHalfPlanes, MIN_DEG, MAX_DEG } from '../src/solver.js';
 
-test('a tolerance is kept between half a degree and 60 degrees', () => {
+test('a tolerance is kept between half a degree and 85 degrees', () => {
   assert.equal(MIN_DEG, 0.5);
-  assert.equal(MAX_DEG, 60);
+  assert.equal(MAX_DEG, 85);
   assert.equal(clampDeg(0.5), 0.5);
   assert.equal(clampDeg(0.2), 0.5);
   assert.equal(clampDeg(-3), 0.5);
   assert.equal(clampDeg(3), 3);
   assert.equal(clampDeg('2.5'), 2.5);
   assert.equal(clampDeg(60), 60);
-  assert.equal(clampDeg(61), 60);
-  assert.equal(clampDeg(Infinity), 60);
+  assert.equal(clampDeg(86), 85);
+  assert.equal(clampDeg(Infinity), 85);
 });
 
 test('a missing or unreadable tolerance reads as the smallest', () => {

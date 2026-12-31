@@ -22,7 +22,8 @@ export const LIMITS = { shadows: 500, reflections: 40, lineGroups: 200, linesPer
 /** How many characters of the photo's name an opened analysis keeps. */
 const FILE_NAME_LIMIT = 1000;
 
-const pt = (p) => ({ x: round(p.x), y: round(p.y) });
+// px: the zoom it was placed at (widen in src/snap.js).
+const pt = (p) => ({ x: round(p.x), y: round(p.y), ...(p.px && { px: round(Math.max(1, p.px)) }) });
 // Kept within MAX_COORD, so a point is always written as a number, never null.
 const round = (v) => {
   const c = Math.min(MAX_COORD, Math.max(-MAX_COORD, v));
@@ -110,7 +111,7 @@ export function parseAnalysis(obj) {
   const ok = (v) => Number.isFinite(v) && Math.abs(v) <= MAX_COORD;
   const P = (p) => {
     if (!p || !ok(p.x) || !ok(p.y)) throw new Error('The analysis contains an invalid point.');
-    return { x: p.x, y: p.y };
+    return { x: p.x, y: p.y, ...(p.px > 0 && ok(p.px) && { px: p.px }) };
   };
   // A tolerance outside (0, 60] gets the default; others are clamped to the
   // slider's range so slider and analysis agree. Lines have no slider and are

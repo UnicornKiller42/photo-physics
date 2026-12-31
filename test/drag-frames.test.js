@@ -122,7 +122,7 @@ function grab(k) {
   k.down(1, 100, 100);
   k.move(1, 150, 100);
   assert.equal(k.api.drag.kind, 'point');
-  assert.deepEqual(k.s.constraints[0].a, { x: 150, y: 100 });
+  assert.deepEqual(k.s.constraints[0].a, { x: 150, y: 100, px: 1 });
 }
 
 test('many moves in one frame move the point at once and reanalyse once, at the last spot', () => {
@@ -130,12 +130,12 @@ test('many moves in one frame move the point at once and reanalyse once, at the 
   grab(k);
   const n = k.env.draws.length; // the press drew
   for (let x = 151; x <= 170; x++) k.move(1, x, 100);
-  assert.deepEqual(k.s.constraints[0].a, { x: 170, y: 100 }, 'the point is where the finger is');
+  assert.deepEqual(k.s.constraints[0].a, { x: 170, y: 100, px: 1 }, 'the point is where the finger is');
   assert.deepEqual(k.api.loupe, { x: 170, y: 100 }, 'the loupe follows at once');
   assert.equal(k.env.reanalyses.length, 0, 'nothing heavy runs inside the moves');
   assert.equal(k.env.frames.size, 1, 'one frame asked for');
   k.frame();
-  assert.deepEqual(k.env.reanalyses, [{ x: 170, y: 100 }]);
+  assert.deepEqual(k.env.reanalyses, [{ x: 170, y: 100, px: 1 }]);
   assert.deepEqual(k.env.quick, [true], 'the frame reanalyses quick');
   assert.deepEqual(k.env.draws.slice(n), [{ x: 170, y: 100 }], 'reanalyze draws, loupe included, once');
   k.frame();
@@ -151,7 +151,7 @@ test('moves over several frames reanalyse once per frame', () => {
     k.move(1, 150 + f * 10, 100 + f);
     k.frame();
   }
-  assert.deepEqual(k.env.reanalyses, [{ x: 150, y: 100 }, { x: 160, y: 101 }, { x: 170, y: 102 }, { x: 180, y: 103 }]);
+  assert.deepEqual(k.env.reanalyses, [{ x: 150, y: 100, px: 1 }, { x: 160, y: 101, px: 1 }, { x: 170, y: 102, px: 1 }, { x: 180, y: 103, px: 1 }]);
 });
 
 test('a release with a frame waiting analyses once, at the drop, and nothing after', () => {
@@ -225,7 +225,7 @@ test('a stale frame from an ended drag does nothing during the next one', () => 
   const n = k.env.reanalyses.length;
   stale(); // as if the browser ran it after all
   k.frame();
-  assert.deepEqual(k.env.reanalyses.slice(n), [{ x: 120, y: 130 }], 'only the new drag\'s frame, once');
+  assert.deepEqual(k.env.reanalyses.slice(n), [{ x: 120, y: 130, px: 1 }], 'only the new drag\'s frame, once');
 });
 
 test('the loupe while aiming follows at once and redraws once per frame', () => {

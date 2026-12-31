@@ -1049,14 +1049,7 @@ export const META_FIELDS = [
   ['Generators', (i) => (Array.isArray(i.generators) ? [...new Set(i.generators.map((g) => g?.name).filter((n) => typeof n === 'string' && n.trim()))].sort().join(', ') || null : null)],
 ];
 
-/**
- * The fields the two files state differently. Returns {rows, same, unread}:
- * rows [label, this photo's value, other copy's value] ('none' when a file
- * lacks it), same the number of fields that match (both empty ones
- * left out), unread which file could not be read ('this', 'other' or null).
- * A row with a value cut for display carries a fourth item, full: the
- * longer cleaned text of each side (up to TITLE_MAX) as {a, b}, for a tooltip.
- */
+/** The fields the two files state differently: README.md, "Notes on the code". */
 export function metaDiff(infoA, infoB, { a = null, b = null } = {}) {
   const unread = !infoA ? 'this' : !infoB ? 'other' : null;
   const rows = [];

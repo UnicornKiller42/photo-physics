@@ -1,6 +1,8 @@
 // Geometry for perspective consistency checks: README.md, "Vanishing points
 // and the horizon" (Farid 2022; Sarkar et al. 2024).
 //
+import { widen } from './snap.js';
+
 // Fitting uses normalized coordinates (centred, about -1..1) for conditioning.
 
 /** Default angular tolerance for a drawn line, in degrees. */
@@ -122,17 +124,18 @@ export function angleToVP(sg, vp) {
   return (Math.acos(c) * 180) / Math.PI;
 }
 
-/**
- * Check one group of segments that should be parallel in the world.
- * @param {Array<{a,b,deg?}>} segments
- * @param {{oriented?: boolean}} [opt] oriented: segments run object (a) to
- *   reflection (b) and must all head the same way (see orient)
- * @returns {{status:'need-more'|'ok'|'bad', vp, vph, errors:number[], bad:number[], outliers:number[], reversed?:number[], why?:'same-line', more?:number}}
- *   why 'same-line': fewer than three distinct lines; more: how many lack
- *   why 'between' (plain groups): the point lies inside the drawn length of
- *   the lines in bad (see inside)
- */
+/** Checks one group of lines, or reflection pairs (`oriented`), that should meet at one point; `size` as in
+ *  analyzeShadows. The result: README.md, "Notes on the code". */
 export function analyzeGroup(segments, w, h, opt = {}) {
+  const { marks, short } = opt.size ? widen(segments, opt.size) : { marks: segments };
+  const r = judge(marks, w, h, opt);
+  if (short) r.short = short;
+  // Short lines agree by chance: no pass, no point for the horizon.
+  return opt.size && r.status !== 'need-more' && analyzeLines(marks.filter((k, i) => k.long && !r.bad.includes(i)), w, h).status === 'need-more'
+    ? { ...r, vph: null, ...(r.status === 'ok' && { status: 'need-more', why: 'weak' }) } : r;
+}
+
+function judge(segments, w, h, opt) {
   const r = analyzeLines(segments, w, h);
   if (!opt.oriented) return r.status === 'ok' ? inside(r, segments) : r;
   if (r.status !== 'ok' && r.status !== 'bad') return r;
@@ -270,12 +273,7 @@ function analyzeLines(segments, w, h) {
   return { status: bad.length ? 'bad' : 'ok', vph, vp, errors, bad, outliers, looErrors };
 }
 
-/**
- * Edges parallel in the scene meet beyond both ends of each drawn piece, or at
- * infinity, never inside one. A point more than INSIDE of a line's length (and
- * PLACE_PX) inside both its ends makes an 'ok' plain group bad, why 'between',
- * naming those lines. Not for automatic edges, which angleToVP also serves.
- */
+/** Makes an 'ok' plain group bad, why 'between', when the lines meet inside a drawn one: README.md. */
 function inside(r, segments) {
   const v = r.vp;
   if (!v || v.infinite || !Number.isFinite(v.x + v.y)) return r;
@@ -330,12 +328,7 @@ function sides(sg, N) {
   return { n: [-d[1], d[0], d[1] * mx - d[0] * my], e: [d[0], d[1], -(d[0] * mx + d[1] * my)] };
 }
 
-/**
- * Reflections in one flat surface: object to reflection is always -n, so all
- * pairs head towards the oriented vanishing point of -n (or all away). A pair
- * the other way round was swapped or belongs elsewhere, though as a line it
- * meets the point. r is an 'ok' result of analyzeLines.
- */
+/** Checks that reflection pairs all head one way; r is analyzeLines' 'ok' result: README.md. */
 function orient(r, segments, N) {
   // Only directed pairs take part; the others count as lines, as in r.
   const idx = segments.map((sg, i) => (directed(sg) ? i : -1)).filter((i) => i >= 0);
@@ -373,13 +366,7 @@ function orient(r, segments, N) {
   return { status: 'bad', vph: v, vp: N.from(v), errors, bad, outliers, reversed, between, looErrors: segments.map(() => 0), directed: directedN };
 }
 
-/**
- * Pairs missing as lines skip orient, but one may also be reversed, a clue
- * to why: only if the fitting pairs clearly head one way, and the missing
- * pair is within 45 degrees of the point. The verdict stays the lines'; names
- * go in missReversed and missBetween, apart from orient's reversed and
- * between (worded as pairs that meet as lines).
- */
+/** Names missing pairs that are also reversed (missReversed) or straddle the point (missBetween): README.md. */
 function missHeadings(r, segments, N) {
   if (!r.vph) return r;
   const idx = segments.map((sg, i) => (directed(sg) ? i : -1)).filter((i) => i >= 0);
@@ -404,12 +391,7 @@ function missHeadings(r, segments, N) {
 // A NaN tolerance would pass every line (e > NaN is false).
 const tol = (sg) => (sg.deg == null || Number.isNaN(sg.deg) ? LINE_DEG : sg.deg);
 
-/**
- * Does v lie ahead of both ends of a directed pair, from object to reflection?
- * The meeting point never falls between them: a straddling pair fits as a
- * line but no flat surface made it. Each end may be PLACE_PX off. At infinity
- * only the direction counts.
- */
+/** Does v lie ahead of both ends of a directed pair, give or take PLACE_PX? README.md. */
 function beyond(sg, v, N) {
   const reach = (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) / 2 - PLACE_PX) / N.s;
   return dot(sides(sg, N).e, v) >= Math.abs(v[2]) * reach;
@@ -418,23 +400,10 @@ function beyond(sg, v, N) {
 /** How far a marked point can be off, in image pixels (tap slip, edge snap). */
 const PLACE_PX = 3;
 
-/**
- * Does a reflection pair show which way it runs? A pair no longer than
- * 2 * PLACE_PX may flip from a slip (an object at the waterline), so it is
- * checked only as a line: never reversed, no say in the heading.
- */
+/** Is a pair long enough to show which way it runs? README.md. */
 const directed = (sg) => Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 2 * PLACE_PX;
 
-/**
- * The minimax point every segment meets within tolerance, or null.
- *
- * Uses homogeneous directions, so infinity is ordinary. v is within angle a of
- * a segment (midpoint m, direction d, normal nu) when
- * |n . v| <= tan(a) * s * (e . v), n = (nu, -nu.m), e = (d, -d.m), s = +-1 the
- * side. With sides fixed this is linear; v = v0 + x b1 + y b2 gives half-planes
- * clipped from a large square, and bisection on the tolerance scale finds the
- * point. Sides come from the least-squares, leave-one-out and pair points.
- */
+/** The minimax point every segment meets within tolerance, or null: README.md. */
 function minimaxPoint(segments, N, vph, oriented = false) {
   const lines = segments.map((sg) => ({ ...sides(sg, N), deg: tol(sg), l: lineThrough(N.to(sg.a), N.to(sg.b)) }));
   const k = lines.length;
@@ -534,12 +503,7 @@ function clip(poly, c0, c1, c2) {
   return out;
 }
 
-/**
- * Do the (non-zero) segments fail to fix a vanishing point? Near-coincident
- * lines fit every point on the circle spanned by the two best least-squares
- * directions; if the fitting arc covers a quarter turn or more, they do not
- * say where they meet (and the least-squares point may call good lines bad).
- */
+/** Do the segments fail to fix a vanishing point (near-coincident lines)? README.md. */
 function together(segments, N0) {
   // Sample the circle in a frame centred on the lines (photo scale kept):
   // centred on the photo, the same marks moved elsewhere would get another
@@ -568,15 +532,7 @@ function together(segments, N0) {
   return fit >= 90;
 }
 
-/**
- * Check that the vanishing points of groups lying in one plane (usually the
- * ground) fall on one line, the horizon.
- * @param {number[][]} vphs normalized homogeneous vanishing points
- * @param {number} [tolDeg] allowed angular miss, as seen from the image centre
- * @param {{outliers?: boolean}} [opt] outliers: false skips the odd-one-out
- *   search (nested in the leave-one-out fits it grows factorially)
- * @returns {{status:'need-more'|'ok'|'bad', line:number[]|null, errors:number[], outliers?: number[], skipped?: number[]}}
- */
+/** Do vanishing points of groups in one plane fall on one line? Misses are angles seen from the image centre: README.md. */
 export function analyzeHorizon(vphs, w, h, tolDeg = 1.5, opt = {}) {
   // A vanishing point with a non-finite or all-zero coordinate fixes nothing:
   // it would turn the fitted line and every miss into NaN, and NaN > tol is

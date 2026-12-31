@@ -2,6 +2,8 @@
 // 32(3), 2013). Wedges and a light behind the camera: README.md, "Shadow
 // geometry".
 
+import { widen } from './snap.js';
+
 /** Half the search square's side in pixels: big enough for a distant sun
  *  with a few degrees of uncertainty. */
 export const BIG = 1e7;
@@ -11,7 +13,7 @@ export const BIG = 1e7;
 export const MIN_DEG = 0.5;
 
 /** Largest allowed half-angle. A wedge wider than 180 degrees is not convex. */
-export const MAX_DEG = 60;
+export const MAX_DEG = 85;
 
 /**
  * Turn one shadow-to-object match into two half-planes {nx, ny, c}, each
@@ -101,13 +103,7 @@ function within(poly, h) {
   return poly.every((p) => h.nx * p.x + h.ny * p.y - h.c <= eps);
 }
 
-/**
- * Attached shadows (Kee et al. 2013, section 4): at terminator point p the
- * light is on the lit side, n . (L - p) >= 0. With the normal turning up to
- * +-deg, the constraint is exactly the union of the two extreme half-planes.
- * @param {{p:{x,y}, n:{x,y}, deg:number}} k  n is a point towards the lit side
- * @returns {Array} two half-planes; the light must satisfy at least one
- */
+/** An attached shadow as two half-planes; the light must satisfy at least one: README.md. */
 export function attachedHalfPlanes(k, flip = false) {
   let nx = k.n.x - k.p.x;
   let ny = k.n.y - k.p.y;
@@ -126,14 +122,7 @@ export function attachedHalfPlanes(k, flip = false) {
 
 const isAttached = (k) => k.type === 'attached';
 
-/**
- * All convex pieces of the feasible light region: cast shadows intersect
- * wedges; each attached shadow splits the search in two.
- *
- * Branches are kept disjoint (first half-plane, then second minus first), and
- * a piece inside either is not split. Overlapping branches would give 2^k
- * pieces; disjoint ones are arrangement cells, so growth is polynomial.
- */
+/** All convex pieces of the region where the light can be, kept disjoint: README.md. */
 export function feasibleRegions(constraints, flip = false, center = { x: 0, y: 0 }) {
   let poly = bigBox(center.x, center.y);
   for (const k of constraints) {
@@ -167,18 +156,10 @@ function isDead(k) {
   return !(Number.isFinite(a.x + a.y + b.x + b.y) && Math.hypot(b.x - a.x, b.y - a.y) >= 1e-9);
 }
 
-/**
- * Check a whole set of shadow constraints.
- * @returns {{consistent:boolean, front:Array, behind:Array, frontAll:Array, behindAll:Array,
- *   conflict:number[]|null, outliers:number[], dead:number[]}}
- *   front / behind: largest feasible region for a light in front of or
- *   behind the camera (*All: every piece). conflict: a smallest set that
- *   cannot all hold. dead: marks with both points on one spot, left out.
- *   distinct: live marks on different lines, up to 3; below 3 with three or
- *   more live marks, why is 'same-line' and more how many lack. `quick`
- *   skips the conflict search, too slow for a drag.
- */
-export function analyzeShadows(constraints, center = { x: 0, y: 0 }, { quick = false } = {}) {
+/** Checks a whole set of shadows. The result and options: README.md, "Notes on the code". */
+export function analyzeShadows(constraints, center = { x: 0, y: 0 }, { quick = false, size = 0 } = {}) {
+  const { marks, short } = size ? widen(constraints, size) : { marks: constraints };
+  constraints = marks;
   const dead = [];
   const ix = [];
   constraints.forEach((k, i) => (isDead(k) ? dead : ix).push(i));
@@ -197,7 +178,9 @@ export function analyzeShadows(constraints, center = { x: 0, y: 0 }, { quick = f
     consistent,
     distinct,
     // Enough marks, but some along one line: agreement proves too little yet.
-    ...(consistent && live.length >= 3 && distinct < 3 ? { why: 'same-line', more: 3 - distinct } : {}),
+    ...(consistent && live.length >= 3 && distinct < 3 ? { why: 'same-line', more: 3 - distinct } : consistent && live.length >= 3 && size && distinctMarks(live.filter((k) => k.long)) < 3 ? { why: 'weak' } : {}),
+    marks,
+    short,
     front: pick(frontAll),
     behind: pick(behindAll),
     frontAll,

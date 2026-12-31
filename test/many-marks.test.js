@@ -35,7 +35,7 @@ const W = 4000, H = 3000;
 
 // fitGroup as it was before the cache: a fresh fit on every call.
 function freshFit(state, segs) {
-  const r = realPersp.analyzeGroup(segs, state.w, state.h, { oriented: segs === state.reflections });
+  const r = realPersp.analyzeGroup(segs, state.w, state.h, { oriented: segs === state.reflections, size: Math.max(state.w, state.h) });
   r.dead = segs.map((sg, i) => (Math.hypot(sg.b.x - sg.a.x, sg.b.y - sg.a.y) > 1e-9 ? -1 : i)).filter((i) => i >= 0);
   return r;
 }
@@ -88,7 +88,7 @@ function attached(rnd, n, bad = true) {
     const d = Math.hypot(2000 - p.x, -2000 - p.y);
     const ux = (2000 - p.x) / d, uy = (-2000 - p.y) / d;
     const a = rnd() - 0.5;
-    let q = pt(p.x + 50 * (ux * Math.cos(a) - uy * Math.sin(a)), p.y + 50 * (ux * Math.sin(a) + uy * Math.cos(a)));
+    let q = pt(p.x + 500 * (ux * Math.cos(a) - uy * Math.sin(a)), p.y + 500 * (ux * Math.sin(a) + uy * Math.cos(a)));
     if (bad && i === n - 1) q = pt(2 * p.x - q.x, 2 * p.y - q.y);
     return { type: 'attached', p, n: q, deg: 5 };
   });

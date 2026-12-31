@@ -13,14 +13,7 @@ export function grainGrid(w, h) {
   return { cols: Math.max(0, Math.floor((w - 6) / BLOCK)), rows: Math.max(0, Math.floor((h - 6) / BLOCK)) };
 }
 
-/**
- * Grey levels (bit-identical to toGray in segments.js) and channel clipping
- * for the first `m` RGBA pixels. clip[i] is 1 where any channel is 0 or 255:
- * a blown red sign has an ordinary grey level, but its grain is diluted.
- * It is 2 where the pixel is not fully opaque: a transparent pixel reads as
- * black, and a semi-transparent one's colour is rounded by the browser, so
- * neither holds the photo's grain.
- */
+/** Grey levels and clipping (1: a channel at 0 or 255, 2: not opaque) of the first `m` pixels: README.md. */
 export function readPixels(rgba, gray, clip, m) {
   for (let i = 0, j = 0; i < m; i++, j += 4) {
     const r = rgba[j], g = rgba[j + 1], b = rgba[j + 2];
@@ -40,21 +33,7 @@ export function toGrayClip(rgba, w, h) {
 /** Image rows that block row `by` reads: from by * BLOCK to (by + 1) * BLOCK + 4. */
 export const rowSpan = (by) => ({ y0: by * BLOCK, y1: (by + 1) * BLOCK + 5 });
 
-/**
- * Measures one row of blocks. `gray` may hold only the rows from `top` on (at
- * least rowSpan(by)). Pushes smooth blocks to `out`; returns how many were not
- * clipped. A pixel is clipped when its grey is below 1 or above 254, or `clip`
- * marks a channel. Blocks skipped only for a channel (strong colour) count in
- * `skips.colour`, fine pixel patterns (sigma above SIGMA_MAX) in
- * `skips.pattern`, and blocks with a pixel that is not fully opaque in
- * `skips.clear` (not part of the photo, so not in the returned count either),
- * so the app can say why too little was measured.
- * @param {Float32Array} gray luminance 0..255
- * @param {number} top image row that gray starts at
- * @param {Uint8Array} [clip] per-pixel channel clipping; without it only
- *   the grey level is checked
- * @param {{colour:number, pattern?:number, clear?:number}} [skips] see above
- */
+/** Measures one row of blocks into `out`; returns how many were not clipped. `skips` counts why: README.md. */
 export function grainRow(gray, w, top, by, cols, out, clip, skips) {
   let total = 0;
   const n = BLOCK * BLOCK;
@@ -109,19 +88,7 @@ export function grainRow(gray, w, top, by, cols, out, clip, skips) {
  *  as the threshold 1.00. */
 export const sigmaText = (s) => (Math.floor(s * 100 + 1e-9) / 100).toFixed(2);
 
-/**
- * The verdict from the measured blocks. `colour` counts skipped blocks with
- * only a channel clipped (the rest were too dark or too bright); `pattern`
- * counts fine-pattern blocks; `clear` counts transparent blocks, which are
- * neither measured nor in `total`.
- *
- * `why` explains level 'none' (else null): 'flat' when enough were measured
- * but most are perfectly flat (and pattern blocks are no more than the
- * measured ones), 'pattern' when pattern blocks alone cost enough, else 'few'.
- *
- * Level 'none' has no patches: an odd area needs measurable grain around it.
- * (paletteGrain gives why 'palette' when the file holds at most 256 colours.)
- */
+/** The verdict from the measured blocks; `why` explains level 'none': README.md. */
 export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0, clear = 0) {
   const measured = blocks.length;
   const sig = blocks.map((b) => b.sigma).sort((a, b) => a - b);
@@ -142,26 +109,13 @@ export function grainResult(blocks, cols, rows, total, colour = 0, pattern = 0, 
   return { blocks, cols, rows, measured, total, colour, clear, median, level, patches, why };
 }
 
-/**
- * The result for a file that holds at most 256 colours (a GIF, or a PNG with
- * a colour palette). Saving a photo that way replaces its grain with colour
- * steps or dithering, which read as more grain or less than the photo had and
- * can outline areas that were never odd, so nothing is measured: level 'none',
- * why 'palette', and no blocks or patches. The grid size and scale stay.
- */
+/** For a file of at most 256 colours: level 'none', why 'palette'. */
 export function paletteGrain(gr) {
   if (!gr || gr.why === 'palette') return gr;
   return { ...gr, blocks: [], measured: 0, median: null, level: 'none', patches: [], why: 'palette' };
 }
 
-/**
- * @param {Float32Array} gray luminance 0..255, native resolution
- * @param {Uint8Array} [clip] channel clipping from toGrayClip; pass it when
- *   the image is in colour, or a blown single channel goes unnoticed
- * @returns {{blocks: Array<{x,y,sigma,mean,slope}>, cols:number, rows:number, measured:number,
- *   total:number, colour:number, clear:number, median:number|null, level:'none'|'grainy'|'low'|'clean', patches: Array,
- *   why:'flat'|'pattern'|'few'|null}}
- */
+/** Grain of a whole picture; `clip` as from toGrayClip: README.md. */
 export function analyzeGrain(gray, w, h, clip) {
   const { cols, rows } = grainGrid(w, h);
   const blocks = [];

@@ -141,7 +141,7 @@ test('a point dragged past the slop follows with its grab offset and is one step
   k.move(1, 110, 103);
   assert.deepEqual(k.s.constraints[0].a, A, 'within the slop');
   k.move(1, 150, 153);
-  assert.deepEqual(k.s.constraints[0].a, { x: 146, y: 150 }, 'no jump to the centre of the finger');
+  assert.deepEqual(k.s.constraints[0].a, { x: 146, y: 150, px: 1 }, 'no jump to the centre of the finger');
   k.move(1, 200, 203);
   k.up(1, 200, 203);
   assert.deepEqual(k.s.constraints[0].a, { x: 196, y: 200 });
@@ -265,7 +265,7 @@ test('a cancelled, lost or blurred point drag puts the point back and saves no s
     const k = makeCanvas();
     k.down(1, 102, 102);
     k.move(1, 150, 150);
-    assert.deepEqual(k.s.constraints[0].a, { x: 148, y: 148 });
+    assert.deepEqual(k.s.constraints[0].a, { x: 148, y: 148, px: 1 });
     lose(k);
     assert.equal(k.api.drag, null);
     assert.deepEqual(k.s.constraints[0].a, A);

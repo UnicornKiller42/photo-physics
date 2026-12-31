@@ -246,16 +246,7 @@ export function rng(seed) {
   };
 }
 
-/**
- * Estimate k1 from chains of edge points.
- * @param {Array<Array<{x,y}>>} chains points along edges that are straight in the world
- * @param {{kMax?:number, cap?:number}} [opt] cap: largest RMS misfit (px)
- *   a chain may contribute
- * @returns {{k1:number, sigma:number, used:number, chains:number, atBound:boolean, flat?:boolean}}
- *   flat: no k1 fits better than another; no estimate (k1 0, sigma Infinity).
- *   atBound: the best k1 is the end of [-kMax, kMax]; the true value may lie
- *   beyond, so sigma is Infinity.
- */
+/** Estimates k1 from chains of edge points: README.md, "Notes on the code". */
 export function fitK1(chains, w, h, opt = {}) {
   return drain(fitK1Steps(chains, w, h, opt));
 }
@@ -318,16 +309,7 @@ export function* fitK1Steps(chains, w, h, opt = {}) {
   return { k1, sigma, used, chains: chains.length, atBound };
 }
 
-/**
- * Measure lens distortion in an image from its detected segments.
- * @param {Array<{a,b,length}>} segs detected segments, in the grey image's pixels
- * @param {{gray?: Float32Array, minSpan?: number, minLines?: number, minK?: number}} [opt]
- *   gray: luminance to locate edges precisely; else points on the segments
- * @returns {{status:'ok'|'info', measured:boolean, significant:boolean,
- *   k1:number|null, sigma:number|null, lines:number, chains:number,
- *   bow:number, reason:string, atBound?:boolean}}
- *   reason 'too-strong' (atBound): k1 is the range end, a limit, sigma null.
- */
+/** Lens distortion measured from detected segments: README.md, "Notes on the code". */
 export function measureDistortion(segs, w, h, opt = {}) {
   return drain(distortionSteps(segs, w, h, opt));
 }

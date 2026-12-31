@@ -1,10 +1,4 @@
-// Undo and redo for the marks, as in any editor: every change to the marks
-// first saves a copy of how they were, with a short label ("S6 added") that
-// is read out when the change is undone or redone. Copies are whole, small
-// snapshots of the marks (a few hundred points at most), so restoring one is
-// simple and cannot drift. The oldest steps are dropped past the limit.
-// Each stack keeps its own copy, so editing the marks after handing them over
-// never changes a saved step.
+// Undo and redo for the marks, as whole small snapshots: README.md, "Notes on the code".
 
 export const HISTORY_LIMIT = 100;
 

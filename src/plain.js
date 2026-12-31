@@ -239,6 +239,7 @@ export function overall(items, { manual = false, failed = false } = {}) {
   }
   if (manual && !items.some((x) => x.status === 'ok') && items.some((x) => /^(need|one|two|hz-need)$/.test(x.key || ''))) {
     // When the only gap is the horizon, say so: the groups themselves are fine.
+    if (items.some((x) => x.data?.weak)) return { status: 'info', title: 'Marks too short to test', sub: `${shortText(items)} Or zoom in and place the points again.` };
     const hzNeed = items.find((x) => x.key === 'hz-need');
     const onlyHorizon = !!hzNeed && !items.some((x) => /^(need|one|two)$/.test(x.key || ''));
     // Same-direction On ground groups need one in another direction.
@@ -390,6 +391,7 @@ function shortSentence(e) {
   const unit = SHORT_UNIT[e.check];
   if (e.check === 'lines' && e.group) {
     const who = `Group ${e.group}`;
+    if (e.weak) return `${who} needs longer ${unit}s before it can be tested.`;
     if (e.together) return `${who} needs ${unit}s farther apart before it can be tested.`;
     if (e.more > 0) return `${who} still needs ${plural(e.more, unit)} before it can be tested.`;
     return `${who} needs more ${unit}s before it can be tested.`;
@@ -397,6 +399,7 @@ function shortSentence(e) {
   // Plural subjects: "Shadows need", "Reflections need", "Your lines need".
   const who = e.check === 'lines' ? 'Your lines' : CHECKS[e.check].title;
   const what = e.check === 'lines' ? 'marks' : `${unit}s`;
+  if (e.weak) return `${who} need longer marks before they can be tested.`;
   if (e.together) return `${who} need ${what} farther apart before they can be tested.`;
   if (e.more > 0 && e.check !== 'lines') return `${who} still need ${plural(e.more, unit)} before they can be tested.`;
   return `${who} need more ${what} before they can be tested.`;
@@ -404,7 +407,7 @@ function shortSentence(e) {
 
 /**
  * Marked checks short of marks, as one sentence, or ''. Items carry data.more
- * or data.together (marks along one line); lines carry data.group. Short
+ * or data.together (marks along one line) or data.weak (too short); lines carry data.group. Short
  * checks share one sentence to stay short on a phone.
  */
 export function shortText(items) {
@@ -413,7 +416,7 @@ export function shortText(items) {
     if (!SHORT_UNIT[x.check] || !/^(need|one|two)$/.test(x.key || '')) continue;
     const group = x.check === 'lines' ? x.data?.group || '' : '';
     const id = `${x.check}:${group}`;
-    if (!seen.has(id)) seen.set(id, { check: x.check, group, more: x.data?.more, together: !!x.data?.together });
+    if (!seen.has(id)) seen.set(id, { check: x.check, group, more: x.data?.more, together: !!x.data?.together, weak: !!x.data?.weak });
   }
   const list = [...seen.values()];
   if (!list.length) return '';
@@ -430,7 +433,7 @@ export function shortText(items) {
   // "Groups A and B, and the reflections", not "A and B and the reflections".
   const who = names.length === 2 && groups.length > 1 ? `${names[0]}, and ${names[1]}` : joinNames(names);
   const apart = list.filter((e) => e.together).length;
-  const need = !apart ? 'still need more marks'
+  const need = list.some((e) => e.weak) ? 'need more or longer marks' : !apart ? 'still need more marks'
     : apart === list.length ? 'need marks farther apart' : 'still need more marks, or marks farther apart,';
   return `${who[0].toUpperCase()}${who.slice(1)} ${need} before they can be tested.`;
 }
@@ -673,7 +676,7 @@ export function keyPointText({ mode, shadowKind = 'cast', first, id = '', more =
   if (first) {
     if (mode === 'lines') return `First end placed.${snap} Now the other end.`;
     if (mode === 'reflect') return `Object point placed.${snap} Now the same point in the reflection.`;
-    if (shadowKind === 'attached') return `Shade point placed.${snap} Now a point a short way into the lit part.`;
+    if (shadowKind === 'attached') return `Shade point placed.${snap} Now a point well into the lit part.`;
     return `Shadow point placed.${snap} Now the point that casts it.`;
   }
   const next = !more ? ''
