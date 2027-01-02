@@ -204,7 +204,7 @@ When the File check finds a C2PA box, the app checks it on your device with the 
 
 The checker downloads once, and only when a file carries credentials: about 3.4 MB over the wire (a 9.3 MB WebAssembly file that compresses to 3.3 MB, 55 KB of JavaScript and a 112 KB trust snapshot), from the app's own address. Like the AI models, each file is checked against a size and SHA-256 pinned in the code and kept in the browser's Cache API, so later files are checked offline. Nothing is uploaded and nothing is fetched from anywhere else: fetching remote manifests and certificate revocation (OCSP) is turned off, and the worker's network access is blocked. Credentials kept in the cloud rather than in the file are therefore not followed. Once the checker is loaded, a typical photo takes well under a second. A download that brings nothing for 20 seconds is given up, and a check that runs longer than 30 seconds is stopped; either way the credentials read as present, not verified.
 
-C2PA updates its official list about monthly. `scripts/trust-snapshot.js` rebuilds the snapshot, and a test fails once it is more than 120 days old.
+C2PA updates its official list about monthly. `scripts/trust-snapshot.js` rebuilds the snapshot, and `npm test` shows a reminder (a "todo", not a failure) once it is more than 120 days old.
 
 #### File formats
 

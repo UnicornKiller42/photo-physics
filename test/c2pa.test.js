@@ -88,7 +88,7 @@ test('a trusted AI manifest is a strong lead, and its card says so in plain word
   const d = describe(mapResult(store({ state: 'Trusted', source: AI })));
   assert.equal(d.finding.status, 'lead');
   assert.equal(d.finding.card.summary, 'Signed by OpenAI as AI-generated; the signature checks out.');
-  assert.match(d.finding.text, /signed by “OpenAI”, a signer on the C2PA trust list \(snapshot of 26 Nov 2026\)/);
+  assert.ok(d.finding.text.includes(`signed by “OpenAI”, a signer on the C2PA trust list (snapshot of ${listDate(TRUST.issued)})`));
   assert.match(d.finding.text, /has not changed since it was signed/);
   assert.equal(keyOf(d), 'c2pa');
   assert.ok(d.covers);

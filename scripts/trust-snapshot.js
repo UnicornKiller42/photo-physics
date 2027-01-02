@@ -18,7 +18,7 @@
 //    1 Jan 2026 and kept for older files (Apache-2.0). C2PA asks validators to
 //    report trust through it apart from the official list, and the app does.
 // Comment lines are dropped; every certificate must parse. The official lists
-// are refreshed about monthly: test/c2pa-trust.test.js fails once the
+// are refreshed about monthly: test/c2pa-trust.test.js shows a "todo" once the
 // snapshot is more than 120 days old, as a reminder to run this again.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { createHash, X509Certificate } from 'node:crypto';

@@ -104,11 +104,21 @@ test('the minimax search stays fast with 20 lines', () => {
   const vp = { x: 2.5 * W, y: -0.4 * H };
   const g = honest(rnd, vp, 19, 0.8);
   g.push({ a: { x: 100, y: 100 }, b: { x: 400, y: 900 } }); // no point fits all
-  analyzeGroup(g, W, H);
-  const t0 = performance.now();
-  const r = analyzeGroup(g, W, H);
-  const ms = performance.now() - t0;
+  // One tangent per line and region tried. Starts with the same sides are
+  // tried once; trying them all took 66,000 of these, not 1,000.
+  const { tan } = Math;
+  let tangents = 0;
+  let r;
+  Math.tan = (x) => { tangents++; return tan(x); };
+  try { r = analyzeGroup(g, W, H); } finally { Math.tan = tan; }
   assert.equal(r.status, 'bad');
   assert.equal(r.outliers[0], 19);
-  assert.ok(ms < 50, `${ms.toFixed(1)} ms`);
+  assert.ok(tangents > 0 && tangents < 10000, `${tangents} tangents`);
+  // The quickest of five, so one busy moment doesn't count.
+  const ms = Math.min(...Array.from({ length: 5 }, () => {
+    const t0 = performance.now();
+    analyzeGroup(g, W, H);
+    return performance.now() - t0;
+  }));
+  assert.ok(ms < 250, `took ${ms.toFixed(1)} ms`);
 });

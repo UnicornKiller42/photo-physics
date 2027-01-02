@@ -306,9 +306,12 @@ function gifOf() {
     0x2c, 0, 0, 0, 0, 4, 0, 4, 0, 0, 2, 2, 0x44, 0x01, 0, 0x3b]);
 }
 
+/** Processor time of this process, ms: a pause or another program doesn't count. */
+const cpu = () => { const { user, system } = process.cpuUsage(); return (user + system) / 1000; };
+
 /** Read a file the way the page does; check time, shown text and Object.prototype. */
 async function check(bytes, label, limit = 1000) {
-  const t = performance.now();
+  const t = cpu();
   let info;
   try {
     info = await readFileInfo(bytes);
@@ -326,7 +329,7 @@ async function check(bytes, label, limit = 1000) {
   } catch (e) {
     assert.fail(`${label}: threw ${e && e.stack}`);
   }
-  const d = performance.now() - t;
+  const d = cpu() - t;
   assert.ok(d < limit, `${label}: took ${Math.round(d)} ms`);
   assert.equal(({}).polluted, undefined, `${label}: Object.prototype changed`);
   return info;
@@ -524,10 +527,10 @@ test('random byte flips (fixed seed) never throw or hang', async () => {
 
 /** Run a synchronous parser function; fail on a throw or on a slow return. */
 function quick(f, label, limit = 250) {
-  const t = performance.now();
+  const t = cpu();
   let r;
   try { r = f(); } catch (e) { assert.fail(`${label}: threw ${e && e.stack}`); }
-  const d = performance.now() - t;
+  const d = cpu() - t;
   assert.ok(d < limit, `${label}: took ${Math.round(d)} ms`);
   return r;
 }
@@ -748,16 +751,16 @@ test('seeded mutations of a small JPEG (300 at most, a few seconds at most)', as
     }
     return Uint8Array.from(b);
   };
-  const start = performance.now();
+  const start = cpu();
   let done = 0;
   for (let r = 0; r < RUNS; r++) {
-    if (performance.now() - start > CAP_MS) break;
+    if (cpu() - start > CAP_MS) break;
     const b = mutate(next() < 0.3 ? mutate(base) : base);
     await check(b, `mutation ${r}`, 500);
     quick(() => parseJpeg(b), `parseJpeg mutation ${r}`);
     done++;
   }
-  const d = performance.now() - start;
+  const d = cpu() - start;
   assert.equal(done, RUNS, `only ${done} of ${RUNS} mutations ran in ${Math.round(d)} ms`);
 });
 
